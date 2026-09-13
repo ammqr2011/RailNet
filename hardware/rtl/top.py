@@ -209,16 +209,24 @@ class RailNetTop(wiring.Component):
             csr.cycle_count.eq(cycle_counter),
         ]
 
-        # A route-table write must never land on the bank an in-flight compute
-        # stream is reading. In manual (non-auto-swap) mode prog_bank always
-        # equals active_bank (see AxiLiteCsr.elaborate), so without this guard
-        # a host write during STATE_STREAM_IN races the tile's read on the
-        # same sky130_sram_1kbyte_1rw1r_8x1024_8 macro; that macro has no
-        # simulation model here, so its same-address read/write collision
-        # behavior is otherwise unverified until real silicon. Auto-swap mode
-        # is unaffected since prog_bank is then always the opposite bank.
+        # A write to any of the three banked memories (route table, codebook,
+        # rail palette -- all addressed Cat(addr, prog_bank) on write and
+        # Cat(addr, active_bank) on read, see int8_tile.py) must never land on
+        # the bank an in-flight compute stream is reading. In manual
+        # (non-auto-swap) mode prog_bank always equals active_bank (see
+        # AxiLiteCsr.elaborate), so without this guard a host write during
+        # STATE_STREAM_IN races the tile's read on the same physical memory;
+        # for the route table specifically that memory is the
+        # sky130_sram_1kbyte_1rw1r_8x1024_8 macro, which has no simulation
+        # model here, so its same-address read/write collision behavior is
+        # otherwise unverified until real silicon. Auto-swap mode is
+        # unaffected since prog_bank is then always the opposite bank.
         with m.If(busy_sig & (csr.prog_bank == csr.active_bank)):
-            m.d.comb += grid.prog_route_en.eq(0)
+            m.d.comb += [
+                grid.prog_route_en.eq(0),
+                grid.prog_cb_en.eq(0),
+                grid.prog_rail_en.eq(0),
+            ]
 
         # Default control signals
         m.d.comb += [

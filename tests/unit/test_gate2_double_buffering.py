@@ -385,6 +385,190 @@ def test_route_write_blocked_while_active_bank_is_busy():
 
 
 # ==============================================================================
+# 2c. Rail-Write-vs-Active-Read Interlock Test
+# ==============================================================================
+def test_rail_write_blocked_while_active_bank_is_busy():
+    """The route table is not the only banked memory: StageBInt8's rail
+    palette is also addressed Cat(addr, prog_bank) on write and
+    Cat(addr, active_bank) on read (see int8_tile.py), so it races an
+    in-flight read exactly like the route table did. top.py now gates
+    prog_rail_en off with the same busy_sig & (prog_bank==active_bank)
+    condition used for prog_route_en."""
+    num_tiles = 1
+    rails = 8
+    dut = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=16, route_depth=16)
+
+    collected_y = []
+
+    async def prog_csr(ctx, tile_idx, mem_type, addr, data):
+        prog_addr_val = (tile_idx & 0xFF) | ((mem_type & 0x3) << 8) | ((addr & 0xFFFF) << 16)
+        await _axi_write(ctx, dut, REG_PROG_ADDR, prog_addr_val)
+        await _axi_write(ctx, dut, REG_PROG_DATA, int(data))
+        await _axi_write(ctx, dut, REG_PROG_CTRL, 1)
+
+    async def tb(ctx):
+        # Rail 1 = 2, codebook route 0 -> rail 1. Both weight positions -> route 0.
+        await prog_csr(ctx, tile_idx=0, mem_type=2, addr=1, data=2)
+        await prog_csr(ctx, tile_idx=0, mem_type=1, addr=0, data=257)
+        await prog_csr(ctx, tile_idx=0, mem_type=0, addr=0, data=0)
+        await prog_csr(ctx, tile_idx=0, mem_type=0, addr=1, data=0)
+
+        await _axi_write(ctx, dut, REG_IN_FEATURES, 2)
+        await _axi_write(ctx, dut, REG_TILE_MASK, 1)
+        await _axi_write(ctx, dut, REG_CTRL, 1)  # start, manual mode
+
+        while not ctx.get(dut.s_axis_tready):
+            await ctx.tick()
+
+        ctx.set(dut.s_axis_tdata, 10)
+        ctx.set(dut.s_axis_tvalid, 1)
+        ctx.set(dut.s_axis_tlast, 0)
+        await ctx.tick()
+        ctx.set(dut.s_axis_tvalid, 0)
+
+        # Attack while busy: rewrite rail 1's value. Codebook still points at
+        # rail 1, so if this leaks through it changes the weight mid-pass.
+        await prog_csr(ctx, tile_idx=0, mem_type=2, addr=1, data=99)
+
+        ctx.set(dut.s_axis_tdata, 20)
+        ctx.set(dut.s_axis_tvalid, 1)
+        ctx.set(dut.s_axis_tlast, 1)
+        await ctx.tick()
+        ctx.set(dut.s_axis_tvalid, 0)
+        ctx.set(dut.s_axis_tlast, 0)
+
+        ctx.set(dut.m_axis_tready, 1)
+        for _ in range(rails + 20):
+            if ctx.get(dut.m_axis_tvalid) and ctx.get(dut.m_axis_tready):
+                collected_y.append(ctx.get(dut.m_axis_tdata))
+                break
+            await ctx.tick()
+
+        # Idle now: the identical write must take effect.
+        await prog_csr(ctx, tile_idx=0, mem_type=2, addr=1, data=99)
+
+        await _axi_write(ctx, dut, REG_CTRL, 1)  # start pass 2
+        while not ctx.get(dut.s_axis_tready):
+            await ctx.tick()
+        for idx, val in enumerate([10, 20]):
+            is_last = 1 if (idx == 1) else 0
+            ctx.set(dut.s_axis_tdata, val)
+            ctx.set(dut.s_axis_tvalid, 1)
+            ctx.set(dut.s_axis_tlast, is_last)
+            await ctx.tick()
+        ctx.set(dut.s_axis_tvalid, 0)
+        ctx.set(dut.s_axis_tlast, 0)
+        for _ in range(rails + 20):
+            if ctx.get(dut.m_axis_tvalid) and ctx.get(dut.m_axis_tready):
+                collected_y.append(ctx.get(dut.m_axis_tdata))
+                break
+            await ctx.tick()
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+
+    assert len(collected_y) == 2, f"Expected 2 outputs, got {len(collected_y)}: {collected_y}"
+    # Pass 1: attack write was dropped -> still 10*2 + 20*2 = 60.
+    assert collected_y[0] == 60, f"Rail write leaked into an in-flight read: got {collected_y[0]}"
+    # Pass 2: reissued once idle, rail 1 = 99 -> 10*99 + 20*99 = 2970.
+    assert collected_y[1] == 2970, f"Write never took effect once idle: got {collected_y[1]}"
+
+
+# ==============================================================================
+# 2d. Codebook-Write-vs-Active-Read Interlock Test
+# ==============================================================================
+def test_codebook_write_blocked_while_active_bank_is_busy():
+    """RouteDecoderInt8's codebook is also banked the same way (see
+    int8_tile.py's RouteDecoderInt8), so re-pointing a route mid-pass is the
+    same hazard as rewriting the route table or a rail: top.py gates
+    prog_cb_en off with the same busy_sig & (prog_bank==active_bank)
+    condition."""
+    num_tiles = 1
+    rails = 8
+    dut = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=16, route_depth=16)
+
+    collected_y = []
+
+    async def prog_csr(ctx, tile_idx, mem_type, addr, data):
+        prog_addr_val = (tile_idx & 0xFF) | ((mem_type & 0x3) << 8) | ((addr & 0xFFFF) << 16)
+        await _axi_write(ctx, dut, REG_PROG_ADDR, prog_addr_val)
+        await _axi_write(ctx, dut, REG_PROG_DATA, int(data))
+        await _axi_write(ctx, dut, REG_PROG_CTRL, 1)
+
+    async def tb(ctx):
+        # Rail 1 = 2, rail 2 = 50 (pre-programmed while idle -- legitimate).
+        # Codebook route 0 -> rail 1. Both weight positions -> route 0.
+        await prog_csr(ctx, tile_idx=0, mem_type=2, addr=1, data=2)
+        await prog_csr(ctx, tile_idx=0, mem_type=2, addr=2, data=50)
+        await prog_csr(ctx, tile_idx=0, mem_type=1, addr=0, data=257)  # rail 1 active
+        await prog_csr(ctx, tile_idx=0, mem_type=0, addr=0, data=0)
+        await prog_csr(ctx, tile_idx=0, mem_type=0, addr=1, data=0)
+
+        await _axi_write(ctx, dut, REG_IN_FEATURES, 2)
+        await _axi_write(ctx, dut, REG_TILE_MASK, 1)
+        await _axi_write(ctx, dut, REG_CTRL, 1)  # start, manual mode
+
+        while not ctx.get(dut.s_axis_tready):
+            await ctx.tick()
+
+        ctx.set(dut.s_axis_tdata, 10)
+        ctx.set(dut.s_axis_tvalid, 1)
+        ctx.set(dut.s_axis_tlast, 0)
+        await ctx.tick()
+        ctx.set(dut.s_axis_tvalid, 0)
+
+        # Attack while busy: re-point route 0 from rail 1 (2) to rail 2 (50).
+        await prog_csr(ctx, tile_idx=0, mem_type=1, addr=0, data=258)  # rail 2 active
+
+        ctx.set(dut.s_axis_tdata, 20)
+        ctx.set(dut.s_axis_tvalid, 1)
+        ctx.set(dut.s_axis_tlast, 1)
+        await ctx.tick()
+        ctx.set(dut.s_axis_tvalid, 0)
+        ctx.set(dut.s_axis_tlast, 0)
+
+        ctx.set(dut.m_axis_tready, 1)
+        for _ in range(rails + 20):
+            if ctx.get(dut.m_axis_tvalid) and ctx.get(dut.m_axis_tready):
+                collected_y.append(ctx.get(dut.m_axis_tdata))
+                break
+            await ctx.tick()
+
+        # Idle now: the identical re-point must take effect.
+        await prog_csr(ctx, tile_idx=0, mem_type=1, addr=0, data=258)
+
+        await _axi_write(ctx, dut, REG_CTRL, 1)  # start pass 2
+        while not ctx.get(dut.s_axis_tready):
+            await ctx.tick()
+        for idx, val in enumerate([10, 20]):
+            is_last = 1 if (idx == 1) else 0
+            ctx.set(dut.s_axis_tdata, val)
+            ctx.set(dut.s_axis_tvalid, 1)
+            ctx.set(dut.s_axis_tlast, is_last)
+            await ctx.tick()
+        ctx.set(dut.s_axis_tvalid, 0)
+        ctx.set(dut.s_axis_tlast, 0)
+        for _ in range(rails + 20):
+            if ctx.get(dut.m_axis_tvalid) and ctx.get(dut.m_axis_tready):
+                collected_y.append(ctx.get(dut.m_axis_tdata))
+                break
+            await ctx.tick()
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+
+    assert len(collected_y) == 2, f"Expected 2 outputs, got {len(collected_y)}: {collected_y}"
+    # Pass 1: attack write was dropped -> still route 0 = rail 1 = 2 -> 60.
+    assert collected_y[0] == 60, f"Codebook write leaked into an in-flight read: got {collected_y[0]}"
+    # Pass 2: reissued once idle, route 0 = rail 2 = 50 -> 10*50 + 20*50 = 1500.
+    assert collected_y[1] == 1500, f"Write never took effect once idle: got {collected_y[1]}"
+
+
+# ==============================================================================
 # 3. Manual Bank Swap Test
 # ==============================================================================
 def test_manual_bank_swap():
