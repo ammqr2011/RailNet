@@ -38,3 +38,6 @@ w64devkit/
 
 # Graphy index data
 .graphy/
+
+# Regenerable from seed: python research/tiny_gemma/make_random_gemma.py
+research/tiny_gemma/model/
