@@ -38,3 +38,19 @@ w64devkit/
 
 # Graphy index data
 .graphy/
+
+# Personal/local tool overrides (per-machine, not shared)
+.claude/settings.local.json
+
+# volare PDK cache (fetched via `volare enable`, not project source)
+pdk_root/
+
+# SuperRail run outputs (regenerable, same convention as compiled/ and results/ above)
+SuperRail/artifact_single/
+SuperRail/compiled_gemma3/
+SuperRail/full_artifact/
+SuperRail/reports/
+SuperRail/inventory.json
+SuperRail/*_log.txt
+SuperRail/*_err.txt
+SuperRail/*_out.txt
