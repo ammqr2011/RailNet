@@ -263,17 +263,23 @@ class GemmaContext(TransformerContext):
         positions = pos_offset + np.arange(seq)
         cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx))
 
-        if cache is not None:
-            kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
+        # Rotate at each token's own position before caching: a cached key must
+        # keep the angle it was computed at. Rotating after the cache applied the
+        # current step's angle to every past key. Rotation is elementwise, so in
+        # a prefill this is bit-identical to rotating after np.repeat.
+        qh = qh * cos[None] + rotate_half(qh) * sin[None]
+        kh = kh * cos[None] + rotate_half(kh) * sin[None]
+
+        # Always go through the cache: a None cache starts one here, so the
+        # prefill's keys/values reach the decode steps. Guarding this with
+        # `cache is not None` left every decode step attending to itself only.
+        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
         kv_len = kh.shape[1]
 
         kh_rep = np.repeat(kh, self.kv_groups, axis=0)
         vh_rep = np.repeat(vh, self.kv_groups, axis=0)
 
-        qh = qh * cos[None] + rotate_half(qh) * sin[None]
-        kh_rep_rot = kh_rep * cos[None] + rotate_half(kh_rep) * sin[None]
-
-        scores = np.matmul(qh, kh_rep_rot.transpose(0, 2, 1)) * self.q_scale
+        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
         scores = softcap(scores, self.attn_softcap)
 
         window = None if self.is_global_layer(layer_idx) else self.sliding_window
@@ -345,17 +351,23 @@ class LlamaContext(TransformerContext):
         positions = pos_offset + np.arange(seq)
         cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx), rope_scaling=self.rope_scaling)
 
-        if cache is not None:
-            kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
+        # Rotate at each token's own position before caching: a cached key must
+        # keep the angle it was computed at. Rotating after the cache applied the
+        # current step's angle to every past key. Rotation is elementwise, so in
+        # a prefill this is bit-identical to rotating after np.repeat.
+        qh = qh * cos[None] + rotate_half(qh) * sin[None]
+        kh = kh * cos[None] + rotate_half(kh) * sin[None]
+
+        # Always go through the cache: a None cache starts one here, so the
+        # prefill's keys/values reach the decode steps. Guarding this with
+        # `cache is not None` left every decode step attending to itself only.
+        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
         kv_len = kh.shape[1]
 
         kh_rep = np.repeat(kh, self.kv_groups, axis=0)
         vh_rep = np.repeat(vh, self.kv_groups, axis=0)
 
-        qh = qh * cos[None] + rotate_half(qh) * sin[None]
-        kh_rep_rot = kh_rep * cos[None] + rotate_half(kh_rep) * sin[None]
-
-        scores = np.matmul(qh, kh_rep_rot.transpose(0, 2, 1)) * self.q_scale
+        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
         scores = causal_mask(scores, seq, kv_len, pos_offset)
 
         probs = softmax_last(scores)
@@ -430,17 +442,23 @@ class QwenContext(TransformerContext):
         positions = pos_offset + np.arange(seq)
         cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx))
 
-        if cache is not None:
-            kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
+        # Rotate at each token's own position before caching: a cached key must
+        # keep the angle it was computed at. Rotating after the cache applied the
+        # current step's angle to every past key. Rotation is elementwise, so in
+        # a prefill this is bit-identical to rotating after np.repeat.
+        qh = qh * cos[None] + rotate_half(qh) * sin[None]
+        kh = kh * cos[None] + rotate_half(kh) * sin[None]
+
+        # Always go through the cache: a None cache starts one here, so the
+        # prefill's keys/values reach the decode steps. Guarding this with
+        # `cache is not None` left every decode step attending to itself only.
+        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
         kv_len = kh.shape[1]
 
         kh_rep = np.repeat(kh, self.kv_groups, axis=0)
         vh_rep = np.repeat(vh, self.kv_groups, axis=0)
 
-        qh = qh * cos[None] + rotate_half(qh) * sin[None]
-        kh_rep_rot = kh_rep * cos[None] + rotate_half(kh_rep) * sin[None]
-
-        scores = np.matmul(qh, kh_rep_rot.transpose(0, 2, 1)) * self.q_scale
+        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
         scores = causal_mask(scores, seq, kv_len, pos_offset)
 
         probs = softmax_last(scores)
