@@ -18,6 +18,8 @@ is pure Python and still shows the instantiated cells and their connections.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("amaranth")
@@ -57,6 +59,26 @@ def test_macro_path_drives_both_ports():
         assert f"connect \\{port}" in rtl, f"macro port {port} is not connected"
 
 
+def test_macro_write_ports_are_gated_by_route_wr_en():
+    """csb0/web0 must be ~route_wr_en, not a stray constant or the wrong
+    signal: test_macro_path_drives_both_ports above only checks that *some*
+    net is connected to each port name, so it would keep passing even if a
+    future edit tied csb0/web0 to the wrong source. Each macro half inverts
+    route_wr_en once for csb0 and once for web0, so 2 macros x 2 ports = 4
+    $not cells with A tied to \\route_wr_en."""
+    rtl = _emit(num_tiles=1, sram_macro=True)
+    assert rtl.count("connect \\A \\route_wr_en") == 4
+
+
+def test_macro_read_port_is_always_selected():
+    """Port 1 (csb1) must stay active-low-selected (tied to constant 0) on
+    both macro halves so the tile can read every cycle; if this regressed to
+    route_wr_en or a stray constant 1, the tile would silently stop reading
+    routes and test_macro_path_drives_both_ports would not notice."""
+    rtl = _emit(num_tiles=1, sram_macro=True)
+    assert rtl.count("connect \\csb1 1'0") == 2
+
+
 def test_read_data_is_split_into_two_distinct_nets():
     """A swapped or shared byte here would silently read wrong weights and no
     functional test would catch it, so pin that the halves are separate nets."""
@@ -92,3 +114,31 @@ def test_top_macro_path_instantiates_macros():
 
 def test_top_macro_flag_is_off_by_default():
     assert RailNetTop(num_tiles=1).sram_macro is False
+
+
+def test_export_verilog_keeps_macro_instances_from_being_optimized_out():
+    """export_verilog's sram_macro=True branch regex-injects `(* keep = 1 *)`
+    before each macro instance in the Yosys-generated Verilog text, so a
+    downstream synthesis run's opt pass cannot prune or merge the two
+    per-tile macros. That regex runs on the real `write_verilog -noattr`
+    output, which the RTLIL-only tests above never exercise -- a Yosys
+    version bump changing indentation/formatting could silently break the
+    match and this is the only test that would catch it.
+
+    out_path must stay under the repo root: export_verilog resolves it
+    relative to the repo root internally, so a pytest tmp_path (elsewhere on
+    disk) raises ValueError.
+    """
+    pytest.importorskip("yowasp_yosys")
+    from hardware.rtl.export import export_verilog
+
+    root = Path(__file__).resolve().parents[2]
+    out_path = root / "hardware" / "rtl" / "build" / "test_sram_macro_export.v"
+    try:
+        out_file = export_verilog(num_tiles=1, sram_macro=True, out_path=str(out_path))
+        v_code = out_file.read_text(encoding="utf-8")
+        assert v_code.count(MACRO) == 2
+        assert v_code.count("(* keep = 1 *)") == 2
+    finally:
+        for suffix in (".v", ".il", ".ys"):
+            out_path.with_suffix(suffix).unlink(missing_ok=True)
