@@ -5,7 +5,7 @@ Provides:
   Weight-in-Silicon route BRAMs per tile for parallel GEMM execution.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -35,11 +35,17 @@ class RailNetGrid(wiring.Component):
         rails: int = RAILS_DEFAULT,
         codebook_depth: int = 64,
         route_depth: int = ROUTE_DEPTH_DEFAULT,
+        sram_macro: bool = False,
     ):
         self.num_tiles = num_tiles
         self.rails = rails
         self.codebook_depth = codebook_depth
         self.route_depth = route_depth
+        # False: inferred memory, which simulates and is what the test suite
+        # exercises. True: two sky130_sram_1kbyte_1rw1r_8x1024_8 macros per
+        # tile, for ASIC builds. The macros have no simulation model here, so
+        # the default must stay False.
+        self.sram_macro = sram_macro
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
 
         ports = {
@@ -82,12 +88,58 @@ class RailNetGrid(wiring.Component):
         r_addr_w = max(1, (self.route_depth - 1).bit_length())
 
         for i in range(self.num_tiles):
-            # 1. Instantiate local Route Table BRAM for this tile (double depth for ping-pong)
-            route_mem = Memory(shape=unsigned(16), depth=2 * self.route_depth, init=[0] * (2 * self.route_depth))
-            setattr(m.submodules, f"route_mem_{i}", route_mem)
+            # 1. Local route table for this tile (double depth for ping-pong).
+            # The ports are lifted into plain signals so the control logic below
+            # is identical whether they are backed by an inferred memory or by
+            # foundry SRAM macros.
+            route_rd_addr = Signal(r_addr_w + 1)
+            route_rd_data = Signal(16)
+            route_wr_addr = Signal(r_addr_w + 1)
+            route_wr_data = Signal(16)
+            route_wr_en = Signal()
 
-            route_rd = route_mem.read_port(domain="sync")
-            route_wr = route_mem.write_port()
+            if self.sram_macro:
+                # Two 8-bit macros side by side give the 16-bit word. Port 1 is
+                # the read port (always selected), port 0 does the writes.
+                # csb0/web0/csb1 are ACTIVE LOW, and every macro input is
+                # registered, so dout1 lands one cycle after addr1 - the same
+                # latency as read_port(domain="sync"), which is why the pipeline
+                # alignment below needs no change.
+                for half, lo in (("lo", 0), ("hi", 8)):
+                    dout = Signal(8, name=f"route_dout_{i}_{half}", attrs={"keep": "true"})
+                    setattr(
+                        m.submodules,
+                        f"route_sram_{i}_{half}",
+                        Instance(
+                            "sky130_sram_1kbyte_1rw1r_8x1024_8",
+                            a_keep=1,
+                            i_clk0=ClockSignal("sync"),
+                            i_csb0=~route_wr_en,
+                            i_web0=~route_wr_en,
+                            i_wmask0=Const(1, 1),
+                            i_addr0=route_wr_addr,
+                            i_din0=route_wr_data[lo:lo + 8],
+                            o_dout0=Signal(8, name=f"route_dout0_{i}_{half}"),
+                            i_clk1=ClockSignal("sync"),
+                            i_csb1=Const(0, 1),
+                            i_addr1=route_rd_addr,
+                            o_dout1=dout,
+                        ),
+                    )
+                    m.d.comb += route_rd_data[lo:lo + 8].eq(dout)
+            else:
+                route_mem = Memory(shape=unsigned(16), depth=2 * self.route_depth, init=[0] * (2 * self.route_depth))
+                setattr(m.submodules, f"route_mem_{i}", route_mem)
+
+                route_rd = route_mem.read_port(domain="sync")
+                route_wr = route_mem.write_port()
+                m.d.comb += [
+                    route_rd.addr.eq(route_rd_addr),
+                    route_rd_data.eq(route_rd.data),
+                    route_wr.addr.eq(route_wr_addr),
+                    route_wr.data.eq(route_wr_data),
+                    route_wr.en.eq(route_wr_en),
+                ]
 
             # Input activation index counter k
             k_counter = Signal(range(self.route_depth), reset=0)
@@ -115,14 +167,14 @@ class RailNetGrid(wiring.Component):
             with m.Else():
                 m.d.sync += valid_q.eq(0)
 
-            m.d.comb += route_rd.addr.eq(Cat(k_counter[:r_addr_w], self.active_bank))
+            m.d.comb += route_rd_addr.eq(Cat(k_counter[:r_addr_w], self.active_bank))
 
             # Route RAM programming
             is_targeted = self.prog_tile_idx == i
             m.d.comb += [
-                route_wr.addr.eq(Cat(self.prog_route_addr[:r_addr_w], self.prog_bank)),
-                route_wr.data.eq(self.prog_route_data),
-                route_wr.en.eq(self.prog_route_en & is_targeted),
+                route_wr_addr.eq(Cat(self.prog_route_addr[:r_addr_w], self.prog_bank)),
+                route_wr_data.eq(self.prog_route_data),
+                route_wr_en.eq(self.prog_route_en & is_targeted),
             ]
 
             # 2. Instantiate Tile
@@ -132,7 +184,7 @@ class RailNetGrid(wiring.Component):
             # Connect tile inputs
             m.d.comb += [
                 tile.x.eq(x_q),
-                tile.route_id.eq(route_rd.data),
+                tile.route_id.eq(route_rd_data),
                 tile.valid_in.eq(valid_q),
                 tile.flush.eq(self.flush),
                 tile.start_reduction.eq(self.start_reduction),

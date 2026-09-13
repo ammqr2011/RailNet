@@ -7,6 +7,7 @@ Usage:
 
 import argparse
 from pathlib import Path
+import re
 import sys
 
 from amaranth.back import verilog
@@ -14,11 +15,22 @@ from amaranth.back import verilog
 from hardware.rtl.top import RailNetTop
 
 
-def export_verilog(num_tiles: int = 4, rails: int = 32, out_path: str = "hardware/rtl/build/railnet_top.v"):
+def export_verilog(
+    num_tiles: int = 4,
+    rails: int = 32,
+    sram_macro: bool = False,
+    out_path: str = "hardware/rtl/build/railnet_top.v",
+):
     out_file = Path(out_path)
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    dut = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=64, route_depth=512)
+    dut = RailNetTop(
+        num_tiles=num_tiles,
+        rails=rails,
+        codebook_depth=64,
+        route_depth=512,
+        sram_macro=sram_macro,
+    )
 
     ports = [
         # AXI4-Lite
@@ -93,6 +105,13 @@ def export_verilog(num_tiles: int = 4, rails: int = 32, out_path: str = "hardwar
 
     if out_file.exists():
         v_code = out_file.read_text(encoding="utf-8")
+        if sram_macro:
+            v_code = re.sub(
+                r"(\s*)(sky130_sram_1kbyte_1rw1r_8x1024_8\s+route_sram_)",
+                r"\1(* keep = 1 *)\n\1\2",
+                v_code,
+            )
+            out_file.write_text(v_code, encoding="utf-8")
         print(f"Successfully generated synthesizable Verilog: {out_file.resolve()} ({len(v_code):,} chars, {v_code.count(chr(10))} lines)")
         return out_file
     raise RuntimeError(f"Failed to generate {out_file}")
@@ -177,6 +196,7 @@ def main():
     parser.add_argument("--rails", type=int, default=32, help="Number of shared rails (default: 32)")
     parser.add_argument("--out", type=str, default=None, help="Output file path")
     parser.add_argument("--dual-clock", action="store_true", help="Export dual-clock CDC version")
+    parser.add_argument("--sram-macro", action="store_true", help="Instantiate sky130 SRAM macros instead of flip-flops")
     args = parser.parse_args()
 
     if args.dual_clock:
@@ -184,7 +204,7 @@ def main():
         export_dual_clock_verilog(num_tiles=args.tiles, rails=args.rails, out_path=out)
     else:
         out = args.out or "hardware/rtl/build/railnet_top.v"
-        export_verilog(num_tiles=args.tiles, rails=args.rails, out_path=out)
+        export_verilog(num_tiles=args.tiles, rails=args.rails, sram_macro=args.sram_macro, out_path=out)
 
 
 if __name__ == "__main__":

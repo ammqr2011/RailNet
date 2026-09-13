@@ -32,11 +32,13 @@ class RailNetTop(wiring.Component):
         rails: int = RAILS_DEFAULT,
         codebook_depth: int = 64,
         route_depth: int = 512,
+        sram_macro: bool = False,
     ):
         self.num_tiles = num_tiles
         self.rails = rails
         self.codebook_depth = codebook_depth
         self.route_depth = route_depth
+        self.sram_macro = sram_macro
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
 
         super().__init__(
@@ -104,6 +106,7 @@ class RailNetTop(wiring.Component):
             rails=self.rails,
             codebook_depth=self.codebook_depth,
             route_depth=self.route_depth,
+            sram_macro=self.sram_macro,
         )
         m.submodules.grid = grid
 
