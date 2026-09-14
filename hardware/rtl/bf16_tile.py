@@ -267,9 +267,21 @@ class StageBBf16(wiring.Component):
         # FSM / Sequencer
         rail_cnt = Signal(range(self.rails + 1))
         running = Signal()
+        # `running` only tracks whether new (g_addr, mult.valid_in) requests
+        # are still being issued; Fp32Multiplier has a 2-cycle valid_in ->
+        # valid_out latency, so the accumulation for the *last* rail (and
+        # y_valid) doesn't land until 2 cycles after `running` would
+        # otherwise clear. Without drain_pending, busy deasserts while that
+        # final term is still in flight, so a caller that starts a new
+        # reduction as soon as busy drops both loses the old run's last
+        # term (the new run's `start` branch below wins the acc_val reset
+        # over the old run's still-arriving accumulate) and corrupts the
+        # new run's first term (the old term's mult.valid_out is still live
+        # for a cycle into the new run's window).
+        drain_pending = Signal()
         m.d.comb += [
             self.g_addr.eq(rail_cnt[0:self.ridx_w]),
-            self.busy.eq(running),
+            self.busy.eq(running | drain_pending),
         ]
 
         with m.If(self.start):
@@ -277,7 +289,7 @@ class StageBBf16(wiring.Component):
         with m.Elif(running):
             m.d.sync += rail_cnt.eq(rail_cnt + 1)
             with m.If(rail_cnt == self.rails - 1):
-                m.d.sync += running.eq(0)
+                m.d.sync += [running.eq(0), drain_pending.eq(1)]
 
         # Add g0 + g1
         m.d.comb += [
@@ -327,7 +339,7 @@ class StageBBf16(wiring.Component):
             m.d.sync += acc_val.eq(acc_adder.res)
             # When the last rail is accumulated, emit output
             with m.If(r_tag_1 == self.rails - 1):
-                m.d.sync += self.y_valid.eq(1)
+                m.d.sync += [self.y_valid.eq(1), drain_pending.eq(0)]
 
         m.d.comb += [
             rnd_to_bf16.fp32.eq(acc_val),
