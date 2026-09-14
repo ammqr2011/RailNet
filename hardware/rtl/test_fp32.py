@@ -158,6 +158,63 @@ def test_fp32_multiplier():
         assert np.isclose(got, expected, atol=1e-5), f"Mul ({a_f}, {b_f}): expected {expected}, got {got}"
 
 
+def _run_multiplier_bits(a_bits, b_bits):
+    dut = Fp32Multiplier()
+    got = {}
+
+    async def tb(ctx):
+        ctx.set(dut.a, a_bits)
+        ctx.set(dut.b, b_bits)
+        ctx.set(dut.valid_in, 1)
+        await ctx.tick()
+        ctx.set(dut.valid_in, 0)
+        for _ in range(3):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                got["bits"] = ctx.get(dut.res)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    return got["bits"]
+
+
+_MUL_INF = 0x7F800000
+_MUL_NEG_INF = 0xFF800000
+_MUL_NAN = 0x7FC00000
+
+
+def test_fp32_multiplier_inf_times_finite_is_inf():
+    result = _run_multiplier_bits(_MUL_INF, float_to_fp32_bits(2.0))
+    assert result == _MUL_INF, hex(result)
+
+
+def test_fp32_multiplier_inf_times_negative_finite_flips_sign():
+    result = _run_multiplier_bits(_MUL_INF, float_to_fp32_bits(-2.0))
+    assert result == _MUL_NEG_INF, hex(result)
+
+
+def test_fp32_multiplier_zero_times_infinity_is_nan_not_zero():
+    """Without special-casing, is_zero_a forces the whole result to 0.0
+    regardless of what b is, silently turning the IEEE-754-mandated NaN
+    for 0*Inf into a finite value with different comparison semantics."""
+    result = _run_multiplier_bits(float_to_fp32_bits(0.0), _MUL_INF)
+    assert (result & 0x7F800000) == 0x7F800000, f"exponent must be all-ones: {hex(result)}"
+    assert (result & 0x7FFFFF) != 0, f"must be NaN, not Infinity: {hex(result)}"
+
+
+def test_fp32_multiplier_nan_propagates():
+    result = _run_multiplier_bits(_MUL_NAN, float_to_fp32_bits(5.0))
+    assert (result & 0x7F800000) == 0x7F800000
+    assert (result & 0x7FFFFF) != 0
+
+
+def test_fp32_multiplier_infinity_times_infinity_is_infinity():
+    result = _run_multiplier_bits(_MUL_INF, _MUL_INF)
+    assert result == _MUL_INF, hex(result)
+
+
 # ==============================================================================
 # Bit-exact rounding regression tests.
 #
