@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from amaranth.sim import Simulator
 
-from hardware.rtl.fp32 import Bf16ToFp32, Fp32Multiplier, Fp32ToBf16, PipelinedFp32Adder
+from hardware.rtl.fp32 import Bf16ToFp32, CombFp32Adder, Fp32Multiplier, Fp32ToBf16, PipelinedFp32Adder
 
 
 def float_to_fp32_bits(f: float) -> int:
@@ -156,3 +156,183 @@ def test_fp32_multiplier():
     for (a_f, b_f), got in zip(test_pairs, results):
         expected = a_f * b_f
         assert np.isclose(got, expected, atol=1e-5), f"Mul ({a_f}, {b_f}): expected {expected}, got {got}"
+
+
+# ==============================================================================
+# Bit-exact rounding regression tests.
+#
+# The tests above only check np.isclose(atol=1e-5), which a systematic 1-ULP
+# truncation bias (round-toward-zero instead of round-to-nearest-even) sails
+# straight through -- that's exactly how it went unnoticed. These compare
+# against numpy's float32 arithmetic (which does implement correct
+# round-to-nearest-even) bit-for-bit instead.
+# ==============================================================================
+
+# Pairs deliberately chosen so the exact mathematical sum is not representable
+# in a 23-bit mantissa, forcing the adder to actually round (nonzero guard
+# and/or sticky bits) rather than just pass through an already-exact value.
+ROUNDING_ADD_PAIRS = [
+    (1.0, 2.0**-30),  # b is far below 1.0's last representable bit -> must round
+    (1.0, -(2.0**-30)),
+    (1.5, 2.0**-25),
+    (100.0, 2.0**-20),
+    (2.0**10, 2.0**-14),
+    (1.0000001192092896, 1.0000002384185791e-07),  # 1.0 + half-ULP-ish, tie case
+    (16777215.0, 1.0),  # carry-out path: 0xFFFFFF + 1 = 0x1000000, needs renormalize
+    (16777216.0, 0.5),  # carry-out path with a fractional bit to round away
+]
+
+
+def _run_comb_adder(dut, a_f, b_f, sub):
+    got = {}
+
+    async def tb(ctx):
+        ctx.set(dut.a, float_to_fp32_bits(a_f))
+        ctx.set(dut.b, float_to_fp32_bits(b_f))
+        ctx.set(dut.sub, sub)
+        await ctx.delay(1e-9)
+        got["bits"] = ctx.get(dut.res)
+
+    sim = Simulator(dut)
+    sim.add_testbench(tb)
+    sim.run()
+    return got["bits"]
+
+
+def _run_pipelined_adder(dut, a_f, b_f, sub):
+    got = {}
+
+    async def tb(ctx):
+        ctx.set(dut.a, float_to_fp32_bits(a_f))
+        ctx.set(dut.b, float_to_fp32_bits(b_f))
+        ctx.set(dut.sub, sub)
+        ctx.set(dut.valid_in, 1)
+        await ctx.tick()
+        ctx.set(dut.valid_in, 0)
+        for _ in range(4):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                got["bits"] = ctx.get(dut.res)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    return got["bits"]
+
+
+@pytest.mark.parametrize("a_f,b_f", ROUNDING_ADD_PAIRS)
+def test_comb_fp32_adder_matches_numpy_float32_bit_exact(a_f, b_f):
+    expected_bits = float_to_fp32_bits(np.float32(a_f) + np.float32(b_f))
+    got_bits = _run_comb_adder(CombFp32Adder(), a_f, b_f, sub=0)
+    assert got_bits == expected_bits, (
+        f"CombFp32Adder({a_f} + {b_f}): expected {hex(expected_bits)} "
+        f"({fp32_bits_to_float(expected_bits)!r}), got {hex(got_bits)} "
+        f"({fp32_bits_to_float(got_bits)!r})"
+    )
+
+
+@pytest.mark.parametrize("a_f,b_f", ROUNDING_ADD_PAIRS)
+def test_pipelined_fp32_adder_matches_numpy_float32_bit_exact(a_f, b_f):
+    expected_bits = float_to_fp32_bits(np.float32(a_f) + np.float32(b_f))
+    got_bits = _run_pipelined_adder(PipelinedFp32Adder(tag_w=7), a_f, b_f, sub=0)
+    assert got_bits == expected_bits, (
+        f"PipelinedFp32Adder({a_f} + {b_f}): expected {hex(expected_bits)} "
+        f"({fp32_bits_to_float(expected_bits)!r}), got {hex(got_bits)} "
+        f"({fp32_bits_to_float(got_bits)!r})"
+    )
+
+
+def test_comb_fp32_adder_random_pairs_bit_exact():
+    """Broad sweep: random float32 pairs across a wide exponent range, checked
+    bit-for-bit against numpy's (correctly-rounding) float32 addition."""
+    rng = np.random.default_rng(0)
+    dut = CombFp32Adder()
+    mismatches = []
+    for _ in range(200):
+        a = np.float32(rng.uniform(-1, 1) * 2.0 ** rng.integers(-40, 40))
+        b = np.float32(rng.uniform(-1, 1) * 2.0 ** rng.integers(-40, 40))
+        expected_bits = float_to_fp32_bits(a + b)
+        got_bits = _run_comb_adder(dut, float(a), float(b), sub=0)
+        if got_bits != expected_bits:
+            mismatches.append((float(a), float(b), hex(expected_bits), hex(got_bits)))
+    assert not mismatches, f"{len(mismatches)}/200 mismatches (a, b, expected, got): {mismatches[:5]}"
+
+
+def test_comb_fp32_adder_random_pairs_explicit_subtraction_bit_exact():
+    """Same sweep as above but with sub=1, to exercise the eff_sub path via
+    the explicit subtract control rather than only via mixed operand signs."""
+    rng = np.random.default_rng(1)
+    dut = CombFp32Adder()
+    mismatches = []
+    for _ in range(200):
+        a = np.float32(rng.uniform(-1, 1) * 2.0 ** rng.integers(-40, 40))
+        b = np.float32(rng.uniform(-1, 1) * 2.0 ** rng.integers(-40, 40))
+        expected_bits = float_to_fp32_bits(a - b)
+        got_bits = _run_comb_adder(dut, float(a), float(b), sub=1)
+        if got_bits != expected_bits:
+            mismatches.append((float(a), float(b), hex(expected_bits), hex(got_bits)))
+    assert not mismatches, f"{len(mismatches)}/200 mismatches (a, b, expected, got): {mismatches[:5]}"
+
+
+def test_pipelined_fp32_adder_random_pairs_bit_exact():
+    rng = np.random.default_rng(2)
+    dut = PipelinedFp32Adder(tag_w=7)
+    mismatches = []
+    for _ in range(80):
+        a = np.float32(rng.uniform(-1, 1) * 2.0 ** rng.integers(-40, 40))
+        b = np.float32(rng.uniform(-1, 1) * 2.0 ** rng.integers(-40, 40))
+        expected_bits = float_to_fp32_bits(a + b)
+        got_bits = _run_pipelined_adder(dut, float(a), float(b), sub=0)
+        if got_bits != expected_bits:
+            mismatches.append((float(a), float(b), hex(expected_bits), hex(got_bits)))
+    assert not mismatches, f"{len(mismatches)}/80 mismatches (a, b, expected, got): {mismatches[:5]}"
+
+
+# ==============================================================================
+# Fp32ToBf16 Inf/NaN handling.
+# ==============================================================================
+
+FP32_POS_INF = 0x7F800000
+FP32_NEG_INF = 0xFF800000
+FP32_NAN_HIGH_MANT = 0x7FC00000  # quiet NaN, significant bits in the kept half
+FP32_NAN_LOW_MANT_ONLY = 0x7F800001  # signaling NaN whose only set bit truncates away
+
+
+def _run_fp32_to_bf16(fp32_bits):
+    dut = Fp32ToBf16()
+    got = {}
+
+    async def tb(ctx):
+        ctx.set(dut.fp32, fp32_bits)
+        await ctx.delay(1e-9)
+        got["bits"] = ctx.get(dut.bf16)
+
+    sim = Simulator(dut)
+    sim.add_testbench(tb)
+    sim.run()
+    return got["bits"]
+
+
+def test_fp32_to_bf16_preserves_positive_infinity():
+    assert _run_fp32_to_bf16(FP32_POS_INF) == 0x7F80
+
+
+def test_fp32_to_bf16_preserves_negative_infinity():
+    assert _run_fp32_to_bf16(FP32_NEG_INF) == 0xFF80
+
+
+def test_fp32_to_bf16_preserves_nan_with_significant_bits_in_kept_half():
+    result = _run_fp32_to_bf16(FP32_NAN_HIGH_MANT)
+    assert (result & 0x7F80) == 0x7F80, f"exponent must stay all-ones: got {hex(result)}"
+    assert (result & 0x7F) != 0, f"must stay a NaN (nonzero mantissa): got {hex(result)}"
+
+
+def test_fp32_to_bf16_does_not_collapse_nan_to_infinity_when_mantissa_truncates_to_zero():
+    """A NaN whose only set mantissa bit lives below bit 16 truncates to a
+    zero BF16 mantissa if nothing forces it to stay nonzero -- silently
+    turning a NaN into +/-Infinity, a distinct IEEE-754 value with different
+    comparison/arithmetic semantics."""
+    result = _run_fp32_to_bf16(FP32_NAN_LOW_MANT_ONLY)
+    assert (result & 0x7F80) == 0x7F80
+    assert (result & 0x7F) != 0, f"NaN collapsed to Infinity's encoding: got {hex(result)}"
