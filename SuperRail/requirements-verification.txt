@@ -1,0 +1,8 @@
+# Verification extras (ana runtime dependency DEGIL).
+# Referans karsilastirma (HF transformers + torch CPU) icin.
+# Kurulum (CPU-only torch):
+#   .venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.0
+#   .venv\Scripts\python.exe -m pip install transformers==5.17.0
+# Olculen surumler (2026-09-12, Win x64, CPU):
+torch==2.14.0
+transformers==5.17.0
