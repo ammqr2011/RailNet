@@ -47,8 +47,9 @@ class RailNetCompiler:
             )
 
         if dtype_lower != "bf16":
+            status = get_dtype(dtype_lower).info.status
             raise NotImplementedError(
-                f"compile_tensor dtype={dtype} is {dt.info.status} — only bf16 and int8 supported"
+                f"compile_tensor dtype={dtype} is {status} — only bf16 and int8 supported"
             )
 
         # raw: uint16 BF16 bits flattened? Accept either float32 or uint16
