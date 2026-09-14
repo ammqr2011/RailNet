@@ -59,8 +59,23 @@ class Fp32ToBf16(wiring.Component):
         rounded = Signal(17)
         m.d.comb += rounded.eq(upper + round_up)
 
+        # An already-Inf/NaN input (exponent 0xFF) must pass through as Inf/NaN,
+        # not get caught by the overflow-clamp below: upper's exponent bits are
+        # already 0xFF here and round_up is always 0 (mantissa all-1/mixed with
+        # a zero low half never sets round_bit&sticky in a way that carries into
+        # the exponent), so rounded[7:15]==0xFF is indistinguishable from a
+        # genuine overflow unless this case is checked first.
+        with m.If(self.fp32[23:31] == 0xFF):
+            # Truncating the mantissa to its top 7 bits could turn a NaN whose
+            # significant bits all sit below bit 16 into a false Infinity
+            # (mantissa truncates to 0); force the quiet-NaN bit whenever the
+            # input was NaN so it can never collapse to Infinity's encoding.
+            is_nan = self.fp32[0:23] != 0
+            out_mant = Signal(7)
+            m.d.comb += out_mant.eq(Mux(is_nan, self.fp32[16:23] | Const(0x40, 7), self.fp32[16:23]))
+            m.d.comb += self.bf16.eq(Cat(out_mant, Const(0xFF, 8), self.fp32[31]))
         # If exponent overflows (becomes 0xFF with non-zero mantissa), clamp to max normal or inf
-        with m.If(rounded[7:15] == 0xFF):  # Exponent in upper 16 is bits 7..14
+        with m.Elif(rounded[7:15] == 0xFF):  # Exponent in upper 16 is bits 7..14
             # Keep original sign, set max float
             m.d.comb += self.bf16.eq(Cat(Const(0x7F, 7), Const(0xFE, 8), self.fp32[31]))
         with m.Else():
@@ -173,6 +188,14 @@ class PipelinedFp32Adder(wiring.Component):
         m.d.comb += shift_amt.eq(Mux(exp_diff > 27, 27, exp_diff[0:5]))
         m.d.comb += shifted_small.eq(raw_small_ext >> shift_amt)
 
+        # This alignment right-shift drops bits with no rounding of its own;
+        # without tracking that, a value that got shifted out here is treated
+        # as if it never existed, which is a second, independent source of
+        # 1-ULP rounding error on top of the final-normalization one below
+        # (reconstructing via << and comparing catches it for any shift_amt).
+        align_sticky = Signal()
+        m.d.comb += align_sticky.eq(raw_small_ext != (shifted_small << shift_amt))
+
         # -------------------------------------------------------------
         # PIPELINE REGISTER: STAGE 1
         # -------------------------------------------------------------
@@ -188,6 +211,7 @@ class PipelinedFp32Adder(wiring.Component):
         r1_eff_sub = Signal()
         r1_large_mant = Signal(27)
         r1_small_mant = Signal(27)
+        r1_align_sticky = Signal()
 
         m.d.sync += [
             r1_valid.eq(self.valid_in),
@@ -201,6 +225,7 @@ class PipelinedFp32Adder(wiring.Component):
             r1_eff_sub.eq(eff_sub),
             r1_large_mant.eq(large_mant_ext),
             r1_small_mant.eq(shifted_small),
+            r1_align_sticky.eq(align_sticky),
         ]
 
         # -------------------------------------------------------------
@@ -208,7 +233,15 @@ class PipelinedFp32Adder(wiring.Component):
         # -------------------------------------------------------------
         mant_result = Signal(28)  # 28 bits allows 1 bit carry out
         with m.If(r1_eff_sub):
-            m.d.comb += mant_result.eq(r1_large_mant - r1_small_mant)
+            # The small operand's true value is shifted_small + f for some
+            # unknown 0<f<1 whenever align_sticky is set (bits were dropped
+            # aligning it). For subtraction that makes mant_result too large
+            # by f; borrowing 1 here places the true result in the open
+            # interval (mant_result-1, mant_result), which the sticky-bit OR
+            # below (not just this borrow) is what actually makes the final
+            # rounding correct -- the borrow alone would just move the error
+            # instead of removing it.
+            m.d.comb += mant_result.eq(r1_large_mant - r1_small_mant - r1_align_sticky)
         with m.Else():
             m.d.comb += mant_result.eq(r1_large_mant + r1_small_mant)
 
@@ -232,23 +265,61 @@ class PipelinedFp32Adder(wiring.Component):
             m.d.comb += [norm_exp.eq(0), norm_mant.eq(0), final_sign.eq(0)]
         with m.Else():
             with m.If(~r1_eff_sub & mant_result[27]):
-                # Addition carry out: shift right by 1, increment exponent
+                # Addition carry out: shift right by 1, increment exponent, and
+                # round the bit shifted off (guard=bit3, sticky=OR of bits[0:3]).
+                # Without this the adder truncates instead of rounding, which is
+                # a systematic 1-ULP-too-small bias on every carry-out addition.
+                carry_exp = Signal(9)
+                pre_mant = Signal(23)
+                guard = Signal()
+                sticky = Signal()
+                round_up = Signal()
+                rounded = Signal(24)
                 m.d.comb += [
-                    norm_exp.eq(r1_large_exp + 1),
-                    norm_mant.eq(mant_result[4:27]),
+                    carry_exp.eq(r1_large_exp + 1),
+                    pre_mant.eq(mant_result[4:27]),
+                    guard.eq(mant_result[3]),
+                    sticky.eq((mant_result[0:3] != 0) | r1_align_sticky),
+                    round_up.eq(guard & (sticky | pre_mant[0])),
+                    rounded.eq(pre_mant + round_up),
                 ]
+                with m.If(carry_exp >= 0xFF):
+                    # Already overflowed before rounding: saturate to Infinity
+                    # rather than let a Signal(8) exponent silently wrap 0xFF->0x00.
+                    m.d.comb += [norm_exp.eq(0xFF), norm_mant.eq(0)]
+                with m.Elif(rounded[23]):
+                    # Rounding up overflowed the mantissa (all-ones -> 0):
+                    # renormalize by bumping the exponent one more.
+                    m.d.comb += [norm_exp.eq(carry_exp[0:8] + 1), norm_mant.eq(0)]
+                with m.Else():
+                    m.d.comb += [norm_exp.eq(carry_exp[0:8]), norm_mant.eq(rounded[0:23])]
             with m.Else():
-                # Subtraction or no carry: shift left by lz
+                # Subtraction or no carry: shift left by lz, then round the bits
+                # shifted off (guard=bit2, sticky=OR of bits[0:2]).
                 shifted_mant = Signal(28)
                 m.d.comb += shifted_mant.eq(mant_result << lz)
                 with m.If(lz >= r1_large_exp):
                     # Underflow to 0
                     m.d.comb += [norm_exp.eq(0), norm_mant.eq(0)]
                 with m.Else():
+                    pre_exp2 = Signal(8)
+                    pre_mant2 = Signal(23)
+                    guard2 = Signal()
+                    sticky2 = Signal()
+                    round_up2 = Signal()
+                    rounded2 = Signal(24)
                     m.d.comb += [
-                        norm_exp.eq(r1_large_exp - lz),
-                        norm_mant.eq(shifted_mant[3:26]),
+                        pre_exp2.eq(r1_large_exp - lz),
+                        pre_mant2.eq(shifted_mant[3:26]),
+                        guard2.eq(shifted_mant[2]),
+                        sticky2.eq((shifted_mant[0:2] != 0) | r1_align_sticky),
+                        round_up2.eq(guard2 & (sticky2 | pre_mant2[0])),
+                        rounded2.eq(pre_mant2 + round_up2),
                     ]
+                    with m.If(rounded2[23]):
+                        m.d.comb += [norm_exp.eq(pre_exp2 + 1), norm_mant.eq(0)]
+                    with m.Else():
+                        m.d.comb += [norm_exp.eq(pre_exp2), norm_mant.eq(rounded2[0:23])]
 
         # -------------------------------------------------------------
         # PIPELINE REGISTER: STAGE 2 (Output)
@@ -413,9 +484,15 @@ class CombFp32Adder(wiring.Component):
             shifted_small.eq(raw_small_ext >> shift_amt),
         ]
 
+        # See PipelinedFp32Adder for why the alignment shift needs its own
+        # sticky bit on top of the final normalization shift's.
+        align_sticky = Signal()
+        m.d.comb += align_sticky.eq(raw_small_ext != (shifted_small << shift_amt))
+
         mant_result = Signal(28)
         with m.If(eff_sub):
-            m.d.comb += mant_result.eq(large_mant_ext - shifted_small)
+            # See PipelinedFp32Adder for why subtraction needs a borrow here.
+            m.d.comb += mant_result.eq(large_mant_ext - shifted_small - align_sticky)
         with m.Else():
             m.d.comb += mant_result.eq(large_mant_ext + shifted_small)
 
@@ -436,20 +513,51 @@ class CombFp32Adder(wiring.Component):
             m.d.comb += [norm_exp.eq(0), norm_mant.eq(0), final_sign.eq(0)]
         with m.Else():
             with m.If(~eff_sub & mant_result[27]):
+                # See PipelinedFp32Adder for why this rounds instead of truncating.
+                carry_exp = Signal(9)
+                pre_mant = Signal(23)
+                guard = Signal()
+                sticky = Signal()
+                round_up = Signal()
+                rounded = Signal(24)
                 m.d.comb += [
-                    norm_exp.eq(large_exp + 1),
-                    norm_mant.eq(mant_result[4:27]),
+                    carry_exp.eq(large_exp + 1),
+                    pre_mant.eq(mant_result[4:27]),
+                    guard.eq(mant_result[3]),
+                    sticky.eq((mant_result[0:3] != 0) | align_sticky),
+                    round_up.eq(guard & (sticky | pre_mant[0])),
+                    rounded.eq(pre_mant + round_up),
                 ]
+                with m.If(carry_exp >= 0xFF):
+                    m.d.comb += [norm_exp.eq(0xFF), norm_mant.eq(0)]
+                with m.Elif(rounded[23]):
+                    m.d.comb += [norm_exp.eq(carry_exp[0:8] + 1), norm_mant.eq(0)]
+                with m.Else():
+                    m.d.comb += [norm_exp.eq(carry_exp[0:8]), norm_mant.eq(rounded[0:23])]
             with m.Else():
                 shifted_mant = Signal(28)
                 m.d.comb += shifted_mant.eq(mant_result << lz)
                 with m.If(lz >= large_exp):
                     m.d.comb += [norm_exp.eq(0), norm_mant.eq(0)]
                 with m.Else():
+                    pre_exp2 = Signal(8)
+                    pre_mant2 = Signal(23)
+                    guard2 = Signal()
+                    sticky2 = Signal()
+                    round_up2 = Signal()
+                    rounded2 = Signal(24)
                     m.d.comb += [
-                        norm_exp.eq(large_exp - lz),
-                        norm_mant.eq(shifted_mant[3:26]),
+                        pre_exp2.eq(large_exp - lz),
+                        pre_mant2.eq(shifted_mant[3:26]),
+                        guard2.eq(shifted_mant[2]),
+                        sticky2.eq((shifted_mant[0:2] != 0) | align_sticky),
+                        round_up2.eq(guard2 & (sticky2 | pre_mant2[0])),
+                        rounded2.eq(pre_mant2 + round_up2),
                     ]
+                    with m.If(rounded2[23]):
+                        m.d.comb += [norm_exp.eq(pre_exp2 + 1), norm_mant.eq(0)]
+                    with m.Else():
+                        m.d.comb += [norm_exp.eq(pre_exp2), norm_mant.eq(rounded2[0:23])]
 
         m.d.comb += self.res.eq(Cat(norm_mant, norm_exp, final_sign))
         return m
