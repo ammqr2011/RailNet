@@ -44,6 +44,10 @@ def main() -> int:
     ap.add_argument(
         "--lean", action="store_true", help="memory-tight: stream refs, non-prepared kernel"
     )
+    # "auto" picks the C++ SIMD kernel at float32 when it is built, and its
+    # rounding reaches BF16 bits of small hidden values. Exactness is a claim
+    # about the rail representation, so it is measured with the float64 kernel.
+    ap.add_argument("--backend", default="numpy", help="rail linear kernel: numpy (float64), cpp, numba, auto")
     ap.add_argument("--prompt", default="Hello")
     ap.add_argument("--max-new-tokens", type=int, default=8)
     args = ap.parse_args()
@@ -76,8 +80,9 @@ def main() -> int:
 
     report["verify_compiled"] = verify_compiled(args.out)
 
-    model = RailNetModel.load(args.out)
+    model = RailNetModel.load(args.out, backend=args.backend)
     model.lean = args.lean
+    report["backend"] = args.backend
     if not model.is_fully_compiled:
         report["verdict"] = "INCOMPLETE"
         report["note"] = "not every layer is compiled yet — rerun with --resume to finish"
