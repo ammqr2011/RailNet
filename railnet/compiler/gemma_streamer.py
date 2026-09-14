@@ -154,10 +154,11 @@ class ChunkedLinearCompiler:
     zero padding for the final chunk if out_dim % num_tiles != 0.
     """
 
-    def __init__(self, num_tiles: int = 4, rails: int = 32, max_terms: int = 3):
+    def __init__(self, num_tiles: int = 4, rails: int = 32, max_terms: int = 3, exact: bool = True):
         self.num_tiles = num_tiles
         self.rails = rails
         self.max_terms = max_terms
+        self.exact = exact
 
     def compile_matrix(self, weight: np.ndarray) -> List[Tuple[int, int, InMemoryCompiledChunk]]:
         """Compile (Out_Dim, In_Dim) weight matrix into sequential tile-sized chunks.
@@ -187,6 +188,7 @@ class ChunkedLinearCompiler:
                 name=f"chunk_{start}_{end}",
                 shape=(self.num_tiles, in_dim),
                 scale=scale,
+                exact=self.exact,
             )
             chunk = InMemoryCompiledChunk(
                 rail_tensor=rail_tensor,

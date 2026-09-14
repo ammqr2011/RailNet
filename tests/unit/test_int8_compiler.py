@@ -84,3 +84,26 @@ def test_compile_int8_tensor():
     assert "scale" in d
     assert isinstance(d["rails"], list)
     assert isinstance(d["routes"], dict)
+
+
+def test_compile_int8_tensor_raises_when_rails_too_small_for_exact_coverage():
+    """CANONICAL_INT8_BASIS guarantees exact [-128,127] coverage at its full
+    24 entries, but learn_int8_basis truncates it to fit a smaller `rails`
+    budget. compile_int8_routes then falls back to a nearest-3-term
+    approximation for values that fall outside the truncated basis --
+    previously this fallback was returned silently and `exact` was never
+    even checked, so compile_int8_tensor could produce int8 weights that
+    silently decode to the wrong value. It must now raise instead."""
+    w = np.array([127, -127, 64, -64, 0, 1, 2, 3], dtype=np.int8)
+
+    with pytest.raises(RuntimeError, match="exact compilation failed"):
+        compile_int8_tensor(raw=w, rails=16, max_terms=3, name="too_small", exact=True)
+
+
+def test_compile_int8_tensor_exact_false_allows_the_approximation():
+    """exact=False is an explicit opt-in to the lossy fallback -- it must
+    still succeed (this is the escape hatch the fallback branch exists for)."""
+    w = np.array([127, -127, 64, -64, 0, 1, 2, 3], dtype=np.int8)
+
+    tensor = compile_int8_tensor(raw=w, rails=16, max_terms=3, name="lossy_ok", exact=False)
+    assert isinstance(tensor, RailTensor)
