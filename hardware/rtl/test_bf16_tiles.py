@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from amaranth.sim import Simulator
 
-from hardware.rtl.bf16_tile import RailNetFullTile, RouteDecoder, StageABf16Bram
+from hardware.rtl.bf16_tile import RailNetFullTile, RouteDecoder, StageABf16Bram, StageBBf16
 from hardware.rtl.test_fp32 import (
     bf16_bits_to_float,
     float_to_bf16_bits,
@@ -331,3 +331,63 @@ def test_full_tile_real_tensor_slice():
     got_y = bf16_bits_to_float(tile_out["y_bf16"])
     # Compare with golden calculation
     assert np.isclose(got_y, expected_y, atol=0.05), f"Real slice mismatch: expected {expected_y}, got {got_y}"
+
+
+def test_stage_b_busy_covers_the_full_pipeline_drain():
+    """`busy` used to deassert as soon as the last rail's g_addr/mult.valid_in
+    was issued, 2 cycles before Fp32Multiplier's valid_in->valid_out latency
+    lets that last term actually reach the accumulator (and y_valid). A
+    caller that waits for busy==0 before pulsing start again -- the only
+    correct way to use this handshake -- would then both drop the previous
+    run's last term (its own `start` branch wins the acc_val reset over the
+    prior run's still-arriving accumulate) and corrupt the new run's first
+    term (the old run's mult.valid_out is still live into the new window).
+    This drives two back-to-back reductions with different data, waiting
+    for busy to clear between them as any correct caller must, and checks
+    both results are exact -- not merely close."""
+    rails = 4
+    dut = StageBBf16(rails=rails)
+
+    run1_g0 = [1.0, 2.0, 3.0, 4.0]
+    run1_rail = [1.0, 1.0, 1.0, 1.0]
+    expected1 = sum(run1_g0)  # 10.0
+
+    run2_g0 = [2.0, 2.0, 2.0, 2.0]
+    run2_rail = [1.0, 1.0, 1.0, 1.0]
+    expected2 = sum(run2_g0)  # 8.0
+
+    results = []
+
+    async def run_reduction(ctx, g0_vals, rail_vals):
+        ctx.set(dut.start, 1)
+        await ctx.tick()
+        ctx.set(dut.start, 0)
+        for _ in range(rails):
+            addr = ctx.get(dut.g_addr)
+            ctx.set(dut.g0, float_to_fp32_bits(g0_vals[addr]))
+            ctx.set(dut.g1, float_to_fp32_bits(0.0))
+            ctx.set(dut.g2, float_to_fp32_bits(0.0))
+            ctx.set(dut.rail_val_bf16, float_to_bf16_bits(rail_vals[addr]))
+            await ctx.tick()
+        result = None
+        for _ in range(10):
+            if ctx.get(dut.y_valid):
+                result = bf16_bits_to_float(ctx.get(dut.y_bf16))
+            if not ctx.get(dut.busy):
+                break
+            await ctx.tick()
+        assert not ctx.get(dut.busy), "busy never cleared within the drain budget"
+        assert result is not None, "y_valid was never observed while busy was still high"
+        return result
+
+    async def tb(ctx):
+        results.append(await run_reduction(ctx, run1_g0, run1_rail))
+        results.append(await run_reduction(ctx, run2_g0, run2_rail))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+
+    assert results[0] == expected1, f"run1: expected {expected1}, got {results[0]}"
+    assert results[1] == expected2, f"run2 (corrupted by run1's leftover term?): expected {expected2}, got {results[1]}"
