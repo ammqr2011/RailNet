@@ -164,8 +164,9 @@ class AxiLiteCDCBridge(wiring.Component):
         H_WAIT_WR    = 3
         H_PUSH_RD    = 4
         H_WAIT_RD    = 5
+        H_CAPTURE_AW = 6
 
-        h_state   = Signal(range(6), reset=H_IDLE)
+        h_state   = Signal(range(7), reset=H_IDLE)
         h_addr    = Signal(self.addr_w)
         h_wdata_r = Signal(self.data_w)
         h_wstrb_r = Signal(4)
@@ -193,6 +194,17 @@ class AxiLiteCDCBridge(wiring.Component):
                     ]
                 with m.Elif(self.h_awvalid):
                     m.d[hd] += [h_addr.eq(self.h_awaddr), h_state.eq(H_CAPTURE_W)]
+                with m.Elif(self.h_wvalid):
+                    # AXI4-Lite permits W before AW. h_wready is asserted
+                    # unconditionally above, so if this branch didn't exist the
+                    # W beat would complete on the wire and then be silently
+                    # dropped: no other branch here captures it, and the next
+                    # AW would go to H_CAPTURE_W to wait for a W that already
+                    # happened and will never come again.
+                    m.d[hd] += [
+                        h_wdata_r.eq(self.h_wdata), h_wstrb_r.eq(self.h_wstrb),
+                        h_state.eq(H_CAPTURE_AW),
+                    ]
                 with m.Elif(self.h_arvalid):
                     m.d[hd] += [h_addr.eq(self.h_araddr), h_state.eq(H_PUSH_RD)]
 
@@ -203,6 +215,11 @@ class AxiLiteCDCBridge(wiring.Component):
                         h_wdata_r.eq(self.h_wdata), h_wstrb_r.eq(self.h_wstrb),
                         h_state.eq(H_PUSH_WR),
                     ]
+
+            with m.Case(H_CAPTURE_AW):
+                m.d.comb += self.h_awready.eq(1)
+                with m.If(self.h_awvalid):
+                    m.d[hd] += [h_addr.eq(self.h_awaddr), h_state.eq(H_PUSH_WR)]
 
             with m.Case(H_PUSH_WR):
                 m.d.comb += [
@@ -247,18 +264,26 @@ class AxiLiteCDCBridge(wiring.Component):
         # ----------------------------------------------------------------
         C_IDLE       = 0
         C_WR_ADDR    = 1
-        C_WR_DATA    = 2
-        C_WR_RSP     = 3
-        C_RD_ADDR    = 4
-        C_RD_DATA    = 5
-        C_PUSH_RSP   = 6
+        C_WR_RSP     = 2
+        C_RD_ADDR    = 3
+        C_RD_DATA    = 4
+        C_PUSH_RSP   = 5
 
-        c_state   = Signal(range(7), reset=C_IDLE)
+        c_state   = Signal(range(6), reset=C_IDLE)
         c_addr    = Signal(self.addr_w)
         c_wdata   = Signal(self.data_w)
         c_wstrb   = Signal(4)
         c_rdata   = Signal(self.data_w)
         c_resp    = Signal(2)
+        # AW and W complete independently on AXI4 (either channel's
+        # handshake can finish first), so each needs its own latch;
+        # asserting both valids for the whole state and only advancing
+        # when "awready & wready" fire on the *same* cycle drops the
+        # other channel's already-completed beat and can re-send it once
+        # more the following cycle if that channel's valid stays high
+        # (see AxiLiteCsr in axi.py for the same pattern done correctly).
+        c_aw_done = Signal()
+        c_w_done  = Signal()
 
         m.d.comb += [
             self.c_awaddr.eq(c_addr),  self.c_awvalid.eq(0),
@@ -289,16 +314,20 @@ class AxiLiteCDCBridge(wiring.Component):
                         m.d[cd] += c_state.eq(C_RD_ADDR)
 
             with m.Case(C_WR_ADDR):
-                m.d.comb += [self.c_awvalid.eq(1), self.c_wvalid.eq(1)]
-                with m.If(self.c_awready & self.c_wready):
-                    m.d[cd] += c_state.eq(C_WR_RSP)
-                with m.Elif(self.c_awready):
-                    m.d[cd] += c_state.eq(C_WR_DATA)
-
-            with m.Case(C_WR_DATA):
-                m.d.comb += self.c_wvalid.eq(1)
-                with m.If(self.c_wready):
-                    m.d[cd] += c_state.eq(C_WR_RSP)
+                m.d.comb += [
+                    self.c_awvalid.eq(~c_aw_done),
+                    self.c_wvalid.eq(~c_w_done),
+                ]
+                aw_now_done = Signal()
+                w_now_done = Signal()
+                m.d.comb += [
+                    aw_now_done.eq(c_aw_done | self.c_awready),
+                    w_now_done.eq(c_w_done | self.c_wready),
+                ]
+                with m.If(aw_now_done & w_now_done):
+                    m.d[cd] += [c_state.eq(C_WR_RSP), c_aw_done.eq(0), c_w_done.eq(0)]
+                with m.Else():
+                    m.d[cd] += [c_aw_done.eq(aw_now_done), c_w_done.eq(w_now_done)]
 
             with m.Case(C_WR_RSP):
                 m.d.comb += self.c_bready.eq(1)

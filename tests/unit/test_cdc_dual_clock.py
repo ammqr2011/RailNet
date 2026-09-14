@@ -10,7 +10,9 @@ Tests for:
 
 import numpy as np
 import pytest
-from amaranth import ClockDomain, ClockSignal, DomainRenamer, Module, ResetSignal, Signal
+from amaranth import ClockDomain, ClockSignal, Const, DomainRenamer, Module, ResetSignal, Signal
+from amaranth.lib import wiring
+from amaranth.lib.wiring import In, Out
 from amaranth.sim import Simulator
 
 from hardware.rtl.axi import (
@@ -207,6 +209,196 @@ def test_axi_lite_cdc_bridge_readwrite():
 
     assert readbacks["in_feat"] == 256, f"IN_FEATURES: {readbacks['in_feat']}"
     assert readbacks["tile_mask"] == 0b1010, f"TILE_MASK: {readbacks['tile_mask']}"
+
+
+# ---------------------------------------------------------------------------
+#  Test 3b: AxiLiteCDCBridge — W arrives before AW (host side)
+# ---------------------------------------------------------------------------
+
+def test_axi_lite_cdc_bridge_w_before_aw():
+    """AXI4-Lite permits the W channel to complete before AW. The existing
+    readwrite test always drives h_awvalid and h_wvalid together, which
+    never exercises this ordering: h_wready is asserted unconditionally in
+    H_IDLE, so a W-only beat completes on the wire whether or not the FSM
+    has anywhere to put it. Before the fix, no H_IDLE branch captured a
+    wvalid-without-awvalid beat, so the data was silently dropped and the
+    following AW would wait in H_CAPTURE_W for a W that would never
+    arrive again -- this test would hang (timeout) on the old code."""
+    m = Module()
+    m.domains += ClockDomain("host")
+    m.domains += ClockDomain("core")
+
+    bridge = AxiLiteCDCBridge(host_domain="host", core_domain="core")
+    m.submodules.bridge = bridge
+
+    csr = DomainRenamer({"sync": "core"})(AxiLiteCsr(num_tiles=4))
+    m.submodules.csr = csr
+
+    m.d.comb += [
+        csr.awaddr.eq(bridge.c_awaddr),   csr.awvalid.eq(bridge.c_awvalid),
+        bridge.c_awready.eq(csr.awready),
+        csr.wdata.eq(bridge.c_wdata),     csr.wstrb.eq(bridge.c_wstrb),
+        csr.wvalid.eq(bridge.c_wvalid),   bridge.c_wready.eq(csr.wready),
+        bridge.c_bresp.eq(csr.bresp),     bridge.c_bvalid.eq(csr.bvalid),
+        csr.bready.eq(bridge.c_bready),
+        csr.araddr.eq(bridge.c_araddr),   csr.arvalid.eq(bridge.c_arvalid),
+        bridge.c_arready.eq(csr.arready),
+        bridge.c_rdata.eq(csr.rdata),     bridge.c_rresp.eq(csr.rresp),
+        bridge.c_rvalid.eq(csr.rvalid),   csr.rready.eq(bridge.c_rready),
+        csr.status_busy.eq(0), csr.status_done.eq(0), csr.cycle_count.eq(0),
+        csr.hw_bank_swap.eq(0),
+    ]
+
+    readback = {}
+
+    async def tb(ctx):
+        for _ in range(10):
+            await ctx.tick("host")
+
+        # Drive W to completion first (one cycle, since h_wready is
+        # asserted unconditionally in H_IDLE), drop it, idle a few cycles,
+        # and only then bring AW in on its own -- a master that finished
+        # the W beat and moved on before issuing AW. Holding h_wvalid high
+        # until h_awvalid also appears (as the naive version of this test
+        # did) accidentally lands on the still-correct "awvalid & wvalid
+        # together" branch and never exercises the bug.
+        ctx.set(bridge.h_wdata, 0b1100)
+        ctx.set(bridge.h_wstrb, 0xF)
+        ctx.set(bridge.h_wvalid, 1)
+        assert ctx.get(bridge.h_wready), "h_wready should be high in idle H_IDLE"
+        await ctx.tick("host")
+        ctx.set(bridge.h_wvalid, 0)
+        for _ in range(3):
+            await ctx.tick("host")
+        ctx.set(bridge.h_awaddr, REG_TILE_MASK)
+        ctx.set(bridge.h_awvalid, 1)
+        ctx.set(bridge.h_bready, 1)
+        for _ in range(100):
+            if ctx.get(bridge.h_awready):
+                break
+            await ctx.tick("host")
+        await ctx.tick("host")
+        ctx.set(bridge.h_awvalid, 0)
+        for _ in range(100):
+            if ctx.get(bridge.h_bvalid):
+                break
+            await ctx.tick("host")
+        await ctx.tick("host")
+        ctx.set(bridge.h_bready, 0)
+
+        readback["tile_mask"] = await _bridge_read(ctx, bridge, REG_TILE_MASK)
+
+    sim = Simulator(m)
+    sim.add_clock(HOST_PERIOD, domain="host")
+    sim.add_clock(CORE_PERIOD, domain="core")
+    sim.add_testbench(tb)
+    sim.run()
+
+    assert readback["tile_mask"] == 0b1100, f"W-before-AW write lost: got {readback['tile_mask']}"
+
+
+# ---------------------------------------------------------------------------
+#  Test 3c: AxiLiteCDCBridge — core-side W completes before AW
+# ---------------------------------------------------------------------------
+
+
+class _SkewedAxiLiteSlave(wiring.Component):
+    """Minimal AXI-Lite write-only slave whose awready/wready fire on
+    different cycles on purpose, to force the exact channel-completion
+    order AxiLiteCsr's symmetric timing never happens to produce (its
+    aw_latched/w_latched both start clear and the bridge always drove both
+    valids on the same cycle, so both channels always completed together
+    in the existing tests -- never exercising independent completion)."""
+
+    awvalid: In(1)
+    awready: Out(1)
+    wvalid: In(1)
+    wdata: In(32)
+    wready: Out(1)
+    bvalid: Out(1)
+    bready: In(1)
+    bresp: Out(2)
+    captured_wdata: Out(32)
+
+    def elaborate(self, platform):
+        m = Module()
+        aw_seen = Signal()
+        w_seen = Signal()
+
+        m.d.comb += [
+            # wready fires immediately; awready is held off until wready
+            # has fired at least once, so W always completes first.
+            self.wready.eq(~w_seen),
+            self.awready.eq(w_seen & ~aw_seen),
+            self.bresp.eq(0),
+        ]
+        with m.If(self.wvalid & self.wready):
+            m.d.sync += [w_seen.eq(1), self.captured_wdata.eq(self.wdata)]
+        with m.If(self.awvalid & self.awready):
+            m.d.sync += aw_seen.eq(1)
+        with m.If(aw_seen & w_seen & ~self.bvalid):
+            m.d.sync += self.bvalid.eq(1)
+        with m.If(self.bvalid & self.bready):
+            m.d.sync += [self.bvalid.eq(0), aw_seen.eq(0), w_seen.eq(0)]
+
+        return m
+
+
+def test_axi_lite_cdc_bridge_core_side_w_completes_before_aw():
+    """Drive AxiLiteCDCBridge's core-side master against a slave whose W
+    channel always completes (and then protects itself: wready drops until
+    the transaction's B response is taken) before AW. Before the fix,
+    C_WR_ADDR asserted both awvalid/wvalid unconditionally for the whole
+    state and, once AW alone completed, moved to a C_WR_DATA state that
+    waits for wready -- but W had already completed and the slave (by
+    design, like any real slave including AxiLiteCsr) won't present
+    wready again for the same transaction, so the bridge livelocks
+    waiting for a handshake that will never come and the write never
+    reaches bvalid."""
+    m = Module()
+    m.domains += ClockDomain("host")
+    m.domains += ClockDomain("core")
+
+    bridge = AxiLiteCDCBridge(host_domain="host", core_domain="core")
+    m.submodules.bridge = bridge
+
+    slave = DomainRenamer({"sync": "core"})(_SkewedAxiLiteSlave())
+    m.submodules.slave = slave
+
+    m.d.comb += [
+        slave.awvalid.eq(bridge.c_awvalid), bridge.c_awready.eq(slave.awready),
+        slave.wvalid.eq(bridge.c_wvalid),   slave.wdata.eq(bridge.c_wdata),
+        bridge.c_wready.eq(slave.wready),
+        bridge.c_bvalid.eq(slave.bvalid),   bridge.c_bresp.eq(slave.bresp),
+        slave.bready.eq(bridge.c_bready),
+        bridge.c_arvalid.eq(0), bridge.c_rvalid.eq(0), bridge.c_rdata.eq(0), bridge.c_rresp.eq(0),
+    ]
+
+    completed = {"bvalid_seen": False}
+
+    async def core_monitor(ctx):
+        for _ in range(2000):
+            await ctx.tick("core")
+            if ctx.get(slave.bvalid) and ctx.get(slave.bready):
+                completed["bvalid_seen"] = True
+                break
+
+    async def tb(ctx):
+        for _ in range(10):
+            await ctx.tick("host")
+        await _bridge_write(ctx, bridge, 0, 0xABCD)
+
+    sim = Simulator(m)
+    sim.add_clock(HOST_PERIOD, domain="host")
+    sim.add_clock(CORE_PERIOD, domain="core")
+    sim.add_testbench(tb)
+    sim.add_testbench(core_monitor, background=True)
+    sim.run()
+
+    assert completed["bvalid_seen"], (
+        "core-side write never reached a B response -- the bridge livelocked "
+        "waiting for a W handshake that already happened"
+    )
 
 
 # ---------------------------------------------------------------------------
