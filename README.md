@@ -28,14 +28,20 @@ Same physical fabric can execute different models by reprogramming rail values +
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **229 / 229 unit tests passing** (`py -3 -m pytest tests/unit/`).
+* **366 unit/exactness/hardware tests passing** (`py -3 -m pytest tests/`).
 
 ### 2. Full-Model Exactness (Gemma3 1B)
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
   (most at 96 rails, ~7 need 128–192) — `railnet compile --resume`
 * **26 / 26 layer hidden states + 262144 / 262144 logit bits identical between the RailNet
   rail path and a dense reference of the same graph**, greedy generation identical
-  (`results/gemma_repro.json`). See "What 'exact' means" in `docs/EXACTNESS.md`.
+  (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`).
+  See "What 'exact' means" in `docs/EXACTNESS.md`.
+* **This exactness result requires `--backend numpy`** (the float64 reference kernel). The
+  default runtime backend (`auto`, the C++ SIMD kernel at float32) is faster but is a
+  *different* numeric path that has not been proven bit-exact — measured at 42 hidden-bit
+  mismatches on a synthetic model. Use `--backend numpy` for any exactness claim; `auto` is
+  a performance path, not (yet) a verified one.
 * Embedding: exact mmap row lookup (NOT compressed).
 * Runtime dense linear weight arrays: **ABSENT**.
 * Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric).
@@ -58,7 +64,13 @@ Same physical fabric can execute different models by reprogramming rail values +
 * No dramatic total bit-storage compression yet — route-map cost is ~dense storage (honest ≈1.23× on layer-0). See `docs/MEMORY.md`.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
-* FP16/FP32/INT8 compilers are `READY/PLANNED`, only **BF16 PROVEN**.
+* FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
+  `NotImplementedError`); **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
+  (`compile_tensor(..., dtype="int8", exact=True)` now verifies every route reconstructs its
+  target value and raises otherwise — it did not before 2026-09-14) but via a separate
+  integer-palette path, not the BF16 escalation ladder.
+* The default runtime backend (`auto`) is not the backend the exactness claims above were
+  measured with — see "Full-Model Exactness" above.
 
 ## Installation
 

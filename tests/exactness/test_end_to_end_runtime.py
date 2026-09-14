@@ -192,6 +192,29 @@ def test_generation_is_deterministic(compiled):
     assert 1 <= len(a["tokens"]) <= 6
 
 
+def test_cached_decode_matches_full_prefill(compiled):
+    """A decode step must see the prefill's keys/values.
+
+    Regression: forward_block only built a KV cache when one was passed in, so
+    generate() (which starts from None) decoded every token attending to itself
+    only — and on sliding-window layers past the window, to nothing (NaN logits,
+    argmax 0). Rail and dense shared the bug, so verify_generation still passed.
+    """
+    _manifest, out, _tensors = compiled
+    model = RailNetModel.load(str(out), backend="numpy")
+    ids = [3, 1, 4, 1, 5]
+
+    caches = [None] * model.n_layers
+    _h, caches = model.run_layers(model.embed(ids[:-1]), caches, 0, backend="dense")
+    assert all(c is not None for c in caches), "prefill did not create a KV cache"
+    h, caches = model.run_layers(model.embed(ids[-1:]), caches, len(ids) - 1, backend="dense")
+    cached = model.logits(h)
+
+    full = model.forward(ids, backend="dense")
+    assert np.all(np.isfinite(cached))
+    np.testing.assert_allclose(cached, full, rtol=1e-9, atol=1e-12)
+
+
 def test_verify_compiled_directory(compiled):
     from railnet.compiler.model import verify_compiled
 
