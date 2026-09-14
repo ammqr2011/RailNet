@@ -188,6 +188,14 @@ def compile_int8_routes(
     return routes
 
 
+def _reconstruct_int8_route(route: tuple[tuple[int, int], ...], rail_list: list[int]) -> int:
+    total = 0
+    for idx, sgn in route:
+        r = rail_list[idx]
+        total += -r if sgn else r
+    return total
+
+
 def compile_int8_tensor(
     raw: np.ndarray,
     rails: int = 32,
@@ -195,6 +203,7 @@ def compile_int8_tensor(
     name: str = "unknown",
     shape: tuple | Shape | None = None,
     scale: float | None = None,
+    exact: bool = True,
 ) -> RailTensor:
     """Compile a tensor (float or int8) into an INT8 RailTensor.
 
@@ -205,6 +214,12 @@ def compile_int8_tensor(
         name: Tensor identifier.
         shape: Original tensor shape.
         scale: Pre-computed quantization scale, or None to auto-compute.
+        exact: If True (default), verify every route actually reconstructs
+            its target value and raise instead of silently keeping
+            compile_int8_routes' nearest-approximation fallback. That
+            fallback only triggers when `rails` truncates
+            CANONICAL_INT8_BASIS below its 24-entry exact-coverage
+            guarantee (see its module docstring).
     """
     if raw.dtype == np.int8:
         int8_w = raw
@@ -219,6 +234,19 @@ def compile_int8_tensor(
     learned = learn_int8_basis(flat_int8, rails=rails, max_terms=max_terms)
     rails_arr = learned["rails"]
     table = compile_int8_routes(learned["unique_vals"], rails_arr, max_terms=max_terms)
+
+    if exact:
+        rail_list = [int(r) for r in rails_arr]
+        for val in learned["unique_vals"]:
+            v = int(val)
+            key = v & 0xFF
+            recon = _reconstruct_int8_route(table[key], rail_list)
+            if recon != v:
+                raise RuntimeError(
+                    f"int8 exact compilation failed for value {v} (tensor {name!r}): "
+                    f"rails={rails} could not represent it within {max_terms} terms "
+                    f"(nearest reconstruction was {recon})"
+                )
 
     # route_ids: store raw uint8 representation (v & 0xFF) as uint16 for RailNet compatibility
     route_ids = (flat_int8.astype(np.int32) & 0xFF).astype(np.uint16)
