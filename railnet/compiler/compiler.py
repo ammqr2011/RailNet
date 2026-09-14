@@ -44,6 +44,7 @@ class RailNetCompiler:
                 max_terms=int8_terms,
                 name=name,
                 shape=shape,
+                exact=exact,
             )
 
         if dtype_lower != "bf16":
