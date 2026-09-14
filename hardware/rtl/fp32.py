@@ -349,11 +349,15 @@ class Fp32Multiplier(wiring.Component):
         exp_a = self.a[23:31]
         mant_a = self.a[0:23]
         is_zero_a = (exp_a == 0) & (mant_a == 0)
+        is_inf_a = (exp_a == 0xFF) & (mant_a == 0)
+        is_nan_a = (exp_a == 0xFF) & (mant_a != 0)
 
         sign_b = self.b[31]
         exp_b = self.b[23:31]
         mant_b = self.b[0:23]
         is_zero_b = (exp_b == 0) & (mant_b == 0)
+        is_inf_b = (exp_b == 0xFF) & (mant_b == 0)
+        is_nan_b = (exp_b == 0xFF) & (mant_b != 0)
 
         full_mant_a = Signal(24)
         full_mant_b = Signal(24)
@@ -368,6 +372,8 @@ class Fp32Multiplier(wiring.Component):
         r1_zero = Signal()
         r1_exp_sum = Signal(10)
         r1_prod = Signal(48)
+        r1_is_nan = Signal()
+        r1_is_inf = Signal()
 
         m.d.sync += [
             r1_valid.eq(self.valid_in),
@@ -375,6 +381,12 @@ class Fp32Multiplier(wiring.Component):
             r1_zero.eq(is_zero_a | is_zero_b),
             r1_exp_sum.eq(exp_a + exp_b),
             r1_prod.eq(full_mant_a * full_mant_b),
+            # NaN in, or Inf times zero, must produce NaN, not the "flush to
+            # zero on any exponent-too-small path" the ordinary logic below
+            # would otherwise give 0*Inf; Inf times a finite nonzero value
+            # must stay Inf rather than run through mantissa normalization.
+            r1_is_nan.eq(is_nan_a | is_nan_b | (is_inf_a & is_zero_b) | (is_inf_b & is_zero_a)),
+            r1_is_inf.eq((is_inf_a | is_inf_b) & ~(is_nan_a | is_nan_b)),
         ]
 
         # Stage 2: normalize product, bias adjust (exp_sum - 127)
@@ -384,7 +396,11 @@ class Fp32Multiplier(wiring.Component):
 
         m.d.comb += final_sign.eq(r1_sign)
 
-        with m.If(r1_zero | (r1_exp_sum < 127)):
+        with m.If(r1_is_nan):
+            m.d.comb += [final_exp.eq(0xFF), final_mant.eq(Const(0x400000, 23)), final_sign.eq(0)]
+        with m.Elif(r1_is_inf):
+            m.d.comb += [final_exp.eq(0xFF), final_mant.eq(0)]
+        with m.Elif(r1_zero | (r1_exp_sum < 127)):
             m.d.comb += [final_exp.eq(0), final_mant.eq(0), final_sign.eq(0)]
         with m.Else():
             with m.If(r1_prod[47]):
