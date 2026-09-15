@@ -106,22 +106,23 @@ Kullanıcı Docker Desktop'ı sıfırdan kurdu. `docker info` hızlı yanıt ver
 
 **LVS kök nedeni artık KANITLANDI (tahmin değil):** PDK'nın kendi `libs.tech/netgen/sky130A_setup.tcl` dosyasını okudum — decap/fill/tapvpwrvgnd/fakediode hücrelerini LVS karşılaştırmasından hariç tutan `ignore class` bloğu ZATEN VAR, ama `if { $::env(MAGIC_EXT_USE_GDS) }` şartına bağlı — bu tasarımın config.json'ı bu değişkeni hiç ayarlamamıştı (varsayılan 0). Ayrı, koşulsuz bir blok ise aynı hücreleri "parallel enable" (merge-edilebilir) işaretliyor — işte asimetrinin kaynağı tam olarak bu.
 
-**`run6` şu an çalışıyor** (fix denemesi): `config.json`'a `MAGIC_EXT_USE_GDS: 1` + `LVS_EXTRA_STD_CELL_LIBRARY` (sky130_fd_sc_hd.spice + SRAM macro'nun kendi vendor SPICE black-box modeli) eklendi — scratchpad'deki çalışma kopyasında (henüz repo'ya işlenmedi, sonucu bekleniyor). Bu, DRC'yi DEĞİL sadece LVS'i hedefliyor — `drc_batch.tcl`'in düz `select top cell; drc check`'i bu değişkenden etkilenmiyor, 708K DRC violation'ın run6'da da aynen çıkması bekleniyor.
+**`run6` (fix denemesi) SONUÇSUZ — pratikte takıldı, iptal edildi.** `config.json`'a `MAGIC_EXT_USE_GDS: 1` + `LVS_EXTRA_STD_CELL_LIBRARY` eklenerek denendi (scratchpad'deki çalışma kopyasında, henüz repo'ya işlenmedi). Flow sorunsuz ilerledi (step 35'e kadar), AMA `MAGIC_EXT_USE_GDS=1` LVS extraction'ı LEF-mode'dan GDS-mode'a çevirdiği için Magic artık SRAM macro'nun TAM TRANSİSTÖR SEVİYESİNDE extraction'ını (`ext2spice`, hücre hücre: `bitcell_array`, `dummy_array`, `replica_column`, ...) yapmaya başladı — bu adım `railnet_top`'un (üst seviye, tüm hiyerarşi) extraction'ında **~1 saat boyunca hiç ilerlemeden takıldı** (CPU/disk I/O sıfıra yakın, log dosyası değişmedi — gerçek bir hang, sadece yavaşlık değil). Aynı zamanda host makinenin geneli de yavaşladı (basit `docker stats` bile gecikti, yerel pytest normalde ~160s sürerken 645s sürdü). Kullanıcıyla görüşüldü, **container durduruldu, LVS/DRC konusu şimdilik bırakıldı.**
 
-Repo'daki `hardware/asic/openlane/railnet_top_1tile_sram/config.json`'daki YANLIŞ PDK sürüm yolu (`c6d73a35f5...` — gerçekte kullanılan `0fe599b2af...` değil) düzeltildi (commit bekleniyor). `MAGIC_EXT_USE_GDS` fix'i run6 sonucu doğrulanmadan repo'ya işlenmeyecek.
+**Sonuç:** LVS kök nedeni hâlâ doğru anlaşılmış durumda (PDK'nın kendi netgen setup'ındaki `MAGIC_EXT_USE_GDS`'e bağlı `ignore class` bloğu) ama pratik düzeltme yolu (`MAGIC_EXT_USE_GDS=1`) bu tasarım için pratikte çok maliyetli/hang'e yatkın çıktı. Repo'daki `config.json`'daki PDK yol düzeltmesi (yanlış `c6d73a35f5...` → doğru `0fe599b2af...`) commit edildi (`8793d08`), ama `MAGIC_EXT_USE_GDS` fix'i repo'ya İŞLENMEDİ (doğrulanamadı).
 
-## Sıradaki adımlar (öncelik sırasıyla, güncel — 5. turun sonu)
+## Sıradaki adımlar (öncelik sırasıyla, güncel — 6. turun sonu)
 1. **`main` şu anda `origin/main`'in çok sayıda commit ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI. Kullanıcı push isterse yapılabilir.
-2. **`run6` sonucunu bekle ve işle:** LVS artık temiz mi? `lvs_total_errors` düştü mü? Sonucu `results/sky130_sram_1tile_pnr.json`, `CLM-17`, `PROGRESS.md`, `docs/LOOP_LOG.md`'ye işle. Başarılıysa `MAGIC_EXT_USE_GDS`/`LVS_EXTRA_STD_CELL_LIBRARY`'yi repo'nun `config.json`'ına da ekle.
-3. Eğer run6 LVS'i düzeltirse: DRC için de benzer bir kök-neden-temelli düzeltme aranabilir (macro'yu DRC adımında GDS yerine LEF-abstract geçirme fikri hâlâ test edilmedi).
-4. 4-tile SRAM macro P&R'ı hiç denenmedi — Docker artık çalıştığına göre, 1-tile sonuçları (özellikle LVS fix'i) netleşince denenebilir.
-5. ✅ precision fp64 CLI erişimi, ✅ mixed_precision CLI erişimi — "implement edilmiş ama CLI'dan erişilemeyen özellik" kalıbının iki örneği, ikisi de düzeltildi.
+2. **En değerli sıradaki iş (Docker'sız, düşük risk):** Bölüm 7'de önceliklendirilen **compact route indexing**'i `compile_model`/`CompiledTensor`'a entegre etmek — gerçek, ölçülmüş, lossless ~%20 depolama kazancı, prototip zaten hazır ve test edilmiş (`railnet/artifacts/route_packing.py`). Bkz. `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1, §7.
+3. **LVS düzeltmesi için alternatif bir yol düşünülmeli** (GDS-mode yerine): örneğin sadece LVS adımını izole çalıştırıp `MAGIC_EXT_USE_GDS`'in NEDEN bu kadar yavaş/hang olduğunu Magic loglarından anlamak, ya da netgen setup'ını GDS-mode'a geçmeden decap/fill/tap'i hariç tutacak şekilde manuel özelleştirmek (PDK dosyasını değiştirmeden, tasarıma özel bir netgen setup override'ı ile). Düşük öncelik — büyük P&R zaman maliyeti riskli.
+4. DRC (708K violation) için ayrı bir kök-neden-temelli düzeltme hâlâ denenmedi (macro'yu DRC adımında LEF-abstract geçirme fikri).
+5. 4-tile SRAM macro P&R'ı hiç denenmedi.
+6. ✅ precision fp64 CLI erişimi, ✅ mixed_precision CLI erişimi, ✅ compact route indexing prototipi — hepsi bu oturumda tamamlandı.
 
 ## Dürüstçe hâlâ kanıtlanmamış / eksik olanlar
 - Gerçek fiziksel donanım (FPGA kartı, ASIC tapeout) — hiç yok, bilinçli olarak
-- **1-tile sky130 DRC/LVS temiz değil** — Magic DRC 708K violation, LVS 3.831 hata ("netlists do not match"), kök neden araştırılmadı (bkz. CLM-17)
+- **1-tile sky130 DRC/LVS temiz değil** — Magic DRC 708K violation, LVS 3.831 hata ("netlists do not match"). Kök neden ANLAŞILDI (PDK netgen setup'ının `MAGIC_EXT_USE_GDS`'e bağlı ignore-class mantığı) ama pratik düzeltme denemesi (`run6`) GDS-mode'un aşırı yavaşlığı/hang'i yüzünden sonuçsuz kaldı — bkz. CLM-17
 - 4-tile P&R sonucu — hiç denenmedi
+- **Route-table depolama sıkıştırması — artık gerçek bir çözümü var** (compact indexing, ~%20 lossless kazanç, ölçüldü ve prototiplendi) ama henüz `compile_model`/runtime'a entegre edilmedi — bkz. `docs/research/ENGINEERING_RESEARCH_2026-09-15.md`
 - Multi-chip ölçekleme (32B/64B/128B) — mimari hedef, ölçülmedi
-- Route-table depolama sıkıştırması — yok (~1,23× dense, kabul edilmiş sınırlama)
 - ~~Varsayılan üretim kernel'inin (`auto`/C++ SIMD) tam exactness'i — kanıtlanmadı~~ **ÖLÇÜLDÜ (2026-09-15):** `auto`/fp32 max abs logit farkı 3.15e-5 (bug değil, float32 maliyeti), `cpp+fp64` (artık CLI'dan erişilebilir) 8.70e-14'e düşürüyor. Bkz. CLM-18, `results/backend_precision_comparison.json`. Hâlâ bit-exact DEĞİL (farklı toplama sırası) — bu beklenen, çözülecek bir "bug" değil.
 - FP16/FP32 dtype desteği — derleyici `NotImplementedError` fırlatıyor, hiç implement edilmedi (büyük bir iş, "yeni özellik" kategorisinde — sağlamlaştırmadan düşük öncelikli)
