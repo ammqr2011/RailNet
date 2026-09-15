@@ -1,0 +1,167 @@
+"""Unit tests for the railnet CLI argument parsing and dispatch.
+
+These check that flags on the command line actually reach the underlying
+Python API with the right values -- the specific class of bug found and
+fixed in this project twice (RailNetModel.load had no --backend/--precision
+exposed at all; compile_model's mixed_precision was implemented and tested
+but unreachable from `railnet compile`). Regressions here would silently
+strand a working feature behind an unusable CLI again.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from railnet.cli import build_parser
+
+
+def _parse(argv):
+    return build_parser().parse_args(argv)
+
+
+def test_compile_defaults():
+    args = _parse(["compile", "model.safetensors"])
+    assert args.dtype == "bf16"
+    assert args.rails == 96
+    assert args.terms == 4
+    assert args.out == "compiled"
+    assert args.resume is False
+    assert args.mixed_precision is False
+
+
+def test_compile_mixed_precision_flag_threads_through(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_compile_model(path, **kwargs):
+        captured.update(kwargs)
+        captured["path"] = path
+        return {"verdict": "PASS", "pass_count": 1, "fail_count": 0}
+
+    import railnet.compiler.model as compiler_model_mod
+
+    monkeypatch.setattr(compiler_model_mod, "compile_model", fake_compile_model)
+
+    from railnet.cli import cmd_compile
+
+    args = _parse(
+        [
+            "compile",
+            "model.safetensors",
+            "--out",
+            str(tmp_path),
+            "--mixed-precision",
+        ]
+    )
+    cmd_compile(args)
+
+    assert captured["mixed_precision"] is True
+    assert captured["path"] == "model.safetensors"
+
+
+def test_compile_without_flag_defaults_to_false(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_compile_model(path, **kwargs):
+        captured.update(kwargs)
+        return {"verdict": "PASS", "pass_count": 1, "fail_count": 0}
+
+    import railnet.compiler.model as compiler_model_mod
+
+    monkeypatch.setattr(compiler_model_mod, "compile_model", fake_compile_model)
+
+    from railnet.cli import cmd_compile
+
+    args = _parse(["compile", "model.safetensors", "--out", str(tmp_path)])
+    cmd_compile(args)
+
+    assert captured["mixed_precision"] is False
+
+
+def test_run_and_generate_default_backend_and_precision():
+    args = _parse(["run", "compiled"])
+    assert args.backend == "auto"
+    assert args.precision == "fp32"
+
+    args = _parse(["generate", "compiled", "--prompt", "hi"])
+    assert args.backend == "auto"
+    assert args.precision == "fp32"
+
+
+def test_run_backend_and_precision_flags_thread_through(monkeypatch, capsys):
+    captured = {}
+
+    class FakeModel:
+        def forward(self, tokens):
+            import numpy as np
+
+            return np.zeros(8, dtype=np.float64)
+
+    def fake_load(artifact_path, device=None, backend="auto", precision="fp32"):
+        captured["backend"] = backend
+        captured["precision"] = precision
+        return FakeModel()
+
+    import railnet.runtime.transformer as transformer_mod
+
+    monkeypatch.setattr(transformer_mod.RailNetModel, "load", staticmethod(fake_load))
+
+    from railnet.cli import cmd_run
+
+    args = _parse(["run", "compiled", "--backend", "cpp", "--precision", "fp64"])
+    cmd_run(args)
+
+    assert captured["backend"] == "cpp"
+    assert captured["precision"] == "fp64"
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["vocab"] == 8
+
+
+def test_generate_backend_and_precision_flags_thread_through(monkeypatch, capsys):
+    captured = {}
+
+    class FakeModel:
+        def generate(self, prompt, max_new_tokens=32):
+            return {"tokens": [1, 2, 3], "text": "ok"}
+
+    def fake_load(artifact_path, device=None, backend="auto", precision="fp32"):
+        captured["backend"] = backend
+        captured["precision"] = precision
+        return FakeModel()
+
+    import railnet.runtime.transformer as transformer_mod
+
+    monkeypatch.setattr(transformer_mod.RailNetModel, "load", staticmethod(fake_load))
+
+    from railnet.cli import cmd_generate
+
+    args = _parse(
+        ["generate", "compiled", "--prompt", "hi", "--backend", "numpy", "--precision", "fp64"]
+    )
+    cmd_generate(args)
+
+    assert captured["backend"] == "numpy"
+    assert captured["precision"] == "fp64"
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["text"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["inspect", "path"],
+        ["compile", "path"],
+        ["verify", "path"],
+        ["run", "path"],
+        ["generate", "path"],
+        ["benchmark"],
+        ["cost", "path"],
+        ["artifact", "sub", "path"],
+    ],
+)
+def test_all_subcommands_parse_without_error(argv):
+    args = _parse(argv)
+    assert args.func is not None

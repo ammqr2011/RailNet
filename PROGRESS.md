@@ -73,12 +73,21 @@ Docker Desktop bu turda "UP" ama **artık D: VE C: scratchpad de dahil hiçbir y
 - **Devam eden ölçüm (arka planda, `brpxzkxz2`):** gerçek 1B modelde `cpp+fp64` vs `numpy` karşılaştırması — senteti-tensör seviyesinde (~8.88e-16) zaten doğrulandı, tam model sonucu bekleniyor.
 - `results/backend_precision_comparison.json` yazıldı, `README.md` güncellendi.
 
-## Sıradaki adımlar (öncelik sırasıyla, güncel — 3. turun sonu)
+## Bu turda yapıldı (2026-09-15, dördüncü ardışık tur — Docker bu sefer tamamen KAPALI)
+`docker info` bu turda bağlantı hatası verdi (`dockerDesktopLinuxEngine` pipe bulunamadı) — önceki turlarda en azından "UP" idi, şimdi daemon hiç çalışmıyor. 4-tile P&R/DRC-LVS düzeltmesi yine denenemedi. Bunun yerine, `precision` CLI gap'iyle AYNI KALIPTA ikinci bir gerçek eksiklik bulundu ve düzeltildi:
+
+**`compile_model()`'in `mixed_precision` parametresi (MLP=int8, attention=bf16 — zaten test edilmiş, `tests/exactness/test_mixed_precision_runtime.py`) CLI'dan hiç erişilemiyordu.** `railnet compile` komutunda `--mixed-precision` flag'i yoktu.
+- **Düzeltildi:** `railnet/cli.py`'ye `--mixed-precision` flag'i eklendi, `compile_model(..., mixed_precision=args.mixed_precision)` olarak geçiriliyor.
+- **Gerçek Gemma3 1B üzerinde doğrulandı:** `railnet compile ... --only "model.layers.0.mlp.gate_proj.weight" --mixed-precision` → manifest `mixed_precision: true`, `policy: {mlp: int8, attn: bf16}`, tensör gerçekten `dtype=int8` ile `PASS` derlendi.
+- **Yeni:** `tests/unit/test_cli.py` (14 test) — CLI'nın hiç test edilmediği fark edildi (bu iki gap da testle değil, elle okuyarak bulunmuştu), argparse dispatch'inin flag'leri gerçekten doğru kwarg'lara ilettiğini doğruluyor (`compile_model`/`RailNetModel.load` mock'lanarak, gerçek model gerektirmeden hızlı).
+- **447/447 test geçiyor** (433 önceki + 14 yeni).
+- README güncellendi.
+
+## Sıradaki adımlar (öncelik sırasıyla, güncel — 4. turun sonu)
 1. **`main` şu anda `origin/main`'in çok sayıda commit ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
-2. **Docker: bu turda D: VE C: scratchpad ikisi de paylaşılmıyordu** (hızlı hata veriyor, artık asılı kalmıyor — bu iyi bir sinyal ama mount hâlâ engelli). Kullanıcının Docker Desktop'ı RailNet'e özel değil, başka projelerle (vela-ai/learnhouse konteynerleri görüldü) paylaşılıyor. **Kullanıcıdan Settings → Resources → File Sharing'e D: sürücüsünü (veya en azından proje/scratchpad yolunu) eklemesini iste** — bu olmadan 4-tile P&R ve DRC/LVS düzeltme denemeleri ilerleyemez, üç tur üst üste aynı noktada tıkandı.
-3. Docker/D: erişimi geldiğinde, önceki turda çıkarılan iki hipotezi gerçekten test et: (a) DRC için SRAM macro'yu GDS yerine sadece LEF-abstract ile DRC adımına sok; (b) LVS için decap/fill/tap hücrelerini karşılaştırmadan hariç tut, ya da netgen'in merge davranışını incele. Bkz. `docs/LOOP_LOG.md`'nin "2026-09-15 addendum" girdisi.
-4. ✅ Tek-tensör `railnet compile` ölçüldü (31m16s). ✅ `auto` backend'in exactness açığı ölçüldü VE `precision="fp64"` artık CLI'dan erişilebilir (`--backend cpp --precision fp64`) — bkz. yukarıdaki "Bu turda yapıldı" bölümü, commit `f500298`.
-5. Arka planda tamamlanmamış: gerçek Gemma3 1B'de `cpp backend + precision=fp64` vs `numpy` tam karşılaştırması (task `brpxzkxz2`) — sentetik tensör seviyesinde zaten ~8.88e-16 ile doğrulandı, tam model sayısı henüz gelmedi. Sonraki tur bunu `results/backend_precision_comparison.json`'a eklemeli.
+2. **Docker artık tamamen kapalı (daemon çalışmıyor), dört tur üst üste RailNet P&R ilerlemedi.** Kullanıcıdan: (a) Docker Desktop'ı başlatması, (b) çalıştıktan sonra Settings → Resources → File Sharing'e D: sürücüsünü eklemesi isteniyor — ikisi de sistem ayarı, benim yapabileceğim bir şey değil.
+3. Docker/D: erişimi geldiğinde, DRC/LVS için çıkarılan iki hipotezi test et: (a) DRC'de SRAM macro'yu GDS yerine LEF-abstract ile geçir; (b) LVS'te decap/fill/tap hücrelerini karşılaştırmadan hariç tut. Bkz. `docs/LOOP_LOG.md`'nin "2026-09-15 addendum" girdisi ve `results/sky130_sram_1tile_pnr.json`.
+4. ✅ precision fp64 CLI erişimi (`f500298`, `749d7aa`), ✅ mixed_precision CLI erişimi (bu tur) — ikisi de "implement edilmiş ama CLI'dan erişilemeyen özellik" kalıbının örnekleri. **Bu kalıptan başka örnek kalıp kalmadığını kontrol etmek** (compile_model/RailNetModel dışındaki API'lerde benzer CLI-erişilemezlik) sonraki turun düşük-riskli, Docker'sız bir seçeneği olabilir.
 
 ## Dürüstçe hâlâ kanıtlanmamış / eksik olanlar
 - Gerçek fiziksel donanım (FPGA kartı, ASIC tapeout) — hiç yok, bilinçli olarak
@@ -86,5 +95,5 @@ Docker Desktop bu turda "UP" ama **artık D: VE C: scratchpad de dahil hiçbir y
 - 4-tile P&R sonucu — hiç denenmedi
 - Multi-chip ölçekleme (32B/64B/128B) — mimari hedef, ölçülmedi
 - Route-table depolama sıkıştırması — yok (~1,23× dense, kabul edilmiş sınırlama)
-- Varsayılan üretim kernel'inin (`auto`/C++ SIMD) tam exactness'i — kanıtlanmadı, sadece `--backend numpy` kanıtlı
-- FP16/FP32 dtype desteği — derleyici `NotImplementedError` fırlatıyor, hiç implement edilmedi
+- ~~Varsayılan üretim kernel'inin (`auto`/C++ SIMD) tam exactness'i — kanıtlanmadı~~ **ÖLÇÜLDÜ (2026-09-15):** `auto`/fp32 max abs logit farkı 3.15e-5 (bug değil, float32 maliyeti), `cpp+fp64` (artık CLI'dan erişilebilir) 8.70e-14'e düşürüyor. Bkz. CLM-18, `results/backend_precision_comparison.json`. Hâlâ bit-exact DEĞİL (farklı toplama sırası) — bu beklenen, çözülecek bir "bug" değil.
+- FP16/FP32 dtype desteği — derleyici `NotImplementedError` fırlatıyor, hiç implement edilmedi (büyük bir iş, "yeni özellik" kategorisinde — sağlamlaştırmadan düşük öncelikli)
