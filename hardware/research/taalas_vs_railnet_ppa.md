@@ -1,8 +1,8 @@
 # Quantitative PPA & Silicon Sizing: RailNet vs Taalas
 
 Status: `PROVEN IN QUANTITATIVE PDK-BACKED MODEL`.
-Artifact: [`results/taalas_vs_railnet_ppa.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/taalas_vs_railnet_ppa.json)
-Execution Script: [`hardware/research/ppa_model.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py)
+Artifact: [`results/taalas_vs_railnet_ppa.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/taalas_vs_railnet_ppa.json)
+Execution Script: [`hardware/research/ppa_model.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py)
 
 ---
 

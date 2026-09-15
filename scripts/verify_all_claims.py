@@ -245,6 +245,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": True,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "Symmetric clamping protects against sign-inversion overflow while preserving exact dynamic range."
+    },
+    {
+        "claim_id": "CLM-17",
+        "category": "ASIC Place & Route (sky130)",
+        "claim": "Replacing the flip-flop-based route table with a real SRAM macro (sky130_sram_1kbyte_1rw1r_8x1024_8) removes the GRT-0119 global-routing congestion failure for a 1-tile RailNet design",
+        "claimed_value": "0 TritonRoute (global+detailed router) DRC violations for railnet_top_1tile_sram",
+        "source": "Manual OpenLane classic run (ghcr.io/the-openroad-project/openlane:ff5509f6..., sky130 PDK commit 0fe599b2...) against hardware/asic/openlane/railnet_top_1tile_sram/, 2026-09-14",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/sky130_sram_1tile_pnr.json')); m=d['signoff_metrics']; print('tritonRoute_violations:', m['tritonRoute_violations'], '| magic_drc_violations:', m['magic_drc_violations'], '| lvs_total_errors:', m['lvs_total_errors'], '| lvs_result:', m['lvs_result'])\"",
+        "expected_result": "tritonRoute_violations == 0 (congestion/routability confirmed fixed); this claim does NOT assert clean DRC or LVS",
+        "actual_result": "CONFIRMED (narrow claim only): tritonRoute_violations = 0, short/metspc/offgrid/minhole/other = 0 -- the router itself completes global+detailed routing cleanly, which the old flip-flop route table could not do (GRT-0119). NOT CONFIRMED: Magic post-layout DRC reports 708,145 violations (concentrated in SRAM-macro-internal layers, consistent with a macro-blackboxing gap in the Magic DRC setup, not root-caused) and LVS reports 3,831 errors (\"Netlists do not match\", unexplained). Full sign-off is NOT clean; 4-tile grid was never attempted.",
+        "evidence_tier": "SYNTHESIZED/P&R (tool output, not hardware-verified; run interrupted by Docker OOM/crash at the DRC step before a clean flow exit)",
+        "hardware_verified": False,
+        "status": "PARTIALLY_VERIFIED (routing-congestion hypothesis confirmed; DRC/LVS sign-off unresolved)",
+        "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- only the specific congestion failure this run targeted is fixed. See results/sky130_sram_1tile_pnr.json for full detail and PROGRESS.md for the reproduction path (this OpenLane run requires manual Docker/PDK setup, not a one-command script, so the reproduction_command reads the captured JSON rather than re-running P&R)."
     }
 ]
 

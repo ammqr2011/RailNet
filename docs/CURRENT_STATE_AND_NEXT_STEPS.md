@@ -27,7 +27,7 @@ Bundan sonra projedeki her kritik teknik iddia istisnasız aşağıdaki **7 Sevi
 ## 2. En Sonda Ne Yapıldı? (Tamamlanan Çalışmalar ve Çıktılar)
 
 ### 2.1. İddia ve Gerçeklik Doğrulama Matrisi (`scripts/verify_all_claims.py`)
-Tüm önemli teknik parametreler `CLAIM → EVIDENCE → REPRODUCTION METHOD/COMMAND → EXPECTED RESULT → ACTUAL RESULT → EVIDENCE TIER → STATUS` zincirinde kod ve simülasyonla test edilerek [results/claim_verification_matrix.json](file:///f:/Projects/2026/Ongoing/RailNet/results/claim_verification_matrix.json) içine işlenmiştir:
+Tüm önemli teknik parametreler `CLAIM → EVIDENCE → REPRODUCTION METHOD/COMMAND → EXPECTED RESULT → ACTUAL RESULT → EVIDENCE TIER → STATUS` zincirinde kod ve simülasyonla test edilerek [results/claim_verification_matrix.json](file:///D:/Projects/2026/Ongoing/RailNet/results/claim_verification_matrix.json) içine işlenmiştir:
 
 | ID | İddia Edilen Parametre | Eski İddia | Gerçeklik Denetimi ve Yeniden Sınıflandırma | Kanıt Seviyesi | Güncel Durum |
 |---|---|---|---|---|---|
@@ -51,7 +51,7 @@ Tüm önemli teknik parametreler `CLAIM → EVIDENCE → REPRODUCTION METHOD/COM
 ---
 
 ### 2.2. Açık Kaynak FPGA Sentez ve P&R Motoru (`hardware/fpga/build_fpga.py`)
-Yalnızca bitstream üretmekle yetinilmeyip, açık kaynak araçlarla (`yowasp-yosys` + `yowasp-nextpnr-ecp5`) fiziksel yerleşim ve yönlendirme (P&R) gerçekleştirilmiş ve [results/fpga_pnr_results.json](file:///f:/Projects/2026/Ongoing/RailNet/results/fpga_pnr_results.json) dosyasına kaydedilmiştir:
+Yalnızca bitstream üretmekle yetinilmeyip, açık kaynak araçlarla (`yowasp-yosys` + `yowasp-nextpnr-ecp5`) fiziksel yerleşim ve yönlendirme (P&R) gerçekleştirilmiş ve [results/fpga_pnr_results.json](file:///D:/Projects/2026/Ongoing/RailNet/results/fpga_pnr_results.json) dosyasına kaydedilmiştir:
 
 - **Hedef Donanım:** Lattice ECP5 LFE5U-85F-8CABGA381 (~$50-$70 USD) / QMTech Artix-7 PCIe Dev Board (~$70-$90 USD).
 - **Ölçülen Fiziksel Sonuçlar:**
@@ -85,7 +85,7 @@ Fiziksel FPGA kartı ile ana bilgisayar (Host PC) arasındaki köprüyü kuran d
 ---
 
 ### 2.4. Prototip Performans ve Doğruluk Profilleyici (`benchmarks/benchmark_fpga_prototype.py`)
-Varsayılan 100 MHz çekirdek saati (grid yönlendirilemediği için ölçülmüş bir Fmax yok; çıktıda `clock_provenance: ASSUMED` olarak damgalanır) ve PCIe Gen2 x1 (400 MB/s modellenmiş DMA) parametreleri ile uçtan uca döngü hassasiyetinde profil çıkarılmış ve [results/fpga_prototype_metrics.json](file:///f:/Projects/2026/Ongoing/RailNet/results/fpga_prototype_metrics.json) içine kaydedilmiştir:
+Varsayılan 100 MHz çekirdek saati (grid yönlendirilemediği için ölçülmüş bir Fmax yok; çıktıda `clock_provenance: ASSUMED` olarak damgalanır) ve PCIe Gen2 x1 (400 MB/s modellenmiş DMA) parametreleri ile uçtan uca döngü hassasiyetinde profil çıkarılmış ve [results/fpga_prototype_metrics.json](file:///D:/Projects/2026/Ongoing/RailNet/results/fpga_prototype_metrics.json) içine kaydedilmiştir:
 
 | Giriş Boyutu ($K$) | DMA H2C Süresi ($\mu\text{s}$) | Çekirdek Hesaplama ($\mu\text{s}$) | DMA C2H Süresi ($\mu\text{s}$) | Toplam Gecikme ($\mu\text{s}$) | Verim (Tokens/sn) | PyTorch Eşleşmesi |
 |---|---|---|---|---|---|---|
