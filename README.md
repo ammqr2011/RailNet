@@ -33,6 +33,21 @@ Neural-network weights are not stored as dense `W[i,j]` arrays at runtime. Inste
 
 Same physical fabric can execute different models by reprogramming rail values + routing (model-specific artifact, hardware-rule-independent).
 
+**How this differs from weight-only quantization** (AQLM, QuIP#, SqueezeLLM
+— the closest published techniques, all storage/bandwidth compression for
+GPUs): those methods also decompose a weight into a sum of codewords from
+learned codebooks, but the codebooks hold *vectors* and get **dequantized
+back to dense before the GPU's matmul runs** — the compute itself stays
+dense. RailNet's rails are *scalars*, shared across an entire tensor, and
+are used **directly as the multiplicands in the accumulation**
+(`railnet/kernel.py: rail_linear`) — nothing is decompressed before
+compute. The ≥93% multiply reduction below is a property of the compute
+path, not a decompression side effect; none of AQLM/QuIP#/SqueezeLLM
+measure or claim a multiply-count reduction because that axis doesn't
+exist for a scheme that still ends in a dense GPU matmul. See
+`docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §3 for the full
+comparison and citations.
+
 ```mermaid
 flowchart LR
     A["Model weights\n(.safetensors)"] --> B["RailNet Compiler\n(learn/compile rail basis + routes)"]
