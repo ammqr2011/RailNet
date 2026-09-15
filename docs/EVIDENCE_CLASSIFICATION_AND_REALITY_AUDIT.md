@@ -31,7 +31,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
 - **Previous Claim:** "SRAM memory macros ($mem_v2) integrated into SkyWater 130nm ASIC; memory explosion eliminated."
 - **True Evidence Level:** `SIMULATED (BEHAVIORAL SIMULATION WRAPPER ONLY)`.
 - **RTL Reality Check:**
-  - File examined: [`hardware/asic/sky130_sram_macros.v`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/sky130_sram_macros.v).
+  - File examined: [`hardware/asic/sky130_sram_macros.v`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/sky130_sram_macros.v).
   - Lines 39–61:
     ```verilog
     `ifndef SYNTHESIS
@@ -57,7 +57,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
 - **Previous Claim:** "Macro-aware SkyWater 130nm ASIC synthesis PASSED with 1,383 logic cells."
 - **True Evidence Level:** `SYNTHESIZED (GENERIC RTLIL AST ELABORATION ONLY)`.
 - **Script Reality Check:**
-  - File examined: [`hardware/asic/synth_asic.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/synth_asic.py).
+  - File examined: [`hardware/asic/synth_asic.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/synth_asic.py).
   - Synthesis script executed:
     ```tcl
     hierarchy -check -top caravel_railnet
@@ -69,7 +69,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
   - This flow executes Yosys high-level AST elaboration. It runs constant folding (`opt`) and preserves memories as `$mem_v2` objects (`memory -nomap`).
   - It did **NOT** execute `synth` or `abc -liberty sky130_fd_sc_hd__tt_025C_1v80.lib`!
 - **Cell Netlist Inspection:**
-  - File examined: [`hardware/asic/build/caravel_railnet.stat.json`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/build/caravel_railnet.stat.json).
+  - File examined: [`hardware/asic/build/caravel_railnet.stat.json`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/build/caravel_railnet.stat.json).
   - Cells reported:
     `$add: 4`, `$mux: 18`, `$mem_v2: 1`, `$mul: 1`, `$sdff: 6`, `$sdffe: 4`...
   - **Zero standard cells** from `sky130_fd_sc_hd` were instantiated!
@@ -84,7 +84,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
 - **True Evidence Level:** `THEORETICAL (ARCHITECTURAL ESTIMATE / SDC TARGET)`.
 - **Timing Closure Reality Check:**
   - The "200 MHz" figure originated as an architectural design target (`CLOCK2_PERIOD = 5.0 ns` in OpenLane `config.json`).
-  - While adding the `product_reg` pipeline register in [`hardware/rtl/int8_tile.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/int8_tile.py) broke the long combinational path between the multiplier and the 48-bit accumulator, **no Static Timing Analysis (STA) tool (e.g., OpenSTA) has run on a placed-and-routed netlist with extracted parasitic RC delays (SPEF)**.
+  - While adding the `product_reg` pipeline register in [`hardware/rtl/int8_tile.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/int8_tile.py) broke the long combinational path between the multiplier and the 48-bit accumulator, **no Static Timing Analysis (STA) tool (e.g., OpenSTA) has run on a placed-and-routed netlist with extracted parasitic RC delays (SPEF)**.
   - In 130nm planar CMOS, wire RC delays at 200 MHz across a multi-tile array are significant. Without Clock Tree Synthesis (CTS) and post-routing STA, 200 MHz is unproven.
 - **Physical Hardware Reference (ECP5 FPGA):**
   - Physical place-and-route on Lattice ECP5 (40nm planar CMOS, `yowasp-nextpnr-ecp5`):
@@ -100,7 +100,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
 - **Previous Claim:** "Bulk DMA 720x faster than MMIO measured."
 - **True Evidence Level:** `THEORETICAL (ANALYTICAL LATENCY RATIO MODEL)`.
 - **Benchmark Reality Check:**
-  - File examined: [`benchmarks/benchmark_hardware_bottlenecks.py`](file:///f:/Projects/2026/Ongoing/RailNet/benchmarks/benchmark_hardware_bottlenecks.py).
+  - File examined: [`benchmarks/benchmark_hardware_bottlenecks.py`](file:///D:/Projects/2026/Ongoing/RailNet/benchmarks/benchmark_hardware_bottlenecks.py).
   - The "720x speedup" is an analytical mathematical calculation:
     $$\text{MMIO Write Overhead} = 3 \text{ CSR writes} \times 150\,\text{ns} = 450\,\text{ns / weight}$$
     $$\text{DMA Transfer Time} = \frac{2 \text{ bytes}}{3.2 \times 10^9 \text{ B/s}} = 0.625\,\text{ns / weight}$$
@@ -110,7 +110,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
   - No PCIe dev board (e.g. Xilinx Alveo, KCU105, or ECP5 PCIe bridge) was plugged into a host motherboard.
   - No physical XDMA IP core was compiled.
   - No Linux kernel driver (`/dev/xdma0_*`) was loaded.
-  - Runtime verification in [`railnet/runtime/pcie.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/pcie.py) runs entirely against `MockPCIeBridge` (Python simulation memory array).
+  - Runtime verification in [`railnet/runtime/pcie.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/pcie.py) runs entirely against `MockPCIeBridge` (Python simulation memory array).
 - **Verdict:** The 720x speedup is a **MATHEMATICAL PROJECTION**. Physical PCIe hardware measurement is completely absent.
 
 ---
@@ -129,7 +129,7 @@ To eliminate overclaiming, all metrics, deliverables, and claims in the RailNet 
     - True silicon-proven macro density is **$18-25\text{ Mbit/mm}^2$ ($2.2-3.1\text{ MB/mm}^2$)**, not 80 Mbit/mm²!
     - Silicon-measured read energy is **$0.55\text{ pJ/bit}$ ($4.4\text{ pJ/byte}$)**, including bitline capacitance and sense-amp power.
 - **Die Sizing & Reticle Limit Impact:**
-  - Evaluated in [`hardware/research/ppa_model.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py):
+  - Evaluated in [`hardware/research/ppa_model.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py):
 
 | LLM Model | Weights | Academic 3D Model (`THEORETICAL`) | Commercial 22nm Silicon Reality (`SILICON-MEASURED`) | Packaging Requirement |
 |---|---|---|---|---|
@@ -283,18 +283,18 @@ Before advancing toward ASIC tapeout, RailNet's core computational thesis must b
 ```
 
 ### Physical Implementation Artifacts Delivered:
-1. **Automated Synthesis & P&R Flow:** [`hardware/fpga/build_fpga.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/fpga/build_fpga.py)
+1. **Automated Synthesis & P&R Flow:** [`hardware/fpga/build_fpga.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build_fpga.py)
    - Executed using `yowasp-yosys` and `yowasp-nextpnr-ecp5`.
-   - Results recorded in [`results/fpga_pnr_results.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/fpga_pnr_results.json):
+   - Results recorded in [`results/fpga_pnr_results.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/fpga_pnr_results.json):
      * `railnet_top_2x2` (4-tile full accelerator grid): **PNR_FAILED — does not route.** nextpnr-ecp5 aborts on `IO 's_axis_tvalid' is unconstrained in LPF`, so there is no Fmax and no utilisation figure for the grid. The previously published 83.79 MHz / 6,102 LUT4 / 2,178 DFF / 8 DSP line had no completed routing run behind it.
      * `stagea_bram`: **209.12 MHz routed Fmax**, 400 LUT4, 62 DFF, 0 DSP slices.
      * `stageb_int8`: **157.80 MHz routed Fmax**, 467 LUT4, 109 DFF, 2 DSP slices.
      * `full_int8_tile`: **95.50 MHz routed Fmax**, 1,876 LUT4, 473 DFF, 2 DSP slices.
-2. **Top-Level PCIe Hardware Wrapper:** [`hardware/fpga/railnet_pcie_wrapper.v`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/fpga/railnet_pcie_wrapper.v)
+2. **Top-Level PCIe Hardware Wrapper:** [`hardware/fpga/railnet_pcie_wrapper.v`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/fpga/railnet_pcie_wrapper.v)
    - Connects PCIe AXI4-Lite CSR slave and AXI4-Stream DMA (H2C/C2H) channels.
    - Provides hardware diagnostic LEDs and MSI interrupt outputs.
-3. **Prototype Profiler & Golden Verifier:** [`benchmarks/benchmark_fpga_prototype.py`](file:///f:/Projects/2026/Ongoing/RailNet/benchmarks/benchmark_fpga_prototype.py)
-   - Results recorded in [`results/fpga_prototype_metrics.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/fpga_prototype_metrics.json):
+3. **Prototype Profiler & Golden Verifier:** [`benchmarks/benchmark_fpga_prototype.py`](file:///D:/Projects/2026/Ongoing/RailNet/benchmarks/benchmark_fpga_prototype.py)
+   - Results recorded in [`results/fpga_prototype_metrics.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/fpga_prototype_metrics.json):
      * $K=128$: 2.72 $\mu$s round-trip latency, 367,536 tokens/sec (100% bit-exact match).
      * $K=2048$: 35.23 $\mu$s round-trip latency, 28,380 tokens/sec (100% bit-exact match).
 

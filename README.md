@@ -10,6 +10,18 @@ RailNet replaces dense runtime weight arrays with **shared primitive rails + top
 Model → RailNet Compiler → Model-specific RailNet Artifact → RailNet Runtime → CPU/GPU simulation → PCIe RailNet Accelerator → FPGA/ASIC
 ```
 
+## Problem
+
+A dense weight array bakes one model's numeric values directly into either DRAM traffic
+(GPU/CPU) or, for an ASIC/PCIe accelerator, into fixed metal-mask ROM. Either way the
+*hardware* ends up coupled to the *model*: a new model means new weights streamed at full
+bandwidth, or — for a fixed-ROM accelerator like Taalas — a new mask set entirely. RailNet's
+premise is that a model's weight values aren't actually that diverse: a BF16 tensor's values
+cluster into a small set of shared primitives, so the hardware only needs to store and route
+*combinations* of ~100 shared values instead of one value per weight. If true, the same
+physical fabric (fixed rail-arithmetic hardware) can run different models by reprogramming
+only the rail values and the routing table — a software/config load, not a new chip.
+
 ## What is RailNet?
 
 Neural-network weights are not stored as dense `W[i,j]` arrays at runtime. Instead:
@@ -21,6 +33,20 @@ Neural-network weights are not stored as dense `W[i,j]` arrays at runtime. Inste
 
 Same physical fabric can execute different models by reprogramming rail values + routing (model-specific artifact, hardware-rule-independent).
 
+```mermaid
+flowchart LR
+    A["Model weights\n(.safetensors)"] --> B["RailNet Compiler\n(learn/compile rail basis + routes)"]
+    B --> C[".rnmodel artifact\nrails + routing table\n(model-specific, no dense weights)"]
+    C --> D["RailNet Runtime\n(CPU simulator, NumPy)"]
+    D --> E["Verification\nbit-exact vs dense reference"]
+    D -.future.-> F["PCIe accelerator\n(driver exists, hardware mocked)"]
+    F -.research.-> G["FPGA / ASIC rail fabric\n(RTL simulated + partial sky130 P&R)"]
+```
+
+Solid arrows are exercised by the CLI today (`railnet compile` → `railnet verify` /
+`railnet generate`). Dotted arrows are the accelerator direction this architecture is meant
+to support — see "What is NOT claimed" below for exactly how far each one has actually gone.
+
 ## Verified Results (PROVEN)
 
 ### 1. Multi-Model Transformer Runtime (Step 1 Complete)
@@ -28,7 +54,7 @@ Same physical fabric can execute different models by reprogramming rail values +
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **366 unit/exactness/hardware tests passing** (`py -3 -m pytest tests/`).
+* **432 / 432 unit/exactness/hardware tests passing, 0 failures** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-15).
 
 ### 2. Full-Model Exactness (Gemma3 1B)
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
@@ -56,6 +82,21 @@ Same physical fabric can execute different models by reprogramming rail values +
   - RailNet ReRAM (Path B) fits Gemma3 1B on a **single 169.3 mm² monolithic die** at 0.28W.
   - **78% net TCO savings ($33.9M reduction on a 10,000-chip fleet across 5 models)** compared to Taalas's fixed metal ROM masks (`results/taalas_vs_railnet_ppa.json`).
 
+### 4. sky130 ASIC Place & Route (partial — routing congestion fixed, sign-off not clean)
+* The route-table storage was originally flip-flop-based, which caused a **9.4× area
+  blowup** and made global routing fail with congestion error `GRT-0119` — a 4-tile grid
+  could not even place.
+* Replacing it with a real `sky130_sram_1kbyte_1rw1r_8x1024_8` **SRAM macro** and running
+  a genuine OpenLane classic flow (synthesis → floorplan → placement → CTS → global
+  routing → detailed routing → STA → GDSII) on a 1-tile design: **TritonRoute completes
+  with 0 router-side DRC violations** — the specific congestion failure is gone.
+* **This is a narrow, partial result, not a manufacturable chip.** In the same runs,
+  Magic's independent post-layout DRC reported **708,145 violations** (concentrated in
+  SRAM-macro-internal layers, consistent with Magic not treating the macro as a black
+  box — not root-caused) and LVS reported **3,831 errors** ("netlists do not match" —
+  also not root-caused). The 4-tile grid has never been attempted with the SRAM macro.
+  See `results/sky130_sram_1tile_pnr.json` and `CLM-17` in `scripts/verify_all_claims.py`.
+
 ## What is NOT claimed
 
 * "Exact" means rail path ≡ dense path of the *same* transformer graph. The graph itself is
@@ -71,6 +112,9 @@ Same physical fabric can execute different models by reprogramming rail values +
   integer-palette path, not the BF16 escalation ladder.
 * The default runtime backend (`auto`) is not the backend the exactness claims above were
   measured with — see "Full-Model Exactness" above.
+* sky130 P&R DRC/LVS sign-off is **NOT clean** for the 1-tile SRAM-macro design (708K Magic
+  DRC violations, 3,831 LVS errors, neither root-caused) and a 4-tile grid has never been
+  attempted with the SRAM macro route table — see "sky130 ASIC Place & Route" above.
 
 ## Installation
 
@@ -153,5 +197,3 @@ See `CITATION.cff`.
 ## License
 
 Apache-2.0
-"# RailNet" 
-"# RailNet" 

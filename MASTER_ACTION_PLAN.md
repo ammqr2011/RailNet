@@ -102,7 +102,7 @@ $$Y_j = \sum_{r=0}^{N_{\text{rails}}-1} R_r \cdot \underbrace{\left(\sum_{i \in 
 
 ### 1.5. Nicel PPA ve Filo TCO Analizi (Taalas vs RailNet)
 
-[`hardware/research/ppa_model.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py) simülatörümüz ile Gemma3 1B modeli temel alınarak yapılan detaylı fiziksel alan (PPA) ve bulut filosu maliyet (TCO) analiz sonuçları:
+[`hardware/research/ppa_model.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py) simülatörümüz ile Gemma3 1B modeli temel alınarak yapılan detaylı fiziksel alan (PPA) ve bulut filosu maliyet (TCO) analiz sonuçları:
 
 | Metrik | Geleneksel SRAM Çipi | Taalas (Metal ROM) | RailNet ReRAM (Path B) |
 | :--- | :--- | :--- | :--- |
@@ -123,49 +123,49 @@ $$Y_j = \sum_{r=0}^{N_{\text{rails}}-1} R_r \cdot \underbrace{\left(\sum_{i \in 
 
 ### 2.1. Donanım ve RTL Sentezi (Amaranth 0.5 + Yosys)
 
-1. **Saf Aritmetik Kütüphanesi ([`hardware/rtl/fp32.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/fp32.py)):**
+1. **Saf Aritmetik Kütüphanesi ([`hardware/rtl/fp32.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/fp32.py)):**
    - Harici C/C++ bağımlılığı olmadan, saf Python/Amaranth HDL ile sıfırdan IEEE-754 uyumlu aritmetik üniteler geliştirildi:
      - `Bf16ToFp32` ve `Fp32ToBf16` dönüştürücüler (RNE - Round to Nearest Even yuvarlama ile).
      - `CombFp32Adder` (tek çevrimlik toplayıcı).
      - `PipelinedFp32Adder` (yüksek frekanslı boru hattı toplayıcısı).
      - `Fp32Multiplier` (kayan nokta çarpıcı).
-2. **3-Şeritli Hızlandırıcı Karosu ([`hardware/rtl/bf16_tile.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/bf16_tile.py)):**
+2. **3-Şeritli Hızlandırıcı Karosu ([`hardware/rtl/bf16_tile.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/bf16_tile.py)):**
    - `RouteDecoder`: Ray indekslerini ve işaretlerini çözen kod çözücü.
    - `StageABf16Bram`: Giriş tamponu, sıfır duraklamalı (zero-stall) iletme/atlatma (forwarding/bypass) ağı.
    - `StageBBf16`: Çoklu rayları birleştiren FP32 akümülatör ve yuvarlama ünitesi.
    - `RailNetFullTile`: Stage-A ve Stage-B'yi birbirine bağlayan tam entegre karo.
-3. **Yosys Mantık Sentezi ([`hardware/rtl/synth.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/synth.py) & [`results/rtl_synth.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/rtl_synth.json)):**
+3. **Yosys Mantık Sentezi ([`hardware/rtl/synth.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/synth.py) & [`results/rtl_synth.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/rtl_synth.json)):**
    - Xilinx 7-serisi hedef alınarak yapılan sentezde RailNet'in matematiksel tezi donanımda **kanıtlandı**:
      - **Stage-A Gather: 0 DSP!** (725 LUT, 105 FF). Yönlendirme ve toplama mantığı tek bir donanımsal çarpıcı harcamadan saf LUT mantığıyla çözüldü.
      - **Tam 3-şeritli `RailNetFullTile`:** Yalnızca **2 DSP** kullandı.
 
 ### 2.2. Yerleşim ve Zamanlama Analizi (P&R Timing Analysis)
 
-Lattice ECP5 (LFE5U-85F) FPGA hedefi üzerinde `yowasp-nextpnr-ecp5` ile yapılan fiziksel yerleşim ve zamanlama sonuçları ([`results/rtl_timing.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/rtl_timing.json)):
+Lattice ECP5 (LFE5U-85F) FPGA hedefi üzerinde `yowasp-nextpnr-ecp5` ile yapılan fiziksel yerleşim ve zamanlama sonuçları ([`results/rtl_timing.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/rtl_timing.json)):
 - **Tamsayı (Integer) Stage-A Karosu:** **178.95 MHz** ($F_{\text{max}}$), kritik yol yalnızca 5.58 ns!
 - **BF16 Kayan Nokta Stage-A Karosu:** 40nm ECP5 üzerinde 34.49 MHz (28.99 ns).
   - 8 mantık seviyeli bu kritik yol, modern 16nm/22nm ASIC standart hücre (standard-cell) kütüphanelerinde **400–600 MHz** aralığına denk gelmektedir.
 
 ### 2.3. PPA ve Filo TCO Simülatörü
 
-- [`hardware/research/ppa_model.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py): Silikon alanı, SRAM/ROM/ReRAM hücre yoğunlukları, güç harcaması ve çok modelli bulut filosu maliyetlerini hesaplayan uçtan uca simülasyon motoru yazıldı.
-- Bulgular [`hardware/research/taalas_vs_railnet_ppa.md`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/research/taalas_vs_railnet_ppa.md) raporunda belgelendi.
+- [`hardware/research/ppa_model.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/research/ppa_model.py): Silikon alanı, SRAM/ROM/ReRAM hücre yoğunlukları, güç harcaması ve çok modelli bulut filosu maliyetlerini hesaplayan uçtan uca simülasyon motoru yazıldı.
+- Bulgular [`hardware/research/taalas_vs_railnet_ppa.md`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/research/taalas_vs_railnet_ppa.md) raporunda belgelendi.
 
 ### 2.4. Yazılım ve Çalışma Zamanı (Step 1: Multi-Model Tamamlandı)
 
 Başlangıçta yalnızca Gemma-3 1B için özelleşmiş olan RailNet yazılım katmanı, başarıyla genelleştirildi:
-- **Polimorfik Context Yapısı ([`railnet/transformer.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/transformer.py)):**
+- **Polimorfik Context Yapısı ([`railnet/transformer.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/transformer.py)):**
   - `TransformerContext` temel sınıfı oluşturuldu.
   - `GemmaContext`: Sıfır merkezli $(1+w)$ RMSNorm, 6 normlu sandviç topoloji, `gelu_tanh` aktivasyonu, sliding-window yerel/global RoPE.
   - `LlamaContext`: Standart $w$ RMSNorm, pre-norm residual topolojisi, SwiGLU ($\text{silu}(\text{gate}) \cdot \text{up} \to \text{down}$), Meta Llama-3 RoPE frequency scaling ($\theta=500000.0, \text{factor}=32.0$).
   - `QwenContext`: Standart $w$ RMSNorm, SwiGLU, QKV bias vektörleri, RoPE ($\theta=1000000.0$).
-- **Önceden Tahsisli $O(1)$ KV-Cache ([`KVCache`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/transformer.py#L22)):**
+- **Önceden Tahsisli $O(1)$ KV-Cache ([`KVCache`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/transformer.py#L22)):**
   - Her yeni token üretiminde `np.concatenate` çağrısı yaparak hafızayı baştan sona kopyalama yükü ($O(N^2)$) kaldırıldı; sabit dairesel tampon ile $O(1)$ dilim güncellemesine geçildi.
 - **Model Adapter'ları:**
-  - [`railnet/models/llama.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/models/llama.py): `Llama-3.2-1B` ve `3B` için tam adapter.
-  - [`railnet/models/qwen.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/models/qwen.py): `Qwen-2.5-0.5B` ve `1.5B` için tam adapter.
-  - [`railnet/models/__init__.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/models/__init__.py): `config.json` üzerinden mimariyi otomatik tanıyan `get_adapter_for_config()` fonksiyonu.
-- **Dinamik Model Çalışma Zamanı ([`railnet/runtime/transformer.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/transformer.py)):**
+  - [`railnet/models/llama.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/models/llama.py): `Llama-3.2-1B` ve `3B` için tam adapter.
+  - [`railnet/models/qwen.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/models/qwen.py): `Qwen-2.5-0.5B` ve `1.5B` için tam adapter.
+  - [`railnet/models/__init__.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/models/__init__.py): `config.json` üzerinden mimariyi otomatik tanıyan `get_adapter_for_config()` fonksiyonu.
+- **Dinamik Model Çalışma Zamanı ([`railnet/runtime/transformer.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/transformer.py)):**
   - Yalnızca ilgili mimarinin normlarını ve bias'larını yükleyen esnek yapı.
   - Bağlı (tied) ve bağımsız (untied) `lm_head.weight` matrisi desteği.
 
@@ -197,21 +197,21 @@ Başlangıçta yalnızca Gemma-3 1B için özelleşmiş olan RailNet yazılım k
 Adım 2 başarıyla tamamlandı. Çift katmanlı (Dual-Tier) hızlandırma mimarisi ve otomatik terfi zinciri devreye alındı.
 
 #### 1. Mimarinin Bileşenleri:
-1. **C++ AVX2/FMA Native Motoru ([`railnet/csrc/rail_kernel.cpp`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/csrc/rail_kernel.cpp)):**
+1. **C++ AVX2/FMA Native Motoru ([`railnet/csrc/rail_kernel.cpp`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/csrc/rail_kernel.cpp)):**
    - Stage-A Gather ve Stage-B Accumulate aşamaları `_mm256_fmadd_ps` ve `_mm256_add_ps` vektör komutlarıyla AVX2 yazmaçlarına taşındı.
    - OpenMP `#pragma omp parallel for` direktifi ile çok çekirdekli (12 thread) paralel çıkış hesabı sağlandı.
    - C-ABI uyumlu dışa aktarım (`railnet_linear_fp32`, `railnet_linear_fp64`).
-2. **Otomatik Derleme ve Yükleyici ([`railnet/csrc/builder.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/csrc/builder.py)):**
+2. **Otomatik Derleme ve Yükleyici ([`railnet/csrc/builder.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/csrc/builder.py)):**
    - Sisteme gömülü GCC 16.2 / Clang / MSVC tespit mekanizması.
    - `build_native_kernel()` ve `get_native_kernel()` ile otomatik derleme ve ctypes yüklemesi.
-3. **Numba JIT Fallback ([`railnet/runtime/numba_kernel.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/numba_kernel.py)):**
+3. **Numba JIT Fallback ([`railnet/runtime/numba_kernel.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/numba_kernel.py)):**
    - C++ ikilisi/derleyicisi olmayan sistemlerde sıfır kurulum gerektiren `@njit(parallel=True, fastmath=True)` fallback.
-4. **Dinamik Dispatch ve Model Entegrasyonu ([`railnet/runtime/linear.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/linear.py) & [`railnet/runtime/transformer.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/transformer.py)):**
+4. **Dinamik Dispatch ve Model Entegrasyonu ([`railnet/runtime/linear.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/linear.py) & [`railnet/runtime/transformer.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/transformer.py)):**
    - `rail_linear_dispatch(..., backend="auto")`: Öncelik sırası `CPP > Numba > NumPy`.
    - `precision="fp32"` ve `precision="fp64"` modları tam destekli.
    - `RailNetModel.load(..., backend="auto")` ile transformer model döngüsüne entegre.
 
-#### 2. Benchmark Sonuçları ([`benchmarks/benchmark_cpu_kernels.py`](file:///f:/Projects/2026/Ongoing/RailNet/benchmarks/benchmark_cpu_kernels.py)):
+#### 2. Benchmark Sonuçları ([`benchmarks/benchmark_cpu_kernels.py`](file:///D:/Projects/2026/Ongoing/RailNet/benchmarks/benchmark_cpu_kernels.py)):
 *Test Ortamı: 12 Çekirdek x86-64 İşlemci, AVX2 Aktif, Windows 11*
 
 | Katman / Tensör Şekli | Dense GEMM (ms) | NumPy (ms) | Numba JIT (ms) | C++ AVX2 (ms) | C++ vs NumPy Hızlanma | C++ vs Numba Hızlanma |
@@ -230,23 +230,23 @@ Adım 2 başarıyla tamamlandı. Çift katmanlı (Dual-Tier) hızlandırma mimar
 ### 4.2. Adım 3'ün Uygulanması: INT8 Ağırlık Merdiveni ve Karma Hassasiyet [TAMAMLANDI]
 
 #### 1. Mimarinin Bileşenleri:
-1. **INT8 Ray Paletleyicisi ve Kuantizasyon ([`railnet/compiler/int8.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/compiler/int8.py)):**
+1. **INT8 Ray Paletleyicisi ve Kuantizasyon ([`railnet/compiler/int8.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/compiler/int8.py)):**
    - Simetrik per-tensor INT8 kuantizasyonu (`quantize_to_int8`, `dequantize_from_int8`).
    - 24-32 elemanlı kanonik integer tabanı ile [-128, 127] aralığındaki tüm sayıların maksimum 2-3 terimle %100 kayıpsız (0 hata) deterministik temsili.
    - `compile_int8_tensor` ile INT8 `RailTensor` ve ölçek (`scale`) serileştirmesi.
-2. **Karma Hassasiyetli Derleme Hattı ([`railnet/compiler/model.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/compiler/model.py)):**
+2. **Karma Hassasiyetli Derleme Hattı ([`railnet/compiler/model.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/compiler/model.py)):**
    - `compile_model(..., mixed_precision=True)`: Hassas dikkat katmanları ($Q, K, V, O$) BF16 raylarında kalırken; devasa MLP (`gate`, `up`, `down`) katmanları INT8 raylarına derlenir.
    - Genişletilmiş `manifest.json`: Katman bazında `dtype`, `scale`, `rail_count` ve `policy` kayıtları.
-3. **C++ AVX2 ve Numba INT8 Motoru ([`railnet/csrc/rail_kernel.cpp`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/csrc/rail_kernel.cpp) & [`railnet/runtime/numba_kernel.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/numba_kernel.py)):**
+3. **C++ AVX2 ve Numba INT8 Motoru ([`railnet/csrc/rail_kernel.cpp`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/csrc/rail_kernel.cpp) & [`railnet/runtime/numba_kernel.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/numba_kernel.py)):**
    - `railnet_linear_int8_w8a_float`: Float aktivasyon + INT8 tamsayı ray SIMD çarpımı + on-the-fly dekuantizasyon scale faktörü.
    - `railnet_linear_int8_w8a16`: RTL donanımı ile bit-exact eşleşen 16-bit tamsayı aktivasyon ve 32-bit Stage-A akümülatör boru hattı.
    - `rail_linear_dispatch` ile dinamik CPP > Numba > NumPy yönlendirmesi.
-4. **Donanım RTL INT8 Karosu ([`hardware/rtl/int8_tile.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/int8_tile.py)):**
+4. **Donanım RTL INT8 Karosu ([`hardware/rtl/int8_tile.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/int8_tile.py)):**
    - `StageAInt8Bram`: Zero-DSP, 32 derinlikli BRAM akümülatörü ve sıfır-baloncuklu tek saykıl bypass yönlendirmesi.
    - `StageBInt8`: 8-bit işaretli tamsayı ray indirgeme motoru.
    - `RailNetInt8Tile`: Üst düzey entegre INT8 hızlandırıcı karosu.
 
-#### 2. Donanım RTL Yosys Sentez Sonuçları ([`results/rtl_synth.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/rtl_synth.json)):
+#### 2. Donanım RTL Yosys Sentez Sonuçları ([`results/rtl_synth.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/rtl_synth.json)):
 *Sentez Hedefi: Xilinx 7-Series / UltraScale+ (Yosys synth_xilinx)*
 
 | Donanım Karosu | DSP | BRAM | FF | LUT | CARRY4 | MUXF | Alan Verimliliği |
@@ -275,7 +275,7 @@ Adım 2 başarıyla tamamlandı. Çift katmanlı (Dual-Tier) hızlandırma mimar
 Adım 4 başarıyla tamamlandı. Yazılım çıkarımı ile silikon fiziksel davranışları arasındaki boşluğu kapatan saykıl-hassas (cycle-accurate) donanım simülatörü ve telemetri motoru devreye alındı.
 
 #### 1. Mimarinin Bileşenleri:
-1. **Sanal Donanım Simülatörü ([`railnet/sim/accelerator.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/sim/accelerator.py)):**
+1. **Sanal Donanım Simülatörü ([`railnet/sim/accelerator.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/sim/accelerator.py)):**
    - **`HardwareConfig`:** Parametrik hızlandırıcı donanım profilleri:
      - `Edge ASIC`: 64 Karo, 8x8 Grid @ 500 MHz, PCIe Gen4 x16 (25 GB/s), 0.12W statik sızıntı gücü.
      - `Cloud ASIC`: 256 Karo, 16x16 Grid @ 1.0 GHz, PCIe Gen5 x16 (50 GB/s), 0.35W statik sızıntı gücü.
@@ -289,16 +289,16 @@ Adım 4 başarıyla tamamlandı. Yazılım çıkarımı ile silikon fiziksel dav
      - 2D NoC Mesh broadcast gecikmesi ($mesh\_hops + flits$).
      - PCIe DMA veri transfer gecikmesi ($latency + bytes / bw$).
      - Çıkış nöronlarının donanım karoları üzerine dinamik dengeli dağıtımı.
-2. **Kapsamlı Telemetri Raporu ([`HardwareTelemetry`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/sim/accelerator.py#L98)):**
+2. **Kapsamlı Telemetri Raporu ([`HardwareTelemetry`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/sim/accelerator.py#L98)):**
    - Katman bazlı ayrışım: Karo sayısı, Stage-A ve Stage-B saykılları, katman gecikmesi (ms).
    - Sistem metrikleri: Toplam saykıl, PCIe aktarım süresi, toplam gecikme (ms/token), çıkarım hızı (tokens/sn), karo doluluk oranı (tile utilization %), ortalama çip gücü (**0.13W Sub-watt onayı** < 1.0W) ve enerji verimliliği (**66,000+ Tokens / Joule**).
-3. **Çift Kullanım API'si ([`RailNetDevice.sim`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/engine.py#L33) & CLI):**
+3. **Çift Kullanım API'si ([`RailNetDevice.sim`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/engine.py#L33) & CLI):**
    - Python API: `RailNetModel.load("compiled", device=RailNetDevice.sim(profile="edge_asic"))`
    - Sayısal denklik: Simülatör çalışırken çıktı logitleri CPU referansı ile bit-exact örtüşür ($atol < 10^{-12}$).
    - Terminal CLI: `python -m railnet.sim.cli --model <path> --profile edge_asic --tokens 1`
 4. **Test ve Doğrulama:**
-   - [`tests/unit/test_accelerator_sim.py`](file:///f:/Projects/2026/Ongoing/RailNet/tests/unit/test_accelerator_sim.py): 7/7 PASSED (konfigürasyonlar, tehlike duraklamaları, NoC broadcast, PCIe DMA, telemetri formatı).
-   - [`tests/exactness/test_sim_device_runtime.py`](file:///f:/Projects/2026/Ongoing/RailNet/tests/exactness/test_sim_device_runtime.py): 3/3 PASSED (sayısal denklik, katman saykıl telemetrisi, profil karşılaştırması).
+   - [`tests/unit/test_accelerator_sim.py`](file:///D:/Projects/2026/Ongoing/RailNet/tests/unit/test_accelerator_sim.py): 7/7 PASSED (konfigürasyonlar, tehlike duraklamaları, NoC broadcast, PCIe DMA, telemetri formatı).
+   - [`tests/exactness/test_sim_device_runtime.py`](file:///D:/Projects/2026/Ongoing/RailNet/tests/exactness/test_sim_device_runtime.py): 3/3 PASSED (sayısal denklik, katman saykıl telemetrisi, profil karşılaştırması).
    - **Genel Test Paketi:** **296 testin tümü PASSED** (0 hata, 0 regresyon).
 
 ---
@@ -308,7 +308,7 @@ Adım 4 başarıyla tamamlandı. Yazılım çıkarımı ile silikon fiziksel dav
 RailNet donanım mimarisi tekil karo seviyesinden çıkarılarak, çok karolu (multi-tile) 2D hesaplama matrisine ve endüstri standardı AXI4 arayüzlerine sahip entegre bir hızlandırıcı SoC/PCIe çip üst seviyesine (`RailNetTop`) taşındı.
 
 #### 1. Mimarinin Bileşenleri:
-1. **Standart Host Arayüzleri ([`hardware/rtl/axi.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/axi.py)):**
+1. **Standart Host Arayüzleri ([`hardware/rtl/axi.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/axi.py)):**
    - **`AxiLiteCsr` (32-bit AXI4-Lite Slave):** Bellek haritalı Kontrol ve Durum Yazmaçları:
      - `0x00` (`REG_CTRL`): `start`, `soft_reset`, `ie` (interrupt enable).
      - `0x04` (`REG_STATUS`): `busy`, `done`, `num_tiles`.
@@ -319,16 +319,16 @@ RailNet donanım mimarisi tekil karo seviyesinden çıkarılarak, çok karolu (m
    - **AXI4-Stream Giriş/Çıkış Arayüzü:**
      - `s_axis_activations` (32-bit TDATA, TVALID, TREADY, TLAST): Host DMA aktivasyon akışı.
      - `m_axis_results` (32-bit signed TDATA, TVALID, TREADY, TLAST): Hesaplanan nöron çıkış akışı.
-2. **Çoklu-Karo Hesaplama Matrisi ([`hardware/rtl/grid.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/grid.py)):**
+2. **Çoklu-Karo Hesaplama Matrisi ([`hardware/rtl/grid.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/grid.py)):**
    - **`RailNetGrid`:** Parametrik $W \times H$ (varsayılan $2 \times 2 = 4$ karo veya $4 \times 4 = 16$ karo) INT8 karo matrisi.
    - **Weight-in-Silicon Bellek Mimarisi:** Her karo, kendi nöron diliminin ağırlık rotalarını saklayan yerel bir `route_mem` BRAM (512 derinlik) barındırır. Aktivasyonlar yayınlandıkça karolar yerel BRAM'lerinden rotaları eşzamanlı okur; harici bellekten ağırlık okuma yükü sıfırdır.
-3. **NoC Dağıtım ve Toplama Ağı ([`hardware/rtl/noc.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/noc.py)):**
+3. **NoC Dağıtım ve Toplama Ağı ([`hardware/rtl/noc.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/noc.py)):**
    - **`PipelinedBroadcaster`:** Giriş aktivasyonlarını kayıtlı boru hattı (pipelined registers) üzerinden karolara yayarak fan-out tel yükünü ve gecikmesini sıfırlar.
    - **`ResultGatherConcentrator`:** Karolar Stage-B hesaplamasını tamamladığında (`all_done`), aktif karolardan $y_i$ çıkışlarını sırayla toplayıp `m_axis` akışına aktarır.
-4. **Entegre Üst Düzey Donanım Kontrolcüsü ([`hardware/rtl/top.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/top.py)):**
+4. **Entegre Üst Düzey Donanım Kontrolcüsü ([`hardware/rtl/top.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/top.py)):**
    - 8 durumlu FSM (`IDLE` $\to$ `FLUSH` $\to$ `STREAM_IN` $\to$ `DRAIN` $\to$ `START_RED` $\to$ `WAIT_RED` $\to$ `STREAM_OUT` $\to$ `DONE`).
    - `STATE_DRAIN` boru hattı duraklaması ile Stage-A yazma gecikmelerinin Stage-B indirgemesinden önce kusursuz şekilde oturması sağlanır.
-5. **Sentezlenebilir Verilog-2001 Dışa Aktarma ([`hardware/rtl/export.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/rtl/export.py)):**
+5. **Sentezlenebilir Verilog-2001 Dışa Aktarma ([`hardware/rtl/export.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/rtl/export.py)):**
    - Amaranth RTL kodunu Yosys üzerinden **7,149 satırlık** saf, standart Verilog-2001 dosyasına (`hardware/rtl/build/railnet_top.v`) dönüştüren bağımsız CLI aracı. Xilinx Vivado ve ASIC EDA araçlarına doğrudan entegre edilebilir.
 
 #### 2. Donanım RTL Sentez Sonuçları (Yosys `synth_xilinx -flatten`):
@@ -354,22 +354,22 @@ RailNet donanım mimarisi tekil karo seviyesinden çıkarılarak, çok karolu (m
 ### 4.5. Faz 11'in Uygulanması: PCIe/FPGA Donanım Sürücüsü ve Açık Kaynak ASIC Tapeout Hazırlığı (SkyWater 130nm / Caravel) [TAMAMLANDI]
 
 #### 1. Mimarinin Bileşenleri:
-1. **PCIe / FPGA Donanım Çalışma Zamanı Sürücüsü ([`railnet/runtime/pcie.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/pcie.py)):**
+1. **PCIe / FPGA Donanım Çalışma Zamanı Sürücüsü ([`railnet/runtime/pcie.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/pcie.py)):**
    - **`RailNetPCIeDriver`:** Linux çekirdeğindeki Xilinx XDMA/QDMA PCIe uç noktaları (`/dev/xdma0_user`, `/dev/xdma0_h2c_0`, `/dev/xdma0_c2h_0`) ile kullanıcı alanında doğrudan haberleşen, sıfır-kopyalama (zero-copy) DMA akış sürücüsü.
    - **`MockPCIeBridge`:** Geliştirme ortamında (Windows / kart takılı olmayan sistemlerde) donanım CSR yazmaçlarını ve döngüsel AXI-Stream DMA transferlerini bit-exact simüle eden yazılımsal köprü.
    - `stream_activations(x)` ve `read_results(num_outputs, scale)` modüler DMA yöntemleri.
    - Hem 1D hem 2D (toplu/batch) aktivasyonları donanıma sevk eden `dispatch_linear`.
-2. **Çalışma Zamanı Motoru ve Model Entegrasyonu ([`railnet/runtime/engine.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/engine.py) & [`railnet/runtime/transformer.py`](file:///f:/Projects/2026/Ongoing/RailNet/railnet/runtime/transformer.py)):**
+2. **Çalışma Zamanı Motoru ve Model Entegrasyonu ([`railnet/runtime/engine.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/engine.py) & [`railnet/runtime/transformer.py`](file:///D:/Projects/2026/Ongoing/RailNet/railnet/runtime/transformer.py)):**
    - `RailNetDevice.pcie(dev="railnet0")` ve `RailNetDevice.open()` fabrika metodları ile otomatik sürücü tespiti.
    - `RailNetEngine.dispatch_linear` ve `RailNetModel._rail_backend`: `device.kind == "pcie"` olduğunda tüm doğrusal katman projeksiyonlarını PCIe hızlandırıcı kartına yönlendirme.
-3. **Wishbone-to-AXI-Lite Köprüsü ([`hardware/asic/wishbone_to_axi.v`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/wishbone_to_axi.v)):**
+3. **Wishbone-to-AXI-Lite Köprüsü ([`hardware/asic/wishbone_to_axi.v`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/wishbone_to_axi.v)):**
    - Efabless Caravel SoC RISC-V yönetim çekirdeğinden gelen 32-bit Wishbone B4 veriyolu sinyallerini, `RailNetTop` mimarisinin AXI4-Lite CSR köle arayüzüne dönüştüren sentezlenebilir FSM adaptörü.
-4. **Caravel Kullanıcı Projesi Silikon Harness'ı ([`hardware/asic/caravel_railnet.v`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/caravel_railnet.v)):**
+4. **Caravel Kullanıcı Projesi Silikon Harness'ı ([`hardware/asic/caravel_railnet.v`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/caravel_railnet.v)):**
    - Efabless Caravel ve SkyWater 130nm standardına uyumlu tam makro sarmalayıcısı.
    - Güç pinleri (`vccd1`, `vssd1`), Logic Analyzer (LA) aktivasyon ve sonuç hatları, kullanıcı kesmesi (`user_irq`) ve GPIO telemetri bağlantıları.
-5. **OpenLane SkyWater 130nm Üretim Konfigürasyonu ([`hardware/asic/openlane/config.json`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/openlane/config.json)):**
+5. **OpenLane SkyWater 130nm Üretim Konfigürasyonu ([`hardware/asic/openlane/config.json`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/openlane/config.json)):**
    - `sky130_fd_sc_hd` standard-cell kütüphanesi için 50 MHz hedef frekanslı, 5-katmanlı metal yığını (met1-met5), DRC/LVS kurallı tam fiziksel yerleşim ve yönlendirme (P&R) akışı.
-6. **ASIC Sentez Doğrulaması ([`hardware/asic/synth_asic.py`](file:///f:/Projects/2026/Ongoing/RailNet/hardware/asic/synth_asic.py) & [`results/asic_synth.json`](file:///f:/Projects/2026/Ongoing/RailNet/results/asic_synth.json)):**
+6. **ASIC Sentez Doğrulaması ([`hardware/asic/synth_asic.py`](file:///D:/Projects/2026/Ongoing/RailNet/hardware/asic/synth_asic.py) & [`results/asic_synth.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/asic_synth.json)):**
    - Yosys `synth -top caravel_railnet` ile tam hiyerarşik ASIC sentezi: `caravel_railnet`, `wishbone_to_axi` ve `railnet_top` 200,178 mantık kapısına başarıyla dönüştürüldü (0 hata).
 
 #### 2. Test ve Doğrulama:

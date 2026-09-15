@@ -7,6 +7,96 @@ evidence behind it.
 
 ---
 
+## 2026-09-14/15 — Local overnight turn: SRAM macro wired (routing fixed, sign-off not clean), 6 RTL bugs, 8 branches consolidated, CLI unbroken
+
+**Base:** `71b0b02` → **head:** `9ef3463` (+ uncommitted doc/README/claims work
+from this turn, to be committed after this entry). Executed the previous
+entry's own "next most valuable job" (wire the SRAM macro), plus a general
+correctness sweep the user asked for across the whole tree.
+
+### Changed
+
+| File | Change |
+|---|---|
+| `hardware/rtl/fp32.py` | `Fp32ToBf16` no longer collapses Inf/NaN into a large finite number; `PipelinedFp32Adder`/`CombFp32Adder` gained real RNE rounding (guard/round/sticky), an alignment-shift sticky bit, subtraction borrow, and exponent-overflow saturation — all previously silently wrong; `Fp32Multiplier` gained Inf/NaN propagation (`0×Inf` was silently `0.0`) |
+| `hardware/rtl/cdc.py` (`AxiLiteCDCBridge`) | host FSM no longer drops write data when W arrives before AW; core FSM's combined AW+W state (which livelocked when W completed alone) replaced with independent per-channel done-latches |
+| `hardware/rtl/bf16_tile.py` (`StageBBf16`) | `busy` now stays asserted through pipeline drain, not just while issuing |
+| `railnet/compiler/compiler.py`, `railnet/compiler/int8.py`, `railnet/compiler/gemma_streamer.py` | fixed a `NameError` in the unsupported-dtype error path; `compile_int8_tensor(..., exact=True)` now actually verifies every route reconstructs its target value instead of silently returning a nearest-2-term approximation |
+| `railnet/transformer.py` | merged the pre-existing but never-integrated KV-cache fix (`34e068d`) — keys are rotated at their own position before caching; every generated token could previously only attend to itself |
+| `hardware/asic/openlane/railnet_top_1tile_sram/` | real OpenLane run artifacts from wiring `sky130_sram_1kbyte_1rw1r_8x1024_8` into the route table (see Measured) |
+| 8 branches (`hardware/sram-macro-route-table`, `fix/fp32-arithmetic-correctness`, `fix/cdc-axi-lite-bridge`, `fix/fp32-multiplier-inf-nan`, `fix/bf16-stageb-busy-timing`, `fix/kv-cache-rope-tiny-gemma`, `fix/compiler-error-message-nameerror`, `chore/superrail-scaffolding-and-project-config`) | consolidated into `main` with verified ancestry; one real conflict (`.gitignore`), resolved |
+| `pip install -e .` | re-run — the editable install pointed at `F:\Projects\...` (the project's old drive before a move to `D:`), so `railnet` the CLI was `ModuleNotFoundError` for anyone who didn't happen to still have the F: mount. This was silently breaking the documented Quick Demo. |
+| `scripts/verify_all_claims.py` | added `CLM-17` (the SRAM-macro P&R result below), rest left as-is (CLM-05 is a distinct, still-unfixed ECP5 pin-constraint problem, not this session's work — do not conflate them) |
+| `results/sky130_sram_1tile_pnr.json` | new — the captured signoff numbers behind CLM-17 |
+| `README.md` | test count 229→366→**432**; added a Problem section, a Mermaid pipeline diagram, and the CLM-17 result (both the positive and negative halves); removed two stray literal `"# RailNet"` lines that had been appended to the end of the file (a real, if harmless, file-corruption bug) |
+| `docs/STATUS.md`, `docs/CURRENT_STATE_AND_NEXT_STEPS.md`, `docs/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT.md`, `MASTER_ACTION_PLAN.md`, `hardware/research/taalas_vs_railnet_ppa.md` | fixed 58 stale `F:\Projects\...` / `file:///f:/...` links left over from the same drive move that broke the CLI |
+
+### Measured
+
+- **Routing congestion, the thing this run set out to test: fixed.** 1-tile
+  `railnet_top_1tile_sram`, real OpenLane classic flow (`ghcr.io/the-openroad-project/openlane:ff5509f6...`,
+  sky130 PDK `0fe599b2...`): TritonRoute completes global+detailed routing with
+  **0 router-side DRC violations** (short/metspc/offgrid/minhole/other all 0).
+  The flip-flop route table's `GRT-0119` congestion failure does not occur.
+- **Full sign-off: not clean, not root-caused.** Same runs — Magic's independent
+  post-layout DRC: **708,145 violations**, overwhelmingly inside SRAM-macro-internal
+  layers (`li.*`, `diff/tap.*`, `licon.*`, `poly.*`), consistent with (but not
+  confirmed as) Magic not black-boxing the hard macro. LVS: **3,831 errors**,
+  "Netlists do not match" (device/net count mismatch in `run3`; pin-name
+  mismatches on `s_axi_*`/`s_axis_*`/`prog_*` in `run4`). Both runs ended
+  abnormally at the DRC step (Docker OOM/crash), not at a clean flow exit.
+  4-tile grid (`hardware/asic/openlane/railnet_top_4tile_sram/`, config exists)
+  was never attempted. Full detail: `results/sky130_sram_1tile_pnr.json`.
+- **Gemma3 1B exactness reconfirmed after the KV-cache merge:** 182/182 tensors,
+  26/26 layers, 262,144/262,144 logit bits identical, greedy generation
+  identical — `--backend numpy` only, same caveat as last time about the
+  default `auto` C++/SIMD backend being a separate, unproven path.
+  `results/gemma_repro.json`, 2026-09-14.
+- **432/432 tests pass, 0 failures** (`pytest tests/ hardware/rtl/ -q`,
+  confirmed via `--junit-xml` after `-q` stopped printing its own final summary
+  line in this environment for reasons not tracked down — not a test failure,
+  just a reporting quirk worth knowing about if it recurs).
+- **CLI was broken and is fixed:** `railnet inspect/compile/verify/generate`
+  all exercised against the real Gemma3 1B checkpoint this session and produced
+  correct output end-to-end, after the stale editable-install fix above.
+
+### Failed / abandoned
+
+- **Universal/canonical BF16 rail basis** (the INT8-style fixed-basis idea,
+  requested explicitly this session): joint coordinate-descent over the full
+  pooled dataset (6,790 unique values, 697M weighted elements, 150 iterations,
+  ~55 min) gave **56.7% coverage** — *worse* than just reusing one tensor's
+  already-learned 96-rail basis on other tensors (99.1–100% coverage measured
+  earlier). Read as a real negative result, not a bug: the single-tensor basis
+  generalizes; the pooled joint optimizer does not (likely a local optimum in a
+  much larger, more oddly-shaped search space). **No code changed** — this
+  stays a documented open question, not a shipped feature.
+- 4-tile SRAM-macro P&R: not attempted (Docker instability all night — crashes,
+  file-sharing resets, one full daemon failure requiring a GUI restart).
+- DRC/LVS root cause: not investigated this session; flagged instead of guessed at.
+
+### Risks remaining
+
+1. Sign-off on the 1-tile SRAM-macro design is not clean (708K DRC violations,
+   3,831 LVS errors) and neither has been root-caused — see CLM-17. Until this
+   is understood, "SRAM macro fixes the SRAM problem" should be stated exactly
+   that narrowly: it fixes *routing congestion*, nothing more.
+2. Default runtime backend (`auto`) exactness is still unproven (same risk as
+   the previous entry — untouched this session).
+3. Everything from the previous entry's risk list that wasn't specifically
+   addressed here (ReRAM density/energy/TCO assumptions, CLM-05's dead 83.79 MHz
+   figure) is unchanged.
+
+### Next most valuable job
+
+**Root-cause the LVS mismatch and the Magic DRC violation flood on the 1-tile
+SRAM-macro design** (`results/sky130_sram_1tile_pnr.json`, `run3`/`run4` logs
+staged under the scratchpad this session used). The routing-congestion result
+is real progress; a sign-off-clean single tile is the next concrete milestone
+before a 4-tile attempt is worth Docker's instability tax.
+
+---
+
 ## 2026-09-12 — Local turn: Gate 3 closed, Gate 4 quantified
 
 **Base:** `97633db` → **head:** `71b0b02`. Run locally (the scheduled cloud

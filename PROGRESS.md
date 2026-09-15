@@ -24,8 +24,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 ### Donanım — gerçek sky130 P&R kanıtı (yeni)
 - Flip-flop tabanlı rota tablosu 9,4× alan yaratıyordu, 4-tile hiç yerleşemiyordu (GRT-0119 routing congestion)
 - **Çözüm: gerçek `sky130_sram_1kbyte_1rw1r_8x1024_8` SRAM macro'larına bağlandı** (`360d39a`)
-- Bu oturumda: gerçek sky130 PDK + doğru OpenLane image (`ghcr.io/the-openroad-project/openlane:ff5509f6...`) ile **1-tile için tam P&R akışı** (synthesis→floorplan→placement→CTS→**global routing**→detailed routing→STA→GDSII→LVS) **congestion hatası olmadan** ilerledi — asıl hipotez doğrulandı.
-- 4-tile SRAM macro tasarımı hazır (`hardware/asic/openlane/railnet_top_4tile_sram/` scratchpad'de), henüz P&R denenmedi (Docker kesintileri yüzünden).
+- Bu oturumda: gerçek sky130 PDK + doğru OpenLane image (`ghcr.io/the-openroad-project/openlane:ff5509f6...`) ile **1-tile için P&R** çalıştırıldı. **DÜZELTME (önceki not yanlıştı — "LVS'e ulaştı" ifadesi başarı gibi okunuyordu, değildi):**
+  - **Doğrulanan (dar iddia):** TritonRoute (asıl global+detailed router) **0 violation** ile routing'i tamamladı — eski flip-flop route table'ın tıkandığı GRT-0119 congestion hatası SRAM macro ile **oluşmuyor**. Asıl hipotez (congestion sebebi flip-flop tabanlı route table'dı) bu ölçüde doğrulandı.
+  - **Doğrulanmayan / hâlâ bozuk:** Tam sign-off temiz DEĞİL. Magic DRC **708.145 violation** raporladı (çoğunluğu SRAM macro'nun iç katmanlarında — muhtemelen Magic'in makroyu black-box olarak görmemesi, kök neden bulunmadı). LVS **3.831 hata** ile **"Netlists do not match"** verdi (pin/device/net sayısı uyuşmuyor, kök neden bulunmadı). Her iki run da (`run3`, `run4`) DRC adımında Docker OOM/çökme yüzünden anormal bitti, temiz bir "flow succeeded" çıkışı yok.
+  - Detay ve kanıt: `results/sky130_sram_1tile_pnr.json`, `scripts/verify_all_claims.py` içinde **CLM-17**.
+- 4-tile SRAM macro tasarımı hazır (`hardware/asic/openlane/railnet_top_4tile_sram/` scratchpad'de), henüz P&R hiç denenmedi (Docker kesintileri yüzünden).
 
 ### Yeni: SuperRail deneysel dalı `main`'e eklendi (kaynak kodu, artifact'lar hariç)
 - Ayrı, doğrulanmamış bir sıkıştırma araştırma dalı — ana RailNet mimarisiyle karıştırılmamalı
@@ -52,7 +55,8 @@ python -m pytest tests/ hardware/rtl/ -q
 
 ## Dürüstçe hâlâ kanıtlanmamış / eksik olanlar
 - Gerçek fiziksel donanım (FPGA kartı, ASIC tapeout) — hiç yok, bilinçli olarak
-- 4-tile P&R sonucu
+- **1-tile sky130 DRC/LVS temiz değil** — Magic DRC 708K violation, LVS 3.831 hata ("netlists do not match"), kök neden araştırılmadı (bkz. CLM-17)
+- 4-tile P&R sonucu — hiç denenmedi
 - Multi-chip ölçekleme (32B/64B/128B) — mimari hedef, ölçülmedi
 - Route-table depolama sıkıştırması — yok (~1,23× dense, kabul edilmiş sınırlama)
 - Varsayılan üretim kernel'inin (`auto`/C++ SIMD) tam exactness'i — kanıtlanmadı, sadece `--backend numpy` kanıtlı
