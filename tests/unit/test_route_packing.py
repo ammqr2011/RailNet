@@ -1,0 +1,100 @@
+"""Tests for railnet.artifacts.route_packing -- the bit-packed compact route
+index prototype (see research/experiments/17_compact_route_indexing.py and
+docs/research/route_table_compression.md for why this exists).
+
+These prove the pack/unpack round-trip is exactly lossless -- the whole
+point is that this is pure storage re-encoding with zero effect on routing
+semantics, so any mismatch here would be a real correctness bug, not a
+tolerable approximation.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from railnet.artifacts.route_packing import (
+    bits_for,
+    compact_remap,
+    pack_route_ids,
+    unpack_route_ids,
+)
+
+
+def test_bits_for():
+    assert bits_for(1) == 1
+    assert bits_for(2) == 1
+    assert bits_for(3) == 2
+    assert bits_for(256) == 8
+    assert bits_for(257) == 9
+    assert bits_for(4756) == 13  # matches the measured Gemma3 1B down_proj tensor
+
+
+def test_compact_remap_round_trip():
+    rng = np.random.default_rng(0)
+    raw = rng.choice([5, 300, 65000, 42, 7], size=1000)
+    compact, table = compact_remap(raw)
+    assert compact.min() == 0
+    assert compact.max() == len(table) - 1
+    # table[compact] must reconstruct the original raw ids exactly
+    np.testing.assert_array_equal(table[compact], raw)
+
+
+@pytest.mark.parametrize("bit_width", [1, 2, 3, 7, 8, 9, 13, 16])
+def test_pack_unpack_round_trip_exact(bit_width):
+    rng = np.random.default_rng(bit_width)
+    n = 5000
+    compact = rng.integers(0, 1 << bit_width, size=n)
+    packed, bw, count = pack_route_ids(compact, bit_width=bit_width)
+    assert bw == bit_width
+    assert count == n
+    recovered = unpack_route_ids(packed, bw, count)
+    np.testing.assert_array_equal(recovered, compact)
+
+
+def test_pack_unpack_round_trip_inferred_bit_width():
+    rng = np.random.default_rng(42)
+    compact = rng.integers(0, 4756, size=294912)  # real k_proj-sized tensor
+    packed, bw, count = pack_route_ids(compact)
+    assert bw == 13
+    recovered = unpack_route_ids(packed, bw, count)
+    np.testing.assert_array_equal(recovered, compact)
+
+
+def test_pack_rejects_values_exceeding_bit_width():
+    with pytest.raises(ValueError):
+        pack_route_ids(np.array([0, 1, 2, 300]), bit_width=8)
+
+
+def test_empty_array():
+    packed, bw, count = pack_route_ids(np.array([], dtype=np.uint32), bit_width=4)
+    assert count == 0
+    recovered = unpack_route_ids(packed, bw, count)
+    assert recovered.size == 0
+
+
+def test_packed_size_matches_theoretical_bit_count():
+    # 5000 elements at 13 bits = 65000 bits = 8125 bytes exactly
+    rng = np.random.default_rng(1)
+    compact = rng.integers(0, 1 << 13, size=5000)
+    packed, bw, count = pack_route_ids(compact, bit_width=13)
+    assert len(packed) == (5000 * 13 + 7) // 8
+
+
+def test_full_pipeline_matches_measured_compression_direction():
+    """End-to-end sanity: remap + pack should be smaller than a plain
+    uint16-per-element encoding once there are meaningfully fewer unique
+    values than 65536, matching the real ~19-25% savings measured on
+    Gemma3 1B tensors."""
+    rng = np.random.default_rng(7)
+    raw = rng.integers(0, 65536, size=294912)
+    # Force a realistic unique-value count like a real BF16 tensor (~2700-4800)
+    raw = raw % 2774
+    compact, table = compact_remap(raw)
+    packed, bw, count = pack_route_ids(compact)
+
+    dense_uint16_bytes = raw.size * 2
+    packed_bytes = len(packed) + table.size * 2  # + table to recover raw ids
+    assert packed_bytes < dense_uint16_bytes
+    savings_pct = 100 * (1 - packed_bytes / dense_uint16_bytes)
+    assert savings_pct > 15  # matches the ~18-25% measured range

@@ -3,6 +3,20 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Araştırma-mühendislik turu (2026-09-15, altıncı tur) — configurable AI chip hedefine yönelik
+
+Kullanıcı, araştırma mühendisi gibi çalışmamı istedi: mevcut literatürü (weight compression, alternatif rail tasarımları, accelerator mimarileri) gerçek kaynaklarla araştır, RailNet'e uygula, gerçek deneyle doğrula. Tam rapor: **`docs/research/ENGINEERING_RESEARCH_2026-09-15.md`**.
+
+**En değerli bulgu (Implement Now, prototiplendi):** RailNet'in route-table'ı hiç sıkıştırmıyordu çünkü `route_ids` her ağırlık için ham 16-bit BF16 bit desenini saklıyor (`railnet/compiler/compiler.py: route_ids=bits_raw`) — routing table da bu desenle indexleniyor. Gerçek Gemma3 1B'de ölçtüm: her tensörde sadece ~2.700-4.800 benzersiz değer var (65.536 olasıdan), yani 16 bit yerine 12-13 bit yeterli.
+- **Tüm modelde (182 tensör, 697.761.792 ağırlık) gerçek ölçüm:** mevcut şema dense'e göre **1,003×** (sıkıştırma yok) — kompakt bit-paketlenmiş index (lossless) **0,803×** (dense'in **%19,7 altında**, mevcut şemadan **%19,9 daha küçük**). Entropy-coding teorik alt sınırı 0,654× (uygulanmadı, donanımda paralel decode zor).
+- **Prototip yazıldı ve test edildi:** `railnet/artifacts/route_packing.py` (vektörize numpy bit-pack/unpack), `tests/unit/test_route_packing.py` (15 test, hepsi geçiyor), `research/experiments/17_compact_route_indexing.py` (deney script'i, gerçek sonuç `results/route_compression_experiment.json`).
+- **Henüz yapılmadı (kasıtlı):** `compile_model`/`CompiledTensor`'a tam entegrasyon — artifact formatını değiştiren riskli bir iş, mevcut 462 testi ve gerçek Gemma3 1B reproduction'ı bozmadan ayrı bir görevde yapılmalı. Ayrıca unpack maliyeti tüm model için ölçülmeli (en büyük tensörde 1,2s, 182 tensörde toplam profillenmedi).
+- **462/462 test geçiyor** (447 önceki + 15 yeni).
+
+**İkinci önemli bulgu:** AQLM (ICML 2024, additive quantization) RailNet'in en yakın akademik benzeri — ama AQLM vektör codebook'ları GPU'da dequantize edilip yoğun matmul'a dönüyor; RailNet'in scalar rail'leri decompress edilmeden DOĞRUDAN çarpımda kullanılıyor. Bu, "RailNet'i sıradan quantization'dan nasıl ayırırız" sorusuna somut, literatüre dayalı bir cevap.
+
+Rapor ayrıca: Groq'un statik/compiler-scheduled mimarisinin RailNet'in zaten yaptığı şeyi doğruladığını, d-Matrix'in in-memory-compute yaklaşımının uzun-vadeli bir yön olduğunu (şimdilik reddedildi — foundry seviyesinde bir iş), ve 10 stratejik sorunun tam cevaplarını içeriyor.
+
 ## Bu oturumda ne değişti (hepsi `main`'e merge edildi, commit hash'leriyle)
 
 ### Yazılım — bilimsel iddiayı ilgilendiren, kritik düzeltmeler
