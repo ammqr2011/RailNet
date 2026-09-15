@@ -4,8 +4,16 @@ Honest storage accounting for a compiled RailNet artifact:
 
     effective bits = rail table + routing table + route-id map + metadata
 
-Never report compression from the rail count or the routing dictionary alone —
-the per-element route-id map is the term that dominates and it is ~dense.
+Never report compression from the rail count or the routing dictionary alone
+— the per-element route-id map is the term that dominates. As of the
+compact route-index encoding (railnet/artifacts/route_packing.py,
+docs/research/ENGINEERING_RESEARCH_2026-09-15.md), that dominant term is no
+longer "~dense": a compact-indexed BF16 tensor's route-id map is bit-packed
+at ceil(log2(unique_values_used)) bits/weight, measured at ~0.80x dense
+overall on the real Gemma3 1B checkpoint (was ~1.00x before). Legacy/int8
+artifacts (no `metadata.route_encoding == "compact"`) still cost a full 16
+bits/weight — `tensor_cost()` reports which encoding each tensor actually
+used rather than assuming one.
 """
 
 from __future__ import annotations
@@ -27,19 +35,26 @@ def tensor_cost(artifact: dict) -> dict:
     max_terms = int(artifact["max_terms"])
     routes = artifact["routes"]
     n_routes = len(routes)
+    is_compact = artifact.get("metadata", {}).get("route_encoding") == "compact"
 
     dense_bits = numel * 16  # BF16
 
     rail_bits = rail_count * 16
 
-    # routing table: key (BF16 pattern, 16b) + up to max_terms * (rail index + sign)
+    # routing table: up to max_terms * (rail index + sign) per entry. A
+    # compact-indexed table (railnet/artifacts/route_packing.py) needs no
+    # explicit key -- table position IS the key. A legacy table (keyed by
+    # the raw 16-bit BF16 bit pattern) needs that key stored per entry.
     per_term_bits = _bits_per_index(rail_count) + 1
-    route_table_bits = n_routes * (16 + max_terms * per_term_bits)
+    key_bits = 0 if is_compact else 16
+    route_table_bits = n_routes * (key_bits + max_terms * per_term_bits)
 
-    # per-element route-id map: minimum is ceil(log2 distinct routes)/elt;
-    # what the artifact actually ships is uint16.
+    # per-element route-id map: minimum is ceil(log2 distinct routes)/elt.
+    # What the artifact actually ships: for compact-encoded BF16 tensors,
+    # bit-packed at exactly that minimum width (id_bits_stored ==
+    # id_bits_min); for legacy/int8 artifacts, a fixed 16 bits/element.
     id_bits_min = numel * _bits_per_index(n_routes)
-    id_bits_stored = numel * 16
+    id_bits_stored = id_bits_min if is_compact else numel * 16
 
     effective_min = rail_bits + route_table_bits + id_bits_min
     effective_stored = rail_bits + route_table_bits + id_bits_stored
@@ -48,6 +63,7 @@ def tensor_cost(artifact: dict) -> dict:
         "shape": list(shape),
         "params": numel,
         "unique_routes": n_routes,
+        "route_encoding": "compact" if is_compact else "legacy",
         "dense_bits": dense_bits,
         "rail_bits": rail_bits,
         "route_table_bits": route_table_bits,
@@ -100,8 +116,11 @@ def representation_cost(compiled_dir: str) -> dict:
             "effective_stored_MiB": tot["effective_bits_stored"] / 8 / 1024**2,
         },
         "note": (
-            "ratio > 1 => larger than dense. The route-id map dominates and is ~dense; "
-            "rail + routing-table bits alone are not a compression claim (spec 8/13)."
+            "ratio > 1 => larger than dense, ratio < 1 => smaller. The route-id map "
+            "dominates; for compact-encoded BF16 tensors (see per_tensor[...]['route_encoding']) "
+            "it is bit-packed to the tensor's own unique-value count instead of a fixed "
+            "16 bits/weight (docs/research/ENGINEERING_RESEARCH_2026-09-15.md). "
+            "rail + routing-table bits alone are still not a compression claim on their own (spec 8/13)."
         ),
         "per_tensor": per_tensor,
     }

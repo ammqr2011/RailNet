@@ -44,7 +44,13 @@ def dense_tile(out_f: int, in_f: int, dsps: int) -> dict:
 
 
 def rail_tile(
-    out_f: int, in_f: int, rail_count: int, avg_terms: float, adders: int, mul_dsps: int
+    out_f: int,
+    in_f: int,
+    rail_count: int,
+    avg_terms: float,
+    adders: int,
+    mul_dsps: int,
+    route_bits_per_weight: float = 16.0,
 ) -> dict:
     stage_a_ops = math.ceil(out_f * in_f * avg_terms)
     stage_a_cycles = math.ceil(stage_a_ops / adders)
@@ -69,13 +75,22 @@ def rail_tile(
         "cycles_per_token": max(stage_a_cycles, stage_b_cycles),
         "stage_a_cycles": stage_a_cycles,
         "stage_b_cycles": stage_b_cycles,
-        # route-id map is one uint16 per weight -> same bits as the dense weight
-        "route_read_bits_per_token": out_f * in_f * 16,
+        # route-id map: compact-indexed BF16 tensors pack at
+        # ceil(log2(unique_values)) bits/weight, typically well under 16 --
+        # see railnet/artifacts/route_packing.py. Defaults to 16 (parity
+        # with the dense weight) when the caller doesn't know the measured
+        # width (legacy/int8 artifacts).
+        "route_read_bits_per_token": out_f * in_f * route_bits_per_weight,
     }
 
 
 def match_dense_throughput(
-    out_f: int, in_f: int, rail_count: int, avg_terms: float, dense_dsps: int
+    out_f: int,
+    in_f: int,
+    rail_count: int,
+    avg_terms: float,
+    dense_dsps: int,
+    route_bits_per_weight: float = 16.0,
 ) -> dict:
     """Size the rail datapath so its cycles/token <= the dense tile's."""
     d = dense_tile(out_f, in_f, dense_dsps)
@@ -85,7 +100,7 @@ def match_dense_throughput(
     adders = math.ceil(out_f * in_f * avg_terms / budget)
     mul_dsps = math.ceil(out_f * rail_count / budget)
 
-    r = rail_tile(out_f, in_f, rail_count, avg_terms, adders, mul_dsps)
+    r = rail_tile(out_f, in_f, rail_count, avg_terms, adders, mul_dsps, route_bits_per_weight)
     return {
         "shape": [out_f, in_f],
         "rail_count": rail_count,
@@ -113,8 +128,9 @@ def model_compiled(compiled_dir: str, dense_dsps: int = 64) -> dict:
 
     tot = {"dense_dsp": 0, "rail_dsp": 0, "dense_lut": 0, "rail_lut": 0, "rail_adders": 0}
     for e in entries:
-        avg_terms, rc, out_f, in_f = _avg_terms(out / e["artifact"], out / e["route_map"])
-        m = match_dense_throughput(out_f, in_f, rc, avg_terms, dense_dsps)
+        avg_terms, rc, out_f, in_f, _unique = _avg_terms(out / e["artifact"], e, out)
+        route_bits = e.get("route_bit_width") or 16.0
+        m = match_dense_throughput(out_f, in_f, rc, avg_terms, dense_dsps, route_bits)
         tot["dense_dsp"] += m["dense"]["dsps"]
         tot["rail_dsp"] += m["rail"]["dsps"]
         tot["dense_lut"] += m["dense"]["luts"]
