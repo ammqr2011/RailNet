@@ -259,6 +259,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "PARTIALLY_VERIFIED (routing-congestion hypothesis confirmed; DRC/LVS root cause narrowed by log analysis but not fixed or re-verified)",
         "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- only the specific congestion failure this run targeted is fixed. See results/sky130_sram_1tile_pnr.json for full detail and PROGRESS.md for the reproduction path (this OpenLane run requires manual Docker/PDK setup, not a one-command script, so the reproduction_command reads the captured JSON rather than re-running P&R)."
+    },
+    {
+        "claim_id": "CLM-18",
+        "category": "Runtime Kernel Precision",
+        "claim": "The default 'auto' runtime backend (precision=fp32) is numerically close to but not identical to the bit-exact 'numpy' (fp64) reference; precision=fp64 on the cpp/numba backends closes this gap dramatically without falling back to the slow pure-Python path",
+        "claimed_value": "auto/fp32 max abs logit diff ~3.15e-5 vs numpy; cpp/fp64 max abs logit diff ~8.70e-14 vs numpy (both on the real Gemma3 1B checkpoint, 26 layers, 3 tokens, 262,144 logits)",
+        "source": "results/backend_precision_comparison.json, measured 2026-09-15 against the real compiled/ Gemma3 1B artifact (182/182 tensors, verdict=PASS)",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/backend_precision_comparison.json')); r=d['results']; print('auto/fp32 max_abs_diff:', r['auto_fp32_vs_numpy_fp64']['max_abs_logit_diff'], '| argmax_matches:', r['auto_fp32_vs_numpy_fp64']['argmax_matches']); print('cpp/fp64 max_abs_diff:', r['cpp_fp64_vs_numpy_fp64']['max_abs_logit_diff'], '| argmax_matches:', r['cpp_fp64_vs_numpy_fp64']['argmax_matches'])\"",
+        "expected_result": "cpp/fp64 max abs diff should be several orders of magnitude smaller than auto/fp32's, and both should agree with numpy on argmax for this prompt",
+        "actual_result": "CONFIRMED: auto/fp32 max abs diff = 3.15e-5 (every one of 262,144 logits differs by a small but nonzero amount -- expected float32 precision cost, not a bug). cpp/fp64 max abs diff = 8.70e-14 -- about 360,000x smaller, consistent with the ~8.88e-16 single-tensor-level gap in tests/unit/test_cpu_kernels.py::test_cpp_kernel_fp64 grown across 26 layers of accumulation. Neither is bit-identical to numpy (different summation order between the SIMD kernel and the sequential Python reference -- an inherent floating-point property). Greedy argmax matches numpy for both fp32 and fp64 on this specific prompt; this is not a general guarantee for other prompts or longer contexts.",
+        "evidence_tier": "MEASURED (real checkpoint, software only, no hardware/Docker involved)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Before this session, precision='fp64' was implemented and unit-tested at the kernel level (rail_linear_dispatch) but unreachable from RailNetModel.load() or the railnet CLI -- generate/run did not even expose --backend, only the RAILNET_BACKEND env var. Wired precision through RailNetModel and added --backend/--precision to `railnet run`/`railnet generate` this session (railnet/runtime/transformer.py, railnet/cli.py). This replaces the previous README claim of 'auto is a different numeric path that has not been proven bit-exact -- measured at 42 hidden-bit mismatches on a synthetic model' with a real, reproducible measurement on the actual production checkpoint."
     }
 ]
 

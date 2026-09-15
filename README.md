@@ -73,8 +73,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (or `RailNetModel.load(..., backend="numpy")`) for any exactness-sensitive use.
   `--backend cpp --precision fp64` (now wired through the CLI and `RailNetModel.load`,
   previously only reachable by calling the low-level kernel functions directly) closes this
-  to **~1 ULP of float64** (`tests/exactness/test_mixed_precision_runtime.py`,
-  `tests/unit/test_cpu_kernels.py::test_cpp_kernel_fp64`) — not literally bit-identical,
+  to **max absolute logit error 8.70e-14** on the same real 26-layer forward pass — about
+  **360,000× smaller** than the fp32 default, and still argmax-identical
+  (`results/backend_precision_comparison.json`, `CLM-18`;
+  `tests/exactness/test_mixed_precision_runtime.py`,
+  `tests/unit/test_cpu_kernels.py::test_cpp_kernel_fp64`). Not literally bit-identical,
   because the SIMD kernel sums terms in a different order than the sequential Python
   reference, which is an inherent floating-point property, not something a bug fix removes.
 * Embedding: exact mmap row lookup (NOT compressed).
