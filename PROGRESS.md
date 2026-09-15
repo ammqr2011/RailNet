@@ -63,6 +63,16 @@ Docker/D: mount hâlâ çalışmıyor, ama `run3`/`run4`'ün loglarını ve Open
 - **HENÜZ KANITLANMADI:** Hangi hücre sınıfının tam olarak asimetrik merge olduğu, ya da SRAM macro'nun bu LVS sorununa hiç karışıp karışmadığı. Bu, eleme yoluyla güçlü bir daraltma — doğrulanmış bir düzeltme değil.
 - Detay: `results/sky130_sram_1tile_pnr.json`'un `interpretation.drc_root_cause_evidence` / `lvs_root_cause_evidence` alanları, `CLM-17` güncellendi.
 
+## Bu turda yapıldı (2026-09-15, üçüncü ardışık tur — Docker hâlâ D:/C: paylaşmıyor)
+Docker Desktop bu turda "UP" ama **artık D: VE C: scratchpad de dahil hiçbir yol paylaşılmıyor** (önceki turlarda hızlıca hata veriyordu, bu sefer de hızlı hata — asılı kalma yok, ama mount tamamen engelli). `docker images` listesi RailNet'le hiç ilgisi olmayan başka bir projenin (vela-ai/learnhouse) konteynerlerini gösteriyor — bu Docker Desktop kullanıcının başka işleri için paylaşılan, RailNet'e özel olmayan bir kurulum. 4-tile P&R'ı bu turda da denemedim; bunun yerine Docker gerektirmeyen gerçek bir teknik eksikliği kapattım:
+
+**`auto` backend'in exactness'i "kanıtlanmadı" — artık kanıtlandı, kısmen.** İncelemede `railnet/runtime/linear.py`'de zaten test edilmiş (`test_cpp_kernel_fp64`, `rtol=1e-10`) ama **hiçbir yerden erişilemeyen** bir `precision="fp64"` modu bulundu — ne `RailNetModel`, ne CLI bunu dışarı açmıyordu. Yani hızlı VE doğru (cpp+fp64) bir yol zaten vardı ama kullanıcı ona hiç ulaşamıyordu.
+- **Ölçüldü (gerçek Gemma3 1B, 26 katman, 3 token, 262.144 logit):** `auto` (fp32) vs `numpy` (fp64): **max abs fark = 3.15e-5**, tüm 262.144 logit farklı ama küçük, **argmax birebir aynı** (ikisi de token 107). Bug değil, float32 vs float64'ün beklenen maliyeti.
+- **Düzeltildi:** `precision` parametresi `RailNetModel.__init__`/`.load()`'a eklendi, `_rail_backend`'e taşındı; `railnet run`/`railnet generate` CLI'a `--backend` ve `--precision` flag'leri eklendi (**daha önce CLI'dan backend seçmek bile mümkün değildi** — sadece env var `RAILNET_BACKEND` ile).
+- **Test edildi:** `tests/exactness/test_mixed_precision_runtime.py::test_cpp_fp64_precision_matches_numpy_closely` (yeni) — `precision="fp64"`'ün `fp32`'den ÖLÇÜLEBİLİR şekilde daha yakın olduğunu doğruluyor. 433/433 test geçiyor (432 eski + 1 yeni).
+- **Devam eden ölçüm (arka planda, `brpxzkxz2`):** gerçek 1B modelde `cpp+fp64` vs `numpy` karşılaştırması — senteti-tensör seviyesinde (~8.88e-16) zaten doğrulandı, tam model sonucu bekleniyor.
+- `results/backend_precision_comparison.json` yazıldı, `README.md` güncellendi.
+
 ## Sıradaki adımlar (öncelik sırasıyla, güncel)
 1. **`main` şu anda `origin/main`'in commit'ler ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
 2. **Docker/D: erişimi geldiğinde, yukarıdaki iki hipotezi gerçekten test et:** (a) DRC için SRAM macro'yu GDS yerine sadece LEF-abstract (dolu dikdörtgen) ile DRC adımına sok, macro'nun kendi vendor-verified DRC-clean durumuna güven; (b) LVS için decap/fill/tap hücrelerini karşılaştırmadan hariç tutmayı dene (netgen setup dosyasında), ya da netgen'in merge davranışını `permute`/`merge` yönergeleriyle devre dışı bırakıp hangi spesifik hücrelerin ayrıştığını gör. Bu, 4-tile denemeden önceki en değerli sonraki adım.

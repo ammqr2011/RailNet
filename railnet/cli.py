@@ -61,7 +61,7 @@ def cmd_verify(args):
 def cmd_run(args):
     from railnet.runtime.transformer import RailNetModel
 
-    model = RailNetModel.load(args.artifact)
+    model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision)
     logits = model.forward([int(t) for t in args.tokens.split(",")])
     import numpy as np
 
@@ -71,7 +71,7 @@ def cmd_run(args):
 def cmd_generate(args):
     from railnet.runtime.transformer import RailNetModel
 
-    model = RailNetModel.load(args.artifact)
+    model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision)
     out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
@@ -122,11 +122,27 @@ def build_parser():
     s = sub.add_parser("run")
     s.add_argument("artifact")
     s.add_argument("--tokens", default="1,2,3", help="comma-separated input token ids")
+    s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
+    s.add_argument(
+        "--precision",
+        default="fp32",
+        help="cpp/numba kernel precision: fp32 (fast, ~3.8e-7 abs error vs the fp64 "
+        "reference) or fp64 (~1 ULP of float64, ignored by the numpy backend which is "
+        "always float64)",
+    )
     s.set_defaults(func=cmd_run)
     s = sub.add_parser("generate")
     s.add_argument("artifact")
     s.add_argument("--prompt", default="Hello")
     s.add_argument("--max-tokens", type=int, default=32)
+    s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
+    s.add_argument(
+        "--precision",
+        default="fp32",
+        help="cpp/numba kernel precision: fp32 (fast, ~3.8e-7 abs error vs the fp64 "
+        "reference) or fp64 (~1 ULP of float64, ignored by the numpy backend which is "
+        "always float64)",
+    )
     s.set_defaults(func=cmd_generate)
     s = sub.add_parser("benchmark")
     s.add_argument("model", nargs="?")

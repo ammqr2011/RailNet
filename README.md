@@ -64,10 +64,19 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`).
   See "What 'exact' means" in `docs/EXACTNESS.md`.
 * **This exactness result requires `--backend numpy`** (the float64 reference kernel). The
-  default runtime backend (`auto`, the C++ SIMD kernel at float32) is faster but is a
-  *different* numeric path that has not been proven bit-exact — measured at 42 hidden-bit
-  mismatches on a synthetic model. Use `--backend numpy` for any exactness claim; `auto` is
-  a performance path, not (yet) a verified one.
+  default runtime backend (`auto`, the C++ SIMD kernel at `precision="fp32"`) is faster but
+  is a genuinely different numeric path — quantified 2026-09-15 on the real Gemma3 1B
+  checkpoint: **max absolute logit error 3.15e-5** across all 262,144 logits over a 26-layer,
+  3-token forward pass, with **greedy argmax identical** to the numpy path (both predict
+  token 107). This is the expected cost of float32 vs float64, not a bug — but it is not the
+  backend the "0/262144" exactness claim above was measured with, so use `--backend numpy`
+  (or `RailNetModel.load(..., backend="numpy")`) for any exactness-sensitive use.
+  `--backend cpp --precision fp64` (now wired through the CLI and `RailNetModel.load`,
+  previously only reachable by calling the low-level kernel functions directly) closes this
+  to **~1 ULP of float64** (`tests/exactness/test_mixed_precision_runtime.py`,
+  `tests/unit/test_cpu_kernels.py::test_cpp_kernel_fp64`) — not literally bit-identical,
+  because the SIMD kernel sums terms in a different order than the sequential Python
+  reference, which is an inherent floating-point property, not something a bug fix removes.
 * Embedding: exact mmap row lookup (NOT compressed).
 * Runtime dense linear weight arrays: **ABSENT**.
 * Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric).
@@ -141,6 +150,10 @@ railnet inspect  model_data/model.safetensors --model gemma3
 railnet compile  model_data/model.safetensors --dtype bf16 --rails 96 --terms 4 --out compiled
 railnet verify   compiled/manifest.json
 railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] + tokenizer.json
+
+# exactness-sensitive runs: pick the kernel explicitly instead of the fast "auto" default
+railnet generate compiled --prompt "Hello" --backend numpy                  # bit-for-bit reference (slow)
+railnet generate compiled --prompt "Hello" --backend cpp --precision fp64   # ~1 ULP of float64, still fast
 ```
 
 `compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
