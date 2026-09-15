@@ -17,12 +17,13 @@ instead of a byte-aligned width. Unpacking recovers the exact original
 compact-index array (not the original raw keys -- callers combine this with
 a small key-order table to recover raw keys if needed, see `remap_table`).
 
-Not yet wired into compile_model/CompiledTensor -- this is the validated
-prototype backing that follow-up integration (see PROGRESS.md /
-docs/research/route_table_compression.md for the full experiment and
-decision record). Compressing the artifact does not change reconstruction:
-after `unpack_route_ids`, the returned array is bit-for-bit identical to
-the array `pack_route_ids` was given, so no route/rail semantics change --
+Wired into compile_model()/CompiledTensor as of this change: BF16 tensors
+now compile straight to this format (railnet/compiler/model.py). See
+docs/research/ENGINEERING_RESEARCH_2026-09-15.md for the full experiment
+and decision record. Compressing the artifact does not change
+reconstruction: after `unpack_route_ids`, the returned array is bit-for-bit
+identical to the array `pack_route_ids` was given, so no route/rail
+semantics change --
 this is pure storage encoding, verified by round-trip tests.
 """
 
@@ -83,3 +84,30 @@ def unpack_route_ids(packed: bytes, bit_width: int, count: int) -> np.ndarray:
     bits = np.unpackbits(buf, count=total_bits).reshape(count, bit_width).astype(np.int64)
     weights = (1 << np.arange(bit_width - 1, -1, -1, dtype=np.int64))
     return bits @ weights
+
+
+def load_route_ids(compiled_dir, entry: dict) -> np.ndarray:
+    """Load a tensor's route-id map from a compile_model() output directory,
+    given its manifest entry, reshaped to `entry["shape"]`.
+
+    Every consumer of a compiled directory's `.routeids.npy` files (the
+    runtime, `railnet cost`, the route-compression study scripts, ...)
+    should go through this instead of a bare `np.load(route_map)` -- a bare
+    load only works for legacy (pre-compaction) artifacts. For BF16 tensors
+    compiled by the current compile_model(), the on-disk array is bit-packed
+    compact indices (`entry["route_bit_width"]` is set), which this
+    function detects and unpacks; for artifacts predating this encoding
+    (route_bit_width absent/None, e.g. int8 tensors), it returns the raw
+    per-element array unchanged.
+    """
+    from pathlib import Path
+
+    shape = tuple(entry["shape"])
+    packed = np.load(Path(compiled_dir) / entry["route_map"])
+    bit_width = entry.get("route_bit_width")
+    if bit_width is None:
+        return packed.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return unpack_route_ids(packed.tobytes(), bit_width, n).reshape(shape)

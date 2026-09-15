@@ -6,7 +6,17 @@ artifact directory:
     <out_dir>/
       manifest.json
       layers/layer_00/q_proj.json          # rails + routing table (+ sha256)
-      layers/layer_00/q_proj.routeids.npy  # per-element route-id map (uint16)
+      layers/layer_00/q_proj.routeids.npy  # per-element route-id map: for
+                                            # BF16, a compact per-tensor index
+                                            # (0..K-1, K = distinct values used)
+                                            # bit-packed at ceil(log2(K)) bits/
+                                            # element, stored as a flat uint8
+                                            # byte array -- see
+                                            # railnet.artifacts.route_packing
+                                            # and docs/research/
+                                            # ENGINEERING_RESEARCH_2026-09-15.md.
+                                            # For int8, still raw uint16
+                                            # (already <=8 bits of real range).
       ...
 
 Norm vectors and the (tied) embedding are NOT compiled — they are read back
@@ -22,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from railnet.artifacts.manifest import checksum_manifest, verify_checksum
+from railnet.artifacts.route_packing import compact_remap, pack_route_ids
 from railnet.compiler.compiler import RailNetCompiler
 from railnet.safetensors_reader import list_tensors, read_tensor_raw, tensor_metadata
 
@@ -60,6 +71,50 @@ def _flush_manifest(out: Path, manifest: dict, final: bool = False) -> Path:
     tmp.write_text(json.dumps(m, indent=2), encoding="utf-8")
     tmp.replace(man_path)
     return man_path
+
+
+def _expected_route_bit_width(data: dict) -> int | None:
+    """Bit width a compact-encoded route map should be packed at, or None
+    for a legacy artifact (raw bit-pattern, one uint16 per weight)."""
+    if data.get("metadata", {}).get("route_encoding") == "compact":
+        from railnet.artifacts.route_packing import bits_for
+
+        return bits_for(len(data["routes"]))
+    return None
+
+
+def _route_map_matches(data: dict, map_path: Path, shape: tuple) -> bool:
+    """True iff the on-disk route map at `map_path` is a valid encoding of
+    a tensor of this `shape`, in whichever format `data` declares."""
+    n = 1
+    for d in shape:
+        n *= int(d)
+    arr = np.load(map_path)
+    bit_width = _expected_route_bit_width(data)
+    if bit_width is None:
+        return tuple(arr.shape) == tuple(shape)
+    expected_bytes = (n * bit_width + 7) // 8
+    return arr.ndim == 1 and arr.dtype == np.uint8 and arr.size == expected_bytes
+
+
+def _compact_route_encoding(tensor) -> None:
+    """Mutate a BF16 RailTensor in place: relabel its routes dict + route_ids
+    from the raw 16-bit BF16 bit pattern to a compact 0..K-1 per-tensor index
+    (K = number of distinct values this tensor actually uses).
+
+    Lossless -- purely a storage re-encoding, no route/rail semantics change.
+    See docs/research/ENGINEERING_RESEARCH_2026-09-15.md for the measured
+    ~20% storage win this enables (route_ids can then be bit-packed at
+    ceil(log2(K)) bits/element instead of a fixed 16).
+    """
+    compact_ids, remap_table = compact_remap(tensor.route_ids)
+    tensor.routes = {
+        int(compact_id): tensor.routes[int(raw_key)]
+        for compact_id, raw_key in enumerate(remap_table)
+    }
+    tensor.route_ids = compact_ids.astype(np.int64)
+    tensor.metadata = dict(tensor.metadata)
+    tensor.metadata["route_encoding"] = "compact"
 
 
 def _write_artifact(path: Path, tensor) -> str:
@@ -154,7 +209,7 @@ def compile_model(
 
         if resume and art_path.exists() and map_path.exists():
             ok_art, data = verify_checksum(str(art_path))
-            if ok_art and tuple(data.get("shape", ())) == tuple(np.load(map_path).shape):
+            if ok_art and _route_map_matches(data, map_path, tuple(data.get("shape", ()))):
                 manifest["tensors"][name] = {
                     "status": "PASS",
                     "layer": layer,
@@ -165,6 +220,7 @@ def compile_model(
                     "rails": int(data.get("rail_count", rails)),
                     "artifact": str(art_path.relative_to(out)),
                     "route_map": str(map_path.relative_to(out)),
+                    "route_bit_width": _expected_route_bit_width(data),
                     "sha256": data["checksum_sha256"],
                 }
                 if verbose:
@@ -226,9 +282,18 @@ def compile_model(
                 print(f"    FAILED: {last_exc}", flush=True)
             continue
 
-        digest = _write_artifact(art_path, tensor)
         assert tensor.route_ids is not None
-        np.save(map_path, tensor.route_ids.astype(np.uint16).reshape(tuple(shape)))
+        map_path.parent.mkdir(parents=True, exist_ok=True)
+        route_bit_width = None
+        if target_dtype == "bf16":
+            _compact_route_encoding(tensor)
+            packed_bytes, route_bit_width, packed_count = pack_route_ids(tensor.route_ids)
+            assert packed_count == tensor.route_ids.size
+            np.save(map_path, np.frombuffer(packed_bytes, dtype=np.uint8))
+        else:
+            np.save(map_path, tensor.route_ids.astype(np.uint16).reshape(tuple(shape)))
+
+        digest = _write_artifact(art_path, tensor)
 
         scale_val = float(getattr(tensor, "metadata", {}).get("scale", 1.0))
         manifest["tensors"][name] = {
@@ -241,6 +306,7 @@ def compile_model(
             "rails": used_rails,
             "artifact": str(art_path.relative_to(out)),
             "route_map": str(map_path.relative_to(out)),
+            "route_bit_width": route_bit_width,
             "sha256": digest,
         }
 
@@ -296,10 +362,10 @@ def verify_compiled(compiled_dir: str) -> dict:
         if not ok_art:
             problems.append(f"{name}: artifact checksum mismatch")
             continue
-        ids = np.load(mp)
-        if tuple(ids.shape) != tuple(entry["shape"]):
+        if not _route_map_matches(data, mp, tuple(entry["shape"])):
             problems.append(
-                f"{name}: route map shape {tuple(ids.shape)} != manifest {tuple(entry['shape'])}"
+                f"{name}: route map at {entry['route_map']} does not match manifest shape "
+                f"{tuple(entry['shape'])} for its declared encoding"
             )
         rail_count = int(data["rail_count"])
         for terms in data["routes"].values():

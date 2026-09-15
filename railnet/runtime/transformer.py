@@ -160,11 +160,13 @@ class RailNetModel:
     _ALL_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 
     def _load_layer_linears(self, b: int) -> dict:
+        from railnet.artifacts.route_packing import load_route_ids
+
         compiled = {}
         for entry in self.manifest["tensors"].values():
             if entry.get("status") != "PASS" or entry.get("layer") != b:
                 continue
-            route_ids = np.load(self.compiled_dir / entry["route_map"])
+            route_ids = load_route_ids(self.compiled_dir, entry)
             compiled[entry["role"]] = CompiledTensor(
                 str(self.compiled_dir / entry["artifact"]),
                 route_ids,

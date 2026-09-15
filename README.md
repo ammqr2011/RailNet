@@ -135,7 +135,17 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * "Exact" means rail path ≡ dense path of the *same* transformer graph. The graph itself is
   cross-checked against HuggingFace `transformers` Gemma3 (`research/crosscheck_hf.py`):
   argmax + greedy-sequence match, cosine 0.9999996 — behavioural, not bitwise (float64 vs bf16).
-* No dramatic total bit-storage compression yet — route-map cost is ~dense storage (honest ≈1.23× on layer-0). See `docs/MEMORY.md`.
+* Storage: BF16 tensors now compile to a **compact, bit-packed per-tensor route index**
+  (`railnet/artifacts/route_packing.py`) instead of the raw 16-bit BF16 pattern per weight —
+  measured **~0.80× dense** (a real ~20% reduction) on the full 182-tensor, 697.76M-weight
+  Gemma3 1B checkpoint (`docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1), proven
+  lossless by a dedicated bit-exact isolation test
+  (`tests/unit/test_compact_route_encoding.py`). This is **not yet re-verified on a fresh
+  full real-model recompile** (a single real tensor was recompiled and matched during
+  development; the full 182-tensor re-verification against the "0/262144 mismatch" claim
+  is the next step) — do not read this as a second independent confirmation of the
+  flagship exactness result above until that's done. Not "dramatic" compression; a real,
+  measured, lossless one. See `docs/MEMORY.md` for the earlier (now superseded) accounting.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
 * FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
@@ -243,7 +253,10 @@ See `ARCHITECTURE.md` and `SPEC.md`.
 ## Limitations
 
 * Current CPU runtime is correctness-first (NumPy), not optimized.
-* Route-map storage remains the main open problem (`railnet/topology_compression/`).
+* Route-map storage: partially addressed (~0.80× dense via compact bit-packed indexing,
+  `railnet/artifacts/route_packing.py`) but not the end of the story — entropy coding could
+  reach a theoretical ~0.65× (not implemented, poor fit for parallel hardware decode; see
+  `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1 and §6).
 * Embedding compression not claimed.
 * Hardware is research / not yet built.
 * Multi-chip scaling not yet implemented.

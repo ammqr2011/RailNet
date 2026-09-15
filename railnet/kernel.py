@@ -41,7 +41,8 @@ class CompiledTensor:
             )
             self.rails_int32 = None
 
-        rows = 65_536
+        is_compact = data.get("metadata", {}).get("route_encoding") == "compact"
+        rows = len(data["routes"]) if is_compact else 65_536
         mt = self.max_terms
         self.term_rail = np.zeros((rows, mt), dtype=np.int32)
         self.term_sign = np.zeros((rows, mt), dtype=np.int8)

@@ -152,7 +152,9 @@ def directory_route_study(compiled_dir: str, limit: int | None = None) -> dict:
     dense_total = 0
     per_tensor = {}
     for e in entries:
-        ids = np.load(out / e["route_map"])
+        from railnet.artifacts.route_packing import load_route_ids
+
+        ids = load_route_ids(out, e)
         bench = benchmark_route_map(ids, tuple(e["shape"]))
         dense_total += ids.size * 16
         per_tensor[e["role"] + f"@L{e['layer']}"] = {

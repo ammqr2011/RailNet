@@ -1,5 +1,19 @@
 # MEMORY AND STORAGE IN RAILNET
 
+> **UPDATE 2026-09-15:** The "Route Map Compression" directive below is
+> partially done. `railnet/artifacts/route_packing.py` replaces the
+> `uint16`-per-weight route map (this doc's original claim, below) with a
+> **compact per-tensor index bit-packed at `ceil(log2(unique_values))`
+> bits/weight** — measured ~0.80× dense on the full Gemma3 1B checkpoint
+> (was ~1.00×). This is **not** the RLE/low-rank/block-coherence ideas
+> listed below — those target the route map's `O(N×M)` *spatial*
+> structure and remain unimplemented; the shipped fix instead shrinks the
+> *per-element bit-width* within that same `O(N×M)` layout. See
+> `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1 for the full
+> measurement and decision record. The rest of this document (below)
+> describes the state *before* that change and is kept for the historical
+> reasoning behind the original bottleneck.
+
 The defining characteristic of RailNet is the absolute removal of standard dense weight tensors from the runtime memory footprint.
 
 ## Storage Hierarchy
