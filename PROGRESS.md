@@ -73,11 +73,12 @@ Docker Desktop bu turda "UP" ama **artık D: VE C: scratchpad de dahil hiçbir y
 - **Devam eden ölçüm (arka planda, `brpxzkxz2`):** gerçek 1B modelde `cpp+fp64` vs `numpy` karşılaştırması — senteti-tensör seviyesinde (~8.88e-16) zaten doğrulandı, tam model sonucu bekleniyor.
 - `results/backend_precision_comparison.json` yazıldı, `README.md` güncellendi.
 
-## Sıradaki adımlar (öncelik sırasıyla, güncel)
-1. **`main` şu anda `origin/main`'in commit'ler ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
-2. **Docker/D: erişimi geldiğinde, yukarıdaki iki hipotezi gerçekten test et:** (a) DRC için SRAM macro'yu GDS yerine sadece LEF-abstract (dolu dikdörtgen) ile DRC adımına sok, macro'nun kendi vendor-verified DRC-clean durumuna güven; (b) LVS için decap/fill/tap hücrelerini karşılaştırmadan hariç tutmayı dene (netgen setup dosyasında), ya da netgen'in merge davranışını `permute`/`merge` yönergeleriyle devre dışı bırakıp hangi spesifik hücrelerin ayrıştığını gör. Bu, 4-tile denemeden önceki en değerli sonraki adım.
-3. **D: sürücüsünü Docker Desktop'ta paylaş** (Settings → Resources → File Sharing) — bu olmadan 4-tile P&R ve DRC/LVS debug turu C: scratchpad'e sıkışıp kalıyor.
-4. ✅ Tek-tensör `railnet compile` (96 ray, 4 terim, tam exact) ölçüldü: 256×1152 tensör için **31m16s**. `verdict=PASS`, `manifest.json` doğru yazıldı — CLI derleme yolu gerçekten uçtan uca çalışıyor, sadece README'nin zaten söylediği gibi yavaş. Sayı README'ye eklendi.
+## Sıradaki adımlar (öncelik sırasıyla, güncel — 3. turun sonu)
+1. **`main` şu anda `origin/main`'in çok sayıda commit ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
+2. **Docker: bu turda D: VE C: scratchpad ikisi de paylaşılmıyordu** (hızlı hata veriyor, artık asılı kalmıyor — bu iyi bir sinyal ama mount hâlâ engelli). Kullanıcının Docker Desktop'ı RailNet'e özel değil, başka projelerle (vela-ai/learnhouse konteynerleri görüldü) paylaşılıyor. **Kullanıcıdan Settings → Resources → File Sharing'e D: sürücüsünü (veya en azından proje/scratchpad yolunu) eklemesini iste** — bu olmadan 4-tile P&R ve DRC/LVS düzeltme denemeleri ilerleyemez, üç tur üst üste aynı noktada tıkandı.
+3. Docker/D: erişimi geldiğinde, önceki turda çıkarılan iki hipotezi gerçekten test et: (a) DRC için SRAM macro'yu GDS yerine sadece LEF-abstract ile DRC adımına sok; (b) LVS için decap/fill/tap hücrelerini karşılaştırmadan hariç tut, ya da netgen'in merge davranışını incele. Bkz. `docs/LOOP_LOG.md`'nin "2026-09-15 addendum" girdisi.
+4. ✅ Tek-tensör `railnet compile` ölçüldü (31m16s). ✅ `auto` backend'in exactness açığı ölçüldü VE `precision="fp64"` artık CLI'dan erişilebilir (`--backend cpp --precision fp64`) — bkz. yukarıdaki "Bu turda yapıldı" bölümü, commit `f500298`.
+5. Arka planda tamamlanmamış: gerçek Gemma3 1B'de `cpp backend + precision=fp64` vs `numpy` tam karşılaştırması (task `brpxzkxz2`) — sentetik tensör seviyesinde zaten ~8.88e-16 ile doğrulandı, tam model sayısı henüz gelmedi. Sonraki tur bunu `results/backend_precision_comparison.json`'a eklemeli.
 
 ## Dürüstçe hâlâ kanıtlanmamış / eksik olanlar
 - Gerçek fiziksel donanım (FPGA kartı, ASIC tapeout) — hiç yok, bilinçli olarak
