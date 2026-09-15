@@ -41,11 +41,19 @@ def _weight_name(layer: int, role: str) -> str:
 
 
 class RailNetModel:
-    def __init__(self, manifest: dict, compiled_dir: Path, device=None, backend: str = "auto"):
+    def __init__(
+        self,
+        manifest: dict,
+        compiled_dir: Path,
+        device=None,
+        backend: str = "auto",
+        precision: str = "fp32",
+    ):
         self.manifest = manifest
         self.compiled_dir = Path(compiled_dir)
         self.device = device
         self.backend = backend
+        self.precision = precision
 
         self.config = manifest.get("config") or {}
         if not self.config:
@@ -170,7 +178,13 @@ class RailNetModel:
         return all(all(role in layer for role in self._ALL_ROLES) for layer in self._linears)
 
     @classmethod
-    def load(cls, artifact_path: str, device=None, backend: str = "auto") -> RailNetModel:
+    def load(
+        cls,
+        artifact_path: str,
+        device=None,
+        backend: str = "auto",
+        precision: str = "fp32",
+    ) -> RailNetModel:
         p = Path(artifact_path)
         if p.suffix == ".rnmodel":
             from railnet.artifacts.reader import read_rnmodel
@@ -183,7 +197,13 @@ class RailNetModel:
             p = p.parent
         if not manifest_path.exists():
             raise FileNotFoundError(f"no manifest.json at {manifest_path}")
-        return cls(json.loads(manifest_path.read_text(encoding="utf-8")), p, device=device, backend=backend)
+        return cls(
+            json.loads(manifest_path.read_text(encoding="utf-8")),
+            p,
+            device=device,
+            backend=backend,
+            precision=precision,
+        )
 
     @classmethod
     def from_source(cls, safetensors_path, config_path=None, tokenizer_path=None, device=None):
@@ -245,7 +265,7 @@ class RailNetModel:
             from railnet.runtime.linear import rail_linear_dispatch
             out = np.empty((x.shape[0], c.out_features), dtype=np.float64)
             for r in range(x.shape[0]):
-                out[r] = rail_linear_dispatch(x[r], c, backend=self.backend)
+                out[r] = rail_linear_dispatch(x[r], c, backend=self.backend, precision=self.precision)
             return out
 
         return lin

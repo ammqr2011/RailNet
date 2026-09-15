@@ -134,6 +134,44 @@ def test_mixed_precision_model_loading_and_inference(mixed_model_dir):
     np.testing.assert_allclose(logits_auto, logits_numpy, rtol=1e-3, atol=1e-3)
 
 
+def test_cpp_fp64_precision_matches_numpy_closely(mixed_model_dir):
+    """RailNetModel.load(precision=...) actually reaches the kernel.
+
+    "auto" (default precision="fp32") is a genuinely different numeric path
+    from the "numpy" backend (float64) -- not bit-exact, ~1e-7 relative error
+    is expected and fine. Requesting precision="fp64" on the cpp backend
+    should close that gap to ~1 ULP of float64 (different summation order
+    between the SIMD kernel and the sequential Python reference still means
+    it is not bit-identical -- see test_cpu_kernels.py for the isolated
+    kernel-level numbers this claim is based on).
+    """
+    from railnet.runtime.linear import is_cpp_available
+
+    if not is_cpp_available():
+        pytest.skip("native C++ kernel not compiled in this environment")
+
+    comp_dir, _ = mixed_model_dir
+    tokens = [2, 7, 15]
+
+    model_numpy = RailNetModel.load(str(comp_dir), backend="numpy")
+    logits_numpy = model_numpy.forward(tokens)
+
+    model_fp32 = RailNetModel.load(str(comp_dir), backend="cpp", precision="fp32")
+    logits_fp32 = model_fp32.forward(tokens)
+
+    model_fp64 = RailNetModel.load(str(comp_dir), backend="cpp", precision="fp64")
+    logits_fp64 = model_fp64.forward(tokens)
+
+    err_fp32 = np.abs(logits_numpy - logits_fp32).max()
+    err_fp64 = np.abs(logits_numpy - logits_fp64).max()
+
+    # precision="fp64" must land measurably closer to the numpy reference
+    # than the default precision="fp32" -- this is the whole point of
+    # exposing the flag.
+    assert err_fp64 < err_fp32
+    np.testing.assert_allclose(logits_numpy, logits_fp64, rtol=1e-8, atol=1e-8)
+
+
 def test_mixed_precision_greedy_generation(mixed_model_dir):
     comp_dir, _ = mixed_model_dir
     model = RailNetModel.load(str(comp_dir), backend="auto")
