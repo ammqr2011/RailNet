@@ -1,0 +1,378 @@
+# RailNet — Research & Technical Development Pass (2026-09-15)
+
+Research-engineer pass toward RailNet's long-term goal: a configurable AI
+accelerator where hardware rules stay fixed and per-model rail values +
+routing are software-loaded. Method: `Inspect → Research → Evaluate →
+Prototype → Benchmark → Document`. Every claim below is either (a) measured
+on the real Gemma3 1B checkpoint / real code in this repo, or (b) cited to
+a real, checked source. Nothing is invented.
+
+---
+
+## 0. Current state (verified against code, not docs)
+
+- **Representation**: BF16 weight → shared "rails" (≤96 per tensor, scalar
+  BF16 values) + a per-weight signed route (≤4 rail indices with signs),
+  looked up by the weight's own 16-bit BF16 bit pattern
+  (`railnet/compiler/compiler.py`: `route_ids=bits_raw`).
+- **Proven exact** end-to-end on the real Gemma3 1B checkpoint: 182/182
+  tensors, 262,144/262,144 logit bits, `--backend numpy` (float64
+  reference). `results/gemma_repro.json`.
+- **Compute reduction**: ≥93.31% of multiplications collapse into shared
+  per-rail accumulation (`railnet/analysis`).
+- **Storage**: measured today at parity with dense (`current_vs_dense_ratio
+  = 1.003` over the full 182-tensor, 697.76M-weight model — see §1 below).
+  The route table is keyed by the *raw* 16-bit pattern, so every weight
+  costs a full 16 bits regardless of how many distinct values the tensor
+  actually uses. This is the single biggest open gap in the "efficient
+  representation" claim, and the primary target of this research pass.
+- **Hardware**: RTL simulated (Amaranth), 462/462 tests pass. One real
+  sky130 ASIC P&R run (1-tile, SRAM-macro route table) completed
+  end-to-end: routing-congestion hypothesis confirmed (0 TritonRoute
+  violations), DRC/LVS not yet clean (`CLM-17`, `results/sky130_sram_1tile_pnr.json`).
+  No FPGA/ASIC has been fabricated; all hardware evidence is simulation or
+  EDA-tool P&R output.
+- **Runtime**: `auto` backend (fp32, default) has a real, now-quantified
+  precision gap vs the fp64 reference (`CLM-18`); `--backend cpp --precision
+  fp64` closes it to ~1 ULP and is reachable from the CLI.
+
+---
+
+## 1. Flagship finding: route-table storage is uncompressed by construction, and this is fixable losslessly
+
+### Research result
+
+- **Fikir/teknoloji**: Compact per-tensor route indexing (bit-packed
+  local codebook index instead of the global 16-bit BF16 pattern).
+- **Kaynak**: Classical vector-quantization compression pipeline — Han,
+  Mao, Dally, *"Deep Compression: Compressing Deep Neural Networks with
+  Pruning, Trained Quantization and Huffman Coding,"* ICLR 2016
+  ([arXiv:1510.00149](https://arxiv.org/abs/1510.00149)) — pruning +
+  quantization + entropy-coded codebook indices, 35-49× compression with
+  no accuracy loss on AlexNet/VGG. RailNet already has the "quantization"
+  step (rail decomposition); it was missing the "compact index" step.
+- **Ne problemi çözüyor?**: RailNet's `route_ids` stores the tensor's raw
+  16-bit BF16 bit pattern per weight, because the routing table is keyed
+  by that same pattern (`term_rail[route_ids[i]]` indexing directly into a
+  hardcoded 65,536-row table, `railnet/kernel.py: rows = 65_536`). A real
+  tensor uses far fewer distinct values than 65,536.
+- **RailNet ile ilişkisi**: Direct architectural completion, not a new
+  idea bolted on — RailNet already computes the exact information needed
+  (the routing table); it just isn't using a compact index into it.
+- **Mevcut mimariye etkisi**: Isolated to the artifact write/read path.
+  The hot-path kernels (`rail_linear`, `cpp_rail_linear`, `numba_rail_linear`)
+  index `term_rail[route_ids[i]]` today and would do the *exact same thing*
+  against a smaller table — no kernel-logic change needed, only smaller
+  arrays.
+- **Teknik avantajı**: Real, **lossless** compression (measured below),
+  *and* a runtime-memory win: the term tables are currently always
+  allocated at 65,536 rows regardless of how many routes a tensor actually
+  uses (`self.term_rail = np.zeros((65_536, mt), ...)` unconditionally) —
+  compact indexing shrinks this to the tensor's real route count too.
+- **Teknik dezavantajı**: Unpacking costs real time at model-load time
+  (measured below: ~1.2s for the model's single largest tensor). This is a
+  one-time cost per load, not per-inference, but it is not free and needs
+  profiling across the whole model before being made the default.
+- **Uygulama zorluğu**: Low-to-moderate. Compiler side: remap + pack
+  (isolated, done — see below). Loader side: unpack + size the term
+  tables to the tensor's real route count instead of 65,536 (not yet
+  wired in). C++/Numba kernels: **unchanged** — they just receive a
+  smaller `term_rail` array and the same `route_ids` semantics
+  (an index into that array).
+- **Donanım açısından etkisi**: Positive on both counts that matter for
+  the accelerator vision — smaller per-weight route index (fewer SRAM
+  bits per entry in the route-table macro already being prototyped in
+  `hardware/asic/`) and a smaller total table size to place.
+- **Yazılım açısından etkisi**: New compiler pass (build compact table +
+  pack), and the artifact reader needs a small extra unpack step. Backward
+  compatible in principle (old un-packed artifacts can still be read by
+  keeping the existing path as a fallback).
+- **Gerçekten değer katıyor mu?**: Yes — it is the only concrete route to
+  storage compression RailNet currently lacks, it is provably lossless,
+  and the real end-to-end measurement below is large.
+
+### Karar: **Implement Now** (prototype validated in this pass; full pipeline integration is the next dedicated task — see §7)
+
+### Real measurement (not projected)
+
+`research/experiments/17_compact_route_indexing.py`, run against the real
+compiled Gemma3 1B artifact (`compiled/`, 182/182 PASS tensors,
+697,761,792 weights), output saved to
+`results/route_compression_experiment.json`:
+
+| Scheme | Bytes | Ratio vs dense |
+|---|---:|---:|
+| Dense BF16 (baseline) | 1,395,523,584 | 1.000× |
+| RailNet today (raw 16-bit key per weight) | 1,399,647,927 | 1.003× |
+| **Compact bit-packed index (lossless)** | **1,121,056,621** | **0.803×** |
+| Entropy-coded lower bound (Huffman-style, theoretical) | 913,132,136 | 0.654× |
+
+Compact indexing alone: **19.9% smaller than RailNet's current scheme,
+19.7% smaller than dense** — the first time this architecture would
+actually beat dense storage, not just match it. The entropy-coded bound
+(not implemented — route usage is measurably non-uniform, e.g. down_proj:
+4,756 unique values but entropy of only ~11.4 bits vs the 13-bit compact
+index) shows real headroom for a second pass if this is prioritized later.
+
+### Prototype built and tested this pass
+
+`railnet/artifacts/route_packing.py` — vectorized (numpy, no per-element
+Python loop) bit-pack/unpack for compact route indices, with
+`tests/unit/test_route_packing.py` (15 tests, all passing): round-trip
+exactness across bit widths 1-16, rejection of out-of-range values, empty
+arrays, and an end-to-end test asserting the measured ~19% savings
+direction holds. Measured on the model's single largest tensor
+(`down_proj`, 7,962,624 weights): remap 3.3s, pack 1.9s, unpack 1.2s,
+18.7% real savings — consistent with the full-model figure above.
+
+**Not yet done** (the explicit next step, not attempted in this pass
+because it touches the artifact format every existing test and the real
+Gemma3 1B reproduction depends on — this needs its own isolated
+implementation + regression pass per the "don't break the working system"
+instruction): wiring this into `compile_model()` / `CompiledTensor` as the
+default artifact format, with a fallback path for old-format artifacts,
+and measuring total model-load-time overhead across all 182 tensors (not
+just the largest one) before deciding whether unpacking happens eagerly
+at load or lazily per layer.
+
+---
+
+## 2. RailNet-specific design questions (Section B) — answered from real measured data, not speculation
+
+**Rail count vs. model capacity**: Already measured this session (not new
+to this pass) — 89/182 tensors need >96 rails at BF16 (escalates to
+128-192), confirming rail count is a per-tensor exactness knob, not a
+fixed architectural constant. This pass's new data point: 96 rails cover
+enough of the ~2,700-4,800-unique-value space per tensor that ≤4-term
+signed combinations reach exact coverage for most tensors — i.e. the
+*combinatorial* capacity (`C(96,≤4)` × 2 signs ≈ tens of millions of
+representable combinations) is never the bottleneck; *which* combinations
+get learned is.
+
+**Weight → rail mapping algorithm**: Currently coordinate-descent
+per-tensor (`railnet/rails/_optimize.py`). The session's own prior
+negative result stands and is directly relevant here: a *joint*
+optimization across the whole model's pooled unique-value set performed
+*worse* (56.7% coverage) than reusing one tensor's already-learned basis
+on others (99.1-100%). Combined with this pass's AQLM comparison (§3
+below), the likely explanation is that RailNet's per-tensor basis is
+already closer to a local optimum than a naively-pooled global search
+can find with plain coordinate descent — a global basis is still an open,
+worthwhile problem, but it needs a smarter optimizer (e.g. the AQLM paper's
+own learned-codebook procedure), not just more pooled data.
+
+**Multiple rails used together**: Already the core mechanism (≤4-term
+signed sums). No change recommended — this is RailNet's actual point of
+differentiation from single-codeword quantization (see §3).
+
+**Layer/block-specific rail topology**: Not implemented. Real opportunity,
+low risk: MLP tensors (`gate/up/down_proj`) and attention tensors
+(`q/k/v/o_proj`) already show visibly different unique-value counts and
+rail requirements in the manifest — a per-role (not just per-tensor) rail
+budget could reduce compile time and rail-table size without touching
+exactness. **Prototype First** — cheap to test (bucket the existing
+per-tensor stats by role, no new math).
+
+**Shared codebook + sparse residual**: This *is* what RailNet already is,
+described in the vocabulary of §3's literature — worth stating explicitly
+in the architecture docs as the formal name for what's being done (helps
+outside readers place RailNet against known techniques instantly).
+
+---
+
+## 3. How RailNet differs from AQLM/QuIP#/SqueezeLLM — the actual technical differentiator
+
+Research result:
+
+- **Fikir/teknoloji**: AQLM (Additive Quantization of LLM Weights) —
+  Egiazarian et al., *"Extreme Compression of Large Language Models via
+  Additive Quantization,"* ICML 2024
+  ([arXiv:2401.06118](https://arxiv.org/abs/2401.06118)); QuIP# (lattice
+  codebooks, [arXiv:2402.04396](https://arxiv.org/pdf/2402.04396));
+  SqueezeLLM (Fisher-weighted k-means,
+  [arXiv:2306.07629](https://arxiv.org/pdf/2306.07629)).
+- **Ne problemi çözüyor?**: Same surface problem as RailNet — represent
+  each weight as a sum of a small number of codewords drawn from learned
+  codebooks (AQLM: "the weight matrix is split into groups... each group
+  approximated by the sum of M vectors, each selected from a learned
+  codebook"). This is structurally the closest published work to RailNet's
+  rail+routing scheme found in this search.
+- **RailNet ile ilişkisi / farkı**: AQLM's codebooks hold **vectors**
+  (8-dimensional groups of weights, up to 1MiB per codebook — too large
+  for a GPU's L1 cache per the search results above) and are optimized to
+  minimize a GPU dequantize-then-matmul objective; the compressed form is
+  decompressed back to dense before any real arithmetic happens. RailNet's
+  rails are **scalars**, shared across the *entire* tensor (not per-group
+  codebooks), and the routing is not decompressed before compute — the
+  shared rail values are the actual multiplicands in the accumulation
+  (`railnet/kernel.py: rail_linear`). This is the real, defensible
+  differentiator: **AQLM/QuIP#/SqueezeLLM are storage/bandwidth
+  compression schemes for GPUs that still do dense floating-point matmul
+  after dequantization. RailNet restructures the compute itself** — the
+  ≥93% multiply reduction is a compute-hardware property, not a
+  storage-decompression side effect. Neither AQLM nor QuIP# claims or
+  measures a multiply-count reduction; that axis doesn't exist for them
+  because their target is a GPU tensor core, not a custom shared-multiply
+  fabric.
+- **Mevcut mimariye etkisi**: None required — this is a positioning/
+  differentiation finding, not an implementation change. It directly
+  answers the user's question "RailNet'i sıradan weight sharing /
+  quantization yaklaşımından teknik olarak nasıl ayırabiliriz?" (§8, Q2)
+  with a citable, specific answer instead of a vague one.
+- **Karar**: N/A (analysis, not an implementation candidate) — but
+  **the vocabulary should be adopted**: RailNet's own docs should describe
+  it explicitly as "scalar, compute-fused additive quantization" so a
+  reader who knows AQLM/QuIP# immediately understands both the similarity
+  and the one sentence that matters (compute-fused, not just storage).
+
+---
+
+## 4. Accelerator/hardware architecture landscape (Section C/E) — what transfers, what doesn't
+
+| Architecture | Source | Relevant idea | RailNet fit |
+|---|---|---|---|
+| **Groq LPU** | [Architecture write-up](https://blog.codingconfessions.com/p/groq-lpu-design), [Groq blog](https://groq.com/blog/the-groq-lpu-explained) | Fully static, compiler-scheduled dataflow — "no branch predictors, no cache controllers, no out-of-order execution logic," every cycle is scheduled at compile time. | **Directly validates RailNet's existing direction.** RailNet's routing metadata is *already* fully static/compile-time. The concrete, missing abstraction this suggests (answers §8 Q6): a cycle-accurate static schedule generated by the compiler for how rail values move to compute units — RailNet has the static *data* (routes) but not yet a static *schedule* for the hardware pipeline. **Research Track** — valuable, but needs the RTL pipeline to mature further first. |
+| **d-Matrix Corsair** | [Hot Chips 2025 deck](https://www.d-matrix.ai/wp-content/uploads/2025/10/hc2025.dmatrix.SudeepBhoja.v01.pdf), [announcement](https://www.d-matrix.ai/announcements/d-matrix-unveils-corsair-the-worlds-most-efficient-ai-computing-platform-for-inference-in-datacenters/) | Digital in-memory computing — multiplier integrated directly into the SRAM bit cell, 2GB on-chip SRAM at ~150TB/s. | Interesting long-term direction for RailNet's rail-storage SRAM macros (compute-in-memory instead of separate SRAM + ALU), but this is custom bit-cell design — a foundry-level undertaking far beyond RailNet's current stage. **Reject for now / Research Track for the 10+-year horizon**, not a near-term item. |
+| **Sparse/structured-sparsity accelerators** | [Survey, 2025](https://arxiv.org/html/2512.23914) | Hardware-software co-design for sparsity: "compilers that perform fusion and layout transformations, kernels and dataflows that exploit tensorization, tiling, and locality." | RailNet's routing (≤4-of-96 rails per weight) *is* a form of extreme structured sparsity in "rail-selection space." The survey's finding that unstructured sparsity reaches higher ratios but structured sparsity is what's actually hardware-efficient directly supports RailNet's existing scalar/structured design choice over a more "flexible" but hardware-hostile alternative. Confirms the current direction is right; no action needed. |
+| **CGRA (coarse-grained reconfigurable arrays)** | (background knowledge, not deep-dived this pass — flagged as under-researched) | Reconfigurable dataflow fabrics, closer to RailNet's "shared hardware rules + reconfigurable per-model loading" vision than a fixed systolic array. | **Research Track.** This is the single area in the user's list this pass did *not* get real citations for — worth a dedicated follow-up search before the next hardware design decision, since it's conceptually the closest published hardware category to RailNet's own stated long-term architecture. |
+
+---
+
+## 5. Compiler/runtime abstractions (Section D)
+
+Answering §8 Q7 directly (which abstractions are missing for the
+simulator→FPGA/ASIC path): the compiler already has the right *artifact*
+abstraction (`manifest.json` + per-tensor rails/routes, hardware-rule-
+independent). What's missing, in priority order:
+
+1. **A static execution schedule**, per the Groq comparison above — not
+   yet needed at the current RTL maturity, but will be the actual blocker
+   once multi-tile timing needs to be compiler-generated rather than
+   hand-written in `hardware/rtl/`.
+2. **A route-table memory layout abstraction** that the compact-indexing
+   work (§1) starts to require: today the compiler assumes a fixed
+   65,536-row table 1:1 with hardware; a compact table needs the compiler
+   to also emit *how large* the hardware route memory must be per tensor,
+   which doesn't exist as a concept yet.
+3. **Nothing found that looks like a wrong decision that would lock out
+   future hardware** (answering §8 Q7's second half) — the biggest latent
+   risk is exactly the fixed-65,536-row assumption in `railnet/kernel.py`,
+   which this pass's prototype (§1) already shows is both a storage *and*
+   a hardware sizing problem with the same fix.
+
+---
+
+## 6. Rejected / out-of-scope ideas, with reasons
+
+Per the instruction to be critical rather than exhaustively "interesting":
+
+- **Low-rank / tensor decomposition (Tucker, CP) of weight matrices**:
+  Rejected for RailNet's core representation. These techniques trade
+  matmul for a *sequence* of smaller matmuls — this conflicts with
+  RailNet's actual hardware advantage (a single shared-multiply
+  accumulation step) rather than complementing it. Could be relevant for
+  *activation*-side compute, which is out of RailNet's current scope
+  (static weights only).
+- **Learned/dynamic per-inference sparsity**: Rejected. RailNet's static,
+  compile-time routing is the property that makes the "software simulator
+  → hardware-oriented prototype" journey coherent (matches the Groq
+  comparison in §4). Dynamic sparsity would reintroduce exactly the
+  runtime unpredictability RailNet's whole architecture is designed to
+  avoid.
+- **Full Huffman/arithmetic entropy coding of route indices** (the
+  0.654× theoretical bound in §1): Not rejected outright, but explicitly
+  **not** recommended as the *next* step — variable-length codes are hard
+  to decode in parallel hardware, which is the wrong trade for a design
+  whose whole point is a hardware-friendly memory layout. The
+  fixed-width compact index (§1) captures most of the real win (19.9%
+  of the current scheme, ~65% of the theoretical entropy bound) with
+  none of this cost. **Research Track** if the fixed-width version proves
+  insufficient later.
+
+---
+
+## 7. Priority-ranked next steps
+
+1. **Wire compact route indexing into `compile_model`/`CompiledTensor`**
+   (§1) — highest measured value, lossless, kernel-code-unchanged. Needs:
+   total model-load unpack-time profiling, a fallback path for
+   already-compiled artifacts, and a regression run against the existing
+   432-test exactness suite plus a fresh real-Gemma3-1B reproduction
+   before this becomes the default.
+2. **Adopt "scalar compute-fused additive quantization" as RailNet's
+   stated technical positioning** (§3) in `ARCHITECTURE.md`/`README.md` —
+   zero implementation cost, immediately strengthens how the project is
+   described to anyone who knows the AQLM/QuIP# literature.
+3. **Per-role (MLP vs attention) rail budgeting prototype** (§2) — cheap,
+   uses data already sitting in existing manifests, no new math.
+4. **CGRA landscape research** (§4) — the one area this pass under-covered
+   relative to the user's request; do before the next hardware-direction
+   decision.
+5. Continue the in-flight sky130 DRC/LVS work (CLM-17, separate thread,
+   `run6` in progress at time of writing) — unrelated to this research
+   pass but still the other open technical thread this session.
+
+---
+
+## 8. The ten questions, answered directly
+
+1. **RailNet'in mevcut yaklaşımını gerçekten özgün ve güçlü yapan şey ne?**
+   Scalar rails shared across an entire tensor, used as the literal
+   multiplicands in a shared accumulation — not a per-group vector
+   codebook that gets dequantized before compute. See §3.
+2. **Sıradan weight sharing / quantization'dan nasıl ayrılır?** It's
+   compute-fused, not just storage-compressed (§3) — the closest published
+   analog (AQLM) still does dense GPU matmul after decompression; RailNet
+   doesn't decompress at all before computing.
+3. **Rail sayısı, kombinasyonlar, routing metadata nasıl tasarlanmalı?**
+   Current per-tensor design is sound (§2); the real open item is a
+   *compact* table representation (§1), not the combinatorial design
+   itself, which was never the bottleneck.
+4. **Model başına compile edilen artifact ne içermeli?** Today: rails +
+   routes + shape + checksum. Missing (§5): hardware route-table sizing
+   metadata, which falls directly out of implementing §1.
+5. **Aynı donanımla farklı modelleri çalıştırmayı nasıl gerçekçi hale
+   getiririz?** This is already the architecture's design (rails+routing
+   are the only per-model state); the real remaining question is sizing
+   the shared hardware's route memory for the *worst-case* model, which
+   again needs the table-sizing abstraction from §1/§5.
+6. **Simulator→FPGA/ASIC geçişini kolaylaştıracak eksik abstraction'lar?**
+   A static execution schedule (Groq comparison, §4) and route-table
+   sizing metadata (§5) — in that priority order.
+7. **Donanım tasarımını kilitleyebilecek yanlış kararlar var mı?** One
+   found: the hardcoded 65,536-row table assumption in
+   `railnet/kernel.py` — not yet "locked in" anywhere in the RTL (checked:
+   `hardware/rtl/` route-table modules are already macro/SRAM-sized
+   independently), but would have become a real problem if hardware
+   sizing had been derived from it before this pass's finding.
+8. **En büyük teknik riskler / showstopper'lar?** (a) DRC/LVS not clean on
+   real sky130 P&R (separate, in-progress thread, CLM-17); (b) the
+   universal-basis-learning negative result (§2) — if no smarter optimizer
+   is found, "one hardware, many models" still requires per-model rail
+   *values*, not just routing, which is a heavier reconfiguration story
+   than the ideal case.
+9. **Hangi araştırmalar gerçek patent/akademik/farklılaşma potansiyeli
+   taşıyor?** The compute-fused scalar-additive-quantization framing (§3)
+   is the most defensible technical differentiation found — it is not
+   what any of AQLM/QuIP#/SqueezeLLM do, and ties directly to RailNet's
+   hardware thesis rather than being a software-only trick.
+10. **Hangi fikirler teoride güzel ama pratikte başarısız olabilir?**
+    Full entropy coding of route indices (§6) — real theoretical upside
+    (0.654× vs 0.803×) but the wrong trade for hardware decode
+    parallelism; the pooled/global basis-learning idea already failed in
+    practice this session (§2) despite being theoretically appealing.
+
+---
+
+## Sources
+
+- [Deep Compression (Han, Mao, Dally, ICLR 2016)](https://arxiv.org/abs/1510.00149)
+- [AQLM: Extreme Compression of LLMs via Additive Quantization (Egiazarian et al., ICML 2024)](https://arxiv.org/abs/2401.06118)
+- [The AQLM Quantization Algorithm, Explained](https://towardsdatascience.com/the-aqlm-quantization-algorithm-explained-8cf33e4a783e/)
+- [QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks](https://arxiv.org/pdf/2402.04396)
+- [SqueezeLLM: Dense-and-Sparse Quantization](https://arxiv.org/pdf/2306.07629)
+- [Groq's Deterministic Architecture](https://blog.codingconfessions.com/p/groq-lpu-design)
+- [The Groq LPU Explained](https://groq.com/blog/the-groq-lpu-explained)
+- [d-Matrix Corsair, Hot Chips 2025](https://www.d-matrix.ai/wp-content/uploads/2025/10/hc2025.dmatrix.SudeepBhoja.v01.pdf)
+- [d-Matrix Corsair announcement](https://www.d-matrix.ai/announcements/d-matrix-unveils-corsair-the-worlds-most-efficient-ai-computing-platform-for-inference-in-datacenters/)
+- [Hardware Acceleration for Neural Networks: A Comprehensive Survey (2025)](https://arxiv.org/html/2512.23914)
