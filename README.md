@@ -127,7 +127,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   `NotImplementedError`); **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
   (`compile_tensor(..., dtype="int8", exact=True)` now verifies every route reconstructs its
   target value and raises otherwise — it did not before 2026-09-14) but via a separate
-  integer-palette path, not the BF16 escalation ladder.
+  integer-palette path, not the BF16 escalation ladder. A mixed-precision policy (MLP roles
+  int8, attention bf16) exists and is tested (`tests/exactness/test_mixed_precision_runtime.py`)
+  and is now reachable from the CLI too (`railnet compile ... --mixed-precision` — it was
+  implemented and tested but had no CLI flag until 2026-09-15).
 * The default runtime backend (`auto`) is not the backend the exactness claims above were
   measured with — see "Full-Model Exactness" above.
 * sky130 P&R DRC/LVS sign-off is **NOT clean** for the 1-tile SRAM-macro design (708K Magic

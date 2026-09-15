@@ -28,6 +28,7 @@ def cmd_compile(args):
         only=args.only,
         limit=args.limit,
         resume=args.resume,
+        mixed_precision=args.mixed_precision,
     )
     print(
         json.dumps(
@@ -115,6 +116,12 @@ def build_parser():
     s.add_argument("--only", default=None, help="substring filter on tensor names")
     s.add_argument("--limit", type=int, default=None, help="compile at most N tensors")
     s.add_argument("--resume", action="store_true", help="skip tensors already in --out")
+    s.add_argument(
+        "--mixed-precision",
+        action="store_true",
+        help="MLP roles (gate/up/down_proj) compile to int8, attention stays bf16 "
+        "(overrides --dtype for MLP tensors; see docs/EXACTNESS.md)",
+    )
     s.set_defaults(func=cmd_compile)
     s = sub.add_parser("verify")
     s.add_argument("path")
