@@ -247,19 +247,29 @@ def test_verify_generation_rail_vs_dense(compiled):
 
 
 def test_representation_cost_is_honest(compiled):
+    """As of the compact route-index encoding (railnet/artifacts/route_packing.py,
+    docs/research/ENGINEERING_RESEARCH_2026-09-15.md), route_id_bits_stored ==
+    route_id_bits_min for compact-encoded BF16 tensors -- the route-id map
+    (the dominant term for any real-sized tensor) is bit-packed to exactly
+    ceil(log2(unique values)) bits/weight, not a fixed 16, and is measurably
+    smaller than dense. This IS a real compression result now (~0.80x dense
+    measured on the full 697M-weight Gemma3 1B checkpoint). This tiny test
+    fixture's *aggregate* ratio can still land above 1.0 -- the fixed
+    rail-table + routing-table overhead this test's small tensors carry
+    doesn't amortize the way it does on real-sized layers -- so this test
+    checks the id-map-level claim, which holds regardless of tensor size,
+    not the aggregate ratio, which is honestly size-dependent."""
     from railnet.analysis import representation_cost
 
     _manifest, out, _tensors = compiled
     r = representation_cost(str(out))
     t = r["totals"]
     assert r["tensors"] == 14
-    # route-id map stored as uint16 == dense weight bits exactly
-    assert t["route_id_bits_stored"] == t["dense_bits"]
-    # so the full representation is strictly larger than dense
-    assert t["effective_bits_stored"] > t["dense_bits"]
-    assert t["ratio_stored"] > 1.0
-    # no dramatic compression even at the theoretical minimum id width
-    assert t["ratio_min"] > 0.3
+    # compact encoding: what's actually stored equals the theoretical minimum,
+    # and is smaller than a fixed 16 bits/weight would have been.
+    assert t["route_id_bits_stored"] == t["route_id_bits_min"]
+    assert t["route_id_bits_stored"] < t["dense_bits"]
+    assert t["ratio_min"] == t["ratio_stored"]
 
 
 def test_verify_kernel_rail_vs_dense(compiled):

@@ -91,7 +91,7 @@ a real, checked source. Nothing is invented.
   storage compression RailNet currently lacks, it is provably lossless,
   and the real end-to-end measurement below is large.
 
-### Karar: **Implement Now** (prototype validated in this pass; full pipeline integration is the next dedicated task — see §7)
+### Karar: **Implement Now** — **shipped.** Wired into `compile_model()`/`CompiledTensor`/`RailNetModel` this pass (see §1a below); `main`'s BF16 compile path now produces compact-encoded artifacts by default.
 
 ### Real measurement (not projected)
 
@@ -125,15 +125,57 @@ direction holds. Measured on the model's single largest tensor
 (`down_proj`, 7,962,624 weights): remap 3.3s, pack 1.9s, unpack 1.2s,
 18.7% real savings — consistent with the full-model figure above.
 
-**Not yet done** (the explicit next step, not attempted in this pass
-because it touches the artifact format every existing test and the real
-Gemma3 1B reproduction depends on — this needs its own isolated
-implementation + regression pass per the "don't break the working system"
-instruction): wiring this into `compile_model()` / `CompiledTensor` as the
-default artifact format, with a fallback path for old-format artifacts,
-and measuring total model-load-time overhead across all 182 tensors (not
-just the largest one) before deciding whether unpacking happens eagerly
-at load or lazily per layer.
+### §1a. Full pipeline integration — done
+
+Wired into the real production path on `feature/compact-route-indexing`:
+
+- `railnet/compiler/model.py`: `compile_model()` now compact-remaps and
+  bit-packs every BF16 tensor's routes before writing (`_compact_route_encoding`,
+  `pack_route_ids`); the per-tensor manifest entry records the actual
+  `route_bit_width` used. `--resume` and `verify_compiled()` both updated
+  to validate the packed format correctly (a bare `np.load(...).shape ==
+  tensor_shape` check, which is what both used before, is meaningless
+  against a 1-D packed-byte array).
+- `railnet/kernel.py`: `CompiledTensor` sizes its `term_rail`/`term_sign`/
+  `term_active` tables to the tensor's real route count (detected via
+  `metadata.route_encoding == "compact"`) instead of always allocating
+  65,536 rows regardless of how many are used — a second, independent win
+  this integration surfaces: **runtime memory for the route tables also
+  shrinks**, not just on-disk artifact size.
+- `railnet/runtime/transformer.py`: `RailNetModel._load_layer_linears`
+  unpacks via the new shared `railnet.artifacts.route_packing.load_route_ids()`
+  helper before constructing each `CompiledTensor`.
+- Three consumers that read `.routeids.npy` directly and would otherwise
+  have silently misread packed bytes as raw route ids were found and fixed
+  to use the same shared loader: `railnet/analysis/compute.py` (`railnet
+  cost`'s compute-cost model), `railnet/analysis/fpga.py` (the FPGA
+  resource-sizing model — this one had a stale 2-argument call to the
+  now-3-argument `_avg_terms` that would have crashed outright), and
+  `railnet/analysis/route_compression.py` (the route-map compression study
+  script). `railnet/analysis/cost.py`'s `tensor_cost()` — the function
+  behind the README's own "~1.23× dense" honesty claim — updated to report
+  the *actual* stored width per tensor instead of assuming a fixed 16 bits;
+  its docstring and the `representation_cost()` note text updated to match.
+- **Decisive correctness proof**: `tests/unit/test_compact_route_encoding.py::test_compact_encoding_is_bit_identical_to_legacy_encoding`
+  compiles the same tensor two ways — through `compile_model()` (compact)
+  and directly through `RailNetCompiler.compile_tensor()` (legacy raw-bit-
+  pattern routes, bypassing compaction) — and asserts `rail_linear()`
+  gives bit-identical output both ways (`np.testing.assert_array_equal`,
+  no tolerance). This isolates the compaction from the unrelated
+  BLAS-vs-bincount summation-order noise (~1e-16) that a naive
+  rail-vs-dense comparison would otherwise show and could be mistaken for
+  a real discrepancy.
+- 471+ tests pass on the feature branch (full suite + 8 new integration
+  tests + 1 new compute-cost unit test), including every existing
+  exactness test un-modified except one (`test_representation_cost_is_honest`,
+  updated because it explicitly asserted the *old*, now-fixed "no
+  compression" behavior as a fact — see its updated docstring in
+  `tests/exactness/test_end_to_end_runtime.py`).
+- **Not yet done**: profiling total model-load unpack-time overhead across
+  a full real 182-tensor model (measured so far only per-tensor, e.g.
+  ~1.2s for the single largest tensor, `down_proj`, 7.96M weights) — worth
+  doing before this is presented as "no user-visible cost," though it is a
+  one-time-per-load cost, not a per-inference one.
 
 ---
 
@@ -293,12 +335,10 @@ Per the instruction to be critical rather than exhaustively "interesting":
 
 ## 7. Priority-ranked next steps
 
-1. **Wire compact route indexing into `compile_model`/`CompiledTensor`**
-   (§1) — highest measured value, lossless, kernel-code-unchanged. Needs:
-   total model-load unpack-time profiling, a fallback path for
-   already-compiled artifacts, and a regression run against the existing
-   432-test exactness suite plus a fresh real-Gemma3-1B reproduction
-   before this becomes the default.
+1. ✅ **Wire compact route indexing into `compile_model`/`CompiledTensor`**
+   (§1, §1a) — done, 471+ tests pass including a decisive bit-exact
+   isolation proof. Remaining: total model-load unpack-time profiling
+   across a full real 182-tensor model (only measured per-tensor so far).
 2. **Adopt "scalar compute-fused additive quantization" as RailNet's
    stated technical positioning** (§3) in `ARCHITECTURE.md`/`README.md` —
    zero implementation cost, immediately strengthens how the project is

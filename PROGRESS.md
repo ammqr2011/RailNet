@@ -3,7 +3,20 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
-## YENİ: Araştırma-mühendislik turu (2026-09-15, altıncı tur) — configurable AI chip hedefine yönelik
+## YENİ: Compact route indexing GERÇEKTEN ENTEGRE EDİLDİ (2026-09-15, yedinci tur — "tamam compile et")
+
+Kullanıcı önceki turdaki araştırma bulgusunu ("compact route indexing" prototipi) gerçek pipeline'a entegre etmemi istedi. `feature/compact-route-indexing` branch'inde tamamlandı:
+
+- **`railnet/compiler/model.py`**: `compile_model()` artık her BF16 tensörü compact index'e çeviriyor (`_compact_route_encoding`) ve bit-packing yapıyor (`pack_route_ids`) — manifest'e gerçek `route_bit_width` kaydediliyor. `--resume` ve `verify_compiled()` da yeni formatı doğru tanıyacak şekilde düzeltildi (eski kod `np.load(...).shape == tensor_shape` kontrolü yapıyordu — bu, 1D paketlenmiş byte array'e karşı anlamsız).
+- **`railnet/kernel.py`**: `CompiledTensor` artık term tablolarını gerçek route sayısına göre boyutlandırıyor (65.536 satır yerine) — bu hem depolama hem RUNTIME BELLEK kazancı demek.
+- **`railnet/runtime/transformer.py`**: yükleme sırasında paketi açan ortak `load_route_ids()` helper'ı kullanıyor.
+- **3 tane sessizce bozulacak tüketici bulundu ve düzeltildi**: `railnet/analysis/compute.py` (`railnet cost`), `railnet/analysis/fpga.py` (BOZUK bir çağrısı vardı, crash olurdu), `railnet/analysis/route_compression.py`. `railnet/analysis/cost.py`'deki `tensor_cost()` — README'nin ünlü "~1,23× dense" iddiasının kaynağı — artık gerçek paketlenmiş genişliği raporluyor.
+- **Kesin doğruluk kanıtı**: `tests/unit/test_compact_route_encoding.py::test_compact_encoding_is_bit_identical_to_legacy_encoding` — aynı tensörü hem compact hem legacy (ham bit-pattern) yoldan derleyip `rail_linear()` çıktısını BİREBİR karşılaştırıyor (`assert_array_equal`, tolerans yok) — BLAS-vs-bincount toplama sırası gürültüsünü (yaklaşık 1e-16, CLM-18'de de görülen aynı fenomen) devreye sokmadan.
+- **471/471 test geçiyor** (462 önceki + 8 yeni entegrasyon testi + 1 yeni compute_cost testi). Sadece 1 eski test güncellendi (`test_representation_cost_is_honest`) çünkü ESKİ "sıkıştırma yok" davranışını sabit gerçek olarak varsayıyordu — artık düzeltilmiş haliyle doğru.
+- README, `docs/MEMORY.md`, `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` güncellendi.
+- **Devam eden gerçek doğrulama**: tek bir gerçek tensör (`model.layers.0.self_attn.k_proj.weight`, 256×1152) yeni kodla derleniyor arka planda (~30 dk sürüyor, önceki oturumda aynı boyuttaki tensör 31m16s sürmüştü) — tamamlanınca sonucu kaydedeceğim. **Henüz tam 182-tensörlük gerçek model üzerinde yeniden derleme + "0/262144 mismatch" iddiasının yeniden doğrulanması yapılmadı** — bu, mergeden sonraki en değerli sıradaki adım.
+
+## Araştırma-mühendislik turu (2026-09-15, altıncı tur) — configurable AI chip hedefine yönelik
 
 Kullanıcı, araştırma mühendisi gibi çalışmamı istedi: mevcut literatürü (weight compression, alternatif rail tasarımları, accelerator mimarileri) gerçek kaynaklarla araştır, RailNet'e uygula, gerçek deneyle doğrula. Tam rapor: **`docs/research/ENGINEERING_RESEARCH_2026-09-15.md`**.
 
