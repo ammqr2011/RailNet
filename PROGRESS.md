@@ -43,15 +43,24 @@ python -m pytest tests/ hardware/rtl/ -q
 - **Evrensel/kanonik BF16 ray tabanı fikri**: tek bir tensörden öğrenilmiş 96 ray, BAŞKA tensörlerde %99,1-100 kapsama gösterdi (güçlü, ama sadece Gemma3 1B içinde test edildi). Tüm modelin havuzlanmış (6790 benzersiz değer, 697M ağırlık) veri setinde TAM coordinate-descent optimizasyonu denendi (150 iterasyon, 55 dakika sürdü) — **beklenenin aksine sadece %56,7 kapsama verdi**, tek-tensör-yeniden-kullanma yönteminden daha kötü. Bu, henüz çözülmemiş bir optimizasyon sorunu (muhtemelen yerel optimum). **Uygulanmadı, kod değişikliği yapılmadı.**
 
 ## Şu anki Docker/P&R durumu
-- Docker Desktop birkaç kez çöktü/yeniden kuruldu bu gece, şu anda (kullanıcı belirtti) tekrar çalışıyor olmalı
-- 1-tile P&R kanıtlandı (yukarıda), 4-tile henüz denenmedi
+- Docker Desktop çalışıyor (`docker info` OK) ama **D: sürücüsü hâlâ Docker Desktop ile paylaşılmıyor** — `docker run -v "D:/...:/test"` mount'u süresiz asılı kalıyor (bu oturumda tekrar doğrulandı, aynı eski sorun). C: altındaki scratchpad üzerinden çalışmaya devam ediliyor.
+- 1-tile P&R kanıtlandı (yukarıda, CLM-17 ile düzeltilmiş haliyle), 4-tile hâlâ hiç denenmedi.
 
-## Sıradaki adımlar (öncelik sırasıyla)
-1. **Uçtan uca demo'yu gerçekten çalıştırıp doğrula** (`railnet inspect/compile/verify/generate` — tiny_gemma veya gerçek model ile) — bu dosyayı yazdıktan hemen sonra yapılacak.
-2. **Docker durumunu kontrol et, 4-tile SRAM macro P&R'ı dene.**
-3. **README'yi "sunum kalitesi" seviyesine getir** — Problem→Yaklaşım→Mimari→Sonuçlar→Yol Haritası akışı, Mermaid diyagramları, "implemented/validated/planned/research direction" ayrımı net.
-4. **Benchmark script'i tek komutla çalıştırılabilir hale getir** — mevcut `results/*.json` dosyalarının nasıl üretildiğini doğrula, gerekirse tekrar üret.
-5. Eski branch'leri temizle (`fix/*`, `hardware/sram-macro-route-table`, `chore/*` artık `main`'de, silinebilir ama şimdilik dokunulmadı — risk yok, sadece kalabalık).
+## Bu turda tamamlananlar (2026-09-15, aynı oturumun devamı)
+1. ✅ **CLM-05/CLM-17 karışıklığı düzeltildi** — CLM-05 ayrı bir ECP5 sorunu, dokunulmadı. Yeni **CLM-17** eklendi: sky130 1-tile SRAM macro sonucunu dar ve dürüst şekilde kaydediyor (routing congestion düzeldi, DRC/LVS düzelmedi). `results/sky130_sram_1tile_pnr.json` yazıldı.
+2. ✅ **432/432 test yeniden doğrulandı** (`--junit-xml` ile, çünkü `-q`'nun kendi özet satırı bu ortamda görünmüyor — test başarısızlığı değil, raporlama tuhaflığı, not edildi).
+3. ✅ **`railnet` CLI uçtan uca yeniden doğrulandı** gerçek Gemma3 1B ile (`inspect`/`verify`/`generate` çalıştı, ek olarak tek-tensör `compile` de denendi — bkz. not aşağıda).
+4. ✅ **README "sunum kalitesi"**: Problem bölümü + Mermaid diyagramı eklendi, test sayısı 432'ye güncellendi, CLM-17 bulgusu (hem pozitif hem negatif yönüyle) eklendi, dosya sonundaki iki hatalı `"# RailNet"` satırı silindi (gerçek bir dosya bozulması bug'ıydı), yeni "Benchmarks & Claim Verification" bölümü eklendi.
+5. ✅ **58 eski `F:\Projects\...` / `file:///f:/...` linki** 5 dosyada `D:`'ye düzeltildi (aynı sürücü-taşıma sorunu CLI'ı da bozmuştu).
+6. ✅ **`docs/LOOP_LOG.md`** ve **`docs/PROJECT_REALITY_AUDIT.md`** bu turun bulgularıyla güncellendi (var olan, önceki oturumdan kalma disiplinli formatları korunarak).
+7. ✅ **8 birleştirilmiş branch silindi** (`fix/*`, `chore/*`, `hardware/sram-macro-route-table`) — hepsi `main`'in ancestor'ı olduğu doğrulandıktan sonra. Commit'ler `main` içinde duruyor, kayıp yok.
+8. Tüm bu değişiklikler tek commit'te: `a01da8e`.
+
+## Sıradaki adımlar (öncelik sırasıyla, güncel)
+1. **`main` şu anda `origin/main`'in 19 commit ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
+2. **DRC/LVS kök nedenini araştır** (CLM-17) — Magic'in SRAM macro'yu black-box görüp görmediğini kontrol et (`DRC_EXCLUDE_CELL_LIST` veya benzeri OpenLane ayarı), LVS'teki pin-isim uyuşmazlığının kaynağını bul. Bu, 4-tile denemeden önceki en değerli sonraki adım.
+3. **D: sürücüsünü Docker Desktop'ta paylaş** (Settings → Resources → File Sharing) — bu olmadan 4-tile P&R ve DRC/LVS debug turu C: scratchpad'e sıkışıp kalıyor.
+4. Tek-tensör `railnet compile` (96 ray, 4 terim, tam exact) tek bir 256×1152 tensör için 5+ dakika sürüyor — bu beklenen ("exhaustive and slow" README'de zaten yazıyor) ama gerçek süreyi ölçüp not etmek faydalı olur.
 
 ## Dürüstçe hâlâ kanıtlanmamış / eksik olanlar
 - Gerçek fiziksel donanım (FPGA kartı, ASIC tapeout) — hiç yok, bilinçli olarak
