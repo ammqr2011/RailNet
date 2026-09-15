@@ -91,10 +91,16 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   routing → detailed routing → STA → GDSII) on a 1-tile design: **TritonRoute completes
   with 0 router-side DRC violations** — the specific congestion failure is gone.
 * **This is a narrow, partial result, not a manufacturable chip.** In the same runs,
-  Magic's independent post-layout DRC reported **708,145 violations** (concentrated in
-  SRAM-macro-internal layers, consistent with Magic not treating the macro as a black
-  box — not root-caused) and LVS reported **3,831 errors** ("netlists do not match" —
-  also not root-caused). The 4-tile grid has never been attempted with the SRAM macro.
+  Magic's independent post-layout DRC reported **708,145 violations** and LVS reported
+  **3,831 errors** ("netlists do not match"). Log/script forensics (2026-09-15, no
+  Docker needed) narrowed both, though neither is fixed or re-verified yet: the DRC
+  violation *text* itself names "SRAM core", and this OpenLane checkout's DRC script
+  has no macro-exclusion mechanism, so the macro's full-detail internal geometry is
+  being checked as generic digital layout. The LVS netlists are **identical (149,689
+  devices) before netgen's parallel/series device-merging pass** — the 45,696-vs-45,103
+  split is introduced entirely by that merge step, most likely involving the decap/
+  fill/tap filler cells that make up over half the design (not confirmed to involve
+  the SRAM macro at all). The 4-tile grid has never been attempted with the SRAM macro.
   See `results/sky130_sram_1tile_pnr.json` and `CLM-17` in `scripts/verify_all_claims.py`.
 
 ## What is NOT claimed
@@ -113,8 +119,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * The default runtime backend (`auto`) is not the backend the exactness claims above were
   measured with — see "Full-Model Exactness" above.
 * sky130 P&R DRC/LVS sign-off is **NOT clean** for the 1-tile SRAM-macro design (708K Magic
-  DRC violations, 3,831 LVS errors, neither root-caused) and a 4-tile grid has never been
-  attempted with the SRAM macro route table — see "sky130 ASIC Place & Route" above.
+  DRC violations, 3,831 LVS errors; both narrowed to a likely mechanism by log analysis,
+  neither fixed or re-verified) and a 4-tile grid has never been attempted with the SRAM
+  macro route table — see "sky130 ASIC Place & Route" above.
 
 ## Installation
 
