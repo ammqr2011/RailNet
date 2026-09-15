@@ -83,6 +83,13 @@ Docker Desktop bu turda "UP" ama **artık D: VE C: scratchpad de dahil hiçbir y
 - **447/447 test geçiyor** (433 önceki + 14 yeni).
 - README güncellendi.
 
+## Docker nihayet çalışıyor (2026-09-15, beşinci tur) — P&R devam ediyor
+Kullanıcı Docker Desktop'ı sıfırdan kurdu. `docker info` hızlı yanıt veriyor, **D: sürücüsü paylaşımı aktif ve mount gerçekten çalışıyor** (`docker run -v "D:/...:/test"` artık dosyaları listeliyor). Görüntü önbelleği sıfırlanmıştı; `ghcr.io/the-openroad-project/openlane:ff5509f6...` (1.62GB) yeniden çekildi, sorunsuz. `pdk_root`/`pdk_root2` (scratchpad'de, Docker'ın kendi reset'inden etkilenmeyen host diskinde) hâlâ duruyordu — PDK'yı yeniden indirmeye gerek kalmadı, `pdk_root2`'deki `0fe599b2af...` sürümü (OpenLane image'ının eşleştiği PDK) `sky130_sram_1kbyte_1rw1r_8x1024_8` macro dosyalarıyla birlikte tam.
+
+İlk mount denemesi PDK_ROOT yapısını yanlış anladığım için başarısız oldu (`/pdk/sky130A` bulunamadı) — `volare`'nin normalde oluşturduğu `$PDK_ROOT/sky130A` sembolik bağını taklit etmek için ikinci bir `-v` mount'u (`.../sky130A:/pdk/sky130A`) eklendi, düzeldi.
+
+**Şu an çalışıyor:** `railnet_top_1tile_sram` için temiz bir `run5`, hiçbir rakip container olmadan, Docker VM'in tüm 7,7GB belleğiyle (`run3`/`run4`'ün DRC adımında OOM/çökme ile kesintiye uğradığı koşullardan daha iyi). Amaç: (1) flow'un artık tamamen bitip bitmediğini görmek — önceki iki run hiç "flow succeeded" ile bitmemişti; (2) DRC/LVS sorunlarının gerçek tasarım sorunları mı yoksa kesintiye uğramış run'ların bir yan etkisi mi olduğunu netleştirmek. Sonuca göre: 708K DRC / 3.831 LVS hatası AYNEN tekrar ederse, önceki turda çıkarılan iki hipotez (DRC'de macro'yu LEF-abstract geçirmek, LVS'te decap/fill/tap hariç tutmak) gerçekten denenecek.
+
 ## Sıradaki adımlar (öncelik sırasıyla, güncel — 4. turun sonu)
 1. **`main` şu anda `origin/main`'in çok sayıda commit ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
 2. **Docker artık tamamen kapalı (daemon çalışmıyor), dört tur üst üste RailNet P&R ilerlemedi.** Kullanıcıdan: (a) Docker Desktop'ı başlatması, (b) çalıştıktan sonra Settings → Resources → File Sharing'e D: sürücüsünü eklemesi isteniyor — ikisi de sistem ayarı, benim yapabileceğim bir şey değil.
