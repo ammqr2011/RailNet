@@ -97,6 +97,45 @@ before a 4-tile attempt is worth Docker's instability tax.
 
 ---
 
+## 2026-09-15 — Local turn (addendum): CLM-17 DRC/LVS root cause narrowed without Docker
+
+Docker's D: drive share was still broken this turn (`docker run -v "D:/...:/x"`
+hangs indefinitely, reconfirmed), so instead of another blocked P&R attempt,
+read the already-captured `run3`/`run4` logs from the previous turn's SRAM-macro
+P&R alongside OpenLane's own Tcl scripts (both already staged in the
+scratchpad from earlier sessions). Two separate, evidence-backed findings,
+neither yet fixed or re-verified by an actual re-run:
+
+- **DRC:** the violation *message text* itself says "SRAM core" (e.g.
+  `P-Transistor in SRAM core width < 0.14um`), and `scripts/magic/gds/drc_batch.tcl`
+  in this OpenLane checkout runs one flat `select top cell; drc check` over the
+  whole merged GDS — there is no `DRC_EXCLUDE_CELL_LIST` or equivalent in
+  `configuration/general.tcl`. The macro's full-detail internal geometry is
+  being checked as if it were generic digital-cell layout.
+- **LVS:** `run3`'s `38-lvs.lef.log` shows both circuits at an **identical**
+  149,689 devices *before* netgen's own "parallel/series device merging" pass;
+  the reported 45,696-vs-45,103 split only appears *after* that pass. Decap/
+  fill/tap filler cells (`tapvpwrvgnd_1`, `decap_12`, `fill_1/2`, …) are over
+  half the design's device count and are exactly the class prone to asymmetric
+  merging between a physically-extracted layout and an idealized schematic —
+  which also explains why the reported pin "mismatches" look semantically
+  arbitrary (e.g. an SRAM `prog_route_data[4]` paired against `s_axi_rdata[30]`):
+  once device counts diverge, net correspondence becomes best-effort noise,
+  not 3,831 independent defects.
+
+Updated `results/sky130_sram_1tile_pnr.json` (new `drc_root_cause_evidence` /
+`lvs_root_cause_evidence` fields) and `CLM-17`. **Not claimed:** that either
+hypothesis is confirmed, or that a fix exists — both need an actual re-run
+(SRAM macro as a DRC-only abstract; decap/fill/tap excluded from LVS
+comparison) once Docker + D: sharing cooperate.
+
+### Next most valuable job
+
+Same as last entry, now sharper: get the D: drive shared with Docker Desktop,
+then test the two fixes above directly rather than guessing further from logs.
+
+---
+
 ## 2026-09-12 — Local turn: Gate 3 closed, Gate 4 quantified
 
 **Base:** `97633db` → **head:** `71b0b02`. Run locally (the scheduled cloud
