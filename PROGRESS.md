@@ -60,7 +60,7 @@ python -m pytest tests/ hardware/rtl/ -q
 1. **`main` şu anda `origin/main`'in 19 commit ilerisinde ve hiç push edilmedi.** Kullanıcıya sorulmadan push YAPILMADI (yetki her zaman push için ayrıca istenir). Kullanıcı push isterse yapılabilir.
 2. **DRC/LVS kök nedenini araştır** (CLM-17) — Magic'in SRAM macro'yu black-box görüp görmediğini kontrol et (`DRC_EXCLUDE_CELL_LIST` veya benzeri OpenLane ayarı), LVS'teki pin-isim uyuşmazlığının kaynağını bul. Bu, 4-tile denemeden önceki en değerli sonraki adım.
 3. **D: sürücüsünü Docker Desktop'ta paylaş** (Settings → Resources → File Sharing) — bu olmadan 4-tile P&R ve DRC/LVS debug turu C: scratchpad'e sıkışıp kalıyor.
-4. Tek-tensör `railnet compile` (96 ray, 4 terim, tam exact) tek bir 256×1152 tensör için 5+ dakika sürüyor — bu beklenen ("exhaustive and slow" README'de zaten yazıyor) ama gerçek süreyi ölçüp not etmek faydalı olur.
+4. ✅ Tek-tensör `railnet compile` (96 ray, 4 terim, tam exact) ölçüldü: 256×1152 tensör için **31m16s**. `verdict=PASS`, `manifest.json` doğru yazıldı — CLI derleme yolu gerçekten uçtan uca çalışıyor, sadece README'nin zaten söylediği gibi yavaş. Sayı README'ye eklendi.
 
 ## Dürüstçe hâlâ kanıtlanmamış / eksik olanlar
 - Gerçek fiziksel donanım (FPGA kartı, ASIC tapeout) — hiç yok, bilinçli olarak

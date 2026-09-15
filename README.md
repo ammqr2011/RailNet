@@ -137,7 +137,11 @@ railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] +
 ```
 
 `compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
-compile a subset while iterating.
+compile a subset while iterating. Measured 2026-09-15: a single
+`(256, 1152)` bf16 tensor (rails=96, terms=4, exact) took **31m16s** on this
+host; a 1B model has 182 such tensors, so a full from-scratch compile is a
+multi-hour operation, not a demo-time one — the Quick Demo above assumes an
+already-compiled `compiled/` directory (see `railnet compile --resume`).
 
 Python:
 
@@ -160,6 +164,27 @@ from railnet.compiler import RailNetCompiler
 compiler = RailNetCompiler(model="gemma3")
 tensor = compiler.compile_tensor(raw_bits, dtype="bf16", rails=96, max_terms=4)
 ```
+
+## Benchmarks & Claim Verification
+
+Every load-bearing claim in this README (and beyond it — hardware PPA, FPGA/ASIC
+P&R, CDC RTL correctness, PCIe simulation) is registered as one entry in
+`scripts/verify_all_claims.py`'s `CLAIMS_DATABASE`, each with its own
+reproduction command, evidence tier, and honest actual-vs-expected result —
+including the ones that don't hold up (e.g. `CLM-05`'s dead FPGA-grid Fmax
+figure, `CLM-17`'s DRC/LVS failure). Run all of them and regenerate the matrix
+with one command:
+
+```bash
+python scripts/verify_all_claims.py
+```
+
+This executes every reproduction command fresh, prints what each run actually
+observed next to what was claimed, and writes the full matrix to
+`results/claim_verification_matrix.json`. Individual benchmark scripts
+(`benchmarks/benchmark_hardware_bottlenecks.py`, `benchmark_fpga_prototype.py`,
+`benchmark_cpu_kernels.py`) can also be run standalone; `hardware/research/ppa_model.py`
+backs the ReRAM/PPA/TCO claims specifically.
 
 ## Architecture
 
