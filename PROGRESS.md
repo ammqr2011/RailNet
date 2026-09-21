@@ -63,16 +63,51 @@ tensör başına ~31 dk → 182 tensör = günler) hiç değişmiyor. Bu yüzden
 4. **CLI çıkış kodu yutuluyordu** — `main()` artık komutun dönüş değerini `SystemExit` ile
    iletiyor, böylece başarısız bir doğrulama CI adımını düşürüyor.
 
+### Forward-pass reprodüksiyonu — compact artifact üzerinde YENİDEN (ikinci bağımsız teyit)
+`research/reproduce_gemma.py --skip-compile --backend numpy --lean`, migrate edilmiş compact
+artifact üzerinde: **verdict PASS — 0 / 262.144 logit biti farklı, 26 / 26 katman birebir,
+8 / 8 greedy token aynı** (`results/gemma_repro.json`). Önceki turun "henüz ikinci bağımsız
+teyit değil" uyarısı artık geçersiz.
+
+### Sıfırdan yeniden derleme vs migrasyon (tek gerçek tensör)
+`layers.0.self_attn.k_proj` (294.912 ağırlık) bugünkü kodla sıfırdan derlendi
+(`research/compare_fresh_vs_migrated.py` → `results/fresh_vs_migrated_comparison.json`, `CLM-20`):
+- **Temsil farklı:** 96 rail'in 80'i farklı, routing table'lar farklı.
+- **Anlam birebir aynı:** per-weight route id'ler **aynı**, 294.912 ağırlığın hepsi float64'te
+  **bit-birebir** aynı değere çözülüyor.
+- **Yeni ve daha güçlü özellik ölçüldü:** her iki derlemede de **2774 / 2774 route hedefin tam
+  float64 değerini** veriyor — belgelenen kriterden ("BF16'ya yuvarlanınca aynı desen") daha
+  güçlü. Yapı gereği böyle: `_build_pair_sum_table` adayları tam float64 toplamıyla anahtarlıyor.
+  Farklı basis'lerin aynı ağırlıkları vermesinin sebebi bu. `docs/EXACTNESS.md`'ye eklendi.
+- **Derleyici deterministik** (aynı host + revizyonda tekrar derleme → aynı rails + routes).
+  Git, 2026-08-29'dan beri `_optimize.py`/`_analysis.py`'de değişiklik göstermiyor; migrate
+  edilen artifact başka bir makinede (macOS) derlenmiş. Yani basis farkı rastlantı veya kayıtlı
+  kod değişikliği değil — en olası sebep platform sayısalları (numpy/BLAS), **doğrulanmadı**.
+
 ### Testler
-**494/494 geçiyor, 0 hata, 0 atlanan** (`pytest tests/ hardware/rtl/`, JUnit XML ile
-doğrulandı — 471 önceki + 23 yeni: 12 migrasyon + 7 kaynak doğrulama + 4 CLI). Mevcut
-testlerin hiçbiri değiştirilmedi.
+**497/497 geçiyor, 0 hata, 0 atlanan** (`pytest tests/ hardware/rtl/`, JUnit XML ile
+doğrulandı — 471 önceki + 26 yeni: 12 migrasyon + 7 kaynak doğrulama + 4 CLI + 3 route
+exactness özelliği). Mevcut testlerin hiçbiri değiştirilmedi. Özellik testinin fixture'ı
+bilinçli olarak çok-terimli route'ları zorluyor — ilk sürümü tüm route'ları tek-terimli
+yaptığı için boş yere geçiyordu; bunu yakalayan koruma testi de eklendi.
+
+### Sıradaki adımlar (bu turun ölçümlerinden çıkan)
+1. **`.rnmodel` binary format** — `railnet/artifacts/writer.py` routing table'ı hâlâ JSON
+   olarak header'a gömüyor. Ölçülmüş kazanç: 89,8 MB → 1,76 MB (51×), diskteki artifact
+   0,866× → 0,803× dense.
+2. **Derleyici hızı** — tensör başına ~31 dk, model başına günler; bu turda yeniden derleme
+   yerine migrasyon gerekmesinin sebebi bu. `_route_value` her çağrıda tüm rail dizisini
+   float64'e yeniden çeviriyor (kendi erken-dönüşünden önce bile) ve `max_terms>=4` araması
+   tensör başına ~87M Python döngü iterasyonu. Önce ölç: `scratch/profile_compile.py` hazır.
+3. sky130 DRC/LVS (Docker + D: paylaşımı gerekiyor — önceki turlardan devam).
 
 ### Kapsam — ne kanıtlandı, ne kanıtlanmadı
 - **Kanıtlandı:** compact encoding gerçek veride, tam ölçekte kayıpsız; diskteki artifact'in
   her ağırlığı checkpoint'i birebir yeniden üretiyor.
-- **Kanıtlanmadı:** bu bir *migrasyon*, sıfırdan yeniden derleme değil. Rail basis'ler yeniden
-  türetilmedi. Basis-learning kodu değişirse tam recompile hâlâ gerekir.
+- **Kısmen kanıtlandı:** 182 tensörün tamamı *migrate* edildi, sıfırdan derlenmedi. Sıfırdan
+  derleme **yalnızca bir** gerçek tensörde yapıldı ve migrasyonla anlamsal olarak birebir
+  örtüştü (`CLM-20`). Tüm modelin sıfırdan yeniden derlenmesi (günler) yapılmadı; basis-learning
+  kodu değişirse gerekir.
 
 ## YENİ: Compact route indexing GERÇEKTEN ENTEGRE EDİLDİ (2026-09-15, yedinci tur — "tamam compile et")
 

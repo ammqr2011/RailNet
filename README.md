@@ -28,7 +28,8 @@ Neural-network weights are not stored as dense `W[i,j]` arrays at runtime. Inste
 
 * **Rails** — shared BF16 primitives `R0 … R95` (e.g. `R0=+0.03149`)
 * **Topology** — per-weight route `W = +R3 - R17 + R42` (signed rail indices, no per-weight coefficient)
-* **Routing** — bit-pattern indexed: `bf16_bits → route`
+* **Routing** — a compact per-tensor index `k → route` (`k` in `0…K-1`, `K` = distinct values
+  the tensor uses), bit-packed at ⌈log₂K⌉ bits per weight — 12–13 bits on Gemma3 1B
 * **Shared computation** — `Y[j] = Σ_r R_r · Σ_i sign(i,j,r)·X[i]` collapses many multiplies into one per rail
 
 Same physical fabric can execute different models by reprogramming rail values + routing (model-specific artifact, hardware-rule-independent).
@@ -69,15 +70,20 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **494 / 494 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-21).
+* **497 / 497 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-21).
 
 ### 2. Full-Model Exactness (Gemma3 1B)
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
   (most at 96 rails, ~7 need 128–192) — `railnet compile --resume`
 * **26 / 26 layer hidden states + 262144 / 262144 logit bits identical between the RailNet
   rail path and a dense reference of the same graph**, greedy generation identical
-  (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`).
+  (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`,
+  and **reproduced again 2026-09-21 against the compact bit-packed artifact** — same result).
   See "What 'exact' means" in `docs/EXACTNESS.md`.
+* **All 697,761,792 compiled weights decode from the on-disk artifact to the exact BF16 bit
+  pattern in the checkpoint** — 0 mismatches, 182/182 tensors (`railnet verify-source`,
+  `results/compact_migration_verification.json`, `CLM-19`). Routes are in fact exact in
+  float64, not merely after BF16 rounding (`docs/EXACTNESS.md`).
 * **This exactness result requires `--backend numpy`** (the float64 reference kernel). The
   default runtime backend (`auto`, the C++ SIMD kernel at `precision="fp32"`) is faster but
   is a genuinely different numeric path — quantified 2026-09-15 on the real Gemma3 1B
@@ -161,6 +167,19 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   therefore proves the **encoding** is lossless on real data at full scale; it does not
   re-derive the rail bases, so it is not a substitute for a full recompile if the
   basis-learning code itself changes.
+* **The flagship forward-pass result was re-run against the migrated compact artifact**
+  (2026-09-21, `--backend numpy`): **0 / 262,144 logit bits differ, 26 / 26 layers exact,
+  8 / 8 greedy tokens identical** to the dense reference (`results/gemma_repro.json`). This is
+  the second, independent confirmation the previous revision said was still missing.
+* **A from-scratch recompile agrees with the migration.** One real tensor
+  (`layers.0.self_attn.k_proj`, 294,912 weights) was recompiled with today's code and compared
+  (`research/compare_fresh_vs_migrated.py` → `results/fresh_vs_migrated_comparison.json`):
+  the rail basis differs (80 of 96 rails) and so do the routes, but the per-weight route ids
+  are **identical** and every weight reconstructs to the **bit-identical float64 value**. The
+  compiler is deterministic run-to-run, and git records no change to basis learning since the
+  August compile, so the basis difference is not randomness and not a recorded code change —
+  its cause (plausibly platform numerics; the artifact was compiled on another machine) is
+  **not established**. What is established is that it is purely representational.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
 * FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
