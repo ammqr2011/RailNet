@@ -61,6 +61,47 @@ identical to the dense computation of the same transformer graph (full vocab + p
 greedy tokens). Use `--limit N` / `--only SUBSTR` / `--max-iters` to iterate on a subset;
 `--skip-compile` reuses an existing `compiled/`.
 
+## Verifying a compiled artifact against its checkpoint
+
+```bash
+railnet verify-source compiled --source model_data/model.safetensors
+```
+
+Decodes **every** weight from `rails + routes + route_ids` exactly as stored on disk and
+requires it to round to the same BF16 bit pattern as the source safetensors — Tier 1 weight
+exactness (see `docs/EXACTNESS.md`) re-checked on the real artifact after compaction,
+bit-packing, JSON serialization and checksum round-trips, rather than on the in-memory values
+the compiler just solved for. It needs no forward pass, no tokenizer and no reference
+implementation, and exits non-zero on any mismatch.
+
+The encoding does not matter: route ids are read through
+`railnet.artifacts.route_packing.load_route_ids`, so a legacy raw-bit-pattern directory and a
+compact bit-packed one are both checked by the same code. `research/verify_compact_migration.py`
+wraps this together with the structural check and storage accounting, writing
+`results/compact_migration_verification.json` (claim `CLM-19`).
+
+## Migrating a legacy artifact
+
+Directories compiled before compact route indexing store one raw 16-bit BF16 pattern per
+weight. Re-encoding them does **not** require a recompile — compaction is a relabeling of an
+already-solved routing table, while the expensive part of `compile` is the rail-basis search
+(measured: 31m16s for one `(256, 1152)` tensor, so 182 tensors is a multi-day job):
+
+```bash
+railnet migrate compiled --dry-run --source model_data/model.safetensors   # report, write nothing
+railnet migrate compiled --source model_data/model.safetensors             # re-encode in place
+```
+
+Each tensor is verified before anything is written: the weights reconstructed from the legacy
+table and from the compact table must be bit-identical as float64, the bit-pack round trip must
+recover the index array exactly, and (when the checkpoint is reachable) every weight must still
+decode to its source BF16 bits. Any failure raises instead of writing a partially-migrated
+artifact, and the migration is idempotent, so re-running it is safe.
+
+Pass `--source` explicitly: the manifest records the absolute checkpoint path from the machine
+that ran the compile, which is usually wrong anywhere else. Without a resolvable checkpoint the
+migration still runs its internal checks but prints that it skipped the source re-verification.
+
 ## Cross-check against HuggingFace
 
 ```bash

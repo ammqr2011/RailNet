@@ -273,6 +273,34 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "Before this session, precision='fp64' was implemented and unit-tested at the kernel level (rail_linear_dispatch) but unreachable from RailNetModel.load() or the railnet CLI -- generate/run did not even expose --backend, only the RAILNET_BACKEND env var. Wired precision through RailNetModel and added --backend/--precision to `railnet run`/`railnet generate` this session (railnet/runtime/transformer.py, railnet/cli.py). This replaces the previous README claim of 'auto is a different numeric path that has not been proven bit-exact -- measured at 42 hidden-bit mismatches on a synthetic model' with a real, reproducible measurement on the actual production checkpoint."
+    },
+    {
+        "claim_id": "CLM-19",
+        "category": "Artifact Exactness (compact route indexing, full real model)",
+        "claim": "The compact bit-packed route encoding is lossless on the FULL real Gemma3 1B artifact: every compiled weight still decodes from the on-disk artifact to the exact BF16 bit pattern in the source checkpoint",
+        "claimed_value": "182/182 BF16 tensors, 697,761,792 weights, 0 BF16 bit mismatches vs model_data/model.safetensors",
+        "source": "results/compact_migration_verification.json, produced by research/verify_compact_migration.py against the real compiled/ directory after `railnet migrate`",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/compact_migration_verification.json')); s=d['verify_against_source']; print('tensors:', s['tensors_checked'], '| weights:', format(s['weights_checked'], ','), '| bf16 bit mismatches:', s['bf16_bit_mismatches'], '| structural ok:', d['verify_compiled']['ok'], '| ratio vs dense:', d['storage']['ratio_vs_dense'])\"",
+        "expected_result": "0 bit mismatches across all 697,761,792 weights, structural verification ok, and a route-map ratio below 1.0x dense",
+        "actual_result": "CONFIRMED 2026-09-21: 182/182 tensors, 697,761,792 weights, 0 BF16 bit mismatches vs the checkpoint (203.68s); structural verify_compiled ok on 182 tensors. Route maps 1,395,523,584 -> 1,118,306,304 bytes (0.8014x dense); with the routing table packed binary 0.8026x; as the indent=2 JSON actually on disk 0.8657x. Independently, research/reproduce_gemma.py re-run against this same migrated artifact (--backend numpy): 0/262,144 logit bits differ, 26/26 layers exact, 8/8 greedy tokens identical (results/gemma_repro.json).",
+        "evidence_tier": "MEASURED (real checkpoint, every weight, on-disk artifact -- software only)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "IMPORTANT SCOPE: the compact-encoded artifact this verifies was produced by MIGRATING the existing legacy artifact (`railnet migrate`), not by a fresh from-scratch recompile -- compaction is a relabeling of an already-solved routing table, so the expensive rail-basis search is deliberately not re-run (it takes ~31 min per tensor; 182 tensors is a multi-day job). What this therefore proves is that the ENCODING is lossless at full scale on real data, which is exactly the claim the encoding change makes. It does NOT re-derive the rail bases, so it is not a substitute for a from-scratch recompile if the basis-learning code itself changes. Complementary evidence: research/reproduce_gemma.py re-runs the full forward pass against the same migrated artifact (rail vs dense, 0/262144 logit bits), and tests/unit/test_artifact_migration.py proves migration is bit-identical to the legacy path on a synthetic tensor. This check is encoding-agnostic (railnet/verification/source.py reads route ids through load_route_ids), so the same command verifies a legacy directory too."
+    },
+    {
+        "claim_id": "CLM-20",
+        "category": "Compiler Reproducibility (fresh recompile vs migrated artifact)",
+        "claim": "A from-scratch recompile of a real tensor with today's code yields weights bit-identical to the migrated artifact, and every route reconstructs its target's EXACT float64 value (stronger than the documented rounds-to-BF16 criterion)",
+        "claimed_value": "model.layers.0.self_attn.k_proj.weight (294,912 weights): route ids identical, reconstructed weights bit-identical in float64, 2774/2774 routes exact-in-float64 in both compiles",
+        "source": "results/fresh_vs_migrated_comparison.json, produced by research/compare_fresh_vs_migrated.py",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/fresh_vs_migrated_comparison.json')); s=d['semantics']; r=d['representation']; print('rails differing:', r['rails_differing_by_position'], '| route_ids identical:', d['indexing']['route_ids_identical'], '| weights bit-identical:', s['reconstructed_weights_bit_identical_float64'], '| exact-float64 routes fresh/migrated:', s['fresh_route_exactness']['exact_float64'], '/', s['migrated_route_exactness']['exact_float64'])\"",
+        "expected_result": "route ids identical, weights bit-identical, 0 routes that merely round",
+        "actual_result": "CONFIRMED 2026-09-21: the two compiles differ in REPRESENTATION (80 of 96 rails differ by position, routing tables differ) but agree exactly in SEMANTICS: identical per-weight route ids, bit-identical float64 reconstruction of all 294,912 weights, 2774/2774 routes exact in float64 in each compile (over 2,600 of them multi-term). The fresh compile took ~3h wall on a contended host (the reference figure is 31m16s idle).",
+        "evidence_tier": "MEASURED (real checkpoint, one tensor, software only)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Scope: ONE tensor, not the model -- recompiling all 182 is a multi-day job. The compiler is deterministic run-to-run on one host and revision (tests/unit/test_route_exactness_properties.py::test_compilation_is_deterministic), and git records no change to railnet/rails/_optimize.py or _analysis.py since the 2026-08-29 compile, so the basis difference is neither randomness nor a recorded code change; the migrated artifact was compiled on another machine (macOS source path in its manifest), so platform numerics is the leading hypothesis, UNVERIFIED. The exact-in-float64 property holds by construction (_build_pair_sum_table keys routes by exact float64 sum) and is pinned by tests/unit/test_route_exactness_properties.py with a fixture that forces multi-term routes."
     }
 ]
 

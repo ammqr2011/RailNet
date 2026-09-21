@@ -165,3 +165,77 @@ def test_generate_backend_and_precision_flags_thread_through(monkeypatch, capsys
 def test_all_subcommands_parse_without_error(argv):
     args = _parse(argv)
     assert args.func is not None
+
+
+def test_migrate_defaults_and_flags():
+    args = _parse(["migrate", "compiled"])
+    assert args.path == "compiled"
+    assert args.dry_run is False
+    assert args.no_source_check is False
+    assert args.source is None
+
+    args = _parse(["migrate", "compiled", "--dry-run", "--source", "m.safetensors"])
+    assert args.dry_run is True
+    assert args.source == "m.safetensors"
+
+
+def test_migrate_flags_thread_through_to_the_api(monkeypatch):
+    captured = {}
+
+    def fake_migrate(path, **kwargs):
+        captured.update(kwargs)
+        captured["path"] = path
+        return {"ok": True, "migrated": 0, "per_tensor": {}}
+
+    import railnet.artifacts.migrate as migrate_mod
+
+    monkeypatch.setattr(migrate_mod, "migrate_compiled_dir", fake_migrate)
+    from railnet.cli import cmd_migrate
+
+    cmd_migrate(_parse(["migrate", "compiled", "--dry-run", "--source", "m.st", "--quiet"]))
+
+    assert captured["path"] == "compiled"
+    assert captured["dry_run"] is True
+    assert captured["source_model"] == "m.st"
+    assert captured["check_source"] is True
+    assert captured["verbose"] is False
+
+
+def test_verify_source_flags_thread_through_to_the_api(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_verify(path, source, **kwargs):
+        captured.update(kwargs)
+        captured["path"] = path
+        captured["source"] = source
+        return {"ok": True, "bf16_bit_mismatches": 0, "per_tensor": {"t": {"ok": True}}}
+
+    import railnet.verification.source as source_mod
+
+    monkeypatch.setattr(source_mod, "verify_against_source", fake_verify)
+    from railnet.cli import cmd_verify_source
+
+    out = tmp_path / "report.json"
+    rc = cmd_verify_source(
+        _parse(["verify-source", "compiled", "--source", "m.st", "--out", str(out)])
+    )
+
+    assert rc == 0
+    assert captured["path"] == "compiled"
+    assert captured["source"] == "m.st"
+    assert captured["verbose"] is True
+    # the full per-tensor detail goes to the file, not to stdout
+    assert json.loads(out.read_text())["per_tensor"] == {"t": {"ok": True}}
+
+
+def test_verify_source_returns_nonzero_when_verification_fails(monkeypatch):
+    import railnet.verification.source as source_mod
+
+    monkeypatch.setattr(
+        source_mod,
+        "verify_against_source",
+        lambda path, source, **kw: {"ok": False, "bf16_bit_mismatches": 7},
+    )
+    from railnet.cli import cmd_verify_source
+
+    assert cmd_verify_source(_parse(["verify-source", "compiled"])) == 1

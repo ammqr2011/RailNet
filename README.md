@@ -28,7 +28,8 @@ Neural-network weights are not stored as dense `W[i,j]` arrays at runtime. Inste
 
 * **Rails** — shared BF16 primitives `R0 … R95` (e.g. `R0=+0.03149`)
 * **Topology** — per-weight route `W = +R3 - R17 + R42` (signed rail indices, no per-weight coefficient)
-* **Routing** — bit-pattern indexed: `bf16_bits → route`
+* **Routing** — a compact per-tensor index `k → route` (`k` in `0…K-1`, `K` = distinct values
+  the tensor uses), bit-packed at ⌈log₂K⌉ bits per weight — 12–13 bits on Gemma3 1B
 * **Shared computation** — `Y[j] = Σ_r R_r · Σ_i sign(i,j,r)·X[i]` collapses many multiplies into one per rail
 
 Same physical fabric can execute different models by reprogramming rail values + routing (model-specific artifact, hardware-rule-independent).
@@ -69,15 +70,20 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **432 / 432 unit/exactness/hardware tests passing, 0 failures** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-15).
+* **497 / 497 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-21).
 
 ### 2. Full-Model Exactness (Gemma3 1B)
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
   (most at 96 rails, ~7 need 128–192) — `railnet compile --resume`
 * **26 / 26 layer hidden states + 262144 / 262144 logit bits identical between the RailNet
   rail path and a dense reference of the same graph**, greedy generation identical
-  (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`).
+  (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`,
+  and **reproduced again 2026-09-21 against the compact bit-packed artifact** — same result).
   See "What 'exact' means" in `docs/EXACTNESS.md`.
+* **All 697,761,792 compiled weights decode from the on-disk artifact to the exact BF16 bit
+  pattern in the checkpoint** — 0 mismatches, 182/182 tensors (`railnet verify-source`,
+  `results/compact_migration_verification.json`, `CLM-19`). Routes are in fact exact in
+  float64, not merely after BF16 rounding (`docs/EXACTNESS.md`).
 * **This exactness result requires `--backend numpy`** (the float64 reference kernel). The
   default runtime backend (`auto`, the C++ SIMD kernel at `precision="fp32"`) is faster but
   is a genuinely different numeric path — quantified 2026-09-15 on the real Gemma3 1B
@@ -135,17 +141,45 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * "Exact" means rail path ≡ dense path of the *same* transformer graph. The graph itself is
   cross-checked against HuggingFace `transformers` Gemma3 (`research/crosscheck_hf.py`):
   argmax + greedy-sequence match, cosine 0.9999996 — behavioural, not bitwise (float64 vs bf16).
-* Storage: BF16 tensors now compile to a **compact, bit-packed per-tensor route index**
-  (`railnet/artifacts/route_packing.py`) instead of the raw 16-bit BF16 pattern per weight —
-  measured **~0.80× dense** (a real ~20% reduction) on the full 182-tensor, 697.76M-weight
-  Gemma3 1B checkpoint (`docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1), proven
-  lossless by a dedicated bit-exact isolation test
-  (`tests/unit/test_compact_route_encoding.py`). This is **not yet re-verified on a fresh
-  full real-model recompile** (a single real tensor was recompiled and matched during
-  development; the full 182-tensor re-verification against the "0/262144 mismatch" claim
-  is the next step) — do not read this as a second independent confirmation of the
-  flagship exactness result above until that's done. Not "dramatic" compression; a real,
-  measured, lossless one. See `docs/MEMORY.md` for the earlier (now superseded) accounting.
+* Storage: BF16 tensors compile to a **compact, bit-packed per-tensor route index**
+  (`railnet/artifacts/route_packing.py`) instead of the raw 16-bit BF16 pattern per weight.
+  Measured on the real 182-tensor, 697.76M-weight Gemma3 1B artifact
+  (`results/compact_migration_verification.json`, 2026-09-21), the honest number depends on
+  what you count:
+
+  | What is counted | vs dense BF16 |
+  |---|---|
+  | Per-weight route index alone (12 bits × 110 tensors, 13 bits × 72) | **0.801×** |
+  | \+ routing table packed binary (1 B/term + 2 B/rail, **1.76 MB** for the whole model) | **0.803×** |
+  | \+ routing table as the `indent=2` JSON actually on disk today (89.8 MB, 51× inflated) | 0.866× |
+
+  The first two are the representation's cost; the third is the current *development* artifact
+  format. Not "dramatic" compression — a real, measured, lossless ~20%. See `docs/MEMORY.md`
+  for the earlier (now superseded) accounting.
+* This encoding **is now re-verified at full scale on the real model**, which the previous
+  revision of this README listed as the open next step. Every one of the **697,761,792**
+  compiled weights was decoded from the on-disk artifact and matched the **exact BF16 bit
+  pattern** in `model_data/model.safetensors` — **0 mismatches across 182/182 tensors**
+  (`railnet verify-source`, `CLM-19`). **Scope, stated precisely:** the compact artifact was
+  produced by *migrating* the existing one (`railnet migrate`), not by a fresh from-scratch
+  recompile. Compaction only relabels an already-solved routing table, so the rail-basis
+  search is deliberately not re-run — it costs ~31 min per tensor, i.e. days for 182. This
+  therefore proves the **encoding** is lossless on real data at full scale; it does not
+  re-derive the rail bases, so it is not a substitute for a full recompile if the
+  basis-learning code itself changes.
+* **The flagship forward-pass result was re-run against the migrated compact artifact**
+  (2026-09-21, `--backend numpy`): **0 / 262,144 logit bits differ, 26 / 26 layers exact,
+  8 / 8 greedy tokens identical** to the dense reference (`results/gemma_repro.json`). This is
+  the second, independent confirmation the previous revision said was still missing.
+* **A from-scratch recompile agrees with the migration.** One real tensor
+  (`layers.0.self_attn.k_proj`, 294,912 weights) was recompiled with today's code and compared
+  (`research/compare_fresh_vs_migrated.py` → `results/fresh_vs_migrated_comparison.json`):
+  the rail basis differs (80 of 96 rails) and so do the routes, but the per-weight route ids
+  are **identical** and every weight reconstructs to the **bit-identical float64 value**. The
+  compiler is deterministic run-to-run, and git records no change to basis learning since the
+  August compile, so the basis difference is not randomness and not a recorded code change —
+  its cause (plausibly platform numerics; the artifact was compiled on another machine) is
+  **not established**. What is established is that it is purely representational.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
 * FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
@@ -180,6 +214,12 @@ synthetic model and needs none of that.
 railnet inspect  model_data/model.safetensors --model gemma3
 railnet compile  model_data/model.safetensors --dtype bf16 --rails 96 --terms 4 --out compiled
 railnet verify   compiled/manifest.json
+
+# decode every compiled weight and check it against the source checkpoint's BF16 bits
+railnet verify-source compiled --source model_data/model.safetensors
+
+# artifact compiled before compact route indexing? re-encode it in place (minutes, not a recompile)
+railnet migrate compiled --source model_data/model.safetensors
 railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] + tokenizer.json
 
 # exactness-sensitive runs: pick the kernel explicitly instead of the fast "auto" default
@@ -253,10 +293,15 @@ See `ARCHITECTURE.md` and `SPEC.md`.
 ## Limitations
 
 * Current CPU runtime is correctness-first (NumPy), not optimized.
-* Route-map storage: partially addressed (~0.80× dense via compact bit-packed indexing,
+* Route-map storage: partially addressed (0.801× dense via compact bit-packed indexing,
   `railnet/artifacts/route_packing.py`) but not the end of the story — entropy coding could
   reach a theoretical ~0.65× (not implemented, poor fit for parallel hardware decode; see
   `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1 and §6).
+* Compiled artifacts store each tensor's rails + routing table as `indent=2` JSON, which is
+  **51× larger than the same table packed binary** (89.8 MB vs 1.76 MB across the model) and
+  is why the on-disk directory measures 0.866× dense rather than 0.803×. Fine for a
+  debuggable development format, wrong for a shipping one — the `.rnmodel` binary writer
+  (`railnet/artifacts/writer.py`) is where this should land.
 * Embedding compression not claimed.
 * Hardware is research / not yet built.
 * Multi-chip scaling not yet implemented.

@@ -17,6 +17,8 @@ htmlcov/
 
 # RailNet artifacts / outputs
 compiled/
+compiled_legacy_backup/
+scratch/
 results/
 hardware/rtl/build/
 *.npy
