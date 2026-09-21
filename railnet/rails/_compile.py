@@ -219,10 +219,24 @@ def _route_has_unique_rails(route: tuple) -> bool:
 
 
 def _route_value(route: tuple, rails: np.ndarray) -> float:
+    """Value a route reconstructs to.
+
+    The first term *initializes* the accumulator instead of being added to a
+    0.0 seed. For every route this is identical arithmetic (`0.0 + x == x`)
+    except one case: a route that reconstructs -0.0, where the 0.0 seed would
+    silently flip the sign (IEEE-754: `0.0 + -0.0 == +0.0`) and make a route
+    encoding the BF16 pattern 0x8000 test as if it encoded 0x0000. Real
+    checkpoints may contain signed zeros even though the Gemma3 1B one does
+    not (measured: 0 of 697,761,792 weights), so the predicate is made correct
+    rather than left to depend on that.
+    """
     rv = bf16_array_to_float32(rails).astype(np.float64)
-    total = 0.0
-    for rid, sign in route:
-        total += int(sign) * float(rv[rid])
+    if not route:
+        return 0.0
+    terms = [int(sign) * float(rv[rid]) for rid, sign in route]
+    total = terms[0]
+    for term in terms[1:]:
+        total += term
     return total
 
 
