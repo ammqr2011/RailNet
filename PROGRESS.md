@@ -1,7 +1,113 @@
-# RailNet — İlerleme Durumu (2026-09-15)
+# RailNet — İlerleme Durumu (2026-09-21)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Tam 182-tensörlük gerçek model doğrulaması TAMAMLANDI (2026-09-21, sekizinci tur)
+
+Önceki turun açık bıraktığı **en değerli adım** kapatıldı: "tam 182-tensörlük gerçek model
+üzerinde yeniden derleme + doğrulama". Branch: `feature/compact-artifact-migration`.
+
+**Anahtar içgörü — yeniden derlemeye gerek yok.** Compact encoding, *zaten çözülmüş* bir
+routing table'ın yeniden etiketlenmesinden ibaret; pahalı olan kısım (rail-basis arama,
+tensör başına ~31 dk → 182 tensör = günler) hiç değişmiyor. Bu yüzden yeniden derleme yerine
+**migrasyon** yazıldı.
+
+### Yeni araçlar
+- **`railnet migrate <dir>`** (`railnet/artifacts/migrate.py`): legacy artifact dizinini
+  yerinde compact encoding'e çeviriyor. Her tensör **yazmadan önce** üç bağımsız kontrolden
+  geçiyor: (1) legacy ve compact tablolardan yeniden kurulan ağırlıklar float64 **bit-birebir**
+  aynı mı (uint64 olarak karşılaştırılıyor, `-0.0`/NaN kaçamıyor), (2) bit-pack round-trip
+  index dizisini birebir geri veriyor mu, (3) (checkpoint erişilebilirse) her ağırlık hâlâ
+  kaynak BF16 bit desenine çözülüyor mu. Herhangi biri başarısızsa **yazmıyor, hata fırlatıyor**.
+  Idempotent; `--dry-run` var.
+- **`railnet verify-source <dir> --source <model.safetensors>`**
+  (`railnet/verification/source.py`): diskteki artifact'ten **her ağırlığı** `rails + routes +
+  route_ids` üzerinden çözüp kaynak checkpoint'in BF16 bit desenine eşit olmasını şart koşuyor.
+  Forward pass, tokenizer, referans implementasyon gerektirmiyor. Encoding'den bağımsız
+  (legacy ve compact dizinleri aynı kodla kontrol ediyor). Hata varsa **exit code 1**.
+- **`research/verify_compact_migration.py`**: yapısal kontrol + ağırlık doğrulaması + depolama
+  muhasebesini tek raporda topluyor → `results/compact_migration_verification.json` (`CLM-19`).
+
+### Gerçek model sonuçları (Gemma3 1B, `compiled/`)
+- **Migrasyon: 182/182 tensör.** Route map'ler 1.395.523.584 → 1.118.306.304 bayt = **0,8014×**
+  (araştırmanın öngördüğü 0,803× ile örtüşüyor). Bit genişlikleri: 12 bit × 110 tensör,
+  13 bit × 72 tensör.
+- **Ağırlık doğrulaması: 697.761.792 ağırlığın tamamı, 0 BF16 bit uyuşmazlığı**, 182/182
+  tensör, 203,68 saniyede. Yapısal doğrulama da temiz (6,88 s).
+- **Depolama muhasebesi düzeltildi (önemli).** README'nin "~0,80× dense" rakamı sadece
+  per-weight index'i sayıyordu. Gerçek tablo:
+  | Sayılan | dense BF16'ya göre |
+  |---|---|
+  | Sadece route index | **0,801×** |
+  | \+ routing table binary paketli (1 B/term + 2 B/rail, tüm model **1,76 MB**) | **0,803×** |
+  | \+ routing table bugün diskte olduğu gibi `indent=2` JSON (89,8 MB, **51× şişik**) | 0,866× |
+  Yani ~0,80× iddiası *temsilin* maliyeti olarak doğru; ama bugünkü dizin JSON yüzünden
+  0,866×. `.rnmodel` binary writer'ı bunun düzeleceği yer.
+
+### Yol boyunca bulunan ve düzeltilen gerçek hatalar
+1. **İşaretli sıfır (`-0.0`) yeniden kurulumda kayboluyordu.** `-0.0` kodlayan bir route,
+   değeri `-0.0` olan bir rail üzerinde tek `+1` terimdir; terimleri `0.0` tohumuna eklemek
+   işareti sessizce siliyordu (IEEE-754: `0.0 + (-0.0) == +0.0`), yani `0x8000` deseni
+   `0x0000` gibi test ediliyordu. `_route_value` ve `reconstruct_value` artık akümülatörü
+   **ilk terimden** başlatıyor — diğer tüm route'lar için birebir aynı aritmetik.
+   **Gemma3 1B'yi hiç etkilememişti: 697.761.792 ağırlığın hiçbirinde işaretli sıfır yok
+   (ölçüldü, varsayılmadı).** Yine de yanlışlık şansa bağlı kalmasın diye düzeltildi.
+   Regresyon: `test_signed_zero_weights_survive_reconstruction`.
+2. **`np.save()` geçici dosya adına `.npy` ekliyordu** → atomik replace hiç var olmayan bir
+   dosyayı hedefliyordu. Testler yakaladı; artık açık dosya nesnesine yazılıyor.
+3. **Manifest'teki `source_model` başka makinenin mutlak yolu.** Gerçek artifact bir macOS
+   yolu (`/Volumes/SSD/...`) kaydetmiş, bu yüzden kaynak kontrolü Windows'ta sessizce
+   atlanıyordu. `resolve_source_model()` artık sırayla: açık `--source`, kayıtlı yol,
+   `model_data/<isim>` fallback'i deniyor.
+4. **CLI çıkış kodu yutuluyordu** — `main()` artık komutun dönüş değerini `SystemExit` ile
+   iletiyor, böylece başarısız bir doğrulama CI adımını düşürüyor.
+
+### Forward-pass reprodüksiyonu — compact artifact üzerinde YENİDEN (ikinci bağımsız teyit)
+`research/reproduce_gemma.py --skip-compile --backend numpy --lean`, migrate edilmiş compact
+artifact üzerinde: **verdict PASS — 0 / 262.144 logit biti farklı, 26 / 26 katman birebir,
+8 / 8 greedy token aynı** (`results/gemma_repro.json`). Önceki turun "henüz ikinci bağımsız
+teyit değil" uyarısı artık geçersiz.
+
+### Sıfırdan yeniden derleme vs migrasyon (tek gerçek tensör)
+`layers.0.self_attn.k_proj` (294.912 ağırlık) bugünkü kodla sıfırdan derlendi
+(`research/compare_fresh_vs_migrated.py` → `results/fresh_vs_migrated_comparison.json`, `CLM-20`):
+- **Temsil farklı:** 96 rail'in 80'i farklı, routing table'lar farklı.
+- **Anlam birebir aynı:** per-weight route id'ler **aynı**, 294.912 ağırlığın hepsi float64'te
+  **bit-birebir** aynı değere çözülüyor.
+- **Yeni ve daha güçlü özellik ölçüldü:** her iki derlemede de **2774 / 2774 route hedefin tam
+  float64 değerini** veriyor — belgelenen kriterden ("BF16'ya yuvarlanınca aynı desen") daha
+  güçlü. Yapı gereği böyle: `_build_pair_sum_table` adayları tam float64 toplamıyla anahtarlıyor.
+  Farklı basis'lerin aynı ağırlıkları vermesinin sebebi bu. `docs/EXACTNESS.md`'ye eklendi.
+- **Derleyici deterministik** (aynı host + revizyonda tekrar derleme → aynı rails + routes).
+  Git, 2026-08-29'dan beri `_optimize.py`/`_analysis.py`'de değişiklik göstermiyor; migrate
+  edilen artifact başka bir makinede (macOS) derlenmiş. Yani basis farkı rastlantı veya kayıtlı
+  kod değişikliği değil — en olası sebep platform sayısalları (numpy/BLAS), **doğrulanmadı**.
+
+### Testler
+**497/497 geçiyor, 0 hata, 0 atlanan** (`pytest tests/ hardware/rtl/`, JUnit XML ile
+doğrulandı — 471 önceki + 26 yeni: 12 migrasyon + 7 kaynak doğrulama + 4 CLI + 3 route
+exactness özelliği). Mevcut testlerin hiçbiri değiştirilmedi. Özellik testinin fixture'ı
+bilinçli olarak çok-terimli route'ları zorluyor — ilk sürümü tüm route'ları tek-terimli
+yaptığı için boş yere geçiyordu; bunu yakalayan koruma testi de eklendi.
+
+### Sıradaki adımlar (bu turun ölçümlerinden çıkan)
+1. **`.rnmodel` binary format** — `railnet/artifacts/writer.py` routing table'ı hâlâ JSON
+   olarak header'a gömüyor. Ölçülmüş kazanç: 89,8 MB → 1,76 MB (51×), diskteki artifact
+   0,866× → 0,803× dense.
+2. **Derleyici hızı** — tensör başına ~31 dk, model başına günler; bu turda yeniden derleme
+   yerine migrasyon gerekmesinin sebebi bu. `_route_value` her çağrıda tüm rail dizisini
+   float64'e yeniden çeviriyor (kendi erken-dönüşünden önce bile) ve `max_terms>=4` araması
+   tensör başına ~87M Python döngü iterasyonu. Önce ölç: `scratch/profile_compile.py` hazır.
+3. sky130 DRC/LVS (Docker + D: paylaşımı gerekiyor — önceki turlardan devam).
+
+### Kapsam — ne kanıtlandı, ne kanıtlanmadı
+- **Kanıtlandı:** compact encoding gerçek veride, tam ölçekte kayıpsız; diskteki artifact'in
+  her ağırlığı checkpoint'i birebir yeniden üretiyor.
+- **Kısmen kanıtlandı:** 182 tensörün tamamı *migrate* edildi, sıfırdan derlenmedi. Sıfırdan
+  derleme **yalnızca bir** gerçek tensörde yapıldı ve migrasyonla anlamsal olarak birebir
+  örtüştü (`CLM-20`). Tüm modelin sıfırdan yeniden derlenmesi (günler) yapılmadı; basis-learning
+  kodu değişirse gerekir.
 
 ## YENİ: Compact route indexing GERÇEKTEN ENTEGRE EDİLDİ (2026-09-15, yedinci tur — "tamam compile et")
 

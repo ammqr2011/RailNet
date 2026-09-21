@@ -12,9 +12,20 @@ def exact_equal_bits(a: int, b: int) -> bool:
 
 
 def reconstruct_value(route: tuple, rails_f64: np.ndarray) -> float:
-    s = 0.0
-    for rid, sign in route:
-        s += int(sign) * float(rails_f64[rid])
+    """Value a route reconstructs to.
+
+    The first term initializes the accumulator rather than being added to a
+    0.0 seed, so a route encoding -0.0 keeps its sign (IEEE-754:
+    `0.0 + -0.0 == +0.0`). Identical arithmetic for every other route. Same
+    convention as `railnet/rails/_compile.py: _route_value` -- see
+    "Signed zero" in docs/EXACTNESS.md.
+    """
+    if not route:
+        return 0.0
+    terms = [int(sign) * float(rails_f64[rid]) for rid, sign in route]
+    s = terms[0]
+    for term in terms[1:]:
+        s += term
     return s
 
 

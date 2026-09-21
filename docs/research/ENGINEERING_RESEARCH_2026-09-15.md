@@ -337,8 +337,25 @@ Per the instruction to be critical rather than exhaustively "interesting":
 
 1. ✅ **Wire compact route indexing into `compile_model`/`CompiledTensor`**
    (§1, §1a) — done, 471+ tests pass including a decisive bit-exact
-   isolation proof. Remaining: total model-load unpack-time profiling
-   across a full real 182-tensor model (only measured per-tensor so far).
+   isolation proof.
+   ✅ **Verified at full scale on the real model (2026-09-21).** Rather than
+   recompiling (the rail-basis search is ~31 min/tensor, i.e. days for 182),
+   the existing artifact was *migrated* — compaction only relabels an
+   already-solved routing table (`railnet migrate`,
+   `railnet/artifacts/migrate.py`). Result on the real Gemma3 1B artifact:
+   182/182 tensors migrated, route maps 1,395,523,584 → 1,118,306,304 bytes
+   (**0.8014×**, matching this document's predicted 0.803×), bit widths 12×110
+   and 13×72 tensors. Then every one of the **697,761,792** weights was decoded
+   from the on-disk artifact and matched the exact BF16 bit pattern in the
+   checkpoint — **0 mismatches** (`railnet verify-source`,
+   `results/compact_migration_verification.json`, `CLM-19`).
+   **Storage accounting corrected:** the 0.80× figure counts the per-weight
+   index only. Adding the routing table gives **0.803×** packed binary
+   (1.76 MB for the whole model) but **0.866×** as the `indent=2` JSON actually
+   on disk today (89.8 MB — 51× inflated). The representation is as cheap as
+   claimed; the *development* artifact format is not.
+   Remaining: total model-load unpack-time profiling across a full real
+   182-tensor model (only measured per-tensor so far).
 2. **Adopt "scalar compute-fused additive quantization" as RailNet's
    stated technical positioning** (§3) in `ARCHITECTURE.md`/`README.md` —
    zero implementation cost, immediately strengthens how the project is

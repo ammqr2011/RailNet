@@ -29,22 +29,31 @@ A compiled RailNet tensor abandons this entirely. Instead, the storage is partit
 
 2. **The Route Map (Topology)**
    - Replaces the dense matrix with an integer mapping.
-   - For every element $(i, j)$ in the dense matrix, RailNet simply stores the *index* of the route ID that corresponds to the linear combination of rails required to reconstruct that parameter.
-   - Since route IDs correspond exactly to the `uint16` bit-patterns of the distinct values, the route map structurally is an `int32` or `uint16` array matching the shape of the tensor.
-   
+   - For every element $(i, j)$ in the dense matrix, RailNet stores the *index* of the route that corresponds to the linear combination of rails required to reconstruct that parameter.
+   - **Superseded (2026-09-21):** route IDs used to be the raw `uint16` BF16 bit pattern, which is why the map cost a flat 16 bits/weight and did not compress. They are now a **compact per-tensor index** (`0..K-1`, `K` = distinct values the tensor actually uses) **bit-packed at $\lceil \log_2 K \rceil$ bits/weight** — measured on the real Gemma3 1B artifact: 12 bits for 110 of 182 tensors, 13 bits for the other 72 (`railnet/artifacts/route_packing.py`).
+
 ## The Primary Bottleneck: Route Map Dominance
 
-Currently, the topology/routing map represents **>99%** of the physical storage artifact (`_GLOBAL_layerX.json`). 
+The topology/routing map still dominates, but it is now measured rather than estimated. Across the full 182-tensor Gemma3 1B artifact (`results/compact_migration_verification.json`):
 
-Because RailNet maps dense matrices directly to index maps without structural compression, the memory complexity of a compiled tensor remains $O(N \times M)$ where $N$ and $M$ are the dimensions of the target matrix. While the *unique values* (the entropy of the model) have been successfully decoupled and condensed into 96 Rails, the *spatial distribution* (the map) has not.
+| Component | Bytes | Share |
+|---|---:|---:|
+| Route maps (bit-packed indices) | 1,118,306,304 | 92.6% |
+| Rails + routing tables, as `indent=2` JSON on disk | 89,755,920 | 7.4% |
+| *…the same routing tables packed binary* | *1,758,186* | *0.2%* |
+| Dense BF16 tensors this replaces | 1,395,523,584 | — |
+
+So the map is **0.801×** dense on its own, **0.803×** with a binary routing table, and **0.866×** as the directory physically exists today. The earlier ">99%" figure was of the right order but was never measured; the JSON overhead it ignored is the difference between 0.803× and 0.866×.
+
+Because RailNet still maps dense matrices to per-element index maps, the complexity of a compiled tensor remains $O(N \times M)$ — compaction lowered the constant (16 bits/weight → 12–13), not the exponent. The *unique values* (the model's entropy) are condensed into 96 rails; the *spatial distribution* is not.
 
 ### Active Research Directives
 
-1. **Route Map Compression**: Future iterations of RailNet must address the $O(N \times M)$ route map size. Strategies being explored include:
+1. **Route Map Compression**: the $O(N \times M)$ map is still the ceiling. Entropy coding would reach a theoretical **0.654×** but decodes poorly in parallel hardware (see `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1, §6). Other strategies:
    - Run-length encoding (RLE) for repeated routes.
    - Low-rank factorization of the routing table.
    - Spatially coherent block assignment.
-2. **Artifact Serialization**: Moving from `JSON` artifacts to raw binary formats (`.rnmodel`) will drastically reduce the physical footprint on disk, which is currently bloated by stringified integers.
+2. **Artifact Serialization**: moving the rails + routing table from `JSON` to `.rnmodel` binary is now a **quantified** win, not a hunch: **89.8 MB → 1.76 MB, a 51× reduction**, taking the on-disk artifact from 0.866× to 0.803× dense. The route maps are already binary `.npy`, so this is the only remaining stringified-integer overhead.
 
 ## Runtime Memory Footprint (Honest Reporting)
 
