@@ -91,6 +91,35 @@ def cmd_cost(args):
     print(json.dumps({"storage": storage, "compute": compute}, indent=2))
 
 
+def cmd_migrate(args):
+    from railnet.artifacts.migrate import migrate_compiled_dir
+
+    report = migrate_compiled_dir(
+        args.path,
+        source_model=args.source,
+        check_source=not args.no_source_check,
+        dry_run=args.dry_run,
+        verbose=not args.quiet,
+    )
+    report.pop("per_tensor", None)
+    print(json.dumps(report, indent=2))
+
+
+def cmd_verify_source(args):
+    from railnet.verification.source import verify_against_source
+
+    report = verify_against_source(args.path, args.source, verbose=not args.quiet)
+    per_tensor = report.pop("per_tensor", None)
+    if args.out and per_tensor is not None:
+        report["per_tensor_written_to"] = args.out
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(
+            json.dumps({**report, "per_tensor": per_tensor}, indent=2), encoding="utf-8"
+        )
+    print(json.dumps(report, indent=2))
+    return 0 if report.get("ok") else 1
+
+
 def cmd_info(args):
     from railnet.artifacts.reader import verify_rnmodel
 
@@ -158,6 +187,45 @@ def build_parser():
     s.add_argument("path")
     s.add_argument("--tokens", type=int, default=1)
     s.set_defaults(func=cmd_cost)
+    s = sub.add_parser(
+        "migrate",
+        help="re-encode a legacy compiled dir (raw BF16 bit-pattern route ids) "
+        "to compact bit-packed route indexing, in place and verified lossless",
+    )
+    s.add_argument("path", help="compiled artifact directory")
+    s.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="run every check and report the savings without writing anything",
+    )
+    s.add_argument(
+        "--source",
+        default=None,
+        help="path to the source .safetensors (the manifest records an absolute path "
+        "from the compiling machine, which is usually wrong elsewhere)",
+    )
+    s.add_argument(
+        "--no-source-check",
+        action="store_true",
+        help="skip re-verifying each tensor against the source checkpoint",
+    )
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(func=cmd_migrate)
+    s = sub.add_parser(
+        "verify-source",
+        help="decode every compiled weight and check it reconstructs the exact BF16 "
+        "bit pattern in the source checkpoint (Tier 1 exactness, on-disk artifact)",
+    )
+    s.add_argument("path", help="compiled artifact directory")
+    s.add_argument(
+        "--source",
+        default=None,
+        help="path to the source .safetensors (defaults to the manifest's recorded "
+        "path, then model_data/<name> beside the compiled dir)",
+    )
+    s.add_argument("--out", default=None, help="write the full per-tensor report to this JSON file")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(func=cmd_verify_source)
     s = sub.add_parser("artifact")
     s.add_argument("sub")
     s.add_argument("path")
@@ -168,7 +236,10 @@ def build_parser():
 def main():
     parser = build_parser()
     args = parser.parse_args()
-    args.func(args)
+    # Propagate a command's exit code so a failed verification fails a CI step
+    # instead of exiting 0 with the failure only visible in stdout. Commands
+    # that return None (the majority) exit 0 as before.
+    raise SystemExit(args.func(args) or 0)
 
 
 if __name__ == "__main__":

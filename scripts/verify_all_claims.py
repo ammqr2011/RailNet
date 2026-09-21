@@ -273,6 +273,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "Before this session, precision='fp64' was implemented and unit-tested at the kernel level (rail_linear_dispatch) but unreachable from RailNetModel.load() or the railnet CLI -- generate/run did not even expose --backend, only the RAILNET_BACKEND env var. Wired precision through RailNetModel and added --backend/--precision to `railnet run`/`railnet generate` this session (railnet/runtime/transformer.py, railnet/cli.py). This replaces the previous README claim of 'auto is a different numeric path that has not been proven bit-exact -- measured at 42 hidden-bit mismatches on a synthetic model' with a real, reproducible measurement on the actual production checkpoint."
+    },
+    {
+        "claim_id": "CLM-19",
+        "category": "Artifact Exactness (compact route indexing, full real model)",
+        "claim": "The compact bit-packed route encoding is lossless on the FULL real Gemma3 1B artifact: every compiled weight still decodes from the on-disk artifact to the exact BF16 bit pattern in the source checkpoint",
+        "claimed_value": "182/182 BF16 tensors, 697,761,792 weights, 0 BF16 bit mismatches vs model_data/model.safetensors",
+        "source": "results/compact_migration_verification.json, produced by research/verify_compact_migration.py against the real compiled/ directory after `railnet migrate`",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/compact_migration_verification.json')); s=d['verify_against_source']; print('tensors:', s['tensors_checked'], '| weights:', format(s['weights_checked'], ','), '| bf16 bit mismatches:', s['bf16_bit_mismatches'], '| structural ok:', d['verify_compiled']['ok'], '| ratio vs dense:', d['storage']['ratio_vs_dense'])\"",
+        "expected_result": "0 bit mismatches across all 697,761,792 weights, structural verification ok, and a route-map ratio below 1.0x dense",
+        "actual_result": "SEE results/compact_migration_verification.json (regenerate with research/verify_compact_migration.py)",
+        "evidence_tier": "MEASURED (real checkpoint, every weight, on-disk artifact -- software only)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "IMPORTANT SCOPE: the compact-encoded artifact this verifies was produced by MIGRATING the existing legacy artifact (`railnet migrate`), not by a fresh from-scratch recompile -- compaction is a relabeling of an already-solved routing table, so the expensive rail-basis search is deliberately not re-run (it takes ~31 min per tensor; 182 tensors is a multi-day job). What this therefore proves is that the ENCODING is lossless at full scale on real data, which is exactly the claim the encoding change makes. It does NOT re-derive the rail bases, so it is not a substitute for a from-scratch recompile if the basis-learning code itself changes. Complementary evidence: research/reproduce_gemma.py re-runs the full forward pass against the same migrated artifact (rail vs dense, 0/262144 logit bits), and tests/unit/test_artifact_migration.py proves migration is bit-identical to the legacy path on a synthetic tensor. This check is encoding-agnostic (railnet/verification/source.py reads route ids through load_route_ids), so the same command verifies a legacy directory too."
     }
 ]
 

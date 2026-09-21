@@ -21,6 +21,25 @@ Verifies that the linear operations against the RailNet topology produce mathema
 - **Criteria**: Evaluated using the `Fraction` Oracle (no floating-point rounding errors). The rational number computed via the sparse accumulation matches the rational number computed via dense multiplication.
 - **Enforcement**: Must pass for a tensor execution to be marked as "Proven".
 
+#### Signed zero (known edge case, fixed 2026-09-21)
+
+A route that encodes **-0.0** is a single `+1` term on a rail whose own value is
+`-0.0`. Reconstructing such a route by adding its terms into a `0.0` seed
+silently loses the sign, because IEEE-754 defines `0.0 + (-0.0) == +0.0` — so
+the route for BF16 pattern `0x8000` tested as if it encoded `0x0000`.
+`railnet/rails/_compile.py: _route_value` now initializes the accumulator from
+the *first* term instead of from `0.0`. For every other route this is the
+identical arithmetic (`0.0 + x == x` for all non-zero `x`), so nothing else
+changes.
+
+This never affected the Gemma3 1B result: that checkpoint contains **0 signed
+zeros (and 0 zeros of either sign) across all 697,761,792 compiled weights** —
+measured, not assumed. It also never affected any computed output, since
+`rail_linear` accumulates `rail · x` contributions and never materializes a
+weight. The predicate is fixed so it is correct on its own terms rather than
+correct by luck of one checkpoint. Regression:
+`tests/unit/test_artifact_migration.py::test_signed_zero_weights_survive_reconstruction`.
+
 ### Tier 3: FP64/BF16 Rounded Diagnostic (Diagnostic Only)
 Measures the differences caused strictly by floating-point accumulation order.
 - Because `(a + b) + c` is not always exactly equal to `a + (b + c)` in standard floating-point representation, the *order* in which the sparse kernel accumulates terms compared to dense dot-products will result in minute differences.
