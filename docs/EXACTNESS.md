@@ -16,10 +16,22 @@ Verifies that the compiled route map and shared rails exactly reconstruct the or
 - **Criteria**: The `uint16` bit pattern reconstructed from $\sum_{t} \pm R_t$ matches the original `uint16` bit pattern.
 - **Enforcement**: Fails compilation if a single parameter lacks a mathematically exact route.
 
-### Tier 2: Mathematical Output Exactness (Mandatory)
-Verifies that the linear operations against the RailNet topology produce mathematically identical results to the standard dense matrix multiplication.
-- **Criteria**: Evaluated using the `Fraction` Oracle (no floating-point rounding errors). The rational number computed via the sparse accumulation matches the rational number computed via dense multiplication.
-- **Enforcement**: Must pass for a tensor execution to be marked as "Proven".
+#### Measured: routes are exact in float64, not just after BF16 rounding
+
+The Tier 1 criterion only requires a route's sum to *round* to the target's BF16 pattern. The
+compiler actually delivers something stronger: every route reconstructs the target's **exact
+float64 value**. This holds by construction — `_build_pair_sum_table` keys candidate routes by
+their exact float64 sum, and the search looks up the target's exact float64 value, so a route
+is only ever found when the sum equals the target to the last bit. `_exact_bf16_equal` is a
+redundant safety check on top of that.
+
+Measured on the real Gemma3 1B tensor `model.layers.0.self_attn.k_proj.weight`: **2774 / 2774
+routes exact in float64, 0 that merely round** in *each* of two independent compiles, over
+2,600 of them two-, three- or four-term routes where the property is non-trivial
+(`results/fresh_vs_migrated_comparison.json`). This is why two compiles with **different rail bases** (80 of 96 rails differ) still reconstruct every
+weight to the bit-identical float64 value. Pinned by
+`tests/unit/test_route_exactness_properties.py`, whose fixture forces multi-term routes so the
+test cannot pass trivially on single-term ones.
 
 #### Signed zero (known edge case, fixed 2026-09-21)
 
@@ -39,6 +51,11 @@ measured, not assumed. It also never affected any computed output, since
 weight. The predicate is fixed so it is correct on its own terms rather than
 correct by luck of one checkpoint. Regression:
 `tests/unit/test_artifact_migration.py::test_signed_zero_weights_survive_reconstruction`.
+
+### Tier 2: Mathematical Output Exactness (Mandatory)
+Verifies that the linear operations against the RailNet topology produce mathematically identical results to the standard dense matrix multiplication.
+- **Criteria**: Evaluated using the `Fraction` Oracle (no floating-point rounding errors). The rational number computed via the sparse accumulation matches the rational number computed via dense multiplication.
+- **Enforcement**: Must pass for a tensor execution to be marked as "Proven".
 
 ### Tier 3: FP64/BF16 Rounded Diagnostic (Diagnostic Only)
 Measures the differences caused strictly by floating-point accumulation order.
@@ -75,6 +92,7 @@ guarantee already covers it once compiled.
 | Tier | Function | Checks |
 |---|---|---|
 | Weight | `verification.verify_tensor_exact` | every unique BF16 value has an exact rail route |
+| Weight (on disk) | `railnet verify-source` / `verification.verify_against_source` | every weight decoded from the stored artifact equals the checkpoint's BF16 bits |
 | Kernel (Fraction) | `verification.rail_oracle` vs `dense_oracle` | exact linear result, no FP rounding |
 | Kernel (BF16) | `verification.kernel.verify_kernel` | `rail_linear` == dense linear, BF16-bitwise |
 | Block | `verification.transformer.verify_block` | one decoder layer, rail vs dense |
