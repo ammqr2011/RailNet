@@ -16,6 +16,14 @@ from ._init import initialize_rails
 from ._repair import repair_missing_values, repair_safe_slots
 
 MAX_RAIL_REPAIRS_PER_ITER = 4
+# Iteration budget exact_stop="best" spends REFINING an already-exact basis
+# (shorter routes). It never limits the search for exactness itself. Chosen from
+# traced checkpoint curves of real Gemma3 1B tensors
+# (research/experiments/19_*, 20_stop_policy_simulation.py): the best exact
+# checkpoint within 64 iterations matched or beat the full 300-iteration result
+# on route cost (-5.3% .. +0.5% terms/weight) at 14-30% of the time; past ~64-128
+# iterations the best-so-far basis stops changing at all.
+REFINE_ITERS = 64
 RESIDUAL_CANDIDATES = 64
 REPAIR_COMPILE_BUDGET = 96
 
@@ -323,8 +331,43 @@ def try_residual_repairs(target_values, target_bits, counts, rails, max_terms, c
 
 
 def learn_basis(
-    target_values, target_bits, counts, rail_count, max_terms, verbose=False, max_iters=300
+    target_values,
+    target_bits,
+    counts,
+    rail_count,
+    max_terms,
+    verbose=False,
+    max_iters=300,
+    exact_stop="best",
+    trace=None,
+    refine_iters=REFINE_ITERS,
 ):
+    """Learn a rail basis by greedy coordinate descent, then close gaps exhaustively.
+
+    `max_iters` caps the refinement loop. At power-of-two iterations the best-so-far
+    basis is finalized (on a copy) and checked for EXHAUSTIVE exactness -- the check
+    compile_tensor actually enforces. `exact_stop` picks what happens then:
+
+    * "best" (default): among checkpoints up to `refine_iters`, keep the exact basis
+      whose routes cost the fewest terms per weight (frequency-weighted: what
+      rail_linear and a Stage-A gather execute) and stop there. If nothing is exact
+      by then, keep searching up to `max_iters` and return the first exact
+      checkpoint. The budget bounds refinement only, never the search for
+      exactness, so the rail count can never end up worse than with False; and an
+      exact checkpoint is never traded for a later non-exact end state.
+    * "first": return the first exact checkpoint (fastest; longer routes).
+    * False: the previous behavior -- run every iteration, finalize once at the end.
+      (True is accepted as "best".)
+
+    Whatever is returned from a checkpoint equals `learn_basis(max_iters=k,
+    exact_stop=False)` for that checkpoint k (`stopped_at_iteration`); None means
+    the loop ran to the cap and finalized there.
+
+    `trace`, if a list, receives one record per checkpoint (iteration, exhaustive
+    exact count, terms per weight) -- for research into stopping policies. It
+    never changes the result: with exact_stop=False every checkpoint is evaluated
+    and recorded but nothing returns early.
+    """
 
     rails = initialize_rails(target_values, target_bits, counts, rail_count)
 
@@ -340,6 +383,10 @@ def learn_basis(
     CONVERGENCE_TOL = 0
 
     MAX_ITERS = int(max_iters)
+    mode = _stop_mode(exact_stop)
+    best_exact = None
+    if int(refine_iters) < 1:
+        raise ValueError(f"refine_iters must be >= 1, got {refine_iters!r}")
     for iteration in range(1, MAX_ITERS + 1):
         if verbose:
             print(
@@ -455,51 +502,201 @@ def learn_basis(
         if objective["exact_unique"] == len(target_values):
             break
 
+        # ----------------------------------------------------
+        # Exact stop, checked against the exhaustive search.
+        #
+        # The "Full exact stop" above tests GREEDY coverage,
+        # which underestimates what the exhaustive route search
+        # (the one that decides exactness in compile_tensor)
+        # achieves -- on real Gemma3 1B tensors greedy sits near
+        # half coverage while the finalized basis is already
+        # exhaustively exact after ONE iteration. So that stop
+        # never fired and every compile ran all MAX_ITERS.
+        #
+        # At power-of-two checkpoints, finalize a COPY of the
+        # best-so-far basis exactly as the post-loop code would;
+        # if it is exhaustively exact, return it. The result is
+        # then identical to learn_basis(max_iters=iteration,
+        # exact_stop=False). If it is not exact the loop state is
+        # untouched, so a basis that never becomes exact at this
+        # rail count is learned exactly as before.
+        # ----------------------------------------------------
+
+        if (
+            (mode is not None or trace is not None)
+            and iteration < MAX_ITERS
+            and iteration & (iteration - 1) == 0
+            and best_objective is not None
+        ):
+            final = _finalize(
+                target_values,
+                target_bits,
+                counts,
+                max_terms,
+                best_rails.copy(),
+                best_routes,
+                best_signs,
+                best_objective,
+            )
+            candidate = None
+            if final["exhaustive_exact"] == len(target_bits):
+                candidate = _result(final, best_score, history, iteration, target_bits, counts)
+            if trace is not None:
+                trace.append(
+                    {
+                        "iteration": iteration,
+                        "exhaustive_exact": final["exhaustive_exact"],
+                        "exact": candidate is not None,
+                        "terms_per_weight": (
+                            candidate["terms_per_weight"] if candidate is not None else None
+                        ),
+                    }
+                )
+            if mode is None:
+                continue
+            if candidate is not None:
+                if mode == "first":
+                    return candidate
+                if (
+                    best_exact is None
+                    or candidate["terms_per_weight"] < best_exact["terms_per_weight"]
+                ):
+                    best_exact = candidate
+            if best_exact is not None and iteration >= refine_iters:
+                # Refinement budget spent (or the first exact basis arrived after
+                # it): keep the cheapest exact basis seen.
+                best_exact["iterations_run"] = iteration
+                return best_exact
+
     # --------------------------------------------------------
     # Final targeted repair of missing values using
     # exhaustive evaluation (monotone best-so-far).
     # --------------------------------------------------------
 
+    final = {}
     if best_rails is not None:
-        repaired_rails = repair_missing_values(
-            target_values, target_bits, counts, best_rails, max_terms
+        final = _finalize(
+            target_values,
+            target_bits,
+            counts,
+            max_terms,
+            best_rails,
+            best_routes,
+            best_signs,
+            best_objective,
         )
+        if final["table"] is not None and final["exhaustive_exact"] == len(target_bits):
+            final["terms_per_weight"] = _terms_per_weight(final["table"], target_bits, counts)
+        best_rails = final["rails"]
+        best_routes = final["routes"]
+        best_signs = final["signs"]
+        best_objective = final["objective"]
 
-        repaired_rails = repair_safe_slots(
-            target_values, target_bits, counts, repaired_rails, max_terms
-        )
-
-        repaired_table = compile_exact_routes_exhaustive(target_bits, repaired_rails, max_terms)
-
-        repaired_exact = sum(1 for b in target_bits if int(b) in repaired_table)
-
-        current_best_exact = best_objective["exact_unique"] if best_objective is not None else -1
-
-        if repaired_exact >= current_best_exact:
-            best_rails = repaired_rails
-
-            # Refresh greedy route/objective on final rails so
-            # returned representation stays consistent.
-            (final_routes, final_signs, _res, _act) = greedy_routes(
-                target_values, best_rails, max_terms
-            )
-
-            final_reconstructed = reconstruct_routes(final_routes, final_signs, best_rails)
-
-            best_objective = calculate_objective(
-                target_values, target_bits, counts, final_reconstructed
-            )
-
-            best_routes = final_routes
-            best_signs = final_signs
-
-    return {
+    result = {
         "rails": best_rails,
         "routes": best_routes,
         "signs": best_signs,
         "objective": best_objective,
         "score": best_score,
         "history": history,
+        "stopped_at_iteration": None,
+        "iterations_run": len(history),
+        "terms_per_weight": final.get("terms_per_weight") if best_rails is not None else None,
+    }
+    if best_exact is not None:
+        # "best" mode ran to the cap: keep whichever exact basis is cheaper. An
+        # end-of-loop basis that is not exact never beats an exact checkpoint.
+        end_exact = final.get("exhaustive_exact") == len(target_bits)
+        if not end_exact or best_exact["terms_per_weight"] <= result["terms_per_weight"]:
+            best_exact["iterations_run"] = len(history)
+            return best_exact
+    return result
+
+
+def _stop_mode(exact_stop):
+    if exact_stop is False or exact_stop is None:
+        return None
+    if exact_stop is True:
+        return "best"
+    if exact_stop in ("best", "first"):
+        return exact_stop
+    raise ValueError(f"exact_stop must be 'best', 'first' or False, got {exact_stop!r}")
+
+
+def _terms_per_weight(table, target_bits, counts):
+    """Frequency-weighted route length: accumulates per weight at runtime."""
+    total = float(np.sum(counts))
+    if total <= 0:
+        return 0.0
+    terms = np.array([len(table[int(b)]) for b in target_bits], dtype=np.float64)
+    return float(np.dot(terms, counts) / total)
+
+
+def _result(final, score, history, iteration, target_bits, counts):
+    return {
+        "rails": final["rails"],
+        "routes": final["routes"],
+        "signs": final["signs"],
+        "objective": final["objective"],
+        "score": score,
+        "history": list(history),
+        "stopped_at_iteration": iteration,
+        "iterations_run": iteration,
+        "terms_per_weight": _terms_per_weight(final["table"], target_bits, counts),
+    }
+
+
+def _finalize(
+    target_values, target_bits, counts, max_terms, rails, routes, signs, objective
+):
+    """Targeted exhaustive repair of the missing values (monotone best-so-far).
+
+    Returns the repaired basis when it is at least as exact as the input, else
+    the input unchanged, together with its exhaustive exact count.
+    """
+    repaired_rails = repair_missing_values(target_values, target_bits, counts, rails, max_terms)
+
+    # repair_safe_slots swaps rails in place while it scans; repaired_rails is
+    # already a private copy (repair_missing_values copies its input).
+    repaired_rails = repair_safe_slots(
+        target_values, target_bits, counts, repaired_rails, max_terms
+    )
+
+    repaired_table = compile_exact_routes_exhaustive(target_bits, repaired_rails, max_terms)
+
+    repaired_exact = sum(1 for b in target_bits if int(b) in repaired_table)
+
+    current_best_exact = objective["exact_unique"] if objective is not None else -1
+
+    if repaired_exact < current_best_exact:
+        # Keep the unrepaired input. Its own exhaustive count was not computed,
+        # so report None rather than the rejected repair's count.
+        return {
+            "rails": rails,
+            "routes": routes,
+            "signs": signs,
+            "objective": objective,
+            "exhaustive_exact": None,
+            "table": None,
+        }
+
+    # Refresh greedy route/objective on final rails so
+    # returned representation stays consistent.
+    (final_routes, final_signs, _res, _act) = greedy_routes(
+        target_values, repaired_rails, max_terms
+    )
+
+    final_reconstructed = reconstruct_routes(final_routes, final_signs, repaired_rails)
+
+    final_objective = calculate_objective(target_values, target_bits, counts, final_reconstructed)
+
+    return {
+        "rails": repaired_rails,
+        "routes": final_routes,
+        "signs": final_signs,
+        "objective": final_objective,
+        "exhaustive_exact": repaired_exact,
+        "table": repaired_table,
     }
 
 

@@ -143,6 +143,8 @@ def compile_model(
     resume: bool = False,
     verbose: bool = True,
     mixed_precision: bool = False,
+    exact_stop: str | bool = "best",
+    refine_iters: int | None = None,
 ) -> dict:
     src = Path(safetensors_path).resolve()
     out = Path(out_dir).resolve()
@@ -183,7 +185,12 @@ def compile_model(
         "source_model": str(src),
         "tokenizer": tokenizer_path,
         "num_hidden_layers": config.get("num_hidden_layers"),
-        "compiler": {"rails": rails, "max_terms": max_terms},
+        "compiler": {
+            "rails": rails,
+            "max_terms": max_terms,
+            "exact_stop": exact_stop,
+            "refine_iters": refine_iters,
+        },
         "runtime_weight_array": "ABSENT",
         "tensors": {},
         "constants": {
@@ -267,6 +274,8 @@ def compile_model(
                         name=name,
                         shape=tuple(shape),
                         max_iters=it,
+                        exact_stop=exact_stop,
+                        refine_iters=refine_iters,
                     )
                     used_rails = r
                     break

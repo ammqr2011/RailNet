@@ -239,3 +239,41 @@ def test_verify_source_returns_nonzero_when_verification_fails(monkeypatch):
     from railnet.cli import cmd_verify_source
 
     assert cmd_verify_source(_parse(["verify-source", "compiled"])) == 1
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [([], "best"), (["--exact-stop", "first"], "first"), (["--exact-stop", "off"], False)],
+)
+def test_compile_exact_stop_flag_threads_through(monkeypatch, argv, expected):
+    captured = {}
+
+    def fake_compile_model(path, **kwargs):
+        captured.update(kwargs)
+        return {"verdict": "PASS", "pass_count": 1, "fail_count": 0}
+
+    import railnet.compiler.model as compiler_model_mod
+
+    monkeypatch.setattr(compiler_model_mod, "compile_model", fake_compile_model)
+    from railnet.cli import cmd_compile
+
+    cmd_compile(_parse(["compile", "m.safetensors", *argv]))
+    assert captured["exact_stop"] == expected
+
+
+def test_compile_refine_iters_flag_threads_through(monkeypatch):
+    captured = {}
+
+    def fake_compile_model(path, **kwargs):
+        captured.update(kwargs)
+        return {"verdict": "PASS", "pass_count": 1, "fail_count": 0}
+
+    import railnet.compiler.model as compiler_model_mod
+
+    monkeypatch.setattr(compiler_model_mod, "compile_model", fake_compile_model)
+    from railnet.cli import cmd_compile
+
+    cmd_compile(_parse(["compile", "m.safetensors"]))
+    assert captured["refine_iters"] is None  # library default (64) applies
+    cmd_compile(_parse(["compile", "m.safetensors", "--refine-iters", "16"]))
+    assert captured["refine_iters"] == 16

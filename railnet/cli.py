@@ -29,6 +29,8 @@ def cmd_compile(args):
         limit=args.limit,
         resume=args.resume,
         mixed_precision=args.mixed_precision,
+        exact_stop=False if args.exact_stop == "off" else args.exact_stop,
+        refine_iters=args.refine_iters,
     )
     print(
         json.dumps(
@@ -150,6 +152,24 @@ def build_parser():
         action="store_true",
         help="MLP roles (gate/up/down_proj) compile to int8, attention stays bf16 "
         "(overrides --dtype for MLP tensors; see docs/EXACTNESS.md)",
+    )
+    s.add_argument(
+        "--exact-stop",
+        choices=("best", "first", "off"),
+        default="best",
+        help="when basis learning stops (checked at power-of-two iterations against the "
+        "exhaustive route search): 'best' (default) spends up to --refine-iters iterations "
+        "keeping the exact basis with the fewest route terms per weight, and keeps searching "
+        "up to --max-iters only if nothing is exact yet; 'first' returns the first exact basis "
+        "(fastest, longer routes); 'off' runs every --max-iters iteration (the pre-2026-09-21 "
+        "behavior)",
+    )
+    s.add_argument(
+        "--refine-iters",
+        type=int,
+        default=None,
+        help="iteration budget for --exact-stop best to shorten routes once the basis is "
+        "exact (default 64); never limits the search for exactness itself",
     )
     s.set_defaults(func=cmd_compile)
     s = sub.add_parser("verify")
