@@ -31,6 +31,8 @@ class RailNetCompiler:
         name: str = "unknown",
         shape: tuple | Shape | None = None,
         max_iters: int = 300,
+        exact_stop: str | bool = "best",
+        refine_iters: int | None = None,
     ) -> RailTensor:
         dtype_lower = dtype.lower()
         if dtype_lower == "int8":
@@ -67,7 +69,11 @@ class RailNetCompiler:
         bits, counts, vals = analyze_unique_values(bits_raw)
 
         # coordinate descent learning pipeline
-        learned = learn_basis(vals, bits, counts, rails, max_terms, max_iters=max_iters)
+        extra = {} if refine_iters is None else {"refine_iters": int(refine_iters)}
+        learned = learn_basis(
+            vals, bits, counts, rails, max_terms, max_iters=max_iters, exact_stop=exact_stop,
+            **extra,
+        )
         rails_arr = learned["rails"]
 
         # exhaustive compile
