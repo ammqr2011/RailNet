@@ -18,6 +18,7 @@ htmlcov/
 # RailNet artifacts / outputs
 compiled/
 compiled_legacy_backup/
+compiled_v2/
 scratch/
 results/
 hardware/rtl/build/
