@@ -31,6 +31,7 @@ def cmd_compile(args):
         mixed_precision=args.mixed_precision,
         exact_stop=False if args.exact_stop == "off" else args.exact_stop,
         refine_iters=args.refine_iters,
+        jobs=args.jobs,
     )
     print(
         json.dumps(
@@ -170,6 +171,13 @@ def build_parser():
         default=None,
         help="iteration budget for --exact-stop best to shorten routes once the basis is "
         "exact (default 64); never limits the search for exactness itself",
+    )
+    s.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="compile this many tensors in parallel worker processes (output is identical "
+        "to a serial run; use at most the number of physical cores)",
     )
     s.set_defaults(func=cmd_compile)
     s = sub.add_parser("verify")
