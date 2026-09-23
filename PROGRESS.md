@@ -1,7 +1,73 @@
-# RailNet — İlerleme Durumu (2026-09-22)
+# RailNet — İlerleme Durumu (2026-09-23)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: `.rnmodel` binary format + `auto` backend EXACT (2026-09-23, onuncu tur)
+
+Branch: `feature/learn-basis-exact-stop`. Kullanıcı beş iş istedi: `.rnmodel` formatını bitir,
+modeli yeniden derle, yükleme süresini ölç, sky130 DRC/LVS'i temizle, `auto` backend'i exact yap.
+
+### 1. Paralel derleme (`--jobs`) — yeniden derlemeyi mümkün kılmak için önce bu
+`compile_model(jobs=N)` / `railnet compile --jobs N`: tensörler N işçi süreçte derleniyor.
+İşçiler yalnızca hesaplıyor; **tüm artifact'ları ve manifest'i ana süreç yazıyor**, bu yüzden
+çıktı seri derlemeyle **bayt bayt aynı** (derleyici deterministik) ve `--resume` aynı şekilde
+çalışıyor. Test: `tests/unit/test_compile_parallel.py` (seri vs paralel bayt-birebir + resume).
+
+### 2. `.rnmodel` binary format (v2) — `docs/ARTIFACT.md`'deki "AÇIK TASARIM" maddesi kapandı
+`railnet/artifacts/rnmodel.py`, `railnet pack`. Her bölüm 64-bayt hizalı ham dizi, `np.memmap`
+ile tembel okunuyor; her bölümün kendi SHA-256'sı var ve header kendi SHA-256'sını taşıyor
+(header hash → bölüm hash'leri → baytlar). Açık kalan üç soru şöyle cevaplandı:
+- **Norm + embedding:** norm/bias gibi küçük tensörler dosyanın içinde (Gemma3 1B'de 0,27 MB).
+  604 MB'lık embedding varsayılan olarak **referans**: adı, şekli ve SHA-256'sı header'a
+  sabitleniyor, yükleyici dış checkpoint'i bu hash'e karşı doğruluyor ve uyuşmazsa reddediyor.
+  `--include-embedding` ile dosya tamamen kendi kendine yeterli oluyor.
+- **Route map:** header'da base64 değil, ikili bölümler. Routing table de dizi olarak
+  (`route_keys`, `route_len`, düz `route_rail`, paketlenmiş işaret bitleri).
+- **Config + tokenizer:** config header'da, `tokenizer.json` gömülü (`--no-tokenizer` ile hariç).
+
+**Gerçek modelde ölçüm** (`results/rnmodel_verification.json`): derlenmiş linear'lar dosyada
+1.122.363.520 bayt = **dense'in 0,804 katı**; aynı içerik dizin formatında 1.208.062.224 bayt =
+0,866 kat. Tüm dosya 1.156.331.448 bayt (norm + config + tokenizer dahil, embedding referans).
+Doğrulama: 182 tensörün 182'si için dosyadan ve dizinden kurulan `CompiledTensor` **birebir aynı**
+(term tabloları, route id'ler, rails, scale, shape) — yani dosya, dizinin forward-pass sonucunu
+(0/262.144) devralıyor; ayrıca her ağırlık checkpoint'in BF16 bitlerine çözülüyor.
+
+### 3. `auto` backend artık EXACT
+Sorun: numpy referansı ile C++ çekirdeği **farklı toplama sırası** kullanıyordu (numpy term-major
++ pairwise sum; C++ eleman-major + 4 kanallı FMA SIMD). Kayan noktada toplama birleşmeli olmadığı
+için sonuçlar farklıydı (fp32'de ~3e-5, fp64'te ~9e-14).
+
+Çözüm: `railnet/kernel.py` artık **tek bir sırayı tanımlıyor** — Stage A eleman-major, Stage B
+rail'ler üzerinde sıralı toplam, çarpma-toplama füzyonu (FMA) yok. numpy referansı, hazırlanmış
+hızlı yol, C++ fp64 ve numba fp64 hepsi bu sırayı izliyor → **bit düzeyinde aynı** sonuç.
+- numba fp64'ten `fastmath` kaldırıldı (yeniden sıralamaya izin veriyordu).
+- C++ derlemesine `-ffp-contract=off` / `/fp:precise` eklendi; Stage B çarpma ile toplamayı ayrı tutuyor.
+- Varsayılan precision **fp64**; fp32 hızlı ama exact değil, artık açıkça opt-in.
+- Kütüphane `railnet_exact_order_version` bildiriyor; `auto` C++'ı yalnızca bu sürüm eşleşirse
+  kullanıyor. Builder de kaynak değişince yeniden derliyor (önceden eski derleme sessizce
+  kullanılıyordu — gerçek bir tuzak).
+Test: `tests/unit/test_exact_backends.py` (5 tensör şekli, ~16 büyüklük mertebesine yayılan
+girdiler, işaretli sıfırlar dahil; chunk boyutundan bağımsızlık; eski kütüphaneye güvenilmemesi).
+
+### 4. Tam model yeniden derlemesi — SÜRÜYOR
+`compiled_v2/` dizinine, yeni varsayılanla, `--jobs` ile arka planda. Tek çekirdekte ~26 saatlik
+iş; oturumlar sık sık kesildiği için `--resume` ile devam ettiriliyor. **Henüz bitmedi.**
+
+### 5. sky130 DRC/LVS — YENİDEN DENENİYOR (Docker artık çalışıyor)
+Önceki turda kök nedenler bulunmuş ama düzeltme tamamlanamamıştı. Yeni deneme
+(`hardware/asic/openlane/railnet_top_1tile_sram_signoff/`, mevcut yapılandırmaya dokunmadan):
+- **DRC:** `MAGIC_DRC_USE_GDS=0`. OpenLane'in `scripts/magic/drc.tcl` dosyasından doğrulandı:
+  bu değişken 0 iken DEF, **maglef** görünümüyle okunuyor; yani üreticinin önceden doğrulanmış
+  SRAM makrosu soyut kara kutu oluyor ve iç geometrisi genel kurallarla taranmıyor. 708K ihlalin
+  kaynağı tam olarak buydu. Hard makrolar için endüstri standardı yaklaşım.
+- **LVS:** PDK'nın kendi `sky130A_setup.tcl` dosyasının kopyası alınıp **tek koşul** değiştirildi:
+  dolgu hücrelerini (fill/tap/fakediode) LVS karşılaştırmasından çıkaran `ignore class` bloğu
+  `MAGIC_EXT_USE_GDS`'e bağlıydı; koşulsuz hale getirildi ve PDK'nın yorum satırında bıraktığı
+  `decap` hücreleri de eklendi. (Diff sadece bu üç değişikliği gösteriyor.) Böylece GDS-mode'a
+  geçmeye gerek kalmıyor — önceki tur GDS-mode'da SRAM'ı transistör transistör çıkarırken
+  takılmıştı.
+**Sonuç bu yazının yazıldığı anda henüz alınmadı; akış çalışıyor.**
 
 ## YENİ: Derleyicinin "exact stop" hatası bulundu ve düzeltildi (2026-09-22, dokuzuncu tur)
 
