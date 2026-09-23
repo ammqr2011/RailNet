@@ -78,6 +78,11 @@ def compile_with_gcc_clang(compiler: str, out_path: Path) -> bool:
         "-std=c++17",
         "-mavx2",
         "-mfma",
+        # GCC fuses a*b + c into an FMA by default (-ffp-contract=fast), which
+        # changes rounding and would break bit-identity of the exact fp64
+        # kernel with the numpy reference. The fp32 path's explicit FMA
+        # intrinsics are unaffected.
+        "-ffp-contract=off",
         "-fopenmp",
         str(CPP_SRC),
         "-o",
@@ -103,6 +108,7 @@ def compile_with_msvc(cl_path: str, out_path: Path) -> bool:
         "/EHsc",
         "/std:c++17",
         "/arch:AVX2",
+        "/fp:precise",  # no reassociation, no contraction (exact fp64 kernel)
         "/openmp",
         "/DRAILNET_EXPORTS",
         str(CPP_SRC),
@@ -115,12 +121,60 @@ def compile_with_msvc(cl_path: str, out_path: Path) -> bool:
         return False
 
 
-def build_native_kernel(force: bool = False) -> Optional[Path]:
-    """Compiles rail_kernel.cpp to shared library if not present."""
-    out_path = get_lib_path()
-    if out_path.exists() and not force:
-        return out_path
+EXPECTED_EXACT_ORDER_VERSION = 1
 
+
+def _source_hash() -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for path in (CPP_SRC, H_SRC, Path(__file__)):
+        h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def _stamp_path(out_path: Path) -> Path:
+    return out_path.with_name(out_path.name + ".srchash")
+
+
+def build_native_kernel(force: bool = False) -> Optional[Path]:
+    """Compile rail_kernel.cpp to a shared library if it is missing or stale.
+
+    Stale = built from a different rail_kernel.cpp / .h / build recipe than the
+    one on disk (a SHA-256 stamp is kept next to the library). Previously an
+    existing library was always reused, so an edited kernel silently kept
+    running the old code.
+    """
+    out_path = get_lib_path()
+    stamp = _stamp_path(out_path)
+    fresh = out_path.exists() and stamp.exists() and stamp.read_text().strip() == _source_hash()
+    if fresh and not force:
+        return out_path
+    built = _build(out_path)
+    if built is not None:
+        stamp.write_text(_source_hash())
+        return built
+    # Could not rebuild: an old library may still exist. Return it -- callers
+    # check railnet_exact_order_version before trusting it as exact.
+    return out_path if out_path.exists() else None
+
+
+def _build(out_path: Path) -> Optional[Path]:
+    # A loaded DLL cannot be overwritten on Windows; build beside it and swap.
+    tmp_path = out_path.with_name(out_path.stem + ".build" + out_path.suffix)
+    if tmp_path.exists():
+        tmp_path.unlink()
+    result = _build_to(tmp_path)
+    if result is None:
+        return None
+    try:
+        tmp_path.replace(out_path)
+    except OSError:
+        return None
+    return out_path
+
+
+def _build_to(out_path: Path) -> Optional[Path]:
     candidates = ["g++", "clang++", "c++"]
     w64_gpp = Path(__file__).resolve().parents[2] / "w64devkit" / "bin" / "g++.exe"
     if w64_gpp.exists():
@@ -145,10 +199,20 @@ def build_native_kernel(force: bool = False) -> Optional[Path]:
         if cl and compile_with_msvc(cl, out_path):
             return out_path
 
-    return None if not out_path.exists() else out_path
+    return None
 
 
 _LOADED_LIB = None
+
+
+def exact_order_version(dll) -> int:
+    """The exact-order version a loaded library implements (0 = none / old build)."""
+    fn = getattr(dll, "railnet_exact_order_version", None)
+    if fn is None:
+        return 0
+    fn.argtypes = []
+    fn.restype = ctypes.c_int
+    return int(fn())
 
 
 def get_native_kernel(force_rebuild: bool = False):

@@ -25,6 +25,7 @@ extern "C" {
 /**
  * Check CPU instruction set capabilities at runtime.
  */
+RAILNET_API int railnet_exact_order_version(void);
 RAILNET_API int railnet_has_avx2(void);
 RAILNET_API int railnet_has_avx512(void);
 

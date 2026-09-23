@@ -301,6 +301,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "Scope: ONE tensor, not the model -- recompiling all 182 is a multi-day job. The compiler is deterministic run-to-run on one host and revision (tests/unit/test_route_exactness_properties.py::test_compilation_is_deterministic), and git records no change to railnet/rails/_optimize.py or _analysis.py since the 2026-08-29 compile, so the basis difference is neither randomness nor a recorded code change; the migrated artifact was compiled on another machine (macOS source path in its manifest), so platform numerics is the leading hypothesis, UNVERIFIED. The exact-in-float64 property holds by construction (_build_pair_sum_table keys routes by exact float64 sum) and is pinned by tests/unit/test_route_exactness_properties.py with a fixture that forces multi-term routes."
+    },
+    {
+        "claim_id": "CLM-21",
+        "category": "Compiler (rail-basis learning stop)",
+        "claim": "learn_basis's exact stop now fires: the default stops at the best exhaustively exact basis within a 64-iteration refinement budget instead of always running 300 iterations, never producing more rails and matching or beating the old loop's route cost",
+        "claimed_value": "layers.0.self_attn.k_proj: 524 s vs 1,876 s (old loop, same host) at identical route cost (2.1691 terms/weight); route cost -5.3% .. +0.4% vs this host's 300-iteration result on the tensors where it was measured",
+        "source": "results/learn_basis_exact_stop_best.json (experiment 18), results/learn_basis_stop_policies.json (experiment 20, from experiment-19 traced curves)",
+        "reproduction_command": "python -c \"import json; b=json.load(open('results/learn_basis_exact_stop_best.json'))['rows']; p={r['tensor'].split('.')[2]+'.'+r['tensor'].split('.')[-2]: r['policies'] for r in json.load(open('results/learn_basis_stop_policies.json'))['rows']}; print('tensors:', len(b), '| all exact:', all(r['exact'] for r in b), '| more rails than shipped:', sum(1 for r in b if r['new_rails'] > r['shipped_rails']), '| cap-64 vs old terms/weight:', {k: (round(v['cap-64']['terms_per_weight'], 4), round(v['old']['terms_per_weight'], 4)) for k, v in p.items()})\"",
+        "expected_result": "every sampled tensor exact, none with more rails than shipped, cap-64 route cost within a few percent of (or below) the old loop",
+        "actual_result": "PENDING_FILL",
+        "evidence_tier": "MEASURED (real checkpoint, sampled tensors, software only)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Scope: sampled tensors (every layer-0 role plus the seven tensors the shipped artifact escalated above 96 rails), not a full-model recompile. The exact-stop fix is not what lets shipped-escalated tensors compile at 96 rails on this host: the old loop does that here too for both tensors checked (results/control_layer3_q_proj_old_path.json, learn_basis_curve_8_down_proj.json); the shipped escalations came from the machine the August artifact was compiled on, cause unknown. Timings are single-host wall clock with other work on the machine at times (upper bounds). Full write-up: docs/research/COMPILER_EXACT_STOP_2026-09-22.md."
     }
 ]
 

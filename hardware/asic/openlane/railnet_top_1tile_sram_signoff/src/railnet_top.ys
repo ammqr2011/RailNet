@@ -1,0 +1,5 @@
+read_rtlil hardware/asic/openlane/railnet_top_1tile_sram/src/railnet_top.il
+hierarchy -top railnet_top
+proc
+opt
+write_verilog -noattr hardware/asic/openlane/railnet_top_1tile_sram/src/railnet_top.v

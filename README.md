@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **497 / 497 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-21).
+* **511 / 511 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-22).
 
 ### 2. Full-Model Exactness (Gemma3 1B)
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
@@ -84,23 +84,16 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   pattern in the checkpoint** — 0 mismatches, 182/182 tensors (`railnet verify-source`,
   `results/compact_migration_verification.json`, `CLM-19`). Routes are in fact exact in
   float64, not merely after BF16 rounding (`docs/EXACTNESS.md`).
-* **This exactness result requires `--backend numpy`** (the float64 reference kernel). The
-  default runtime backend (`auto`, the C++ SIMD kernel at `precision="fp32"`) is faster but
-  is a genuinely different numeric path — quantified 2026-09-15 on the real Gemma3 1B
-  checkpoint: **max absolute logit error 3.15e-5** across all 262,144 logits over a 26-layer,
-  3-token forward pass, with **greedy argmax identical** to the numpy path (both predict
-  token 107). This is the expected cost of float32 vs float64, not a bug — but it is not the
-  backend the "0/262144" exactness claim above was measured with, so use `--backend numpy`
-  (or `RailNetModel.load(..., backend="numpy")`) for any exactness-sensitive use.
-  `--backend cpp --precision fp64` (now wired through the CLI and `RailNetModel.load`,
-  previously only reachable by calling the low-level kernel functions directly) closes this
-  to **max absolute logit error 8.70e-14** on the same real 26-layer forward pass — about
-  **360,000× smaller** than the fp32 default, and still argmax-identical
-  (`results/backend_precision_comparison.json`, `CLM-18`;
-  `tests/exactness/test_mixed_precision_runtime.py`,
-  `tests/unit/test_cpu_kernels.py::test_cpp_kernel_fp64`). Not literally bit-identical,
-  because the SIMD kernel sums terms in a different order than the sequential Python
-  reference, which is an inherent floating-point property, not something a bug fix removes.
+* **Every backend is exact at the default precision (fp64).** `railnet/kernel.py` defines one
+  accumulation order — element-major Stage A, sequential Stage B, no fused multiply-add — and
+  the numpy reference, its prepared fast path, the C++ SIMD kernel and the numba kernel all
+  follow it, returning **bit-identical float64** results (`tests/unit/test_exact_backends.py`).
+  So `--backend auto` (the default, C++ when available) inherits the results above rather than
+  being a separate unproven path, as it was until 2026-09-22 (then: 3.15e-5 max absolute logit
+  error at fp32, 8.70e-14 at fp64). `auto` accepts the C++ kernel only when the compiled
+  library reports that order, so a stale build falls back instead of quietly using another one.
+  **`--precision fp32` is still not exact** (~3e-5 max absolute logit error): it is the fast
+  SIMD path, opt-in only.
 * Embedding: exact mmap row lookup (NOT compressed).
 * Runtime dense linear weight arrays: **ABSENT**.
 * Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric).
@@ -228,11 +221,16 @@ railnet generate compiled --prompt "Hello" --backend cpp --precision fp64   # ~1
 ```
 
 `compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
-compile a subset while iterating. Measured 2026-09-15: a single
-`(256, 1152)` bf16 tensor (rails=96, terms=4, exact) took **31m16s** on this
-host; a 1B model has 182 such tensors, so a full from-scratch compile is a
-multi-hour operation, not a demo-time one — the Quick Demo above assumes an
-already-compiled `compiled/` directory (see `railnet compile --resume`).
+compile a subset while iterating. Measured on this host, the same `(256, 1152)` bf16 tensor
+(`layers.0.self_attn.k_proj`, rails=96, terms=4, exact) took **31m16s** with the old
+basis-learning loop (2026-09-15) and **524 s** with the current default (2026-09-22), at an
+**identical** route cost: the old loop's "exact stop" tested greedy coverage and never fired,
+so it always ran all 300 iterations (`docs/research/COMPILER_EXACT_STOP_2026-09-22.md`).
+Larger MLP tensors take longer, and a tensor that is not exact at 96 rails still runs the
+full search before escalating — a full from-scratch 1B compile remains a many-hour job, not a
+demo-time one, so the Quick Demo above assumes an already-compiled `compiled/` directory
+(see `railnet compile --resume`). `--exact-stop first` is much faster still, at the cost of
+1.6–20 % longer routes.
 
 Python:
 

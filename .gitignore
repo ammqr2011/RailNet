@@ -60,3 +60,4 @@ SuperRail/inventory.json
 SuperRail/*_log.txt
 SuperRail/*_err.txt
 SuperRail/*_out.txt
+hardware/asic/openlane/*/runs/

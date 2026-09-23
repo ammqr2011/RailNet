@@ -1,7 +1,52 @@
-# RailNet — İlerleme Durumu (2026-09-21)
+# RailNet — İlerleme Durumu (2026-09-22)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Derleyicinin "exact stop" hatası bulundu ve düzeltildi (2026-09-22, dokuzuncu tur)
+
+Branch: `feature/learn-basis-exact-stop`. Tam rapor: **`docs/research/COMPILER_EXACT_STOP_2026-09-22.md`**.
+
+**Hata.** `learn_basis` içindeki *"Full exact stop"* çıkışı, basis exact olunca öğrenmeyi
+bitirmek için yazılmış — ama **greedy** kapsamaya bakıyordu. Gerçek Gemma3 1B tensörlerinde
+greedy kapsam yarı civarında kalırken (`k_proj`: 20 iterasyonda 1.269 / 2.774), `compile_tensor`'ın
+asıl zorladığı **exhaustive** arama çoktan tamamdı. Çıkış hiç tetiklenmedi → her derleme 300
+iterasyonun hepsini koştu.
+
+**Nasıl bulundu — önce ölç.** İlk hipotezim (`_route_value` / 4-terimli döngü darboğaz) ölçümle
+**çürüdü**: öğrenilmiş basis'te route araması 0,1 s. Profil: zamanın %75'i `try_residual_repairs`.
+Tek iterasyon (3,3 s) bile exhaustive-exact basis veriyordu → greedy/exhaustive uyuşmazlığı ortaya çıktı.
+
+**Düzeltme.** Her 2'nin kuvveti iterasyonda best-so-far basis bir *kopya* üzerinde finalize edilip
+exhaustive aramayla kontrol ediliyor. Varsayılan `exact_stop="best"`: **64 iterasyonluk
+iyileştirme bütçesi** içinde ağırlık başına en az route terimli exact basis'i seç; o ana kadar exact
+yoksa `max_iters`'a (300) kadar **eskisi gibi** aramaya devam et. Bütçe yalnızca *iyileştirmeyi*
+sınırlar, exactness aramasını asla — bu yüzden **rail sayısı eskisinden kötü olamaz** (yapı gereği;
+testle sabitlendi). `railnet compile --exact-stop {best,first,off} --refine-iters N`.
+
+**Politika veriyle seçildi (deney 19–20).** Eski döngü, her checkpoint'i sonucu değiştirmeden
+kaydeden bir trace ile 3 gerçek tensörde koşuldu; aday politikalar aynı kayıtlı eğrilerde
+karşılaştırıldı. Bulgular:
+- Eğri düzleşiyor: `q_proj`'da 128, 256 ve 300. iterasyonda basis **birebir aynı** — kuyruk saf israf.
+- Bitiş durumu en iyi durum değil: `8.down_proj` 32. iterasyonda 2,460 terim/ağırlık, sonunda 2,598
+  (eski döngü neyle biterse onu döndürüyor). En iyi checkpoint'i tutmak **%5,3 kazanç**.
+- "first" (ilk exact) en hızlısı ama route'lar **%1,6–20 daha uzun** → throughput kaybı, varsayılan olamaz.
+- Sabırlı (patience) kurallar kırılgan; sabit 64 bütçe, tüm eğrilerde en-iyi-sonucun %0,5 içinde.
+
+**Doğrulama (deney 18, gerçek escalation ladder, her ağırlık checkpoint'e karşı kontrol).**
+Bu host'un kendi 300 iterasyonluk sonucuna göre route maliyeti **−%5,3 … +%0,4**; ör. `k_proj`
+(README'deki eski referansla aynı tensör) **524 s vs 1.876 s, route maliyeti birebir aynı (2,1691)**.
+Tam tablo raporda.
+
+**Çürüyen bir hipotez daha (dürüstçe kayıt).** Shipped artifact'te 7 tensör 128/192 rail'e
+yükselmişti; "döngü exactness'ten sürüklendi, gereksiz escalation'a yol açtı" diye düşündüm.
+**Bu host'ta çürüdü:** eski döngü kontrol edilen iki tensörü (`3.q_proj`, `8.down_proj`) burada
+96 rail'de exact derliyor. Shipped escalation'lar Ağustos artifact'inin derlendiği diğer makineden
+geliyor; sebebi belirlenmedi. (Yeni varsayılanla bu host'ta 7'den 6'sı 96'da exact —
+`17.gate_proj` her iki döngüyle de 96'da hiç exact olmuyor, 128'e çıkıyor.)
+
+**Kapsam:** 182 tensörün 14'ü yeni varsayılanla derlendi (tüm layer-0 rolleri + shipped'de
+escalate olan 7 tensör). Tüm model yeniden derlenmedi.
 
 ## YENİ: Tam 182-tensörlük gerçek model doğrulaması TAMAMLANDI (2026-09-21, sekizinci tur)
 
@@ -96,9 +141,11 @@ yaptığı için boş yere geçiyordu; bunu yakalayan koruma testi de eklendi.
    olarak header'a gömüyor. Ölçülmüş kazanç: 89,8 MB → 1,76 MB (51×), diskteki artifact
    0,866× → 0,803× dense.
 2. **Derleyici hızı** — tensör başına ~31 dk, model başına günler; bu turda yeniden derleme
-   yerine migrasyon gerekmesinin sebebi bu. `_route_value` her çağrıda tüm rail dizisini
-   float64'e yeniden çeviriyor (kendi erken-dönüşünden önce bile) ve `max_terms>=4` araması
-   tensör başına ~87M Python döngü iterasyonu. Önce ölç: `scratch/profile_compile.py` hazır.
+   yerine migrasyon gerekmesinin sebebi bu. **(Düzeltme: aşağıdaki ilk hipotezim ÖLÇÜMLE
+   ÇÜRÜTÜLDÜ.)** `_route_value` ve `max_terms>=4` döngüsünün darboğaz olduğunu tahmin etmiştim;
+   gerçek tensörde ölçünce öğrenilmiş basis üzerinde route araması **0,1 s** sürüyor. Zamanın
+   %75'i `learn_basis` içindeki `try_residual_repairs`'te; asıl yapısal sorun döngünün
+   "Full exact stop" kontrolünün *greedy* kapsamaya bakması (hiç %100 olmuyor) — bkz. 9. tur.
 3. sky130 DRC/LVS (Docker + D: paylaşımı gerekiyor — önceki turlardan devam).
 
 ### Kapsam — ne kanıtlandı, ne kanıtlanmadı
