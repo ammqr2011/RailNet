@@ -51,7 +51,10 @@ if HAS_NUMBA:
                 total += acc[r] * rails[r]
             y[j] = total
 
-    @njit(parallel=True, fastmath=True)
+    # No fastmath: it licenses reassociation and FMA contraction, and this is the
+    # exact fp64 kernel -- it must follow railnet/kernel.py's accumulation order
+    # bit for bit (tests/unit/test_exact_backends.py).
+    @njit(parallel=True)
     def _numba_linear_fp64_kernel(
         x: np.ndarray,
         route_ids: np.ndarray,
@@ -78,9 +81,9 @@ if HAS_NUMBA:
                                 acc[r] += xi
                             else:
                                 acc[r] -= xi
-            # Stage-B: Rail accumulation
-            total = 0.0
-            for r in range(rail_count):
+            # Stage-B: first product initializes, then one rail at a time.
+            total = acc[0] * rails[0]
+            for r in range(1, rail_count):
                 total += acc[r] * rails[r]
             y[j] = total
 

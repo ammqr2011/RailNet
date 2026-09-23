@@ -1,13 +1,23 @@
 """RailNet runtime linear layer with high-speed C++/SIMD and Numba JIT auto-dispatch.
 
 Provides unified interface:
-    rail_linear_dispatch(x, compiled, backend="auto", precision="fp32", num_threads=0)
+    rail_linear_dispatch(x, compiled, backend="auto", precision="fp64", num_threads=0)
 
 Backends:
     - "cpp": High-performance AVX2/AVX-512 OpenMP C++ SIMD kernel.
     - "numba": JIT-compiled parallel CPU gather kernel.
     - "numpy": Original bincount-based reference implementation.
-    - "auto": Automatically selects CPP > Numba > NumPy.
+    - "auto": the fastest backend that is EXACT at the requested precision.
+
+Precision:
+    - "fp64" (default): every backend follows the exact accumulation order
+      defined in railnet/kernel.py and returns results bit-identical to the
+      numpy reference -- so the exactness results measured with the reference
+      hold for `auto` too. `auto` uses the C++ kernel only if the loaded
+      library reports that order (railnet_exact_order_version), else numba,
+      else numpy.
+    - "fp32": the fast SIMD path (FMA, 8-wide lanes). Not exact: ~3e-5 max
+      absolute logit error on Gemma3 1B. Opt-in only.
 """
 
 from __future__ import annotations
@@ -33,6 +43,17 @@ def _load_cpp_module():
 def is_cpp_available() -> bool:
     """Returns True if the native C++ SIMD library is compiled and loadable."""
     return _load_cpp_module() is not None
+
+
+def is_cpp_exact() -> bool:
+    """True if the loaded C++ library implements the exact fp64 order this
+    Python code expects -- i.e. it was built from the current rail_kernel.cpp."""
+    dll = _load_cpp_module()
+    if dll is None:
+        return False
+    from railnet.csrc.builder import EXPECTED_EXACT_ORDER_VERSION, exact_order_version
+
+    return exact_order_version(dll) == EXPECTED_EXACT_ORDER_VERSION
 
 
 def get_available_backends() -> List[str]:
@@ -168,11 +189,26 @@ def cpp_rail_linear(
         return y
 
 
+def auto_backend(precision: str = "fp64") -> str:
+    """Which backend "auto" resolves to at this precision on this machine."""
+    if precision == "fp64":
+        if is_cpp_exact():
+            return "cpp"
+        if is_numba_available():
+            return "numba"
+        return "numpy"
+    if is_cpp_available():
+        return "cpp"
+    if is_numba_available():
+        return "numba"
+    return "numpy"
+
+
 def rail_linear_dispatch(
     x: np.ndarray,
     compiled: CompiledTensor,
     backend: str = "auto",
-    precision: str = "fp32",
+    precision: str = "fp64",
     num_threads: int = 0,
 ) -> np.ndarray:
     """Unified linear dispatch for RailNet.
@@ -181,7 +217,8 @@ def rail_linear_dispatch(
         x: Input activation vector [in_features].
         compiled: CompiledTensor instance.
         backend: "auto", "cpp", "numba", "numpy".
-        precision: "fp32" (fast SIMD) or "fp64" (bit-exact oracle).
+        precision: "fp64" (default; exact, bit-identical across backends) or
+            "fp32" (fast SIMD, not exact).
         num_threads: Thread count for multi-threading (0 = default).
     """
     backend_choice = backend.lower()
@@ -191,14 +228,9 @@ def rail_linear_dispatch(
             backend_choice = env_backend
 
     if backend_choice == "auto":
-        if is_cpp_available():
-            return cpp_rail_linear(x, compiled, precision=precision, num_threads=num_threads)
-        elif is_numba_available():
-            return numba_rail_linear(x, compiled, precision=precision)
-        else:
-            return rail_linear_fast(x, compiled)
+        backend_choice = auto_backend(precision)
 
-    elif backend_choice in ("cpp", "c++", "simd"):
+    if backend_choice in ("cpp", "c++", "simd"):
         return cpp_rail_linear(x, compiled, precision=precision, num_threads=num_threads)
 
     elif backend_choice == "numba":
@@ -222,6 +254,8 @@ __all__ = [
     "numba_rail_linear",
     "rail_linear_dispatch",
     "is_cpp_available",
+    "is_cpp_exact",
+    "auto_backend",
     "is_numba_available",
     "get_available_backends",
 ]

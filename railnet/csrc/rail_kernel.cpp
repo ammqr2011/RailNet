@@ -37,6 +37,14 @@ static inline double hsum256_pd(__m256d v) {
 }
 #endif
 
+// Version of the exact fp64 accumulation order implemented by
+// railnet_linear_fp64 (see railnet/kernel.py). The Python side uses the C++
+// fp64 kernel as an exact backend only when the loaded library reports the
+// version it expects, so a stale build can never pass for an exact one.
+RAILNET_API int railnet_exact_order_version(void) {
+    return 1;
+}
+
 RAILNET_API int railnet_has_avx2(void) {
 #if defined(_MSC_VER)
     int cpuInfo[4];
@@ -258,29 +266,18 @@ RAILNET_API int railnet_linear_fp64(
                 }
             }
 
-            // Stage-B: Rail accumulation
-            double sum = 0.0;
-#if defined(__AVX2__)
-            __m256d y_vec = _mm256_setzero_pd();
-            int32_t r = 0;
-            for (; r + 4 <= rail_count; r += 4) {
-                __m256d a = _mm256_loadu_pd(acc + r);
-                __m256d b = _mm256_loadu_pd(rails + r);
-#if defined(__FMA__)
-                y_vec = _mm256_fmadd_pd(a, b, y_vec);
-#else
-                y_vec = _mm256_add_pd(y_vec, _mm256_mul_pd(a, b));
-#endif
+            // Stage-B: Rail accumulation, in the exact order shared with the
+            // numpy reference (railnet/kernel.py): the first product initializes,
+            // then products are added one rail at a time, each rounded before
+            // the add. No SIMD horizontal reduction and no fused multiply-add:
+            // either would change the rounding sequence. Stage-B is ~rail_count
+            // operations per output against in_features * terms for Stage-A,
+            // so this costs little.
+            double sum = acc[0] * rails[0];
+            for (int32_t r = 1; r < rail_count; ++r) {
+                volatile double prod = acc[r] * rails[r];  // keep mul and add separate
+                sum += prod;
             }
-            sum = hsum256_pd(y_vec);
-            for (; r < rail_count; ++r) {
-                sum += acc[r] * rails[r];
-            }
-#else
-            for (int32_t r = 0; r < rail_count; ++r) {
-                sum += acc[r] * rails[r];
-            }
-#endif
             y[j] = sum;
         }
 
