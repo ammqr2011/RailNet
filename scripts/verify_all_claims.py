@@ -315,6 +315,34 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "Scope: sampled tensors (every layer-0 role plus the seven tensors the shipped artifact escalated above 96 rails), not a full-model recompile. The exact-stop fix is not what lets shipped-escalated tensors compile at 96 rails on this host: the old loop does that here too for both tensors checked (results/control_layer3_q_proj_old_path.json, learn_basis_curve_8_down_proj.json); the shipped escalations came from the machine the August artifact was compiled on, cause unknown. Timings are single-host wall clock with other work on the machine at times (upper bounds). Full write-up: docs/research/COMPILER_EXACT_STOP_2026-09-22.md."
+    },
+    {
+        "claim_id": "CLM-22",
+        "category": "Artifact format (.rnmodel single file)",
+        "claim": "The compiled model packs into one runnable binary .rnmodel whose compiled linears are smaller than the compiled directory, and every tensor rebuilt from the file is identical to the one rebuilt from the directory",
+        "claimed_value": "182/182 tensors identical (term tables, route ids, rails, scale, shape); compiled linears 1,122,363,520 B = 0.804x dense BF16 vs 1,208,062,224 B = 0.866x as a directory; all 697,761,792 weights decode to the checkpoint's exact BF16 bits from the file",
+        "source": "results/rnmodel_verification.json, produced by research/verify_rnmodel.py against compiled.rnmodel (packed from the verified compiled/ directory)",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/rnmodel_verification.json')); e=d['equivalence']; s=d['source']; st=d['storage']; print('tensors identical to directory:', e['tensors_compared'] - e['tensors_differing'], '/', e['tensors_compared'], '| weights:', format(s['weights_checked'], ','), '| bf16 mismatches:', s['bf16_bit_mismatches'], '| linears vs dense:', st['ratio_linears_vs_dense'], '| file bytes:', st['file_bytes'])\"",
+        "expected_result": "every tensor identical, 0 bit mismatches, linears ratio below the 0.866x the directory format measures",
+        "actual_result": "SEE results/rnmodel_verification.json (regenerate with research/verify_rnmodel.py)",
+        "evidence_tier": "MEASURED (real checkpoint, whole model, software only)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "The file inherits the compiled directory's forward-pass results (CLM-19, 0/262,144 logit bits) BECAUSE the runtime objects it builds are identical -- that equivalence is what is measured here, not a second forward pass. Storage note: 0.804x counts the compiled linears (route maps + binary routing table); the whole file also holds norms, config and the tokenizer, and by default REFERENCES the 604 MB embedding (hash-pinned) rather than containing it -- with --include-embedding the file grows by that much and needs nothing else. Packing refuses a directory that does not verify."
+    },
+    {
+        "claim_id": "CLM-23",
+        "category": "Runtime Kernel Exactness (all backends)",
+        "claim": "At the default precision every runtime backend returns bit-identical float64 results, so the default 'auto' backend is exact rather than a separate numeric path",
+        "claimed_value": "numpy reference == prepared fast path == C++ fp64 SIMD == numba fp64, bit for bit (raw float64 compared as uint64)",
+        "source": "tests/unit/test_exact_backends.py (5 tensor shapes incl. a -0.0 rail and a scale, inputs spanning ~16 orders of magnitude with signed zeros; plus a synthetic-model forward)",
+        "reproduction_command": "pytest tests/unit/test_exact_backends.py -q",
+        "expected_result": "all tests pass: every backend bit-identical, chunk size irrelevant, a library without the exact-order symbol not trusted",
+        "actual_result": "CONFIRMED 2026-09-22: 25 tests pass on this host (C++ AVX2 build + numba available). railnet/kernel.py defines the order (element-major Stage A, sequential Stage B, no FMA); before this, auto differed from the numpy reference by ~3.15e-5 (fp32) / ~8.70e-14 (fp64) on the real Gemma3 1B checkpoint (CLM-18).",
+        "evidence_tier": "MEASURED (unit-level, synthetic tensors + synthetic model; single host)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "SCOPE: bit-identity is proven at kernel and synthetic-model level, and by construction the full-model logits follow -- but a full Gemma3 1B forward pass with backend=auto has NOT been re-run since the order changed, so CLM-19's 0/262,144 figure was measured with the pre-change numpy order. Rerunning research/reproduce_gemma.py --backend auto is the outstanding step. --precision fp32 remains NOT exact (~3e-5 max abs logit error): it is the fast SIMD path. 'auto' uses the C++ kernel only when the loaded library reports railnet_exact_order_version == 1, so a stale build falls back to numba/numpy instead of silently using a different order."
     }
 ]
 
