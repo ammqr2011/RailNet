@@ -3,6 +3,18 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Tam gerçek tensör RTL'de + belge düzeltmeleri (2026-09-25, on dokuzuncu tur)
+
+- **Tam gerçek tensör:** layer-0 `q_proj` (1024×1152, 1.18M ağırlık) INT8 derlendi ve tüm kart
+  akışından geçirildi (resident yükleme → motor → sıralayıcı). Sonuç: **1,024 çıkışın tamamı
+  exact**, 6 CSR yazımı, 0 okuma. **316,370 çevrim, tahmin 315,648 (+%0.23):** throughput
+  modelinin çevrim formülü tam boyutlu gerçek katmanda doğrulandı. CLM-28.
+- **Belge düzeltmesi:** `MASTER_ACTION_PLAN.md` (15 Eylül) FP16'yı "tamamlandı" gösteriyordu
+  (yanlış), Llama/Qwen'i "tam destekli" diyordu (yalnızca sentetik), TCO/sub-watt'ı sonuç gibi
+  sunuyordu. Başa düzeltme tablosu eklendi; README'deki model desteği satırı düzeltildi.
+- **D: diski (harici USB SSD) 00:19'da tekrar koptu ve derlemeyi öldürdü.** 9 worker 2 saattir
+  büyük MLP tensörlerindeydi; hiçbiri bitmemişti. Derleme dahili C: diskine taşınıyor.
+
 ## YENİ: Kart üstü katman sıralayıcısı (2026-09-25, on sekizinci tur)
 
 Branch: `feature/layer-sequencer`.

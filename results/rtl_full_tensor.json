@@ -1,0 +1,42 @@
+{
+  "description": "A whole real Gemma3 1B projection, int8-compiled, run exactly on the RTL.",
+  "measured": "2026-09-25",
+  "tensor": "model.layers.0.self_attn.q_proj.weight",
+  "shape": [
+    1024,
+    1152
+  ],
+  "weights": 1179648,
+  "input": "embedding row of token 9259, quantized to int16",
+  "int8_compile": {
+    "rails": 32,
+    "max_rail": 112,
+    "distinct_values": 160,
+    "seconds": 0.12
+  },
+  "card": {
+    "tiles": 4,
+    "codebook_depth": 256,
+    "resident_words": 294912
+  },
+  "model_load": {
+    "weight_words": 294912,
+    "program_words": 192,
+    "simulated_cycles": 295116,
+    "wall_s": 374.2
+  },
+  "inference": {
+    "exact_integer_match": true,
+    "output_groups": 256,
+    "csr_writes": 6,
+    "csr_reads": 0,
+    "host_activation_beats": 1152,
+    "simulated_cycles": 316370,
+    "model_predicted_pass_cycles": 315648.0,
+    "cycles_over_prediction": 1.0023,
+    "wall_s": 918.8
+  },
+  "w8a16_relative_error_vs_bf16": 0.02364256744937593,
+  "evidence_tier": "SIMULATED (cycle-accurate RTL; on-chip memories stand in for card DRAM)",
+  "notes": "simulated_cycles covers the whole inference as the host sees it: engine programming, all sequenced passes and result streaming; the prediction counts passes only."
+}
