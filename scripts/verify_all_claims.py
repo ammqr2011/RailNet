@@ -132,7 +132,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Software Mock Bridge)",
         "hardware_verified": False,
         "status": "MOCK_ONLY_NO_HARDWARE",
-        "notes": "MockPCIeBridge is a software test double; it provides zero physical hardware evidence."
+        "notes": "MockPCIeBridge is a software test double; it provides zero physical hardware evidence. UPDATE 2026-09-24: the driver's hardware code path now also runs against the RTL (not a model of it) through hardware.rtl.cosim.RtlSimBridge -- see CLM-24. That is still simulation: this claim (a physical endpoint over MMIO/DMA) stays unverified until a card exists."
     },
     {
         "claim_id": "CLM-09",
@@ -343,6 +343,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "SCOPE: bit-identity is proven at kernel and synthetic-model level, and the full Gemma3 1B forward pass was re-run with backend=auto on 2026-09-24 (results/gemma_repro_auto.json: 0 / 262,144 logit bits vs dense, 26 / 26 layers exact). Single host, one prompt. --precision fp32 remains NOT exact (~3e-5 max abs logit error): it is the fast SIMD path. 'auto' uses the C++ kernel only when the loaded library reports railnet_exact_order_version == 1, so a stale build falls back to numba/numpy instead of silently using a different order."
+    },
+    {
+        "claim_id": "CLM-24",
+        "category": "PCIe Driver <-> RTL Co-simulation",
+        "claim": "The PCIe driver's hardware code path (CSR programming, AXI-Stream DMA, done polling) computes an exact INT8 linear layer on the RailNetTop RTL",
+        "claimed_value": "RailNetPCIeDriver.dispatch_linear through RtlSimBridge == exact integer product, across output groups (rows > tiles) and Stage-A-accumulated input chunks (rows > route table)",
+        "source": "hardware/rtl/cosim.py (RtlSimBridge: RailNetTop in the Amaranth simulator behind the driver's bridge API); tests/hardware/test_driver_rtl_cosim.py",
+        "reproduction_command": "pytest tests/hardware/test_driver_rtl_cosim.py -q",
+        "expected_result": "5 tests pass: exact match on a 6x40 layer (2 groups x 3 chunks), batch and layer switch without stale state, and clear refusals of BF16 rails, float activations and codebook overflow",
+        "actual_result": "CONFIRMED 2026-09-24: 5/5 pass. A mutation check (codebook sign bit moved from bit 7 to bit 6 in the driver) makes the RTL result differ from the exact product, so the test observes the RTL rather than a model. Writing it exposed three driver bugs that the behavioural MockPCIeBridge could not: (1) layers with more rows than tiles returned only the first num_tiles outputs; (2) only the first 64 routes were ever written to the codebook, and route-table values were global route ids (wrong for any real tensor); (3) BF16 rails and float activations were truncated to integers silently. Rows > route table now run as accumulated chunks with per-chunk route tables (the old path streamed later chunks against the first chunk's route table).",
+        "evidence_tier": "SIMULATED (RTL simulation of RailNetTop; no PCIe link, DMA engine, clock crossing or board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The tile grid is INT8 W8A16 (int8 rails, int16 activations, int32 results, up to 3 terms per route). The BF16 Gemma3 1B model does not run on it; the driver now says so instead of truncating. Hardware parameters the RTL cannot report (codebook depth, route depth, rail count) must be given to the driver (DEFAULT_HW_CAPS / bridge.hw_caps)."
     }
 ]
 

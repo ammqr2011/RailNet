@@ -1,0 +1,203 @@
+"""Driver <-> RTL co-simulation: the real RailNetTop behind the driver's bridge API.
+
+``RailNetPCIeDriver`` talks to a card through a *bridge*: ``write_csr`` /
+``read_csr`` for the AXI-Lite registers, ``stream_activations`` for the H2C
+AXI-Stream and ``read_results`` for the C2H one. On a card that is LitePCIe;
+without one it was ``MockPCIeBridge``, a behavioural model written alongside
+the driver -- which can only confirm that the driver agrees with a model of
+itself, never with the RTL.
+
+``RtlSimBridge`` implements the same four calls by running ``RailNetTop`` in
+the Amaranth simulator on a background thread: each call becomes real AXI-Lite
+or AXI-Stream handshakes on the design's ports, clock cycle by clock cycle, and
+every beat the design presents on ``m_axis`` is captured (``m_axis_tready`` is
+held high, as a C2H DMA engine that always has a free buffer would). The
+driver's *hardware* code path therefore runs unchanged against the RTL.
+
+Evidence tier: SIMULATED (RTL simulation). No PCIe link, DMA engine, clock
+crossing or board is involved.
+"""
+
+from __future__ import annotations
+
+import collections
+import queue
+import threading
+from typing import Any
+
+import numpy as np
+from amaranth.sim import Simulator
+
+from hardware.rtl.top import RailNetTop
+
+_STOP = object()
+
+
+class RtlSimBridge:
+    hardware_backend = "rtlsim"
+
+    def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
+                 route_depth: int = 64, max_wait_cycles: int = 20000):
+        self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
+                              codebook_depth=codebook_depth, route_depth=route_depth)
+        # What the driver cannot read from the RTL (it has no capability
+        # register beyond REG_STATUS's tile count) and must be told.
+        self.hw_caps = {
+            "num_tiles": num_tiles,
+            "rails": rails,
+            "codebook_depth": codebook_depth,
+            "route_depth": route_depth,
+            "max_terms": 3,
+        }
+        self.max_wait_cycles = max_wait_cycles
+        self.is_connected = True
+        self.link_up = True
+        self.cycles = 0
+        self.beats_in = 0
+        self.beats_out = 0
+        self._out = collections.deque()
+        self._requests: queue.Queue = queue.Queue()
+        self._replies: queue.Queue = queue.Queue()
+        self._error: BaseException | None = None
+
+        sim = Simulator(self.dut)
+        sim.add_clock(1e-8)
+        sim.add_testbench(self._bench)
+        self._thread = threading.Thread(target=self._run, args=(sim,), daemon=True)
+        self._thread.start()
+
+    # ---- driver-facing bridge API -------------------------------------
+
+    def write_csr(self, offset: int, value: int) -> None:
+        self._call("write", offset, int(value) & 0xFFFFFFFF)
+
+    def read_csr(self, offset: int) -> int:
+        return self._call("read", offset)
+
+    def stream_activations(self, x: np.ndarray, timeout: float | None = None) -> None:
+        beats = [int(v) & 0xFFFF for v in np.asarray(x, dtype=np.int16)]
+        self._call("stream", beats)
+
+    def read_results(self, num_outputs: int, scale: float = 1.0,
+                     timeout: float | None = None) -> np.ndarray:
+        words = self._call("results", int(num_outputs))
+        return np.asarray(words, dtype=np.int32).astype(np.float64) * scale
+
+    def get_link_status(self) -> dict[str, Any]:
+        return {"link_up": True, "backend": "rtlsim", "cycles": self.cycles}
+
+    def close(self) -> None:
+        if self._thread.is_alive():
+            self._requests.put(_STOP)
+            self._thread.join(timeout=10)
+
+    # ---- simulation side ----------------------------------------------
+
+    def _call(self, *req):
+        if self._error is not None:
+            raise RuntimeError("RTL simulation thread failed") from self._error
+        self._requests.put(req)
+        kind, value = self._replies.get()
+        if kind == "error":
+            raise value
+        return value
+
+    def _run(self, sim: Simulator) -> None:
+        try:
+            sim.run()
+        except BaseException as exc:  # surface in the driver thread
+            self._error = exc
+            self._replies.put(("error", RuntimeError(f"RTL simulation failed: {exc!r}")))
+
+    async def _tick(self, ctx) -> None:
+        # Sample m_axis before the edge: a beat transfers at an edge where
+        # tvalid and tready are both high, and tready is always high here.
+        if ctx.get(self.dut.m_axis_tvalid):
+            self._out.append(ctx.get(self.dut.m_axis_tdata))
+            self.beats_out += 1
+        await ctx.tick()
+        self.cycles += 1
+
+    async def _bench(self, ctx) -> None:
+        dut = self.dut
+        ctx.set(dut.m_axis_tready, 1)
+        while True:
+            req = self._requests.get()  # blocking: the clock stops between calls
+            if req is _STOP:
+                return
+            try:
+                kind = req[0]
+                if kind == "write":
+                    await self._axi_write(ctx, req[1], req[2])
+                    self._replies.put(("ok", None))
+                elif kind == "read":
+                    self._replies.put(("ok", await self._axi_read(ctx, req[1])))
+                elif kind == "stream":
+                    await self._stream(ctx, req[1])
+                    self._replies.put(("ok", None))
+                elif kind == "results":
+                    self._replies.put(("ok", await self._collect(ctx, req[1])))
+                else:
+                    raise ValueError(f"unknown request {kind!r}")
+            except Exception as exc:  # report, keep the simulation alive
+                self._replies.put(("error", exc))
+
+    async def _wait(self, ctx, cond, what: str) -> None:
+        for _ in range(self.max_wait_cycles):
+            if cond():
+                return
+            await self._tick(ctx)
+        raise TimeoutError(f"RTL did not {what} within {self.max_wait_cycles} cycles")
+
+    async def _axi_write(self, ctx, addr: int, data: int) -> None:
+        dut = self.dut
+        ctx.set(dut.s_axi_awaddr, addr)
+        ctx.set(dut.s_axi_awvalid, 1)
+        ctx.set(dut.s_axi_wdata, data)
+        ctx.set(dut.s_axi_wstrb, 0xF)
+        ctx.set(dut.s_axi_wvalid, 1)
+        ctx.set(dut.s_axi_bready, 1)
+        await self._wait(ctx, lambda: ctx.get(dut.s_axi_awready) and ctx.get(dut.s_axi_wready),
+                         "accept an AXI-Lite write")
+        await self._tick(ctx)
+        ctx.set(dut.s_axi_awvalid, 0)
+        ctx.set(dut.s_axi_wvalid, 0)
+        await self._wait(ctx, lambda: ctx.get(dut.s_axi_bvalid), "return a write response")
+        await self._tick(ctx)
+        ctx.set(dut.s_axi_bready, 0)
+
+    async def _axi_read(self, ctx, addr: int) -> int:
+        dut = self.dut
+        ctx.set(dut.s_axi_araddr, addr)
+        ctx.set(dut.s_axi_arvalid, 1)
+        ctx.set(dut.s_axi_rready, 1)
+        await self._wait(ctx, lambda: ctx.get(dut.s_axi_arready), "accept an AXI-Lite read")
+        await self._tick(ctx)
+        ctx.set(dut.s_axi_arvalid, 0)
+        await self._wait(ctx, lambda: ctx.get(dut.s_axi_rvalid), "return read data")
+        value = int(ctx.get(dut.s_axi_rdata))
+        await self._tick(ctx)
+        ctx.set(dut.s_axi_rready, 0)
+        return value
+
+    async def _stream(self, ctx, beats: list[int]) -> None:
+        dut = self.dut
+        for i, beat in enumerate(beats):
+            ctx.set(dut.s_axis_tdata, beat)
+            ctx.set(dut.s_axis_tvalid, 1)
+            ctx.set(dut.s_axis_tlast, int(i == len(beats) - 1))
+            # The beat transfers at the first edge where tready is high.
+            for _ in range(self.max_wait_cycles):
+                ready = ctx.get(dut.s_axis_tready)
+                await self._tick(ctx)
+                if ready:
+                    break
+            else:
+                raise TimeoutError(f"s_axis stalled at beat {i}/{len(beats)}")
+            self.beats_in += 1
+        ctx.set(dut.s_axis_tvalid, 0)
+        ctx.set(dut.s_axis_tlast, 0)
+
+    async def _collect(self, ctx, n: int) -> list[int]:
+        await self._wait(ctx, lambda: len(self._out) >= n, f"produce {n} output beats")
+        return [self._out.popleft() for _ in range(n)]
