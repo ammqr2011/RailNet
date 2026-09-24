@@ -1,0 +1,174 @@
+{
+  "description": "What would a RailNet card do per token? A model built on measured numbers.",
+  "evidence_tier": "MODELLED (inputs: measured RTL cycles + nextpnr Fmax/LUTs; assumed tile counts, memory bandwidth, MMIO cost)",
+  "computed": "2026-09-24",
+  "model": "Gemma3 1B, INT8 W8A16, resident weights; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
+  "measured_inputs": {
+    "pass_cycles": "1.0 x in_features + 80.0 (results/pass_cycles.json, rails=32)",
+    "fmax_MHz_min_over_1_4_8_tiles": 69.01,
+    "lut4_per_tile": 3660.1,
+    "lut4_base": 414.9,
+    "scaling_runs": {
+      "1": {
+        "achieved_fmax_mhz": 96.04,
+        "resources": {
+          "lut4": 4075,
+          "dff": 1011,
+          "dist_ram16": 0,
+          "ebr_bram18k": 0,
+          "dsp_mult18x18": 2
+        }
+      },
+      "4": {
+        "achieved_fmax_mhz": 79.0,
+        "resources": {
+          "lut4": 15057,
+          "dff": 2426,
+          "dist_ram16": 0,
+          "ebr_bram18k": 0,
+          "dsp_mult18x18": 8
+        }
+      },
+      "8": {
+        "achieved_fmax_mhz": 69.01,
+        "resources": {
+          "lut4": 29696,
+          "dff": 4303,
+          "dist_ram16": 0,
+          "ebr_bram18k": 0,
+          "dsp_mult18x18": 16
+        }
+      }
+    }
+  },
+  "assumptions": {
+    "mmio_write_us": 0.5,
+    "mmio_read_us": 1.0,
+    "route_id_bytes_per_weight": 1,
+    "clock_for_larger_grids": "same as the measured minimum Fmax (not measured above 8 tiles)",
+    "ecp5_85f_usable_lut_fraction": 0.85
+  },
+  "scenarios": {
+    "ECP5-85F dev board, 4 tiles (as placed & routed)": {
+      "tiles": 4,
+      "weight_memory_GBps": 1.1,
+      "memory_note": "DDR3 x16 @ 800 MT/s, ~70% efficiency",
+      "clock_MHz": 69.01,
+      "est_lut4": 15055,
+      "passes_per_token": 114816,
+      "compute_ms": 2660.86,
+      "weight_memory_ms": 634.33,
+      "host_programming_ms": {
+        "before: 3 writes per entry per tile": 773.76,
+        "today: broadcast + auto-increment": 485.65,
+        "codebooks resident on card": 459.45
+      },
+      "per_token": {
+        "before: serialized, per-tile CSR": {
+          "ms_per_token": 4068.95,
+          "tokens_per_s": 0.246
+        },
+        "today: serialized, broadcast CSR": {
+          "ms_per_token": 3780.84,
+          "tokens_per_s": 0.264
+        },
+        "target: overlapped, resident codebooks": {
+          "ms_per_token": 2660.86,
+          "tokens_per_s": 0.376
+        }
+      },
+      "bound_in_target": "compute"
+    },
+    "ECP5-85F dev board, max tiles that fit": {
+      "tiles": 19,
+      "weight_memory_GBps": 1.1,
+      "memory_note": "tiles limited by LUTs; same DDR3",
+      "clock_MHz": 69.01,
+      "est_lut4": 69957,
+      "passes_per_token": 24232,
+      "compute_ms": 562.04,
+      "weight_memory_ms": 634.33,
+      "host_programming_ms": {
+        "before: 3 writes per entry per tile": 1590.78,
+        "today: broadcast + auto-increment": 123.32,
+        "codebooks resident on card": 97.11
+      },
+      "per_token": {
+        "before: serialized, per-tile CSR": {
+          "ms_per_token": 2787.15,
+          "tokens_per_s": 0.359
+        },
+        "today: serialized, broadcast CSR": {
+          "ms_per_token": 1319.68,
+          "tokens_per_s": 0.758
+        },
+        "target: overlapped, resident codebooks": {
+          "ms_per_token": 634.33,
+          "tokens_per_s": 1.576
+        }
+      },
+      "bound_in_target": "weight memory"
+    },
+    "Mid-range PCIe FPGA card, 64 tiles": {
+      "tiles": 64,
+      "weight_memory_GBps": 9.0,
+      "memory_note": "DDR4 x64 @ 1600 MT/s, ~70% efficiency",
+      "clock_MHz": 69.01,
+      "est_lut4": 234664,
+      "passes_per_token": 7176,
+      "compute_ms": 166.3,
+      "weight_memory_ms": 77.53,
+      "host_programming_ms": {
+        "before: 3 writes per entry per tile": 5060.64,
+        "today: broadcast + auto-increment": 55.09,
+        "codebooks resident on card": 28.89
+      },
+      "per_token": {
+        "before: serialized, per-tile CSR": {
+          "ms_per_token": 5304.47,
+          "tokens_per_s": 0.189
+        },
+        "today: serialized, broadcast CSR": {
+          "ms_per_token": 298.93,
+          "tokens_per_s": 3.345
+        },
+        "target: overlapped, resident codebooks": {
+          "ms_per_token": 166.3,
+          "tokens_per_s": 6.013
+        }
+      },
+      "bound_in_target": "compute"
+    },
+    "Large PCIe FPGA card, 256 tiles": {
+      "tiles": 256,
+      "weight_memory_GBps": 17.9,
+      "memory_note": "2x DDR4 x64 @ 1600 MT/s, ~70% efficiency",
+      "clock_MHz": 69.01,
+      "est_lut4": 937411,
+      "passes_per_token": 1820,
+      "compute_ms": 43.1,
+      "weight_memory_ms": 38.98,
+      "host_programming_ms": {
+        "before: 3 writes per entry per tile": 20135.02,
+        "today: broadcast + auto-increment": 33.67,
+        "codebooks resident on card": 7.46
+      },
+      "per_token": {
+        "before: serialized, per-tile CSR": {
+          "ms_per_token": 20217.11,
+          "tokens_per_s": 0.049
+        },
+        "today: serialized, broadcast CSR": {
+          "ms_per_token": 115.75,
+          "tokens_per_s": 8.639
+        },
+        "target: overlapped, resident codebooks": {
+          "ms_per_token": 43.1,
+          "tokens_per_s": 23.201
+        }
+      },
+      "bound_in_target": "compute"
+    }
+  },
+  "reading": "Per token the grid does one weight per tile per cycle, so compute time falls as 1/N; streaming ~0.7 GB of 8-bit route ids per token from card memory does not, so a card becomes memory-bound -- like every LLM accelerator. Per-tile CSR programming grew with N and dominated large grids (the model found it: 20 s per token at 256 tiles); broadcast auto-increment writes, now in the RTL and driver, make it independent of N, and codebooks resident on the card would remove it. None of this has run on a board."
+}

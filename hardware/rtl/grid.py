@@ -64,6 +64,7 @@ class RailNetGrid(wiring.Component):
             "all_done": Out(1),
             # Programming Bus (targets selected tile via prog_tile_idx)
             "prog_tile_idx": In(self.tidx_w),
+            "prog_broadcast": In(1),
             "active_bank": In(1, init=0),
             "prog_bank": In(1, init=0),
             # 1) Program Route RAM
@@ -187,7 +188,7 @@ class RailNetGrid(wiring.Component):
             m.d.comb += route_rd_addr.eq(Cat(k_counter[:r_addr_w], self.active_bank))
 
             # Route RAM programming
-            is_targeted = self.prog_tile_idx == i
+            is_targeted = (self.prog_tile_idx == i) | self.prog_broadcast
             m.d.comb += [
                 route_wr_addr.eq(Cat(self.prog_route_addr[:r_addr_w], self.prog_bank)),
                 route_wr_data.eq(self.prog_route_data),
