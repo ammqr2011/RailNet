@@ -54,20 +54,37 @@ girdiler, işaretli sıfırlar dahil; chunk boyutundan bağımsızlık; eski kü
 `compiled_v2/` dizinine, yeni varsayılanla, `--jobs` ile arka planda. Tek çekirdekte ~26 saatlik
 iş; oturumlar sık sık kesildiği için `--resume` ile devam ettiriliyor. **Henüz bitmedi.**
 
-### 5. sky130 DRC/LVS — YENİDEN DENENİYOR (Docker artık çalışıyor)
-Önceki turda kök nedenler bulunmuş ama düzeltme tamamlanamamıştı. Yeni deneme
-(`hardware/asic/openlane/railnet_top_1tile_sram_signoff/`, mevcut yapılandırmaya dokunmadan):
+### 5. sky130 DRC/LVS — DÜZELTME UYGULANDI, AKIŞ TAMAMLANDI: DRC neredeyse temiz, LVS hâlâ değil
+Önceki turda kök nedenler bulunmuş ama düzeltme tamamlanamamıştı. Bu turda düzeltme akışa
+işlendi (`hardware/asic/openlane/railnet_top_1tile_sram_signoff/`, mevcut yapılandırmaya
+dokunmadan, ayrı bir tasarım kopyasında) ve **akış baştan sona tamamlandı**
+(`[SUCCESS]: Flow complete.`, run `signoff2`, Docker'da arka planda, ~2 saat):
 - **DRC:** `MAGIC_DRC_USE_GDS=0`. OpenLane'in `scripts/magic/drc.tcl` dosyasından doğrulandı:
   bu değişken 0 iken DEF, **maglef** görünümüyle okunuyor; yani üreticinin önceden doğrulanmış
-  SRAM makrosu soyut kara kutu oluyor ve iç geometrisi genel kurallarla taranmıyor. 708K ihlalin
-  kaynağı tam olarak buydu. Hard makrolar için endüstri standardı yaklaşım.
+  SRAM makrosu soyut kara kutu oluyor ve iç geometrisi genel kurallarla taranmıyor.
 - **LVS:** PDK'nın kendi `sky130A_setup.tcl` dosyasının kopyası alınıp **tek koşul** değiştirildi:
   dolgu hücrelerini (fill/tap/fakediode) LVS karşılaştırmasından çıkaran `ignore class` bloğu
   `MAGIC_EXT_USE_GDS`'e bağlıydı; koşulsuz hale getirildi ve PDK'nın yorum satırında bıraktığı
   `decap` hücreleri de eklendi. (Diff sadece bu üç değişikliği gösteriyor.) Böylece GDS-mode'a
   geçmeye gerek kalmıyor — önceki tur GDS-mode'da SRAM'ı transistör transistör çıkarırken
   takılmıştı.
-**Sonuç bu yazının yazıldığı anda henüz alınmadı; akış çalışıyor.**
+
+**Sonuç — ölçüldü, `results/sky130_signoff_1tile.json` (`research/collect_sky130_signoff.py`):**
+
+| | Eski (temmuz) | Yeni (bu tur) |
+|---|---|---|
+| Magic DRC | 708.145 ihlal | **14 ihlal**, tek kural (`met3.3d`, metal3 aralık), makroyla ilgisiz, 2 nokta |
+| LVS karşılaştırılan cihaz | 149.689 | **~45.100** (dolgu hücreleri artık gerçekten hariç) |
+| LVS cihaz/net farkı | 593 / — | **30 / 72** |
+| LVS sonucu | "Netlists do not match" | **hâlâ "Netlists do not match"** (~%95 küçülmüş sorun) |
+| TritonRoute | 0 ihlal | 0 ihlal (aynı) |
+| Timing | — | hold/setup ihlali yok |
+
+**Dürüst özet:** DRC hipotezi tam doğrulandı ve pratik düzeltme işe yaradı — 708K'dan 14'e,
+kalan da makroyla alakasız tek basit bir kural. LVS hipotezi de kısmen doğrulandı (fark %95
+küçüldü) ama **hâlâ tam eşleşmiyor** — kalan ~30 cihazlık farkın sebebi bulunamadı. Bunu
+"LVS düzeldi" diye okumamak lazım. `CLM-17` bu sonuca göre güncellendi; eski çalıştırma
+(`results/sky130_sram_1tile_pnr.json`) karşılaştırma için saklandı.
 
 ## YENİ: Derleyicinin "exact stop" hatası bulundu ve düzeltildi (2026-09-22, dokuzuncu tur)
 

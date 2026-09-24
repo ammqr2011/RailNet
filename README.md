@@ -108,26 +108,36 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   - RailNet ReRAM (Path B) fits Gemma3 1B on a **single 169.3 mm² monolithic die** at 0.28W.
   - **78% net TCO savings ($33.9M reduction on a 10,000-chip fleet across 5 models)** compared to Taalas's fixed metal ROM masks (`results/taalas_vs_railnet_ppa.json`).
 
-### 4. sky130 ASIC Place & Route (partial — routing congestion fixed, sign-off not clean)
+### 4. sky130 ASIC Place & Route (partial — DRC nearly clean, LVS not clean)
 * The route-table storage was originally flip-flop-based, which caused a **9.4× area
   blowup** and made global routing fail with congestion error `GRT-0119` — a 4-tile grid
-  could not even place.
-* Replacing it with a real `sky130_sram_1kbyte_1rw1r_8x1024_8` **SRAM macro** and running
-  a genuine OpenLane classic flow (synthesis → floorplan → placement → CTS → global
-  routing → detailed routing → STA → GDSII) on a 1-tile design: **TritonRoute completes
-  with 0 router-side DRC violations** — the specific congestion failure is gone.
-* **This is a narrow, partial result, not a manufacturable chip.** In the same runs,
-  Magic's independent post-layout DRC reported **708,145 violations** and LVS reported
-  **3,831 errors** ("netlists do not match"). Log/script forensics (2026-09-15, no
-  Docker needed) narrowed both, though neither is fixed or re-verified yet: the DRC
-  violation *text* itself names "SRAM core", and this OpenLane checkout's DRC script
-  has no macro-exclusion mechanism, so the macro's full-detail internal geometry is
-  being checked as generic digital layout. The LVS netlists are **identical (149,689
-  devices) before netgen's parallel/series device-merging pass** — the 45,696-vs-45,103
-  split is introduced entirely by that merge step, most likely involving the decap/
-  fill/tap filler cells that make up over half the design (not confirmed to involve
-  the SRAM macro at all). The 4-tile grid has never been attempted with the SRAM macro.
-  See `results/sky130_sram_1tile_pnr.json` and `CLM-17` in `scripts/verify_all_claims.py`.
+  could not even place. Replacing it with a real `sky130_sram_1kbyte_1rw1r_8x1024_8`
+  **SRAM macro** fixed that: a full OpenLane classic flow (synthesis → floorplan →
+  placement → CTS → global routing → detailed routing → STA → GDSII) on a 1-tile design
+  gives **TritonRoute 0 router-side DRC violations** and clean timing (no hold/setup
+  violations).
+* **Original sign-off run (2026-09-15) was not clean**: Magic post-layout DRC reported
+  708,145 violations, LVS reported 3,831 errors ("netlists do not match"). Root causes,
+  found from log forensics and the PDK's own `libs.tech/netgen/sky130A_setup.tcl`: Magic
+  was checking the *foundry SRAM macro's own internal geometry* against generic digital
+  rules instead of treating it as a verified black box, and the PDK's own filler-cell
+  LVS-exclusion logic was gated behind a mode (`MAGIC_EXT_USE_GDS=1`) that hangs for
+  ~1 hour extracting this macro transistor-by-transistor.
+* **Fixed and re-run to completion (2026-09-23/24, `railnet_top_1tile_sram_signoff/`,
+  flow reported `[SUCCESS]: Flow complete.`):** `MAGIC_DRC_USE_GDS=0` makes Magic read the
+  macro through its maglef (abstract) view instead of its full GDS — standard practice for
+  a vendor-verified hard macro. A project-local copy of the PDK's netgen setup applies its
+  filler-cell exclusion unconditionally, without needing `MAGIC_EXT_USE_GDS=1`. Result:
+  **Magic DRC 708,145 → 14 violations**, all one rule (`met3.3d`, a metal-3 spacing rule)
+  at 2 locations, unrelated to the macro. **LVS device-count gap 593 → 30** (compared
+  devices 149,689 → ~45,100, confirming filler cells are now genuinely excluded rather
+  than merging asymmetrically) — **LVS still reports "netlists do not match"**, on a
+  problem roughly 95% smaller than before; the remaining ~30-device gap is not yet
+  explained.
+* **Still not a manufacturable chip**: LVS does not pass, and the 4-tile grid has never
+  been attempted. See `results/sky130_signoff_1tile.json` (new, fixed run),
+  `results/sky130_sram_1tile_pnr.json` (original run, kept for comparison), and `CLM-17`
+  in `scripts/verify_all_claims.py`.
 
 ## What is NOT claimed
 
@@ -183,12 +193,15 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   int8, attention bf16) exists and is tested (`tests/exactness/test_mixed_precision_runtime.py`)
   and is now reachable from the CLI too (`railnet compile ... --mixed-precision` — it was
   implemented and tested but had no CLI flag until 2026-09-15).
-* The default runtime backend (`auto`) is not the backend the exactness claims above were
-  measured with — see "Full-Model Exactness" above.
-* sky130 P&R DRC/LVS sign-off is **NOT clean** for the 1-tile SRAM-macro design (708K Magic
-  DRC violations, 3,831 LVS errors; both narrowed to a likely mechanism by log analysis,
-  neither fixed or re-verified) and a 4-tile grid has never been attempted with the SRAM
-  macro route table — see "sky130 ASIC Place & Route" above.
+* A full Gemma3 1B forward pass with `--backend auto` has not been re-run since the exact
+  accumulation order landed (2026-09-22); CLM-19's 0/262,144-mismatch figure was measured
+  with `--backend numpy`. Bit-identity is proven at kernel and synthetic-model level
+  (`tests/unit/test_exact_backends.py`), so the full-model result is expected to hold, but
+  is not yet independently re-measured — see CLM-23.
+* sky130 P&R sign-off is **NOT clean** for the 1-tile SRAM-macro design: DRC is down to 14
+  violations of one unrelated metal-spacing rule, but **LVS still reports "netlists do not
+  match"** (a ~30-device gap, down from 593), and a 4-tile grid has never been attempted
+  with the SRAM macro route table — see "sky130 ASIC Place & Route" above.
 
 ## Installation
 
