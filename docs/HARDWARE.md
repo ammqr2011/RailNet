@@ -32,7 +32,7 @@ bits per weight on Gemma3 1B versus 16 for dense BF16 (the compact artifact's li
 0.80× dense bytes, `results/rnmodel_verification.json`). These are targets, not measurements —
 no RailNet silicon or programmed FPGA exists.
 
-## Status of the hardware path (2026-09-24)
+## Status of the hardware path (2026-09-25)
 
 | Piece | State | Evidence |
 |---|---|---|
@@ -40,7 +40,8 @@ no RailNet silicon or programmed FPGA exists.
 | 4-tile grid on ECP5-85F | placed & routed, 85.57 MHz (small config) | `results/fpga_grid_harness_pnr.json` (CLM-05) |
 | PCIe driver hardware path ↔ RTL | exact INT8 results in co-simulation | `tests/hardware/test_driver_rtl_cosim.py` (CLM-24) |
 | sky130 1-tile with SRAM macro | routed; DRC 14 violations; **LVS not matching** | `results/sky130_signoff_1tile.json` (CLM-17) |
-| BF16 tile | RTL exists; 34 MHz on ECP5; not in the grid | `hardware/rtl/bf16_tile.py` |
+| BF16 tile (float32 accumulators) | RTL simulated bit-exact to its golden model; unpipelined, 11.69 MHz / 10,207 LUT4 on ECP5; not in the grid | `hardware/rtl/bf16_tile.py`, `results/bf16w_tile_pnr.json` (CLM-33) |
+| BF16-weight tile (exact BF16 rails, 32-bit fixed-point activations) | RTL simulated bit-exact to its golden model, incl. a real Gemma row; 32.4 MHz / 3,126 LUT4 / 14 EBR on ECP5; not in the grid | `hardware/rtl/bf16w_tile.py`, `results/bf16w_tile_pnr.json` (CLM-34) |
 | PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
 | Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
 | Resident weights: card-side weight memory, fetch engine, activation record/replay | RTL simulated exact, incl. real Gemma weights; memory is an on-chip stand-in | `hardware/rtl/resident.py`, `tests/hardware/test_resident_weights_cosim.py`, `results/rtl_cosim_modes_16x128.json` (CLM-26) |
@@ -125,6 +126,65 @@ cycle of decoder latency, now maps it to block RAM. For INT8 Gemma3 1B the model
 activation memories here are on-chip `Memory` blocks standing in for card DRAM. A real card
 needs a DRAM controller (e.g. LiteDRAM on an FPGA board) behind the same load/fetch
 interface, sized for ~0.7 GB of 8-bit route ids for an INT8 Gemma3 1B.
+
+## The BF16 path: what a card needs to stay on the exact result
+
+The CPU runtime is exact because it computes in float64 in one fixed order. A card has
+narrower arithmetic, so `research/bf16_datapath_study.py` fed the real inputs of 21 Gemma3 1B
+linears (layers 0, 13, 25; 6 tokens; 317,952 outputs) through bit-accurate models of candidate
+datapaths and counted outputs whose BF16 bits differ from the exact CPU result
+(`results/bf16_datapath_study.json`, MEASURED):
+
+| Activations into the card | Datapath | Outputs off the exact result |
+|---|---|---|
+| BF16 (round to nearest even) | any: float64, float32 tile, dense float32 matmul | **39.1%** |
+| 16-bit block fixed point | integer Stage A, float32 Stage B | 11.6% |
+| 24-bit block fixed point | integer Stage A, float32 Stage B | 0.11% |
+| **32-bit block fixed point** | **integer Stage A, float32 Stage B** | **0.018%** |
+| float32 | float32 Stage B | 0.020% |
+
+- **Rounding activations to BF16 is what moves the result**, not the accumulator. Given BF16
+  inputs, every float32 datapath lands within 0.012–0.015% of float64 arithmetic. A
+  conventional dense BF16 accelerator shows the same 39% (124,213 vs 124,212 outputs). A card
+  fed BF16 activations cannot reproduce the exact CPU path, whatever its accumulator.
+- **Fixed point needs no float adder in the per-input loop.** Activations as one power-of-two
+  scale per vector plus integers make Stage A an exact integer sum — the INT8 tile's lane,
+  widened — so only Stage B, once per rail per output, needs float32.
+- **The rail representation itself costs nothing:** in all 697,761,792 weights of the model
+  the rail sum equals the checkpoint weight exactly in real arithmetic, not only after rounding
+  (`research/route_value_exactness.py` → `results/route_value_exactness.json`; the compiler's
+  check rounds, by truncation, so it would have accepted a sum up to one BF16 ulp off). The
+  rail-factored product is the dense product.
+- 0.17% of these weights need four terms; the tiles decode three, so a real layer needs a
+  fourth lane or a compiler constraint.
+- An exact fixed-point Stage A for BF16 activations would need 76 bits: activation vectors span
+  a median of 15 and up to 54 binades.
+
+**Found on the way:** the RTL float32 multiplier (`Fp32Multiplier`, the BF16 tile's Stage B)
+truncated its 48-bit product instead of rounding. About half of all products were 1 ULP low,
+and subnormal inputs came out as powers of two; both are fixed (IEEE round to nearest even,
+flush-to-zero for subnormals). The float32-accumulating BF16 tile is now bit-exact to a golden
+model (`railnet/runtime/bf16_tile_model.py`), including on a real Gemma row.
+
+**The BF16-weight tile** (`hardware/rtl/bf16w_tile.py`, `RailNetBf16wTile`) is built on that
+result: the INT8 tile's structure with the model's own BF16 rails. Activations arrive as 32-bit
+block fixed point (the host keeps one power-of-two scale per vector), Stage A is the INT8 lane
+widened to 48-bit exact integer sums, and Stage B converts each rail's sum to float32 (round to
+nearest even), multiplies by the rail and accumulates in float32. It is bit-exact to its golden
+model (`fixed_tile_row`) on random 24- and 32-bit data and on a real Gemma row; four injected
+bugs (no rounding, a dropped lane, no input delay, a leading-zero count off by one) each fail
+the tests. On ECP5-85F, one tile with 96 rails and a 256-entry codebook (the module's ports as
+pins, as in `results/rtl_timing.json`; `results/bf16w_tile_pnr.json`):
+
+| Tile | Fmax | LUT4 | FF | EBR | DSP |
+|---|---|---|---|---|---|
+| INT8 (32 int8 rails) | 91.1 MHz | 1,677 | 549 | 1 | 2 |
+| **BF16-weight** (96 BF16 rails, 32-bit activations) | **32.4 MHz** | **3,126** | 967 | 14 | 4 |
+| float32-accumulating BF16 (96 rails, 64 entries) | 11.7 MHz | 10,207 | 434 | 0 | 4 |
+
+Its critical path is Stage B's single-cycle float32 accumulate (`acc = acc + product`); the
+integer Stage A is not on it. Not yet done: a fourth lane (0.17% of Gemma weights need four
+terms), a faster Stage B, and wiring the tile into the grid, top and driver.
 
 ## Current Emulation (`railnet.hardware`)
 

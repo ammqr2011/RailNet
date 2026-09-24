@@ -15,6 +15,7 @@ tiers: **Measured** (run on real data, on a CPU), **Simulated** (cycle-accurate 
 | Result | Evidence |
 |---|---|
 | All **697,761,792** compiled weights decode to the checkpoint's exact BF16 bits — 0 mismatches | CLM-19, `results/compact_migration_verification.json` |
+| Stronger: every weight's rail sum **equals** the weight in real arithmetic, not just after rounding — 0 of 697,761,792 differ, so the rail-factored product is the dense product | `results/route_value_exactness.json` |
 | RailNet forward pass vs a dense reference of the same graph: **0 / 262,144 logit bits differ**, all 26 layers exact, identical greedy text — with both the numpy reference and the default C++ backend | CLM-23, `results/gemma_repro_auto.json` |
 | Single-file model `.rnmodel`: linears at **0.80×** dense BF16 bytes, every section SHA-256 checked | CLM-22 |
 | INT8 card image: whole model in **0.70 GB** (0.50× dense BF16), every weight verified | CLM-30 |
@@ -34,6 +35,8 @@ real PCIe driver code:
 | Weight fetch through a DRAM-style port with prefetch: **exact at any latency tested (1–200 cycles)**; latency is paid once per layer | CLM-32 |
 | Text generation end to end through the card's INT8 arithmetic (`railnet generate --card`), with an emulator checked integer-for-integer against the RTL | CLM-31 |
 | 4-tile grid **placed & routed on a Lattice ECP5-85F at 97.6 MHz**; ~1,810 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
+| A tile that keeps the **exact BF16 weights** (32-bit fixed-point activations): bit-exact to its golden model, incl. a real Gemma row; one tile places at 32.4 MHz / 3,126 LUT4 on ECP5 (not in the grid yet) | CLM-34 |
+| Measured on real layers: with 32-bit fixed-point activations **0.018%** of outputs land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
 
 ## 3. Modelled — not measured
 
@@ -48,8 +51,9 @@ real PCIe driver code:
 ## 4. Honest limits
 
 - **No physical card yet.** Every hardware result is simulation or FPGA tool output.
-- **The hardware datapath is INT8.** RailNet's *lossless* BF16 execution is proven on the CPU;
-  a BF16 tile exists in RTL (34 MHz on ECP5), but it is not in the grid.
+- **The grid's datapath is INT8.** RailNet's *lossless* BF16 execution is proven on the CPU;
+  the tile that keeps the exact BF16 weights (section 2) is not in the grid, top or driver
+  yet, and decodes three route terms where 0.17% of Gemma weights need four.
 - **The CPU runtime is a reference, not a product.** It is ~14× slower than an ordinary dense
   BLAS matmul, and it exists to prove exactness.
 - **The ASIC flow is not clean.** sky130 DRC is down to 14 violations, but LVS still does not
@@ -64,8 +68,8 @@ real PCIe driver code:
    behind the existing AXI-Lite, activation, result and DRAM-style weight ports.
 3. **Bring-up on the board:** run the existing co-simulation tests against the board, then
    measure real Fmax, tokens/s and power.
-4. **Scale the grid** toward the FPGA's capacity, and add the BF16 tile for the lossless path in
-   hardware.
+4. **Scale the grid** toward the FPGA's capacity, and wire the BF16-weight tile into it (a
+   fourth lane and a faster Stage B first) for the exact-weight path in hardware.
 5. **ASIC:** close sky130 LVS, then evaluate a production node.
 
 ## Reproduce

@@ -215,6 +215,93 @@ def test_fp32_multiplier_infinity_times_infinity_is_infinity():
     assert result == _MUL_INF, hex(result)
 
 
+def _run_multiplier_many(pairs):
+    """Stream float32 pairs through one Fp32Multiplier, one per cycle; return result bits."""
+    dut = Fp32Multiplier()
+    got = []
+
+    async def tb(ctx):
+        for a, b in pairs:
+            ctx.set(dut.a, float_to_fp32_bits(a))
+            ctx.set(dut.b, float_to_fp32_bits(b))
+            ctx.set(dut.valid_in, 1)
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                got.append(ctx.get(dut.res))
+        ctx.set(dut.valid_in, 0)
+        for _ in range(3):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                got.append(ctx.get(dut.res))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    assert len(got) == len(pairs)
+    return got
+
+
+def test_fp32_multiplier_random_pairs_bit_exact():
+    """The multiplier used to truncate the 48-bit product instead of rounding
+    it: about half of all products came out 1 ULP low, which the isclose()
+    test above cannot see. A bit-exact card needs IEEE round-to-nearest-even."""
+    rng = np.random.default_rng(1)
+    pairs = [
+        (np.float32(rng.uniform(-2, 2) * 2.0 ** rng.integers(-30, 30)),
+         np.float32(rng.uniform(-2, 2) * 2.0 ** rng.integers(-30, 30)))
+        for _ in range(300)
+    ]
+    got = _run_multiplier_many(pairs)
+    bad = [(a, b, hex(float_to_fp32_bits(a * b)), hex(g))
+           for (a, b), g in zip(pairs, got) if g != float_to_fp32_bits(a * b)]
+    assert not bad, f"{len(bad)}/300 mismatches (a, b, expected, got): {bad[:5]}"
+
+
+# Rounding corner cases: exact ties (round to even, both directions), a
+# rounding carry out of the significand, the product in [2, 4), and results
+# just inside the normal range.
+_MUL_EDGE_PAIRS = [
+    (1 + 2.0**-23, 1 + 2.0**-23),  # 1 + 2^-22 + 2^-46: rounds down (below the tie)
+    (1 + 2.0**-12, 1 + 2.0**-12),  # exact: 1 + 2^-11 + 2^-24
+    (1 + 2.0**-12, 1 + 3 * 2.0**-12),  # exact tie at bit 24, keeps the even LSB
+    (1 + 3 * 2.0**-12, 1 + 3 * 2.0**-12),  # tie that rounds up to even
+    (2 - 2.0**-23, 1 + 2.0**-23),  # 2 + 2^-23 - 2^-46, just above 2: rounds down to 2.0
+    (2 - 2.0**-22, 1 + 2.0**-23),  # 2 - 2^-45, just below 2: rounds up, carrying into the exponent
+    ((2 - 2.0**-22) * 2.0**-63, (1 + 2.0**-23) * 2.0**-64),  # the same carry lands on 2^-126
+    (1.5, 1.5),  # product in [2, 4)
+    (-(2 - 2.0**-23), 2 - 2.0**-23),
+    (2.0**-63, 2.0**-63),  # exponent sum 127 -> 2^-126, the smallest normal
+    (1.5 * 2.0**-64, 1.5 * 2.0**-63),  # exponent sum 126 but the product is normal
+    (3.0, 1 / 3),
+]
+
+
+def test_fp32_multiplier_rounding_edges_bit_exact():
+    pairs = [(np.float32(a), np.float32(b)) for a, b in _MUL_EDGE_PAIRS]
+    got = _run_multiplier_many(pairs)
+    for (a, b), g in zip(pairs, got):
+        want = float_to_fp32_bits(a * b)
+        assert g == want, f"{a!r} * {b!r}: expected {hex(want)}, got {hex(g)}"
+
+
+def test_fp32_multiplier_overflow_is_infinity_and_underflow_is_signed_zero():
+    """IEEE round-to-nearest overflows to Infinity. Below the normal range the
+    unit flushes to zero and keeps the sign; subnormal inputs read as zero."""
+    big = np.float32(2.0**100)
+    tiny = np.float32(2.0**-100)
+    sub = np.float32(2.0**-140)  # subnormal: reads as zero, not as a power of two
+    got = _run_multiplier_many([(big, big), (-big, big), (tiny, tiny), (-tiny, tiny),
+                                (np.float32(-0.0), np.float32(5.0)), (sub, big), (-sub, big)])
+    assert got[0] == _MUL_INF, hex(got[0])
+    assert got[1] == _MUL_NEG_INF, hex(got[1])
+    assert got[2] == 0x00000000, hex(got[2])
+    assert got[3] == 0x80000000, hex(got[3])
+    assert got[4] == 0x80000000, hex(got[4])
+    assert got[5] == 0x00000000, hex(got[5])
+    assert got[6] == 0x80000000, hex(got[6])
+
+
 # ==============================================================================
 # Bit-exact rounding regression tests.
 #

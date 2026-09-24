@@ -111,25 +111,30 @@ class StageAInt8Bram(wiring.Component):
     execute with zero pipeline bubbles.
     """
 
-    def __init__(self, rails: int = RAILS_DEFAULT):
+    def __init__(self, rails: int = RAILS_DEFAULT, act_w: int = ACT_W, acc_w: int = ACC_W):
         self.rails = rails
         self.ridx_w = max(1, (rails - 1).bit_length())
+        # Widths are parameters so the BF16-weight tile (bf16w_tile.py) can reuse
+        # this lane with wider fixed-point activations and accumulators.
+        self.act_w = act_w
+        self.acc_w = acc_w
 
         super().__init__(
             {
-                "x": In(signed(ACT_W)),
+                "x": In(signed(act_w)),
                 "rail": In(self.ridx_w),
                 "sign": In(1),
                 "valid": In(1),
                 "flush": In(1),
                 "flushing": Out(1),
                 "g_addr": In(self.ridx_w),
-                "g_data": Out(signed(ACC_W)),
+                "g_data": Out(signed(acc_w)),
             }
         )
 
     def elaborate(self, platform):
         m = Module()
+        ACT_W, ACC_W = self.act_w, self.acc_w  # noqa: N806 -- shadow the module defaults
 
         mem = Memory(shape=signed(ACC_W), depth=self.rails, init=[0] * self.rails)
         m.submodules.mem = mem

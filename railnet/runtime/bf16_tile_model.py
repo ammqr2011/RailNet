@@ -1,0 +1,131 @@
+"""Bit-accurate model of the BF16 RailNet tile (hardware/rtl/bf16_tile.py).
+
+The RTL tile computes one output row as:
+
+  Stage A  three float32 accumulators per rail, one per term position of a
+           route (lane t takes the t-th term of every weight). For each
+           input i in order, lane t does G_t[rail] = G_t[rail] +/- x_i, one
+           IEEE round-to-nearest-even float32 add each. Accumulators start at
+           +0.0.
+  Stage B  acc = +0.0; for r = 0 .. R-1:
+               s   = (G_0[r] + G_1[r]) + G_2[r]        (float32 adds)
+               acc = acc + mul(s, rail[r])              (float32)
+  Output   acc as float32 bits, and its BF16 rounding (nearest even).
+
+``mul`` is the RTL multiplier: IEEE round to nearest even on the 24-bit
+significands, except that it has no subnormals -- subnormal inputs read as
+zero and results below the normal range flush to a signed zero. The adders
+are IEEE float32 (hardware/rtl/test_fp32.py checks both bit for bit).
+
+This is the golden model a BF16 card is checked against, the way
+card_emulator.py is for the INT8 card. ``fixed_tile_row`` models the BF16-weight
+tile (hardware/rtl/bf16w_tile.py): the same rails and Stage B, with an exact
+integer Stage A on block-fixed-point activations.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+LANES = 3
+_MIN_NORMAL = np.float32(2.0**-126)
+
+
+def bf16_bits_to_f32(bits) -> np.ndarray:
+    return (np.asarray(bits, dtype=np.uint32) << 16).view(np.float32)
+
+
+def f32_to_bf16_bits(v) -> np.ndarray:
+    """Round float32 to BF16 bits, nearest even; overflow clamps to the largest
+    finite BF16 as the RTL's Fp32ToBf16 does (Inf/NaN pass through)."""
+    u = np.asarray(v, dtype=np.float32).view(np.uint32).astype(np.int64)
+    upper = u >> 16
+    round_up = ((u >> 15) & 1) & (((u & 0x7FFF) != 0) | (upper & 1))
+    rounded = upper + round_up
+    special = ((u >> 23) & 0xFF) == 0xFF
+    nan = special & ((u & 0x7FFFFF) != 0)
+    out = rounded & 0xFFFF
+    overflow = ~special & (((rounded >> 7) & 0xFF) == 0xFF)
+    out = np.where(overflow, ((u >> 16) & 0x8000) | 0x7F7F, out)
+    out = np.where(special, (u >> 16) | np.where(nan, 0x40, 0), out)
+    return out.astype(np.uint16)
+
+
+def mul_f32(a, b) -> np.ndarray:
+    """The RTL float32 multiplier, elementwise (see module docstring)."""
+    a = np.asarray(a, dtype=np.float32)
+    b = np.asarray(b, dtype=np.float32)
+    a = np.where(np.abs(a) < _MIN_NORMAL, np.copysign(np.float32(0), a), a)  # subnormal in -> 0
+    b = np.where(np.abs(b) < _MIN_NORMAL, np.copysign(np.float32(0), b), b)
+    exact = a.astype(np.float64) * b.astype(np.float64)  # 24 x 24 bits: exact in float64
+    with np.errstate(over="ignore"):
+        p = exact.astype(np.float32)
+        # Round at 24 bits as if the exponent were unbounded, then flush: scale the
+        # small products into the normal range so float32 rounding keeps 24 bits.
+        small = np.abs(exact) < 2.0**-126
+        scaled = (exact * 2.0**64).astype(np.float32)
+    p = np.where(small, np.where(np.abs(scaled) >= np.float32(2.0**-62),
+                                 np.copysign(_MIN_NORMAL, exact), np.copysign(np.float32(0), exact)).astype(np.float32), p)
+    return p.astype(np.float32)
+
+
+def decode_terms(words) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """27-bit codebook words -> (rail, negative, active), each shaped (n, 3)."""
+    w = np.asarray(words, dtype=np.int64)[:, None] >> (9 * np.arange(LANES))
+    return (w & 0x7F).astype(np.int64), ((w >> 7) & 1).astype(bool), ((w >> 8) & 1).astype(bool)
+
+
+def tile_row(x_bf16, route_ids, codebook_words, rails_bf16) -> np.uint32:
+    """One output of the tile: returns the float32 accumulator's bits.
+
+    x_bf16: (n,) BF16 bits of the inputs, in stream order.
+    route_ids: (n,) codebook index of each weight of this row.
+    codebook_words: (depth,) 27-bit words.
+    rails_bf16: (R,) BF16 bits of the rails.
+    """
+    x = bf16_bits_to_f32(x_bf16)
+    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)])
+    R = len(rails_bf16)
+    G = np.zeros((LANES, R), dtype=np.float32)
+    for t in range(LANES):
+        sel = active[:, t]
+        vals = np.where(neg[sel, t], -x[sel], x[sel]).astype(np.float32)
+        np.add.at(G[t], rail[sel, t], vals)  # sequential float32 adds, input order
+    s = ((G[0] + G[1]).astype(np.float32) + G[2]).astype(np.float32)
+    prods = mul_f32(s, bf16_bits_to_f32(rails_bf16))
+    acc = np.float32(0.0)
+    for p in prods:
+        acc = np.float32(acc + p)
+    return np.float32(acc).view(np.uint32)
+
+
+def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16) -> np.uint32:
+    """One output of the BF16-weight tile (hardware/rtl/bf16w_tile.py): float32 bits.
+
+    x_int: (n,) block-fixed activations as integers (the host applies the scale).
+    Stage A is an exact integer sum per rail, so lane order does not matter;
+    Stage B is s -> float32 (nearest even), times the rail with the RTL
+    multiplier, added into +0.0 in rail order.
+    """
+    x = np.asarray(x_int, dtype=np.int64)
+    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)])
+    G = np.zeros(len(rails_bf16), dtype=np.int64)
+    for t in range(LANES):
+        sel = active[:, t]
+        np.add.at(G, rail[sel, t], np.where(neg[sel, t], -x[sel], x[sel]))
+    s = G.astype(np.float64).astype(np.float32)  # exact int64 -> float64, then one RNE rounding
+    prods = mul_f32(s, bf16_bits_to_f32(rails_bf16))
+    acc = np.float32(0.0)
+    for p in prods:
+        acc = np.float32(acc + p)
+    return np.float32(acc).view(np.uint32)
+
+
+def tile_rows(x_bf16, route_ids_2d, codebook_words, rails_bf16) -> np.ndarray:
+    """Every row of a weight block: (rows, n) route ids -> (rows,) float32 bits."""
+    return np.array([tile_row(x_bf16, r, codebook_words, rails_bf16) for r in np.asarray(route_ids_2d)],
+                    dtype=np.uint32)
+
+
+__all__ = ["LANES", "bf16_bits_to_f32", "decode_terms", "f32_to_bf16_bits", "fixed_tile_row", "mul_f32",
+           "tile_row", "tile_rows"]
