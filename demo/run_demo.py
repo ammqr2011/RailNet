@@ -1,0 +1,153 @@
+"""RailNet live demo: the headline results, re-run on the real Gemma3 1B model.
+
+Each step prints what it shows, its evidence tier and how long it took. Nothing
+is read back from a results file: every number is computed now.
+
+  1. Lossless weights  -- the single-file model's sections are checksummed and
+     two real tensors decode to the checkpoint's exact BF16 bits.   [Measured]
+  2. Exact inference   -- RailNet's rail forward pass against a dense reference
+     of the same graph: logit bits that differ, layers exact.       [Measured]
+  3. The accelerator   -- a slice of real Gemma weights, INT8-compiled, driven
+     by the real PCIe driver code into the RTL design, exact.       [Simulated]
+  4. The card path     -- text generated through the card's INT8 arithmetic
+     from the card image (emulator checked against the RTL).        [Measured]
+
+Needs model_data/model.safetensors and compiled.rnmodel; step 4 also needs a
+card image (railnet pack-card model_data/model.safetensors --out gemma3_1b.rncard).
+
+Run: python demo/run_demo.py [--quick] [--card gemma3_1b.rncard]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+ROWS: list[tuple[str, str, str, float]] = []
+
+
+def step(title: str, tier: str):
+    def wrap(fn):
+        def run(*a, **k):
+            print(f"\n=== {title}  [{tier}]", flush=True)
+            t0 = time.perf_counter()
+            try:
+                result = fn(*a, **k)
+            except Exception as exc:  # a demo reports, it does not crash
+                result = f"FAILED: {exc!r}"
+            dt = time.perf_counter() - t0
+            print(f"    -> {result}   ({dt:.0f} s)", flush=True)
+            ROWS.append((title, tier, result, dt))
+            return result
+        return run
+    return wrap
+
+
+@step("1. Lossless weights (.rnmodel -> checkpoint BF16 bits)", "Measured")
+def lossless(rnmodel: Path, model: Path) -> str:
+    from railnet.artifacts.rnmodel import RnModelFile
+    from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
+    from railnet.safetensors_reader import read_tensor_raw
+    from railnet.verification.source import _decode_compiled_tensor
+
+    f = RnModelFile(str(rnmodel), verify=True)  # header + every section SHA-256
+    names = ["model.layers.0.self_attn.q_proj.weight", "model.layers.25.mlp.down_proj.weight"]
+    weights = mismatches = 0
+    for name in names:
+        got = fp32_array_to_bf16_bits(_decode_compiled_tensor(f.compiled_tensor(name)).astype(np.float32))
+        want, _shape = read_tensor_raw(name, model_file=str(model))
+        mismatches += int(np.count_nonzero(got.reshape(-1) != np.asarray(want).reshape(-1)))
+        weights += got.size
+    return (f"{len(f.header['sections'])} sections checksummed; {weights:,} weights of 2 tensors decoded, "
+            f"{mismatches} BF16 bit mismatches")
+
+
+@step("2. Exact inference (rail forward vs dense reference)", "Measured")
+def exact_forward(rnmodel: Path, model: Path, prompt: str) -> str:
+    from railnet.runtime.transformer import RailNetModel
+    from railnet.verification import verify_forward
+
+    m = RailNetModel.load(str(rnmodel), source_model=str(model))
+    m.lean = True  # stream the reference weights instead of caching them
+    ids = list(m.get_tokenizer().encode(prompt).ids)
+    r = verify_forward(m, ids, per_layer=True)
+    layers = "all" if r.get("all_layers_exact") else f"first divergent: {r.get('first_divergent_layer')}"
+    return (f"{r['logit_bf16_mismatch']} / {r['vocab']:,} logit bits differ; {layers} of "
+            f"{m.n_layers} layers exact; verdict {r['verdict']}")
+
+
+@step("3. Real weights through the PCIe driver into the RTL", "Simulated")
+def rtl_slice(model: Path) -> str:
+    from hardware.rtl.cosim import RtlSimBridge
+    from railnet.compiler.int8 import compile_int8_tensor, int8_compiled_tensor, quantize_to_int8
+    from railnet.dtypes.bf16 import bf16_array_to_float32
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from railnet.safetensors_reader import read_tensor_raw
+
+    raw, shape = read_tensor_raw("model.layers.0.mlp.gate_proj.weight", model_file=str(model))
+    w = bf16_array_to_float32(raw).reshape(shape)[:16, :128].astype(np.float64)
+    q, scale = quantize_to_int8(w)
+    ct = int8_compiled_tensor(compile_int8_tensor(raw=q, rails=32, max_terms=3, name="gate_slice",
+                                                  scale=scale, shape=w.shape))
+    x = np.random.default_rng(0).integers(-4096, 4097, 128)
+    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=1024, x_depth=128)
+    try:
+        d = RailNetPCIeDriver(bridge=card)
+        d.load_resident(ct)
+        w0 = card.csr_writes
+        y = np.rint(d.dispatch_linear(x, ct) / scale).astype(np.int64)
+        writes = card.csr_writes - w0
+    finally:
+        card.close()
+    ok = np.array_equal(y, q.astype(np.int64) @ x)
+    return (f"16x128 slice of layer-0 gate_proj: RTL results {'EXACT' if ok else 'WRONG'} vs integer "
+            f"reference; {writes} register writes for the whole layer (engine + sequencer)")
+
+
+@step("4. Text through the card's INT8 arithmetic", "Measured (emulator checked against RTL)")
+def card_generate(model: Path, card: Path, prompt: str, tokens: int) -> str:
+    from railnet.runtime.transformer import RailNetModel
+
+    if not card.exists():
+        return f"skipped: no card image at {card} (railnet pack-card ... --out {card.name})"
+    m = RailNetModel.from_source(str(model))
+    m.attach_card(str(card))
+    out = m.generate(prompt, max_new_tokens=tokens, backend="card")
+    return f"{prompt!r} -> {out.get('text')!r}"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
+    ap.add_argument("--rnmodel", default=str(ROOT / "compiled.rnmodel"))
+    ap.add_argument("--card", default=str(ROOT / "scratch" / "gemma3_1b.rncard"))
+    ap.add_argument("--prompt", default="The capital of France is")
+    ap.add_argument("--tokens", type=int, default=6)
+    ap.add_argument("--quick", action="store_true", help="skip the two long steps (2 and 4)")
+    args = ap.parse_args()
+    model, rnmodel, card = Path(args.model), Path(args.rnmodel), Path(args.card)
+
+    lossless(rnmodel, model)
+    if not args.quick:
+        exact_forward(rnmodel, model, args.prompt)
+    rtl_slice(model)
+    if not args.quick:
+        card_generate(model, card, args.prompt, args.tokens)
+
+    print("\n" + "=" * 100)
+    for title, tier, result, dt in ROWS:
+        print(f"{title:58s} {tier:10.10s} {dt:6.0f} s\n    {result}")
+    print("=" * 100)
+    print("Evidence tiers and every claim: python scripts/verify_all_claims.py ; brief: docs/INVESTOR_BRIEF.md")
+    return 0 if not any(str(r[2]).startswith("FAILED") for r in ROWS) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
