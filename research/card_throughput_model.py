@@ -18,7 +18,9 @@ For an INT8 (W8A16) Gemma3 1B token with resident weights, three costs:
   (three writes per entry, every tile separately), with one broadcast
   REG_PROG_DATA_INC per entry (independent of N), and as it does now: the
   layer's rails + codebook sit in card program memory and an on-card engine
-  programs the tiles after two register writes (REG_PLAYER_BASE, REG_PLAYER_GO).
+  programs the tiles after two register writes (REG_PLAYER_BASE, REG_PLAYER_GO),
+  and an on-card layer sequencer runs every output group of the linear from four
+  more (no per-pass control writes, no status reads).
 
 Today's driver runs these one after another; a finished design would overlap
 them, so both the sum and the max are reported.
@@ -100,6 +102,7 @@ def main() -> int:
         # one address write per block (rails, codebook) + one write per entry
         csr_today = len(shapes) * (2 + prog_entries) * MMIO_WRITE_US * 1e-6 + ctrl_s
         csr_engine = len(shapes) * 2 * MMIO_WRITE_US * 1e-6 + ctrl_s  # base + go per linear
+        csr_seq = len(shapes) * 6 * MMIO_WRITE_US * 1e-6  # engine 2 + sequencer 4, no per-pass
         # the engine itself: one entry per cycle, per linear, on the card
         engine_s = len(shapes) * (prog_entries + 2) / f_hz
         def tok(parts, overlap):
@@ -117,27 +120,29 @@ def main() -> int:
             "host_programming_ms": {
                 "before: 3 writes per entry per tile": round(csr_per_tile * 1e3, 2),
                 "broadcast + auto-increment": round(csr_today * 1e3, 2),
-                "today: on-card programming engine": round(csr_engine * 1e3, 2),
+                "on-card programming engine": round(csr_engine * 1e3, 2),
+                "today: engine + layer sequencer": round(csr_seq * 1e3, 3),
             },
             "on_card_engine_ms": round(engine_s * 1e3, 3),
             "per_token": {
                 "before: serialized, per-tile CSR": tok([compute_s, memory_s, csr_per_tile], False),
                 "broadcast CSR, serialized": tok([compute_s, memory_s, csr_today], False),
-                "today: on-card engine, serialized": tok([compute_s, memory_s, csr_engine + engine_s], False),
-                "target: overlapped": tok([compute_s + engine_s, memory_s, csr_engine], True),
+                "engine, serialized": tok([compute_s, memory_s, csr_engine + engine_s], False),
+                "today: engine + sequencer, serialized": tok([compute_s, memory_s, csr_seq + engine_s], False),
+                "target: overlapped": tok([compute_s + engine_s, memory_s, csr_seq], True),
             },
             "bound_in_target": max(
-                ("compute", compute_s), ("weight memory", memory_s), ("host programming", csr_engine),
+                ("compute", compute_s), ("weight memory", memory_s), ("host programming", csr_seq),
                 key=lambda kv: kv[1],
             )[0],
         }
         t = rows[name]["per_token"]
         print(f"{name}: N={n}, compute {rows[name]['compute_ms']} ms, memory {rows[name]['weight_memory_ms']} ms, "
               f"CSR before {rows[name]['host_programming_ms']['before: 3 writes per entry per tile']} ms, "
-              f"today {rows[name]['host_programming_ms']['today: on-card programming engine']} ms -> "
+              f"today {rows[name]['host_programming_ms']['today: engine + layer sequencer']} ms -> "
               f"before {t['before: serialized, per-tile CSR']['tokens_per_s']} tok/s, "
               f"broadcast {t['broadcast CSR, serialized']['tokens_per_s']} tok/s, "
-              f"today {t['today: on-card engine, serialized']['tokens_per_s']} tok/s, "
+              f"today {t['today: engine + sequencer, serialized']['tokens_per_s']} tok/s, "
               f"target {t['target: overlapped']['tokens_per_s']} tok/s "
               f"({rows[name]['bound_in_target']}-bound)", flush=True)
 
@@ -167,9 +172,9 @@ def main() -> int:
             "streaming ~0.7 GB of 8-bit route ids per token from card memory does not, so a card "
             "becomes memory-bound -- like every LLM accelerator. Per-tile CSR programming grew with "
             "N and dominated large grids (the model found it: 20 s per token at 256 tiles); broadcast "
-            "auto-increment writes made it independent of N, and the on-card programming engine now "
-            "reduces it to two register writes per linear. What remains between 'today' and 'target' "
-            "is overlapping compute, weight streaming and host traffic. None of this has run on a board."
+            "auto-increment writes made it independent of N, the on-card programming engine and layer "
+            "sequencer now reduce it to six register writes per linear. What remains between 'today' and "
+            "'target' is overlapping compute with weight streaming. None of this has run on a board."
         ),
     }
     out = ROOT / "results" / "card_throughput_model.json"

@@ -42,10 +42,11 @@
         "passes": 4,
         "output_groups": 4,
         "codebook": "on-card engine",
-        "activations_sent_once": true
+        "activations_sent_once": true,
+        "sequencer": true
       },
-      "simulated_cycles": 1112,
-      "csr_writes": 31,
+      "simulated_cycles": 1044,
+      "csr_writes": 6,
       "host_activation_beats": 128,
       "model_load": {
         "weight_words": 512,
@@ -105,7 +106,7 @@
       "host_bytes_per_inference": 512
     }
   },
-  "programming": "route_table / weight_stream: broadcast + REG_PROG_DATA_INC; resident: the on-card programming engine copies rails + codebook from card program memory (REG_PLAYER_BASE + REG_PLAYER_GO)",
+  "programming": "route_table / weight_stream: broadcast + REG_PROG_DATA_INC, host drives each pass; resident: on-card programming engine + layer sequencer (6 CSR writes per layer, no reads)",
   "resident_before_engine": {
     "exact_integer_match": true,
     "passes": {
@@ -120,6 +121,24 @@
     "model_load": {
       "weight_words": 512,
       "cycles": 515
+    },
+    "host_beat_bits": 32,
+    "host_bytes_per_inference": 512
+  },
+  "resident_with_engine_only": {
+    "exact_integer_match": true,
+    "passes": {
+      "passes": 4,
+      "output_groups": 4,
+      "codebook": "on-card engine",
+      "activations_sent_once": true
+    },
+    "simulated_cycles": 1112,
+    "csr_writes": 31,
+    "host_activation_beats": 128,
+    "model_load": {
+      "weight_words": 512,
+      "cycles": 706
     },
     "host_beat_bits": 32,
     "host_bytes_per_inference": 512

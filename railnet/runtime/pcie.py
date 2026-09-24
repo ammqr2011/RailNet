@@ -58,6 +58,8 @@ REG_X_MODE = 0x48
 REG_LOAD_TARGET = 0x4C
 REG_PLAYER_BASE = 0x50
 REG_PLAYER_GO = 0x54
+REG_SEQ_SHAPE = 0x58
+REG_SEQ_GO = 0x5C
 X_MODE_RECORD, X_MODE_REPLAY = 1, 2
 
 # DMA hardening constants
@@ -1424,6 +1426,23 @@ class RailNetPCIeDriver:
             entries = [self._codebook_entry(compiled, int(r), caps["max_terms"])
                        for r in handle["used"]]
             self._write_prog_block(None, 1, 0, entries, caps)
+        groups = -(-out_f // tiles)
+        if caps.get("layer_sequencer") and self._bridge_dma and self.bridge is not None:
+            # The card runs every output group itself; the host streams the
+            # activations once and collects all out_features results. No
+            # per-group writes and no status polling.
+            last_n = out_f - (groups - 1) * tiles
+            self.write_csr(REG_WEIGHT_BASE, handle["base"])
+            self.write_csr(REG_IN_FEATURES, in_f)
+            self.write_csr(REG_SEQ_SHAPE, (groups & 0xFFFF) | ((last_n & 0xFF) << 16))
+            self.write_csr(REG_SEQ_GO, 1)
+            self.bridge.stream_activations(x16, timeout=self.timeout)
+            y = self.bridge.read_results(out_f, scale=1.0, timeout=self.timeout)
+            self.last_dispatch = {"passes": groups, "output_groups": groups,
+                                  "codebook": "on-card engine" if prog is not None else "global",
+                                  "activations_sent_once": True, "sequencer": True}
+            return np.asarray(y, dtype=np.float64) * float(getattr(compiled, "scale", 1.0))
+
         y = np.empty(out_f, dtype=np.float64)
         for g, g0 in enumerate(range(0, out_f, tiles)):
             n = min(tiles, out_f - g0)
