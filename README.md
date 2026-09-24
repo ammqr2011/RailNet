@@ -106,10 +106,16 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Full 3-lane `RailNetFullTile` consumes only 2 DSPs** (`results/rtl_synth.json`).
 * **Place & Route Timing on Lattice ECP5:**
   - Integer Stage-A: **178.95 MHz** (5.58 ns critical path).
-  - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA, projecting to **400–600 MHz in 16nm/22nm ASIC**).
-* **Taalas vs RailNet PPA & TCO Model:**
-  - RailNet ReRAM (Path B) fits Gemma3 1B on a **single 169.3 mm² monolithic die** at 0.28W.
-  - **78% net TCO savings ($33.9M reduction on a 10,000-chip fleet across 5 models)** compared to Taalas's fixed metal ROM masks (`results/taalas_vs_railnet_ppa.json`).
+  - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA; a 400–600 MHz figure for 16nm/22nm ASIC is a *projection*, not measured).
+  - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 85.57 MHz**
+    (20 MHz target; 6,166 LUT4, 2,404 FF, 4 EBR, 8 DSP — 2 per tile, none pruned) through a
+    pin-light harness (`hardware/fpga/pnr_harness.py` → `results/fpga_grid_harness_pnr.json`,
+    CLM-05). Small test configuration (16 rails, codebook 32, route depth 64); nextpnr static
+    timing, no physical board; the AXI/PCIe wrapper is not part of this run.
+* **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
+  memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
+  - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
+  - Modelled: 78% net TCO savings ($33.9M on a 10,000-chip fleet across 5 models) versus Taalas's fixed metal ROM masks (`results/taalas_vs_railnet_ppa.json`).
 
 ### 4. sky130 ASIC Place & Route (partial — DRC nearly clean, LVS not clean)
 * The route-table storage was originally flip-flop-based, which caused a **9.4× area
@@ -283,8 +289,9 @@ Every load-bearing claim in this README (and beyond it — hardware PPA, FPGA/AS
 P&R, CDC RTL correctness, PCIe simulation) is registered as one entry in
 `scripts/verify_all_claims.py`'s `CLAIMS_DATABASE`, each with its own
 reproduction command, evidence tier, and honest actual-vs-expected result —
-including the ones that don't hold up (e.g. `CLM-05`'s dead FPGA-grid Fmax
-figure, `CLM-17`'s DRC/LVS failure). Run all of them and regenerate the matrix
+including the ones that don't hold up (e.g. `CLM-05`'s original FPGA-grid Fmax
+figure, which had no completed P&R behind it until the 2026-09-24 harness run, and
+`CLM-17`'s LVS failure). Run all of them and regenerate the matrix
 with one command:
 
 ```bash
