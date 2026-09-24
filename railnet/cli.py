@@ -159,6 +159,15 @@ def cmd_pack(args):
     print(json.dumps(summary, indent=2))
 
 
+def cmd_pack_card(args):
+    from railnet.artifacts.card_image import pack_card_image
+
+    summary = pack_card_image(
+        args.model, args.out, per_row=not args.per_tensor, verbose=not args.quiet
+    )
+    print(json.dumps(summary, indent=2))
+
+
 def cmd_info(args):
     from railnet.artifacts.reader import verify_rnmodel
 
@@ -307,6 +316,16 @@ def build_parser():
     s.add_argument("--no-tokenizer", action="store_true", help="do not embed tokenizer.json")
     s.add_argument("--quiet", action="store_true")
     s.set_defaults(func=cmd_pack)
+    s = sub.add_parser(
+        "pack-card",
+        help="quantize + INT8-compile every linear into a card image for the RailNet card",
+    )
+    s.add_argument("model", help="source .safetensors")
+    s.add_argument("--out", required=True, help="card image path (e.g. model.rncard)")
+    s.add_argument("--per-tensor", action="store_true",
+                   help="one int8 scale per tensor instead of per output row")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(func=cmd_pack_card)
     s = sub.add_parser("artifact")
     s.add_argument("sub")
     s.add_argument("path")

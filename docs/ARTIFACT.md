@@ -79,6 +79,35 @@ and checks it against the checkpoint's BF16 bits.
 The compiled directory remains the compiler's working output and the format
 `--resume` operates on; `.rnmodel` is the distribution/runtime artifact.
 
+## Card image (`.rncard`) — the INT8 model for the RailNet card
+
+`.rnmodel` carries the lossless BF16 model for the CPU runtime. The card's tile grid is INT8
+W8A16, so it gets its own artifact (`railnet/artifacts/card_image.py`):
+
+```bash
+railnet pack-card model_data/model.safetensors --out model.rncard   # --per-tensor for one scale per tensor
+python research/verify_card_image.py model.rncard --all              # hashes + decode every weight
+```
+
+It uses the same container (magic, version, self-checksummed JSON header, 64-byte-aligned
+sections, each with its own SHA-256), with `"kind": "card-int8"` in the header. For every
+linear it stores:
+- the integer rails (≤ 32, each fitting the tile's signed 8-bit rail memory);
+- the 27-bit codebook words of the routes the tensor uses (≤ 256: one per int8 value);
+- a **one-byte codebook index per weight**;
+- the dequantization scales (per output row by default).
+
+It does not depend on the tile count; `RailNetPCIeDriver.load_card_image()` packs the
+per-group words for the card it is talking to, and `dispatch_layer(name, x)` runs a layer by
+name.
+
+Measured on Gemma3 1B: 182 linears, **701,825,024 bytes** (~0.50× the dense BF16 linears),
+packed in ~205 s. All 697,761,792 weights decode exactly to an independent per-row int8
+quantization of the checkpoint (`results/card_image_verification.json`). What the image gives
+up against BF16 is quantization. On a small sample, per-row int8 with full-range int16
+activations left Gemma3 1B's greedy output identical to BF16 (`results/int8_quality.json`).
+Per-tensor scales did measurably worse.
+
 ### Legacy v1 container
 
 `artifacts.write_rnmodel` writes the old JSON-header-only container (version 1),

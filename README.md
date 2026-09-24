@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **622 / 622 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **625 / 625 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -141,6 +141,13 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   cycle-accurate simulation — resident load once, then one inference with the on-card
   engine and layer sequencer: **all 1,024 outputs exact, 6 CSR writes, 0 reads, 316,370
   cycles against 315,648 predicted** by the throughput model's per-pass formula (+0.23%).
+* **INT8 card model file + quality** (CLM-29/30): `railnet pack-card` packs Gemma3 1B for
+  the card into a 0.70 GB checksummed card image (one byte per weight plus codebooks and
+  per-row scales), verified weight-for-weight against the checkpoint. Emulating the card's
+  exact integer arithmetic across the whole model, per-row int8 weights with full-range int16
+  activations kept the greedy output **identical to BF16** on the 3 prompts tried (KL
+  0.00035). That is a small sample, not a benchmark score; per-tensor scaling did measurably
+  worse.
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
   from cycles read off the RTL's own counter (`in_features + 81` per pass), per-tile LUT and
   Fmax from nextpnr (~1,810 LUT4 per tile since the codebook moved to block RAM), and stated
