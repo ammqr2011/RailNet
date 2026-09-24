@@ -441,6 +441,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "The full Gemma image has not been loaded into the simulated card (the on-chip memory stand-in is far smaller); CLM-28 ran one full real tensor through the same load/dispatch path."
+    },
+    {
+        "claim_id": "CLM-31",
+        "category": "Card Emulator (INT8 end to end)",
+        "claim": "A software model of the card returns exactly the RTL card's integers and runs a whole model's text generation through the card's INT8 arithmetic",
+        "claimed_value": "emulator == RTL on every layer (full int16 range); Gemma3 1B generates via railnet generate --card",
+        "source": "railnet/runtime/card_emulator.py, RailNetModel.attach_card / backend='card', railnet generate --card; tests/hardware/test_card_emulator.py; results/card_generation_demo.json",
+        "reproduction_command": "pytest tests/hardware/test_card_emulator.py -q",
+        "expected_result": "3 tests pass: integer equality with RtlSimBridge on every layer of a synthetic model's card image, generation through backend='card', clear error without a card",
+        "actual_result": "CONFIRMED 2026-09-25: 3/3 pass. Real model: railnet generate on the Gemma3 1B card image produced ' Paris.\\n\\nThe largest city in France is Paris.\\n\\n' for 'The capital of France is'; its first 8 tokens equal the BF16 model's greedy output. 135 s for 12 tokens on the CPU emulator (not a card speed).",
+        "evidence_tier": "SIMULATED/MEASURED (emulator checked against the RTL; generation run on CPU)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The emulator is only as good as its equality with the RTL, which the test checks on a synthetic model; the full Gemma card image is too large for the RTL simulation's memories."
     }
 ]
 
