@@ -66,7 +66,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 ## Verified Results (PROVEN)
 
 ### 1. Multi-Model Transformer Runtime (Step 1 Complete)
-* **Llama-3 / 3.2, Qwen-2.5, and Gemma-3** fully supported in the unified polymorphic runtime (`railnet/transformer.py`).
+* **Llama-3 / 3.2, Qwen-2.5, and Gemma-3** graph semantics implemented in the unified runtime (`railnet/transformer.py`); Llama and Qwen are tested on **synthetic** miniature models (`tests/unit/test_transformer_multimodel.py`). **Gemma3 1B is the only model verified end to end on real weights.**
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
@@ -136,6 +136,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   on-chip stand-ins; the card
   DRAM controller and PCIe DMA engine are **not designed** and depend on the board
   (`docs/HARDWARE.md`).
+* **A complete real Gemma3 1B projection on the RTL** (CLM-28, `results/rtl_full_tensor.json`):
+  layer-0 `q_proj` (1024×1152, 1.18M weights), int8-compiled, through the whole card flow in
+  cycle-accurate simulation — resident load once, then one inference with the on-card
+  engine and layer sequencer: **all 1,024 outputs exact, 6 CSR writes, 0 reads, 316,370
+  cycles against 315,648 predicted** by the throughput model's per-pass formula (+0.23%).
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
   from cycles read off the RTL's own counter (`in_features + 81` per pass), per-tile LUT and
   Fmax from nextpnr (~1,810 LUT4 per tile since the codebook moved to block RAM), and stated

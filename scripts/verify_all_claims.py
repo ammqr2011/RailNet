@@ -399,6 +399,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
         "notes": "INT8 W8A16 path only (not the lossless BF16 path); LM head and attention not included; clock above 8 tiles assumed equal to the measured minimum; the 64/256-tile LUT estimates exceed ECP5 and assume a much larger FPGA; no board has run any of it."
+    },
+    {
+        "claim_id": "CLM-28",
+        "category": "Full Real Tensor on the RTL",
+        "claim": "A complete real Gemma3 1B projection, int8-compiled, runs exactly through the full card flow on the RTL, and the throughput model predicts its cycle count",
+        "claimed_value": "model.layers.0.self_attn.q_proj.weight (1024x1152, 1,179,648 weights): exact int32 outputs, 6 CSR writes / 0 reads per inference, 316,370 cycles vs 315,648 predicted",
+        "source": "research/rtl_full_tensor.py -> results/rtl_full_tensor.json",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/rtl_full_tensor.json')); i=d['inference']; print('exact:', i['exact_integer_match'], '| cycles:', i['simulated_cycles'], '| predicted:', i['model_predicted_pass_cycles'])\"",
+        "expected_result": "exact: True, cycles within a few percent of the prediction",
+        "actual_result": "CONFIRMED 2026-09-25: exact on all 1,024 outputs. The complete card flow ran in cycle-accurate RTL simulation: int8 compile (32 rails, max rail 112), load_resident (294,912 weight words + 192 program words, 295,116 cycles, once per model), then one inference -- the on-card engine programs the tiles, the layer sequencer runs all 256 output groups, the host streams 1,152 activations once. 316,370 cycles vs 315,648 predicted by the per-pass formula (ratio 1.0023; the difference is engine programming and result streaming). The full re-run of the script takes ~20 minutes of simulation, so the reproduction command reads the recorded result.",
+        "evidence_tier": "SIMULATED (cycle-accurate RTL; on-chip memories stand in for card DRAM)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "INT8 W8A16 path; the dequantized result is 0.024 relative L2 from the BF16 product (quantization, not RailNet's lossless BF16 path). No PCIe link, DMA engine, DRAM or board involved."
     }
 ]
 
