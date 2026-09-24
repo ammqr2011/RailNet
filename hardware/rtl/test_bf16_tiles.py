@@ -255,8 +255,11 @@ def test_full_tile_real_tensor_slice():
     rails_u16 = data["rails"]
     rails_f = [bf16_bits_to_float(u) for u in rails_u16]
 
-    # Take first 4 unique routes from the tensor artifact
-    route_keys = list(data["routes"].keys())[:4]
+    # Take the first 4 routes the 3-lane tile can hold. (This used to take the
+    # first 4 routes and cut each to terms[:3] -- route 2 of this tensor has 4
+    # terms, so the "real" slice silently computed a different weight, in the
+    # tile and in the reference alike.)
+    route_keys = [k for k, t in data["routes"].items() if len(t) <= 3][:4]
     codebook = {}
     for idx, rk in enumerate(route_keys):
         terms = data["routes"][rk]
@@ -272,7 +275,7 @@ def test_full_tile_real_tensor_slice():
     for i, x_v in enumerate(x_vals):
         r_id = i + 1
         terms = codebook[r_id]
-        for rail, sgn in terms[:3]:
+        for rail, sgn in terms:
             G_gold[rail] += sgn * x_v
 
     expected_y = float(np.sum(G_gold * np.array(rails_f, dtype=np.float32)))
@@ -391,3 +394,125 @@ def test_stage_b_busy_covers_the_full_pipeline_drain():
 
     assert results[0] == expected1, f"run1: expected {expected1}, got {results[0]}"
     assert results[1] == expected2, f"run2 (corrupted by run1's leftover term?): expected {expected2}, got {results[1]}"
+
+
+def _run_full_tile_rows(rails_bf16, codebook, x_bf16, rows):
+    """Drive RailNetFullTile through flush / stream / reduce for each row of
+    route ids; return the float32 accumulator bits and the BF16 output per row."""
+    rails_cnt = len(rails_bf16)
+    dut = RailNetFullTile(rails=rails_cnt, codebook_depth=len(codebook))
+    out = []
+
+    async def tb(ctx):
+        for addr, word in enumerate(codebook):
+            ctx.set(dut.prog_en, 1)
+            ctx.set(dut.prog_addr, addr)
+            ctx.set(dut.prog_data, int(word))
+            await ctx.tick()
+        ctx.set(dut.prog_en, 0)
+        for route_ids in rows:
+            ctx.set(dut.flush, 1)
+            await ctx.tick()
+            ctx.set(dut.flush, 0)
+            for _ in range(rails_cnt + 2):
+                await ctx.tick()
+            for xb, rid in zip(x_bf16, route_ids):
+                ctx.set(dut.x_bf16, int(xb))
+                ctx.set(dut.route_id, int(rid))
+                ctx.set(dut.stream_valid, 1)
+                await ctx.tick()
+            ctx.set(dut.stream_valid, 0)
+            for _ in range(4):
+                await ctx.tick()
+            ctx.set(dut.reduce_start, 1)
+            ctx.set(dut.rail_val_bf16, int(rails_bf16[0]))
+            await ctx.tick()
+            ctx.set(dut.reduce_start, 0)
+            for _ in range(rails_cnt + 10):
+                addr = ctx.get(dut.rail_addr)
+                if addr < rails_cnt:
+                    ctx.set(dut.rail_val_bf16, int(rails_bf16[addr]))
+                if ctx.get(dut.y_valid):
+                    out.append((ctx.get(dut.stage_b.acc_val), ctx.get(dut.y_bf16)))
+                    break
+                await ctx.tick()
+            else:
+                raise AssertionError("tile never asserted y_valid")
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    return out
+
+
+def test_full_tile_bit_exact_vs_golden_model():
+    """The tile's float32 result must equal railnet/runtime/bf16_tile_model.py
+    bit for bit -- the contract a BF16 card is verified against -- not just be
+    close: random rails, 1-3 term routes with random signs, and inputs spread
+    over 16 binades with exact zeros and negative zeros, four rows."""
+    from railnet.runtime.bf16_tile_model import f32_to_bf16_bits, tile_row
+
+    rng = np.random.default_rng(7)
+    rails_cnt, n_routes, n_in = 16, 32, 40
+    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt)
+             * 2.0 ** rng.integers(-12, -1, rails_cnt)).astype(np.float32)
+    rails_bf16 = f32_to_bf16_bits(rails)
+    codebook = []
+    for _ in range(n_routes):
+        k = int(rng.integers(1, 4))
+        picked = rng.choice(rails_cnt, k, replace=False)
+        codebook.append(encode_codebook_entry([(int(r), int(rng.choice([-1, 1]))) for r in picked]))
+    x = (rng.choice([-1, 1], n_in) * rng.uniform(1, 2, n_in) * 2.0 ** rng.integers(-10, 6, n_in)).astype(np.float32)
+    x[3] = 0.0
+    x[11] = -0.0
+    x_bf16 = f32_to_bf16_bits(x)
+    rows = [rng.integers(0, n_routes, n_in) for _ in range(4)]
+
+    got = _run_full_tile_rows(rails_bf16, codebook, x_bf16, rows)
+    for i, (route_ids, (acc_bits, y_bits)) in enumerate(zip(rows, got)):
+        want = int(tile_row(x_bf16, route_ids, codebook, rails_bf16))
+        want_bf16 = int(f32_to_bf16_bits(np.array([want], dtype=np.uint32).view(np.float32))[0])
+        assert acc_bits == want, f"row {i}: float32 {hex(acc_bits)} != golden {hex(want)}"
+        assert y_bits == want_bf16, f"row {i}: BF16 {hex(y_bits)} != golden {hex(want_bf16)}"
+
+
+def test_full_tile_real_gemma_row_bit_exact():
+    """A real row: layer-0 q_proj's rails and the routes of row 0's first 48
+    inputs that the 3-lane tile can hold, through the RTL tile, bit for bit
+    against the golden model; the result is also checked against the exact
+    float64 dot product with the checkpoint's BF16 weights."""
+    from railnet.runtime.bf16_tile_model import bf16_bits_to_f32, f32_to_bf16_bits, tile_row
+
+    base = ROOT / "compiled" / "layers" / "layer_00"
+    if not (base / "q_proj.json").exists():
+        pytest.skip("Gemma layer_00 q_proj not present")
+    data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
+    in_f = data["shape"][1]
+    row0 = np.asarray(np.load(base / "q_proj.routeids.npy", mmap_mode="r")[:in_f])
+    rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
+
+    picked, local, codebook = [], {}, []
+    for i, key in enumerate(row0):
+        terms = data["routes"][str(int(key))]
+        if len(terms) > 3:
+            continue  # needs a fourth lane
+        if int(key) not in local:
+            local[int(key)] = len(codebook)
+            codebook.append(encode_codebook_entry(terms))
+        picked.append((i, local[int(key)], terms))
+        if len(picked) == 48:
+            break
+    rng = np.random.default_rng(11)
+    x_bf16 = f32_to_bf16_bits(rng.standard_normal(len(picked)).astype(np.float32))
+    route_ids = np.array([loc for _, loc, _ in picked])
+
+    (acc_bits, y_bits), = _run_full_tile_rows(rails_bf16, codebook, x_bf16, [route_ids])
+    want = int(tile_row(x_bf16, route_ids, codebook, rails_bf16))
+    assert acc_bits == want, f"float32 {hex(acc_bits)} != golden {hex(want)}"
+
+    rails = bf16_bits_to_f32(rails_bf16).astype(np.float64)
+    w = np.array([sum(sgn * rails[r] for r, sgn in terms) for _, _, terms in picked])
+    exact = float(np.dot(w, bf16_bits_to_f32(x_bf16).astype(np.float64)))
+    got = float(np.array([acc_bits], dtype=np.uint32).view(np.float32)[0])
+    assert abs(got - exact) <= 1e-5 * float(np.sum(np.abs(w * bf16_bits_to_f32(x_bf16)))), (got, exact)

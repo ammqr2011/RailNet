@@ -12,7 +12,7 @@ Provides:
 Amaranth 0.5.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, unsigned
+from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -378,7 +378,10 @@ class Fp32Multiplier(wiring.Component):
         m.d.sync += [
             r1_valid.eq(self.valid_in),
             r1_sign.eq(sign_a ^ sign_b),
-            r1_zero.eq(is_zero_a | is_zero_b),
+            # Subnormal inputs count as zero (the unit has no subnormal
+            # path): without this their missing hidden bit gave a zero
+            # significand with a live exponent, i.e. a power of two.
+            r1_zero.eq((exp_a == 0) | (exp_b == 0)),
             r1_exp_sum.eq(exp_a + exp_b),
             r1_prod.eq(full_mant_a * full_mant_b),
             # NaN in, or Inf times zero, must produce NaN, not the "flush to
@@ -389,10 +392,32 @@ class Fp32Multiplier(wiring.Component):
             r1_is_inf.eq((is_inf_a | is_inf_b) & ~(is_nan_a | is_nan_b)),
         ]
 
-        # Stage 2: normalize product, bias adjust (exp_sum - 127)
+        # Stage 2: normalize, round to nearest even, bias adjust (exp_sum - 127).
+        # The 48-bit product of two 24-bit significands has its leading one at
+        # bit 47 or 46. The kept 24 bits are rounded with the next bit (guard)
+        # and the OR of the rest (sticky); a round-up carry out of the 24 bits
+        # bumps the exponent. Results below the normal range flush to a signed
+        # zero and subnormal inputs read as zero (no subnormals, like a GPU's
+        # flush-to-zero mode); results above the range become Infinity.
         final_exp = Signal(8)
         final_mant = Signal(23)
         final_sign = Signal()
+
+        norm = r1_prod[47]
+        kept = Signal(24)
+        guard = Signal()
+        sticky = Signal()
+        m.d.comb += [
+            kept.eq(Mux(norm, r1_prod[24:48], r1_prod[23:47])),
+            guard.eq(Mux(norm, r1_prod[23], r1_prod[22])),
+            sticky.eq(Mux(norm, r1_prod[0:23].any(), r1_prod[0:22].any())),
+        ]
+        rounded = Signal(25)
+        m.d.comb += rounded.eq(kept + (guard & (sticky | kept[0])))
+        # Unbiased-then-rebiased exponent as a signed value: exp_sum - 127, +1
+        # for a product in [2, 4), +1 for a rounding carry.
+        res_exp = Signal(signed(12))
+        m.d.comb += res_exp.eq(Cat(r1_exp_sum, Const(0, 1)).as_signed() - 127 + norm + rounded[24])
 
         m.d.comb += final_sign.eq(r1_sign)
 
@@ -400,27 +425,16 @@ class Fp32Multiplier(wiring.Component):
             m.d.comb += [final_exp.eq(0xFF), final_mant.eq(Const(0x400000, 23)), final_sign.eq(0)]
         with m.Elif(r1_is_inf):
             m.d.comb += [final_exp.eq(0xFF), final_mant.eq(0)]
-        with m.Elif(r1_zero | (r1_exp_sum < 127)):
-            m.d.comb += [final_exp.eq(0), final_mant.eq(0), final_sign.eq(0)]
+        with m.Elif(r1_zero | (res_exp < 1)):
+            m.d.comb += [final_exp.eq(0), final_mant.eq(0)]
+        with m.Elif(res_exp >= 255):
+            m.d.comb += [final_exp.eq(0xFF), final_mant.eq(0)]
         with m.Else():
-            with m.If(r1_prod[47]):
-                # Bit 47 is 1 -> normalize by shifting right 1
-                adjusted_exp = Signal(10)
-                m.d.comb += adjusted_exp.eq(r1_exp_sum - 127 + 1)
-                with m.If(adjusted_exp >= 255):
-                    # Overflow
-                    m.d.comb += [final_exp.eq(254), final_mant.eq(Const(0x7FFFFF, 23))]
-                with m.Else():
-                    m.d.comb += [final_exp.eq(adjusted_exp[0:8]), final_mant.eq(r1_prod[24:47])]
-            with m.Else():
-                adjusted_exp = Signal(10)
-                m.d.comb += adjusted_exp.eq(r1_exp_sum - 127)
-                with m.If(adjusted_exp >= 255):
-                    m.d.comb += [final_exp.eq(254), final_mant.eq(Const(0x7FFFFF, 23))]
-                with m.Elif(adjusted_exp < 1):
-                    m.d.comb += [final_exp.eq(0), final_mant.eq(0)]
-                with m.Else():
-                    m.d.comb += [final_exp.eq(adjusted_exp[0:8]), final_mant.eq(r1_prod[23:46])]
+            m.d.comb += [
+                final_exp.eq(res_exp[0:8]),
+                # After a carry the significand is exactly 2.0: fraction 0.
+                final_mant.eq(Mux(rounded[24], 0, rounded[0:23])),
+            ]
 
         m.d.sync += [
             self.valid_out.eq(r1_valid),

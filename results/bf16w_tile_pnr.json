@@ -1,0 +1,37 @@
+{
+  "device": "LFE5U-85F-8CABGA381",
+  "target_freq_mhz": 100.0,
+  "tiles": {
+    "bf16w_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 32.4,
+      "critical_path_ns": 30.864,
+      "ecp5_lut": 3126,
+      "ecp5_ff": 967,
+      "ecp5_dsp": 4,
+      "ecp5_ebr": 14,
+      "seconds": 159.1
+    },
+    "int8_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 91.12,
+      "critical_path_ns": 10.975,
+      "ecp5_lut": 1677,
+      "ecp5_ff": 549,
+      "ecp5_dsp": 2,
+      "ecp5_ebr": 1,
+      "seconds": 91.6
+    },
+    "full_bf16_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 11.69,
+      "critical_path_ns": 85.543,
+      "ecp5_lut": 10207,
+      "ecp5_ff": 434,
+      "ecp5_dsp": 4,
+      "ecp5_ebr": 0,
+      "seconds": 439.9
+    }
+  },
+  "note": "Written from the run's printed report: the script's own JSON write failed with OSError 22 (the D: drive dropping out)."
+}
