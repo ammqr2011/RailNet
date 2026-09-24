@@ -1,0 +1,33 @@
+{
+  "description": "Gemma3 1B text generation through the RailNet card's INT8 arithmetic (railnet generate --card), using the software card emulator",
+  "measured": "2026-09-25",
+  "command": "railnet generate model_data/model.safetensors --card gemma3_1b.rncard --prompt \"The capital of France is\" --max-tokens 12",
+  "card_image": "gemma3_1b.rncard (railnet pack-card, per-row int8, 701,825,024 bytes)",
+  "prompt_tokens": [
+    2,
+    818,
+    5279,
+    529,
+    7001,
+    563
+  ],
+  "tokens": [
+    9079,
+    236761,
+    108,
+    818,
+    7488,
+    3207,
+    528,
+    7001,
+    563,
+    9079,
+    236761,
+    108
+  ],
+  "text": " Paris.\n\nThe largest city in France is Paris.\n\n",
+  "bf16_first_8_tokens_text": " Paris.\n\nThe largest city in France",
+  "wall_s_total": 135,
+  "evidence_tier": "MEASURED on CPU (software emulator of the card, checked integer-for-integer against the RTL in tests/hardware/test_card_emulator.py)",
+  "notes": "Timing is the CPU emulator's, not a card's: every linear is an int8 x int16 product in float64 BLAS. The first 8 generated tokens match the BF16 model's greedy output (results/int8_quality.json)."
+}

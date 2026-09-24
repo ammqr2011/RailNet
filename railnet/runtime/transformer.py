@@ -398,12 +398,34 @@ class RailNetModel:
 
         return lin
 
+    def attach_card(self, card, act_max: int = 32767) -> None:
+        """Run linears through the RailNet card's INT8 arithmetic (``backend="card"``).
+
+        ``card`` is a card image path, a CardImage or a CardEmulator. The
+        emulator returns exactly what the card returns; norms, attention,
+        embedding and LM head stay on this (host) side."""
+        from railnet.runtime.card_emulator import CardEmulator
+
+        self._card = card if isinstance(card, CardEmulator) else CardEmulator(card, act_max=act_max)
+
+    def _card_backend(self, b: int):
+        card = getattr(self, "_card", None)
+        if card is None:
+            raise ValueError("backend 'card' needs attach_card(card_image) first")
+
+        def lin(short: str, x: np.ndarray) -> np.ndarray:
+            return card.linear(_weight_name(b, short), x)
+
+        return lin
+
     def _backend(self, name: str):
         if name == "rail":
             return self._rail_backend
         if name == "dense":
             return self._dense_backend
-        raise ValueError(f"unknown backend {name!r} (expected 'rail' or 'dense')")
+        if name == "card":
+            return self._card_backend
+        raise ValueError(f"unknown backend {name!r} (expected 'rail', 'dense' or 'card')")
 
     # ---- execution ------------------------------------------------
 

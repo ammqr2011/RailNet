@@ -94,8 +94,17 @@ def cmd_run(args):
 def cmd_generate(args):
     from railnet.runtime.transformer import RailNetModel
 
-    model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision)
-    out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
+    if args.card:
+        # The INT8 card path: artifact is the source safetensors (norms, attention,
+        # embedding, LM head on the host); every linear goes through the card's
+        # exact integer arithmetic from the card image.
+        model = RailNetModel.from_source(args.artifact)
+        model.attach_card(args.card)
+        out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
+        out["backend"] = "card emulator (INT8 W8A16, the card's exact integer results)"
+    else:
+        model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision)
+        out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
 
@@ -241,7 +250,9 @@ def build_parser():
     )
     s.set_defaults(func=cmd_run)
     s = sub.add_parser("generate")
-    s.add_argument("artifact")
+    s.add_argument("artifact", help="compiled dir / .rnmodel, or the source .safetensors with --card")
+    s.add_argument("--card", default=None,
+                   help="card image (.rncard): run every linear through the card's INT8 arithmetic")
     s.add_argument("--prompt", default="Hello")
     s.add_argument("--max-tokens", type=int, default=32)
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")

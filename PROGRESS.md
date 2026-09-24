@@ -3,6 +3,17 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kart yolu uçtan uca — emülatör + `railnet generate --card` (2026-09-25, yirmi birinci tur)
+
+- **Emülatör:** `CardEmulator`, `.rncard`'dan kartın döndüreceği tam sayıların aynısını
+  hesaplıyor. Test, sentetik modelin her katmanında tam int16 aralığında **RTL ile bit-bit
+  eşitliği** doğruluyor.
+- **Runtime:** `RailNetModel.attach_card()` + `backend="card"`. Norm, attention, embedding ve LM
+  head host'ta kalıyor.
+- **Gerçek demo:** `railnet generate model.safetensors --card gemma3_1b.rncard --prompt "The
+  capital of France is"` → " Paris.\n\nThe largest city in France is Paris." İlk 8 token BF16 ile
+  aynı. CPU'da 12 token 135 s sürdü; bu emülatör hızı, kart hızı değil. CLM-31.
+
 ## YENİ: INT8 kalite ölçümü + kart dosyası `.rncard` (2026-09-25, yirminci tur)
 
 - **INT8 kalite** (CLM-29, 3 prompt × 8 token; gösterge, benchmark değil): tüm Gemma3 1B, kartın
