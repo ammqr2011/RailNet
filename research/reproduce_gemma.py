@@ -50,6 +50,11 @@ def main() -> int:
     ap.add_argument("--backend", default="numpy", help="rail linear kernel: numpy (float64), cpp, numba, auto")
     ap.add_argument("--prompt", default="Hello")
     ap.add_argument("--max-new-tokens", type=int, default=8)
+    ap.add_argument(
+        "--json-out",
+        default=str(ROOT / "results" / "gemma_repro.json"),
+        help="report path (a run with another backend should not overwrite the numpy record)",
+    )
     args = ap.parse_args()
 
     src = Path(args.model)
@@ -83,10 +88,15 @@ def main() -> int:
     model = RailNetModel.load(args.out, backend=args.backend)
     model.lean = args.lean
     report["backend"] = args.backend
+    report["precision"] = model.precision
+    if args.backend == "auto":
+        from railnet.runtime.linear import auto_backend
+
+        report["auto_resolved_to"] = auto_backend(model.precision)
     if not model.is_fully_compiled:
         report["verdict"] = "INCOMPLETE"
         report["note"] = "not every layer is compiled yet — rerun with --resume to finish"
-        _write(report)
+        _write(report, args.json_out)
         return 1
 
     tok = model.get_tokenizer()
@@ -107,14 +117,14 @@ def main() -> int:
         else "FAIL"
     )
 
-    _write(report)
+    _write(report, args.json_out)
     return 0 if report["verdict"] == "PASS" else 1
 
 
-def _write(report: dict) -> None:
-    out = ROOT / "results" / "gemma_repro.json"
+def _write(report: dict, path) -> None:
+    out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
     print(f"\n-> {out}")
 

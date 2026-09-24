@@ -14,6 +14,30 @@ def _encode(model, prompt, tokenizer):
     return [int(t) for t in prompt], tokenizer
 
 
+def _warmup_kernel(model, backend: str) -> None:
+    """Load every lazily-loaded layer and wake the linear kernel's thread pool.
+
+    Not a speedup: the first forward pass would pay both one-time costs anyway
+    (unpacking the bit-packed route ids, spawning the native kernel's threads).
+    Paying them here keeps them out of the prefill step, so per-step timings
+    measure the forward pass. Skipped for the dense reference path, which never
+    touches the compiled layers.
+    """
+    if backend != "rail":
+        return
+    model.preload()
+    from railnet.runtime.linear import rail_linear_dispatch
+
+    for layer in model._linears:
+        for c in layer.values():
+            # Same backend and precision as the forward pass, so the kernel
+            # that is warmed is the kernel that runs.
+            rail_linear_dispatch(
+                np.zeros(c.in_features), c, backend=model.backend, precision=model.precision
+            )
+            return
+
+
 def _step_logits(model, h, caches, pos_offset, backend):
     h, _ = model.run_layers(h, caches, pos_offset, backend=backend)
     return model.logits(h)
@@ -22,11 +46,16 @@ def _step_logits(model, h, caches, pos_offset, backend):
 def generate(
     model, prompt, max_new_tokens: int = 32, tokenizer=None, backend: str = "rail"
 ) -> dict:
-    """Greedy decode. ``prompt`` may be text or a list of token ids.
+    """Greedy decode.  ``prompt`` may be text or a list of token ids.
 
     Returns ``{prompt, prompt_tokens, tokens, text?}`` (``text`` only when a
     tokenizer is available).
+
+    With the rail backend, every lazily-loaded layer is loaded (and the kernel
+    warmed) before the prefill step; see ``_warmup_kernel``.
     """
+    _warmup_kernel(model, backend)
+
     ids, tok = _encode(model, prompt, tokenizer)
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
 

@@ -18,6 +18,36 @@ def _bits_to_f64(bits: np.ndarray) -> np.ndarray:
     return (bits.astype(np.uint32) << 16).view(np.float32).astype(np.float64)
 
 
+# Rows per LM-head chunk. Part of the numeric definition, not just a memory knob:
+# BLAS dgemv's per-row result depends on how many rows it is given (blocking and
+# threading), so a different chunk size changes low-order logit bits. 32768 is
+# the value every recorded result was produced with.
+LOGITS_CHUNK_ROWS = 32768
+
+
+def tied_logits(rows: np.ndarray, h_last, chunk_rows: int = LOGITS_CHUNK_ROWS) -> np.ndarray:
+    """``logits = E @ h`` for a ``(vocab, hidden)`` uint16 BF16 view, in row chunks.
+
+    Decodes each chunk into two buffers reused across chunks instead of three
+    fresh temporaries per chunk (the page faults on those dominated the LM
+    head). Bit-identical to ``_bits_to_f64(chunk) @ h`` at the same chunk size.
+    """
+    h = np.asarray(h_last, dtype=np.float64)
+    vocab, hidden = rows.shape
+    out = np.empty(vocab, dtype=np.float64)
+    n = min(chunk_rows, vocab)
+    bits32 = np.empty((n, hidden), dtype=np.uint32)
+    f64 = np.empty((n, hidden), dtype=np.float64)
+    for start in range(0, vocab, chunk_rows):
+        stop = min(start + chunk_rows, vocab)
+        k = stop - start
+        # dtype= forces the 32-bit shift loop; a uint16 loop would shift the bits out.
+        np.left_shift(rows[start:stop], 16, out=bits32[:k], dtype=np.uint32)
+        np.copyto(f64[:k], bits32[:k].view(np.float32))
+        np.dot(f64[:k], h, out=out[start:stop])
+    return out
+
+
 class MmapRowLookup:
     def __init__(self, tensor_name="model.embed_tokens.weight", model_file=None):
         model_file = model_file or SR.MODEL_FILE
@@ -47,12 +77,7 @@ class MmapRowLookup:
             raise IndexError(f"token id out of vocab [0, {self.vocab})")
         return _bits_to_f64(self._rows[ids])
 
-    def logits_chunked(self, h_last, chunk_rows=32768) -> np.ndarray:
+    def logits_chunked(self, h_last, chunk_rows=LOGITS_CHUNK_ROWS) -> np.ndarray:
         """Tied LM head: ``logits = E @ h`` in row chunks so the embedding is
         never fully materialized as float. Returns ``(vocab,)`` float64."""
-        h = np.asarray(h_last, dtype=np.float64)
-        out = np.empty(self.vocab, dtype=np.float64)
-        for start in range(0, self.vocab, chunk_rows):
-            stop = min(start + chunk_rows, self.vocab)
-            out[start:stop] = _bits_to_f64(self._rows[start:stop]) @ h
-        return out
+        return tied_logits(self._rows, h_last, chunk_rows)

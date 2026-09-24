@@ -37,6 +37,14 @@ static inline double hsum256_pd(__m256d v) {
 }
 #endif
 
+// Version of the exact fp64 accumulation order implemented by
+// railnet_linear_fp64 (see railnet/kernel.py). The Python side uses the C++
+// fp64 kernel as an exact backend only when the loaded library reports the
+// version it expects, so a stale build can never pass for an exact one.
+RAILNET_API int railnet_exact_order_version(void) {
+    return 1;
+}
+
 RAILNET_API int railnet_has_avx2(void) {
 #if defined(_MSC_VER)
     int cpuInfo[4];
@@ -258,29 +266,18 @@ RAILNET_API int railnet_linear_fp64(
                 }
             }
 
-            // Stage-B: Rail accumulation
-            double sum = 0.0;
-#if defined(__AVX2__)
-            __m256d y_vec = _mm256_setzero_pd();
-            int32_t r = 0;
-            for (; r + 4 <= rail_count; r += 4) {
-                __m256d a = _mm256_loadu_pd(acc + r);
-                __m256d b = _mm256_loadu_pd(rails + r);
-#if defined(__FMA__)
-                y_vec = _mm256_fmadd_pd(a, b, y_vec);
-#else
-                y_vec = _mm256_add_pd(y_vec, _mm256_mul_pd(a, b));
-#endif
+            // Stage-B: Rail accumulation, in the exact order shared with the
+            // numpy reference (railnet/kernel.py): the first product initializes,
+            // then products are added one rail at a time, each rounded before
+            // the add. No SIMD horizontal reduction and no fused multiply-add:
+            // either would change the rounding sequence. Stage-B is ~rail_count
+            // operations per output against in_features * terms for Stage-A,
+            // so this costs little.
+            double sum = acc[0] * rails[0];
+            for (int32_t r = 1; r < rail_count; ++r) {
+                volatile double prod = acc[r] * rails[r];  // keep mul and add separate
+                sum += prod;
             }
-            sum = hsum256_pd(y_vec);
-            for (; r < rail_count; ++r) {
-                sum += acc[r] * rails[r];
-            }
-#else
-            for (int32_t r = 0; r < rail_count; ++r) {
-                sum += acc[r] * rails[r];
-            }
-#endif
             y[j] = sum;
         }
 
@@ -296,6 +293,139 @@ RAILNET_API int railnet_linear_fp64(
 #endif
 
     return 0;
+}
+
+// Tokens processed together by railnet_linear_fp64_batch. Each weight's route
+// is decoded once per block instead of once per token, and one output's rail
+// accumulators for a whole block (rail_count * TOKEN_BLOCK doubles, 12 KB at
+// 96 rails) stay in L1.
+#define RAILNET_TOKEN_BLOCK 16
+
+// Batched fp64 linear for prompt prefill, bit-identical to calling
+// railnet_linear_fp64 once per token: each token's accumulators receive the
+// same additions in the same order (element-major Stage A, sequential Stage B,
+// no FMA). Only the loop nest changes. x is [n_tokens, in_features] and y is
+// [n_tokens, out_features], both row-major.
+RAILNET_API int railnet_linear_fp64_batch(
+    const double* x,
+    const int32_t* route_ids,
+    const int32_t* term_rail,
+    const int8_t* term_sign,
+    const double* rails,
+    double* y,
+    int64_t n_tokens,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t max_terms,
+    int32_t num_threads
+) {
+    if (!x || !route_ids || !term_rail || !term_sign || !rails || !y) {
+        return -1;
+    }
+    if (n_tokens <= 0 || out_features <= 0 || in_features <= 0 || rail_count <= 0 ||
+        max_terms <= 0) {
+        return -2;
+    }
+    const int64_t TB = RAILNET_TOKEN_BLOCK;
+    const int64_t n_blocks = (n_tokens + TB - 1) / TB;
+
+    // x transposed per token block: xt[(blk * in + i) * TB + b] = x[blk*TB + b][i],
+    // so one weight's update touches TB contiguous doubles. Padding lanes are 0
+    // and never written back.
+    double* xt = (double*)malloc((size_t)(n_blocks * in_features * TB) * sizeof(double));
+    if (!xt) {
+        return -3;
+    }
+    for (int64_t blk = 0; blk < n_blocks; ++blk) {
+        double* dst = xt + blk * in_features * TB;
+        for (int64_t i = 0; i < in_features; ++i) {
+            for (int64_t b = 0; b < TB; ++b) {
+                int64_t tok = blk * TB + b;
+                dst[i * TB + b] = tok < n_tokens ? x[tok * in_features + i] : 0.0;
+            }
+        }
+    }
+
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+
+    int status = 0;
+    #pragma omp parallel
+    {
+        double* acc = (double*)malloc((size_t)(rail_count * TB) * sizeof(double));
+        if (!acc) {
+            #pragma omp atomic write
+            status = -3;
+        }
+
+        #pragma omp for schedule(static)
+        for (int64_t j = 0; j < out_features; ++j) {
+            if (!acc) {
+                continue;
+            }
+            const int32_t* row_routes = route_ids + j * in_features;
+            for (int64_t blk = 0; blk < n_blocks; ++blk) {
+                const double* xb = xt + blk * in_features * TB;
+                memset(acc, 0, (size_t)(rail_count * TB) * sizeof(double));
+
+                // Stage-A, element-major exactly as railnet_linear_fp64.
+                for (int64_t i = 0; i < in_features; ++i) {
+                    int32_t g = row_routes[i];
+                    const int32_t* r_ptr = term_rail + g * max_terms;
+                    const int8_t* s_ptr = term_sign + g * max_terms;
+                    const double* xi = xb + i * TB;
+                    for (int32_t t = 0; t < max_terms; ++t) {
+                        int8_t s = s_ptr[t];
+                        if (s == 0) {
+                            continue;
+                        }
+                        int32_t r = r_ptr[t];
+                        if (r < 0 || r >= rail_count) {
+                            continue;
+                        }
+                        double* a = acc + (int64_t)r * TB;
+                        if (s > 0) {
+                            for (int64_t b = 0; b < TB; ++b) a[b] += xi[b];
+                        } else {
+                            for (int64_t b = 0; b < TB; ++b) a[b] += -xi[b];
+                        }
+                    }
+                }
+
+                // Stage-B per token, the same sequential order as the
+                // single-token kernel.
+                int64_t nb = n_tokens - blk * TB;
+                if (nb > TB) {
+                    nb = TB;
+                }
+                for (int64_t b = 0; b < nb; ++b) {
+                    double sum = acc[b] * rails[0];
+                    for (int32_t r = 1; r < rail_count; ++r) {
+                        volatile double prod = acc[(int64_t)r * TB + b] * rails[r];
+                        sum += prod;
+                    }
+                    y[(blk * TB + b) * out_features + j] = sum;
+                }
+            }
+        }
+        free(acc);
+    }
+
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+
+    free(xt);
+    return status;
 }
 
 RAILNET_API int railnet_linear_int8_w8a_float(

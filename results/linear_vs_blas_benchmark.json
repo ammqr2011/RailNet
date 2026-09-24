@@ -1,0 +1,191 @@
+{
+  "description": "Per-linear CPU cost: RailNet rail kernel vs an in-memory dense BLAS matmul.",
+  "measured": "2026-09-24",
+  "artifact": "compiled",
+  "layer": 0,
+  "machine": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "processor": "Intel64 Family 6 Model 158 Stepping 13, GenuineIntel",
+    "cpu_count": 12,
+    "numpy": "2.5.3",
+    "note": "a 4-worker `railnet compile` ran concurrently on this machine; absolute times are inflated for both kernels, re-run on an idle machine for final figures"
+  },
+  "method": "median of 7 timed calls after 2 warm-up calls per kernel; dense weights pre-decoded to fp32/fp64 and resident in RAM; rail kernel is the C++ library (exact fp64 order v1); prefill = 16 tokens; the rail runtime has no batched kernel, so its prefill is one call per token",
+  "per_linear": [
+    {
+      "role": "q_proj",
+      "shape": [
+        1024,
+        1152
+      ],
+      "weights": 1179648,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 0.3074000123888254,
+        "dense_blas_fp64": 0.8704999927431345,
+        "rail_cpp_fp32": 8.982100058346987,
+        "rail_cpp_fp64_exact": 7.936200010590255
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 6.038599996827543,
+        "dense_blas_fp64": 13.725299970246851,
+        "rail_cpp_fp32": 140.29979996848851,
+        "rail_cpp_fp64_exact": 136.0179999610409
+      }
+    },
+    {
+      "role": "k_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "weights": 294912,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 0.07639999967068434,
+        "dense_blas_fp64": 0.16029994003474712,
+        "rail_cpp_fp32": 2.4633000139147043,
+        "rail_cpp_fp64_exact": 2.543900045566261
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 6.076900055631995,
+        "dense_blas_fp64": 24.3754000402987,
+        "rail_cpp_fp32": 39.03420001734048,
+        "rail_cpp_fp64_exact": 40.415999945253134
+      }
+    },
+    {
+      "role": "v_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "weights": 294912,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 0.05759997293353081,
+        "dense_blas_fp64": 0.11849997099488974,
+        "rail_cpp_fp32": 2.452199929393828,
+        "rail_cpp_fp64_exact": 2.3912000469863415
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 5.4460999090224504,
+        "dense_blas_fp64": 14.645799994468689,
+        "rail_cpp_fp32": 38.543000002391636,
+        "rail_cpp_fp64_exact": 37.95550006907433
+      }
+    },
+    {
+      "role": "o_proj",
+      "shape": [
+        1152,
+        1024
+      ],
+      "weights": 1179648,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 0.3890999360010028,
+        "dense_blas_fp64": 0.4183999262750149,
+        "rail_cpp_fp32": 7.101499941200018,
+        "rail_cpp_fp64_exact": 8.283399976789951
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 10.310499928891659,
+        "dense_blas_fp64": 14.111399999819696,
+        "rail_cpp_fp32": 120.22719997912645,
+        "rail_cpp_fp64_exact": 119.3284000037238
+      }
+    },
+    {
+      "role": "gate_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "weights": 7962624,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 2.0391999278217554,
+        "dense_blas_fp64": 3.6276000319048762,
+        "rail_cpp_fp32": 52.379699889570475,
+        "rail_cpp_fp64_exact": 55.99689995869994
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 10.572099941782653,
+        "dense_blas_fp64": 21.695900009945035,
+        "rail_cpp_fp32": 877.065800013952,
+        "rail_cpp_fp64_exact": 817.7711000898853
+      }
+    },
+    {
+      "role": "up_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "weights": 7962624,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 1.6606999561190605,
+        "dense_blas_fp64": 3.57659999281168,
+        "rail_cpp_fp32": 49.53979991842061,
+        "rail_cpp_fp64_exact": 50.90829997789115
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 9.405500022694468,
+        "dense_blas_fp64": 21.27699996344745,
+        "rail_cpp_fp32": 793.76389994286,
+        "rail_cpp_fp64_exact": 791.5715000126511
+      }
+    },
+    {
+      "role": "down_proj",
+      "shape": [
+        1152,
+        6912
+      ],
+      "weights": 7962624,
+      "rails": 96,
+      "max_terms": 4,
+      "decode_ms": {
+        "dense_blas_fp32": 1.9038999453186989,
+        "dense_blas_fp64": 4.273499944247305,
+        "rail_cpp_fp32": 49.240499967709184,
+        "rail_cpp_fp64_exact": 49.129200051538646
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 40.38310004398227,
+        "dense_blas_fp64": 104.46449997834861,
+        "rail_cpp_fp32": 867.236299905926,
+        "rail_cpp_fp64_exact": 891.2586999358609
+      }
+    }
+  ],
+  "projected_linears_per_token_ms": {
+    "decode": {
+      "dense_blas_fp32": 167.3,
+      "dense_blas_fp64": 339.2,
+      "rail_cpp_fp32": 4476.1,
+      "rail_cpp_fp64_exact": 4606.9
+    },
+    "prefill_16_tokens": {
+      "dense_blas_fp32": 2294.1,
+      "dense_blas_fp64": 5571.7,
+      "rail_cpp_fp32": 74780.4,
+      "rail_cpp_fp64_exact": 73692.3
+    },
+    "note": "26 layers x sum of the 7 linears above (all layers share these shapes)"
+  },
+  "lm_head_ms_shared": 3255.2,
+  "ratios": {
+    "rail_fp64_exact_vs_blas_fp64_decode": 13.6,
+    "rail_fp32_vs_blas_fp32_decode": 26.8
+  },
+  "interpretation": "Ratios > 1 mean the rail kernel is that many times SLOWER than an in-memory dense BLAS matmul on this CPU. The CPU runtime is the exactness reference and software emulator of the rail datapath; any hardware speed or energy advantage comes from replacing per-weight multipliers with rail selection + adders in silicon and is modeled, not measured on a CPU."
+}
