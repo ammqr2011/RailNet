@@ -10,33 +10,33 @@
   "passes": [
     {
       "in_features": 32,
-      "recorded_pass_cycles": 112,
-      "replayed_pass_cycles": 112
+      "recorded_pass_cycles": 113,
+      "replayed_pass_cycles": 113
     },
     {
       "in_features": 128,
-      "recorded_pass_cycles": 208,
-      "replayed_pass_cycles": 208
+      "recorded_pass_cycles": 209,
+      "replayed_pass_cycles": 209
     },
     {
       "in_features": 512,
-      "recorded_pass_cycles": 592,
-      "replayed_pass_cycles": 592
+      "recorded_pass_cycles": 593,
+      "replayed_pass_cycles": 593
     },
     {
       "in_features": 1024,
-      "recorded_pass_cycles": 1104,
-      "replayed_pass_cycles": 1104
+      "recorded_pass_cycles": 1105,
+      "replayed_pass_cycles": 1105
     }
   ],
   "fit": {
     "recorded_pass_cycles": {
       "cycles_per_input": 1.0,
-      "fixed_cycles": 80.0
+      "fixed_cycles": 81.0
     },
     "replayed_pass_cycles": {
       "cycles_per_input": 1.0,
-      "fixed_cycles": 80.0
+      "fixed_cycles": 81.0
     }
   },
   "evidence_tier": "SIMULATED (cycle-accurate RTL simulation)",

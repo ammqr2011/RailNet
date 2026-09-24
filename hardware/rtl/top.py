@@ -334,8 +334,10 @@ class RailNetTop(wiring.Component):
 
                 with m.Case(STATE_DRAIN):
                     m.d.sync += cycle_counter.eq(cycle_counter + 1)
-                    # Allow broadcaster pipeline and Stage-A BRAM write to settle
-                    with m.If(drain_counter < 2):
+                    # Allow the broadcaster, the route decoder's registered codebook
+                    # read and the Stage-A read-modify-write to settle before Stage-B
+                    # reads the accumulators.
+                    with m.If(drain_counter < 3):
                         m.d.sync += drain_counter.eq(drain_counter + 1)
                     with m.Else():
                         m.d.sync += state.eq(STATE_START_RED)

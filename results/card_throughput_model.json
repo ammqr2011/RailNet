@@ -4,38 +4,38 @@
   "computed": "2026-09-24",
   "model": "Gemma3 1B, INT8 W8A16, resident weights; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
   "measured_inputs": {
-    "pass_cycles": "1.0 x in_features + 80.0 (results/pass_cycles.json, rails=32)",
-    "fmax_MHz_min_over_1_4_8_tiles": 69.01,
-    "lut4_per_tile": 3660.1,
-    "lut4_base": 414.9,
+    "pass_cycles": "1.0 x in_features + 81.0 (results/pass_cycles.json, rails=32)",
+    "fmax_MHz_min_over_1_4_8_tiles": 71.89,
+    "lut4_per_tile": 1811.7,
+    "lut4_base": 749.3,
     "scaling_runs": {
       "1": {
-        "achieved_fmax_mhz": 96.04,
+        "achieved_fmax_mhz": 102.13,
         "resources": {
-          "lut4": 4075,
-          "dff": 1011,
+          "lut4": 2561,
+          "dff": 1089,
           "dist_ram16": 0,
-          "ebr_bram18k": 0,
+          "ebr_bram18k": 1,
           "dsp_mult18x18": 2
         }
       },
       "4": {
-        "achieved_fmax_mhz": 79.0,
+        "achieved_fmax_mhz": 91.52,
         "resources": {
-          "lut4": 15057,
-          "dff": 2426,
+          "lut4": 7984,
+          "dff": 2510,
           "dist_ram16": 0,
-          "ebr_bram18k": 0,
+          "ebr_bram18k": 4,
           "dsp_mult18x18": 8
         }
       },
       "8": {
-        "achieved_fmax_mhz": 69.01,
+        "achieved_fmax_mhz": 71.89,
         "resources": {
-          "lut4": 29696,
-          "dff": 4303,
+          "lut4": 15243,
+          "dff": 4395,
           "dist_ram16": 0,
-          "ebr_bram18k": 0,
+          "ebr_bram18k": 8,
           "dsp_mult18x18": 16
         }
       }
@@ -53,10 +53,10 @@
       "tiles": 4,
       "weight_memory_GBps": 1.1,
       "memory_note": "DDR3 x16 @ 800 MT/s, ~70% efficiency",
-      "clock_MHz": 69.01,
-      "est_lut4": 15055,
+      "clock_MHz": 71.89,
+      "est_lut4": 7996,
       "passes_per_token": 114816,
-      "compute_ms": 2660.86,
+      "compute_ms": 2555.86,
       "weight_memory_ms": 634.33,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 773.76,
@@ -65,42 +65,42 @@
       },
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 4068.95,
-          "tokens_per_s": 0.246
+          "ms_per_token": 3963.95,
+          "tokens_per_s": 0.252
         },
         "today: serialized, broadcast CSR": {
-          "ms_per_token": 3780.84,
-          "tokens_per_s": 0.264
+          "ms_per_token": 3675.84,
+          "tokens_per_s": 0.272
         },
         "target: overlapped, resident codebooks": {
-          "ms_per_token": 2660.86,
-          "tokens_per_s": 0.376
+          "ms_per_token": 2555.86,
+          "tokens_per_s": 0.391
         }
       },
       "bound_in_target": "compute"
     },
     "ECP5-85F dev board, max tiles that fit": {
-      "tiles": 19,
+      "tiles": 38,
       "weight_memory_GBps": 1.1,
       "memory_note": "tiles limited by LUTs; same DDR3",
-      "clock_MHz": 69.01,
-      "est_lut4": 69957,
-      "passes_per_token": 24232,
-      "compute_ms": 562.04,
+      "clock_MHz": 71.89,
+      "est_lut4": 69594,
+      "passes_per_token": 12142,
+      "compute_ms": 271.39,
       "weight_memory_ms": 634.33,
       "host_programming_ms": {
-        "before: 3 writes per entry per tile": 1590.78,
-        "today: broadcast + auto-increment": 123.32,
-        "codebooks resident on card": 97.11
+        "before: 3 writes per entry per tile": 3036.28,
+        "today: broadcast + auto-increment": 74.96,
+        "codebooks resident on card": 48.75
       },
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 2787.15,
-          "tokens_per_s": 0.359
+          "ms_per_token": 3942.0,
+          "tokens_per_s": 0.254
         },
         "today: serialized, broadcast CSR": {
-          "ms_per_token": 1319.68,
-          "tokens_per_s": 0.758
+          "ms_per_token": 980.68,
+          "tokens_per_s": 1.02
         },
         "target: overlapped, resident codebooks": {
           "ms_per_token": 634.33,
@@ -113,10 +113,10 @@
       "tiles": 64,
       "weight_memory_GBps": 9.0,
       "memory_note": "DDR4 x64 @ 1600 MT/s, ~70% efficiency",
-      "clock_MHz": 69.01,
-      "est_lut4": 234664,
+      "clock_MHz": 71.89,
+      "est_lut4": 116699,
       "passes_per_token": 7176,
-      "compute_ms": 166.3,
+      "compute_ms": 159.74,
       "weight_memory_ms": 77.53,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 5060.64,
@@ -125,16 +125,16 @@
       },
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 5304.47,
+          "ms_per_token": 5297.91,
           "tokens_per_s": 0.189
         },
         "today: serialized, broadcast CSR": {
-          "ms_per_token": 298.93,
-          "tokens_per_s": 3.345
+          "ms_per_token": 292.36,
+          "tokens_per_s": 3.42
         },
         "target: overlapped, resident codebooks": {
-          "ms_per_token": 166.3,
-          "tokens_per_s": 6.013
+          "ms_per_token": 159.74,
+          "tokens_per_s": 6.26
         }
       },
       "bound_in_target": "compute"
@@ -143,10 +143,10 @@
       "tiles": 256,
       "weight_memory_GBps": 17.9,
       "memory_note": "2x DDR4 x64 @ 1600 MT/s, ~70% efficiency",
-      "clock_MHz": 69.01,
-      "est_lut4": 937411,
+      "clock_MHz": 71.89,
+      "est_lut4": 464548,
       "passes_per_token": 1820,
-      "compute_ms": 43.1,
+      "compute_ms": 41.4,
       "weight_memory_ms": 38.98,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 20135.02,
@@ -155,16 +155,16 @@
       },
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 20217.11,
+          "ms_per_token": 20215.4,
           "tokens_per_s": 0.049
         },
         "today: serialized, broadcast CSR": {
-          "ms_per_token": 115.75,
-          "tokens_per_s": 8.639
+          "ms_per_token": 114.05,
+          "tokens_per_s": 8.768
         },
         "target: overlapped, resident codebooks": {
-          "ms_per_token": 43.1,
-          "tokens_per_s": 23.201
+          "ms_per_token": 41.4,
+          "tokens_per_s": 24.155
         }
       },
       "bound_in_target": "compute"
