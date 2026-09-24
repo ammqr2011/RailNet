@@ -3,6 +3,19 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kart üstü programlama motoru (2026-09-24, on yedinci tur)
+
+Branch: `feature/resident-codebooks`.
+- **Ne değişti:** Katmanların rail ve codebook'ları, ağırlıklarla birlikte kart program
+  belleğinde duruyor. Host `REG_PLAYER_BASE` + `REG_PLAYER_GO` yazınca motor tile'ları
+  broadcast ile, çevrim başına bir giriş programlıyor. Motor çalışırken AXI yazımları bekletiliyor.
+- **Sonuç:** Gerçek dilimde çıkarım başına CSR 213'ten **31**'e indi, hâlâ exact. Başlangıçta
+  (route-table) 10,803'tü.
+- **Mutasyon testi:** bekletme kaldırılınca 9 çıkışın 9'u yanlış çıkıyor, yani bekletme gerekli.
+- **Model** (bugün): 64 tile 3.7 tok/s, 256 tile 11.3 tok/s.
+- **Kalan en büyük host maliyeti:** grup başına kontrol yazımları. Sıradaki adım kart üstü
+  **katman sıralayıcısı** (bir komutla katmanın tüm grupları).
+
 ## YENİ: Codebook blok RAM'e taşındı, tile başına alan ~2× küçük (2026-09-24, on altıncı tur)
 
 Branch: `feature/codebook-ebr`.

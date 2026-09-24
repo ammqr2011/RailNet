@@ -10,6 +10,13 @@ on-card memory plus a fetch engine, and this module is that engine:
 * **Fetch** -- for each activation beat the engine reads the matching word and
   hands ``{x, route ids}`` to the core. ``REG_WEIGHT_BASE`` selects the output
   group's first word.
+* **Programming engine** -- every layer's rails and codebook are also stored in
+  card memory (a program memory, loaded with the weights). ``REG_PLAYER_BASE``
+  + ``REG_PLAYER_GO`` make the engine copy one layer's entries into all tiles
+  itself, one entry per cycle with broadcast writes, so switching layers costs
+  the host two register writes instead of rails + codebook over CSR. While it
+  runs, the engine holds off AXI-Lite writes (AXI allows a slave to stall), so
+  the host cannot start a pass on a half-programmed grid and needs no poll.
 * **Activation replay** -- an output group of N tiles needs the whole input
   vector, and a layer has out_features / N groups. In ``record`` mode the
   activations the host streams are also written to an activation buffer; in
@@ -41,7 +48,11 @@ from hardware.rtl.top import STREAM_FIELD_W, RailNetTop
 REG_WEIGHT_BASE = 0x40
 REG_LOAD_ADDR = 0x44
 REG_X_MODE = 0x48
+REG_LOAD_TARGET = 0x4C   # 0: weight memory, 1: program memory
+REG_PLAYER_BASE = 0x50   # program-memory address of a layer's rails, then its codebook
+REG_PLAYER_GO = 0x54     # n_rails [0:8] | n_codebook [8:24]; starts the engine
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
+PROG_WORD_W = 27         # a codebook entry; a rail uses the low 8 bits
 
 _AXI_LITE = {
     "s_axi_awaddr": In(12), "s_axi_awvalid": In(1), "s_axi_awready": Out(1),
@@ -55,8 +66,9 @@ _AXI_LITE = {
 
 class ResidentWeightTop(wiring.Component):
     def __init__(self, num_tiles: int = 4, rails: int = 32, codebook_depth: int = 64,
-                 weight_words: int = 4096, x_depth: int = 2048):
+                 weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024):
         self.num_tiles = num_tiles
+        self.prog_words = prog_words
         self.weight_words = weight_words
         self.x_depth = x_depth
         self.word_w = STREAM_FIELD_W * num_tiles
@@ -80,24 +92,37 @@ class ResidentWeightTop(wiring.Component):
         w_addr_w = max(1, (self.weight_words - 1).bit_length())
         x_addr_w = max(1, (self.x_depth - 1).bit_length())
 
-        # ---- AXI-Lite pass-through + snooping of the engine's registers ----
+        eng_busy = Signal()
+
+        # ---- AXI-Lite pass-through + snooping of the engine's registers.
+        # Write address/data handshakes are held off while the programming
+        # engine runs; everything else passes straight through. ----
+        stalled = ("s_axi_awvalid", "s_axi_awready", "s_axi_wvalid", "s_axi_wready")
         for name, member in _AXI_LITE.items():
+            if name in stalled:
+                continue
             if member.flow == wiring.In:
                 m.d.comb += getattr(core, name).eq(getattr(self, name))
             else:
                 m.d.comb += getattr(self, name).eq(getattr(core, name))
-        # RailNetTop's direct programming pins stay 0: programming is in-band.
+        m.d.comb += [
+            core.s_axi_awvalid.eq(self.s_axi_awvalid & ~eng_busy),
+            self.s_axi_awready.eq(core.s_axi_awready & ~eng_busy),
+            core.s_axi_wvalid.eq(self.s_axi_wvalid & ~eng_busy),
+            self.s_axi_wready.eq(core.s_axi_wready & ~eng_busy),
+        ]
 
         snoop_addr = Signal(12)
         snoop_data = Signal(32)
-        with m.If(self.s_axi_awvalid & core.s_axi_awready):
+        with m.If(self.s_axi_awvalid & self.s_axi_awready):
             m.d.sync += snoop_addr.eq(self.s_axi_awaddr)
-        with m.If(self.s_axi_wvalid & core.s_axi_wready):
+        with m.If(self.s_axi_wvalid & self.s_axi_wready):
             m.d.sync += snoop_data.eq(self.s_axi_wdata)
         commit = core.s_axi_bvalid & self.s_axi_bready
 
         weight_base = Signal(w_addr_w)
-        load_ptr = Signal(w_addr_w)
+        load_ptr = Signal(max(w_addr_w, max(1, (self.prog_words - 1).bit_length())))
+        load_target = Signal()
         x_mode = Signal(2)
         in_features = Signal(16, init=1)
         k = Signal(16)  # index of the next beat within the pass
@@ -110,9 +135,44 @@ class ResidentWeightTop(wiring.Component):
         w_rd = wmem.read_port(domain="sync")
         m.d.comb += [
             self.s_axis_load_tready.eq(1),
-            w_wr.en.eq(self.s_axis_load_tvalid),
+            w_wr.en.eq(self.s_axis_load_tvalid & ~load_target),
             w_wr.addr.eq(load_ptr),
             w_wr.data.eq(self.s_axis_load_tdata),
+        ]
+
+        # ---- program memory + programming engine ----
+        p_addr_w = max(1, (self.prog_words - 1).bit_length())
+        pmem = Memory(shape=unsigned(PROG_WORD_W), depth=self.prog_words, init=[])
+        m.submodules.pmem = pmem
+        p_wr = pmem.write_port()
+        p_rd = pmem.read_port(domain="sync")
+        m.d.comb += [
+            p_wr.en.eq(self.s_axis_load_tvalid & load_target),
+            p_wr.addr.eq(load_ptr),
+            p_wr.data.eq(self.s_axis_load_tdata[:PROG_WORD_W]),
+        ]
+        player_base = Signal(p_addr_w)
+        eng_idx = Signal(16)       # next entry to read
+        eng_total = Signal(16)
+        eng_rails = Signal(8)
+        q_valid = Signal()         # an entry read last cycle is on p_rd.data
+        q_idx = Signal(16)
+        m.d.comb += [p_rd.en.eq(1), p_rd.addr.eq(player_base + eng_idx)]
+        issuing = eng_busy & (eng_idx < eng_total)
+        m.d.sync += [q_valid.eq(issuing), q_idx.eq(eng_idx)]
+        with m.If(issuing):
+            m.d.sync += eng_idx.eq(eng_idx + 1)
+        with m.If(eng_busy & ~issuing & ~q_valid):
+            m.d.sync += eng_busy.eq(0)
+        is_rail = q_idx < eng_rails
+        m.d.comb += [
+            core.prog_broadcast.eq(q_valid),
+            core.prog_rail_en.eq(q_valid & is_rail),
+            core.prog_rail_addr.eq(q_idx),
+            core.prog_rail_data.eq(p_rd.data[:8]),
+            core.prog_cb_en.eq(q_valid & ~is_rail),
+            core.prog_cb_addr.eq(q_idx - eng_rails),
+            core.prog_cb_data.eq(p_rd.data),
         ]
         with m.If(self.s_axis_load_tvalid):
             m.d.sync += load_ptr.eq(load_ptr + 1)
@@ -176,6 +236,17 @@ class ResidentWeightTop(wiring.Component):
                     m.d.sync += [weight_base.eq(snoop_data), k.eq(0)]
                 with m.Case(REG_LOAD_ADDR):
                     m.d.sync += load_ptr.eq(snoop_data)
+                with m.Case(REG_LOAD_TARGET):
+                    m.d.sync += load_target.eq(snoop_data[0])
+                with m.Case(REG_PLAYER_BASE):
+                    m.d.sync += player_base.eq(snoop_data)
+                with m.Case(REG_PLAYER_GO):
+                    m.d.sync += [
+                        eng_rails.eq(snoop_data[0:8]),
+                        eng_total.eq(snoop_data[0:8] + snoop_data[8:24]),
+                        eng_idx.eq(0),
+                        eng_busy.eq(1),
+                    ]
                 with m.Case(REG_X_MODE):
                     m.d.sync += [
                         x_mode.eq(snoop_data[0:2]),

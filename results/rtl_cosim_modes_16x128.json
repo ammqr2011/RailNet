@@ -41,15 +41,15 @@
       "passes": {
         "passes": 4,
         "output_groups": 4,
-        "codebook": "global",
+        "codebook": "on-card engine",
         "activations_sent_once": true
       },
-      "simulated_cycles": 1465,
-      "csr_writes": 213,
+      "simulated_cycles": 1112,
+      "csr_writes": 31,
       "host_activation_beats": 128,
       "model_load": {
         "weight_words": 512,
-        "cycles": 515
+        "cycles": 706
       },
       "host_beat_bits": 32,
       "host_bytes_per_inference": 512
@@ -105,5 +105,23 @@
       "host_bytes_per_inference": 512
     }
   },
-  "programming": "broadcast + REG_PROG_DATA_INC (one write per entry, all tiles at once); per-entry numbers kept under modes_before_block_programming"
+  "programming": "route_table / weight_stream: broadcast + REG_PROG_DATA_INC; resident: the on-card programming engine copies rails + codebook from card program memory (REG_PLAYER_BASE + REG_PLAYER_GO)",
+  "resident_before_engine": {
+    "exact_integer_match": true,
+    "passes": {
+      "passes": 4,
+      "output_groups": 4,
+      "codebook": "global",
+      "activations_sent_once": true
+    },
+    "simulated_cycles": 1465,
+    "csr_writes": 213,
+    "host_activation_beats": 128,
+    "model_load": {
+      "weight_words": 512,
+      "cycles": 515
+    },
+    "host_beat_bits": 32,
+    "host_bytes_per_inference": 512
+  }
 }
