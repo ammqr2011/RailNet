@@ -15,7 +15,8 @@
       "fifo_depth": 16,
       "cycles": 1422,
       "exact": true,
-      "slowdown_vs_latency_1": 1.0
+      "slowdown_vs_latency_1": 1.0,
+      "cycles_before_cross_group_prefetch": 1422
     },
     {
       "dram_latency": 20,
@@ -23,31 +24,35 @@
       "fifo_depth": 16,
       "cycles": 1842,
       "exact": true,
-      "slowdown_vs_latency_1": 1.295
+      "slowdown_vs_latency_1": 1.295,
+      "cycles_before_cross_group_prefetch": 1842
     },
     {
       "dram_latency": 50,
       "dram_interval": 1,
       "fifo_depth": 16,
-      "cycles": 3710,
+      "cycles": 3658,
       "exact": true,
-      "slowdown_vs_latency_1": 2.609
+      "slowdown_vs_latency_1": 2.572,
+      "cycles_before_cross_group_prefetch": 3710
     },
     {
       "dram_latency": 100,
       "dram_interval": 1,
       "fifo_depth": 16,
-      "cycles": 6910,
+      "cycles": 6720,
       "exact": true,
-      "slowdown_vs_latency_1": 4.859
+      "slowdown_vs_latency_1": 4.726,
+      "cycles_before_cross_group_prefetch": 6910
     },
     {
       "dram_latency": 200,
       "dram_interval": 1,
       "fifo_depth": 16,
-      "cycles": 13310,
+      "cycles": 13120,
       "exact": true,
-      "slowdown_vs_latency_1": 9.36
+      "slowdown_vs_latency_1": 9.226,
+      "cycles_before_cross_group_prefetch": 13310
     },
     {
       "dram_latency": 1,
@@ -55,7 +60,8 @@
       "fifo_depth": 64,
       "cycles": 1422,
       "exact": true,
-      "slowdown_vs_latency_1": 1.0
+      "slowdown_vs_latency_1": 1.0,
+      "cycles_before_cross_group_prefetch": 1422
     },
     {
       "dram_latency": 20,
@@ -63,31 +69,35 @@
       "fifo_depth": 64,
       "cycles": 1422,
       "exact": true,
-      "slowdown_vs_latency_1": 1.0
+      "slowdown_vs_latency_1": 1.0,
+      "cycles_before_cross_group_prefetch": 1422
     },
     {
       "dram_latency": 50,
       "dram_interval": 1,
       "fifo_depth": 64,
-      "cycles": 1490,
+      "cycles": 1438,
       "exact": true,
-      "slowdown_vs_latency_1": 1.048
+      "slowdown_vs_latency_1": 1.011,
+      "cycles_before_cross_group_prefetch": 1490
     },
     {
       "dram_latency": 100,
       "dram_interval": 1,
       "fifo_depth": 64,
-      "cycles": 2158,
+      "cycles": 1956,
       "exact": true,
-      "slowdown_vs_latency_1": 1.518
+      "slowdown_vs_latency_1": 1.376,
+      "cycles_before_cross_group_prefetch": 2158
     },
     {
       "dram_latency": 200,
       "dram_interval": 1,
       "fifo_depth": 64,
-      "cycles": 3758,
+      "cycles": 3424,
       "exact": true,
-      "slowdown_vs_latency_1": 2.643
+      "slowdown_vs_latency_1": 2.408,
+      "cycles_before_cross_group_prefetch": 3758
     },
     {
       "dram_latency": 1,
@@ -95,7 +105,8 @@
       "fifo_depth": 256,
       "cycles": 1422,
       "exact": true,
-      "slowdown_vs_latency_1": 1.0
+      "slowdown_vs_latency_1": 1.0,
+      "cycles_before_cross_group_prefetch": 1422
     },
     {
       "dram_latency": 20,
@@ -103,31 +114,35 @@
       "fifo_depth": 256,
       "cycles": 1422,
       "exact": true,
-      "slowdown_vs_latency_1": 1.0
+      "slowdown_vs_latency_1": 1.0,
+      "cycles_before_cross_group_prefetch": 1422
     },
     {
       "dram_latency": 50,
       "dram_interval": 1,
       "fifo_depth": 256,
-      "cycles": 1490,
+      "cycles": 1438,
       "exact": true,
-      "slowdown_vs_latency_1": 1.048
+      "slowdown_vs_latency_1": 1.011,
+      "cycles_before_cross_group_prefetch": 1490
     },
     {
       "dram_latency": 100,
       "dram_interval": 1,
       "fifo_depth": 256,
-      "cycles": 1690,
+      "cycles": 1488,
       "exact": true,
-      "slowdown_vs_latency_1": 1.188
+      "slowdown_vs_latency_1": 1.046,
+      "cycles_before_cross_group_prefetch": 1690
     },
     {
       "dram_latency": 200,
       "dram_interval": 1,
       "fifo_depth": 256,
-      "cycles": 2090,
+      "cycles": 1588,
       "exact": true,
-      "slowdown_vs_latency_1": 1.47
+      "slowdown_vs_latency_1": 1.117,
+      "cycles_before_cross_group_prefetch": 2090
     },
     {
       "dram_latency": 1,
@@ -135,7 +150,8 @@
       "fifo_depth": 16,
       "cycles": 2326,
       "exact": true,
-      "slowdown_vs_latency_1": 1.636
+      "slowdown_vs_latency_1": 1.636,
+      "cycles_before_cross_group_prefetch": 2326
     },
     {
       "dram_latency": 20,
@@ -143,113 +159,127 @@
       "fifo_depth": 16,
       "cycles": 2402,
       "exact": true,
-      "slowdown_vs_latency_1": 1.689
+      "slowdown_vs_latency_1": 1.689,
+      "cycles_before_cross_group_prefetch": 2402
     },
     {
       "dram_latency": 50,
       "dram_interval": 2,
       "fifo_depth": 16,
-      "cycles": 3770,
+      "cycles": 3715,
       "exact": true,
-      "slowdown_vs_latency_1": 2.651
+      "slowdown_vs_latency_1": 2.613,
+      "cycles_before_cross_group_prefetch": 3770
     },
     {
       "dram_latency": 100,
       "dram_interval": 2,
       "fifo_depth": 16,
-      "cycles": 6970,
+      "cycles": 6765,
       "exact": true,
-      "slowdown_vs_latency_1": 4.902
+      "slowdown_vs_latency_1": 4.757,
+      "cycles_before_cross_group_prefetch": 6970
     },
     {
       "dram_latency": 200,
       "dram_interval": 2,
       "fifo_depth": 16,
-      "cycles": 13370,
+      "cycles": 13135,
       "exact": true,
-      "slowdown_vs_latency_1": 9.402
+      "slowdown_vs_latency_1": 9.237,
+      "cycles_before_cross_group_prefetch": 13370
     },
     {
       "dram_latency": 1,
       "dram_interval": 2,
       "fifo_depth": 64,
-      "cycles": 2314,
+      "cycles": 2163,
       "exact": true,
-      "slowdown_vs_latency_1": 1.627
+      "slowdown_vs_latency_1": 1.521,
+      "cycles_before_cross_group_prefetch": 2314
     },
     {
       "dram_latency": 20,
       "dram_interval": 2,
       "fifo_depth": 64,
-      "cycles": 2390,
+      "cycles": 2182,
       "exact": true,
-      "slowdown_vs_latency_1": 1.681
+      "slowdown_vs_latency_1": 1.534,
+      "cycles_before_cross_group_prefetch": 2390
     },
     {
       "dram_latency": 50,
       "dram_interval": 2,
       "fifo_depth": 64,
-      "cycles": 2510,
+      "cycles": 2230,
       "exact": true,
-      "slowdown_vs_latency_1": 1.765
+      "slowdown_vs_latency_1": 1.568,
+      "cycles_before_cross_group_prefetch": 2510
     },
     {
       "dram_latency": 100,
       "dram_interval": 2,
       "fifo_depth": 64,
-      "cycles": 2710,
+      "cycles": 2430,
       "exact": true,
-      "slowdown_vs_latency_1": 1.906
+      "slowdown_vs_latency_1": 1.709,
+      "cycles_before_cross_group_prefetch": 2710
     },
     {
       "dram_latency": 200,
       "dram_interval": 2,
       "fifo_depth": 64,
-      "cycles": 4010,
+      "cycles": 3505,
       "exact": true,
-      "slowdown_vs_latency_1": 2.82
+      "slowdown_vs_latency_1": 2.465,
+      "cycles_before_cross_group_prefetch": 4010
     },
     {
       "dram_latency": 1,
       "dram_interval": 2,
       "fifo_depth": 256,
-      "cycles": 2314,
+      "cycles": 2163,
       "exact": true,
-      "slowdown_vs_latency_1": 1.627
+      "slowdown_vs_latency_1": 1.521,
+      "cycles_before_cross_group_prefetch": 2314
     },
     {
       "dram_latency": 20,
       "dram_interval": 2,
       "fifo_depth": 256,
-      "cycles": 2390,
+      "cycles": 2182,
       "exact": true,
-      "slowdown_vs_latency_1": 1.681
+      "slowdown_vs_latency_1": 1.534,
+      "cycles_before_cross_group_prefetch": 2390
     },
     {
       "dram_latency": 50,
       "dram_interval": 2,
       "fifo_depth": 256,
-      "cycles": 2510,
+      "cycles": 2212,
       "exact": true,
-      "slowdown_vs_latency_1": 1.765
+      "slowdown_vs_latency_1": 1.556,
+      "cycles_before_cross_group_prefetch": 2510
     },
     {
       "dram_latency": 100,
       "dram_interval": 2,
       "fifo_depth": 256,
-      "cycles": 2710,
+      "cycles": 2262,
       "exact": true,
-      "slowdown_vs_latency_1": 1.906
+      "slowdown_vs_latency_1": 1.591,
+      "cycles_before_cross_group_prefetch": 2710
     },
     {
       "dram_latency": 200,
       "dram_interval": 2,
       "fifo_depth": 256,
-      "cycles": 3110,
+      "cycles": 2362,
       "exact": true,
-      "slowdown_vs_latency_1": 2.187
+      "slowdown_vs_latency_1": 1.661,
+      "cycles_before_cross_group_prefetch": 3110
     }
   ],
-  "reading": "A prefetch FIFO at least as deep as latency x (words per cycle) hides the latency: the tiles consume one word per cycle, so bandwidth below one word per cycle (interval 2) slows every pass proportionally whatever the FIFO. Part of the first fetch of each pass overlaps the Stage-A flush. A card's DRAM must therefore deliver N x 16 bits per cycle for N tiles (N x 8 with 8-bit route ids), which is the weight-memory bound in the throughput model (CLM-27).",
+  "reading": "A prefetch FIFO at least as deep as latency x (words per cycle) hides the latency, and with cross-group prefetch (the sequencer streams a whole layer's weights as one run) it is paid once per layer rather than once per output group: latency 200 with a 256-entry FIFO costs +11.7% here, down from +47%. Bandwidth below one word per cycle (interval 2) slows every pass proportionally whatever the FIFO. A card's DRAM must deliver N x 16 bits per cycle for N tiles (N x 8 with 8-bit route ids): the weight-memory bound in the throughput model (CLM-27).",
   "evidence_tier": "SIMULATED (cycle-accurate RTL; the DRAM is a behavioural latency/bandwidth model)"
 }
