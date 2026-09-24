@@ -93,9 +93,19 @@ slice drops from 2,213 to 213 CSR writes (1,465 simulated cycles), still exact. 
 programming engine:** every layer's rails + codebook now also sit in card program memory,
 and two register writes (`REG_PLAYER_BASE`, `REG_PLAYER_GO`) make an engine copy them into
 all tiles at one entry per cycle. While it runs, the wrapper holds off AXI-Lite writes: 31
-CSR writes per inference on the slice, still exact. What the host still does per output
-group is control: weight base, sizes, mode, start, and one status read. An on-card **layer
-sequencer** that runs every group of a layer from one command is the next step.
+CSR writes per inference on the slice, still exact. **Layer sequencer:** `REG_SEQ_SHAPE` +
+`REG_SEQ_GO` make the card walk every output group itself (weight base, record/replay, tile
+mask, start), so a layer costs the host **6 register writes and no reads**, and the slice
+runs exact in 1,044 cycles. The host-side work per layer is now: stream the activation vector
+once, and collect the results.
+
+What a real card still needs, and none of it is designed yet because it depends on the board:
+1. **Card DRAM and its controller** (e.g. LiteDRAM) behind the weight/program load and fetch
+   ports. They are on-chip `Memory` stand-ins today.
+2. **A PCIe endpoint and DMA engine** (e.g. LitePCIe) carrying AXI-Lite, the activation
+   stream, the result stream and the model-load stream.
+3. **Overlap** of weight fetch with compute, so a large grid runs at its compute bound
+   (the model's "target").
 
 **Throughput model** (`research/card_throughput_model.py`, MODELLED): one weight per tile per
 cycle plus 81 cycles per pass (measured with the RTL's counter), and ~1,810 LUT4 per tile with a

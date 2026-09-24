@@ -105,6 +105,25 @@ def test_on_card_engine_programs_layers_with_two_writes():
         card.close()
 
 
+def test_layer_sequencer_runs_every_group_from_one_command(card):
+    """REG_SEQ_SHAPE + REG_SEQ_GO: the card walks all output groups itself
+    (weight base, record/replay, tile mask, start), so a layer costs the host
+    two engine writes + four sequencer writes, no reads, whatever its size.
+    Back-to-back layers of 1, 2 and 5 groups -- the first beat of a layer used
+    to race the sequencer's setup cycle and shift every weight by one."""
+    rng = np.random.default_rng(6)
+    driver = RailNetPCIeDriver(bridge=card)
+    layers = [int8_tensor(rng, out_f=o, in_f=i) for o, i in ((4, 8), (8, 16), (18, 24))]
+    for ct in layers:
+        driver.load_resident(ct)
+    for ct in layers + layers[::-1]:
+        x = rng.integers(-100, 101, ct.in_features)
+        w0, r0 = card.csr_writes, card.csr_reads
+        np.testing.assert_array_equal(driver.dispatch_linear(x, ct), exact_product(ct, x))
+        assert driver.last_dispatch.get("sequencer")
+        assert (card.csr_writes - w0, card.csr_reads - r0) == (6, 0)
+
+
 def test_resident_refusals(card):
     rng = np.random.default_rng(4)
     driver = RailNetPCIeDriver(bridge=card)
