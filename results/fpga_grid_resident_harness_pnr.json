@@ -1,0 +1,48 @@
+{
+  "module": "railnet_grid4_resident_harness",
+  "platform": "Lattice ECP5",
+  "target_device": "LFE5U-85K-8CABGA381",
+  "target_freq_mhz": 20.0,
+  "status": "PNR_COMPLETED",
+  "pnr_exit_code": 0,
+  "pnr_errors": [],
+  "pnr_log": "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_grid4_resident_harness_ecp5_pnr.log",
+  "achieved_fmax_mhz": 79.99,
+  "critical_path_ns": 12.502,
+  "timing_met": true,
+  "routed_success": true,
+  "resources": {
+    "lut4": 6342,
+    "dff": 2506,
+    "dist_ram16": 0,
+    "ebr_bram18k": 10,
+    "dsp_mult18x18": 8
+  },
+  "synthesis_wall_s": 21.45,
+  "pnr_wall_s": 120.53,
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
+  "lpf_validation": {
+    "exists": true,
+    "has_core_clk": false,
+    "has_cdc": true,
+    "warnings": []
+  },
+  "harness": {
+    "num_tiles": 4,
+    "rails": 16,
+    "codebook_depth": 32,
+    "route_depth": 64,
+    "weight_stream": false,
+    "resident_words": 4096,
+    "x_depth": 2048,
+    "top_input_bits_driven_by_lfsr": 165,
+    "pins": [
+      "clk (P3, LVDS)",
+      "rst_n (T1)",
+      "debug_leds[3:0] (E16, D17, D18, E18)"
+    ],
+    "scope": "fit, placement, routing and static timing of the whole grid on the device; NOT the AXI/PCIe path, a physical board, or functional correctness"
+  },
+  "measured": "2026-09-24",
+  "wall_s": 144.1
+}

@@ -38,9 +38,11 @@ def main() -> int:
     ap.add_argument("--token", type=int, default=9259, help="token id whose embedding is the input")
     ap.add_argument("--weight-stream", action="store_true",
                     help="RailNetTop(weight_stream=True): route ids streamed with activations")
+    ap.add_argument("--resident", action="store_true",
+                    help="ResidentWeightTop: route ids in card memory, activations sent once")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    suffix = "_stream" if args.weight_stream else ""
+    suffix = "_resident" if args.resident else "_stream" if args.weight_stream else ""
     args.out = args.out or str(ROOT / "results" / f"rtl_cosim_real_slice{suffix}.json")
 
     from hardware.rtl.cosim import RtlSimBridge
@@ -68,14 +70,22 @@ def main() -> int:
     x16 = np.round(x / x_scale).astype(np.int64)
 
     # Weight streaming: a 256-entry codebook holds every int8 route (one per value).
-    bridge = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256 if args.weight_stream else 64,
-                          route_depth=64, weight_stream=args.weight_stream)
+    wide_cb = args.weight_stream or args.resident
+    bridge = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256 if wide_cb else 64,
+                          route_depth=64, weight_stream=args.weight_stream,
+                          resident_words=4096 if args.resident else 0,
+                          x_depth=max(64, args.cols))
     driver = RailNetPCIeDriver(bridge=bridge)
+    load_words = 0
+    if args.resident:  # once per model load, not per inference
+        load_words = driver.load_resident(ct)["words"]
+    load_cycles, load_csr = bridge.cycles, bridge.csr_writes
     t0 = time.perf_counter()
     y_hw_int = driver.dispatch_linear(x16, ct) / w_scale  # undo the driver's scale: integers
     sim_s = time.perf_counter() - t0
-    cycles = bridge.cycles
-    csr_writes = bridge.csr_writes
+    cycles = bridge.cycles - load_cycles
+    csr_writes = bridge.csr_writes - load_csr
+    host_beats = bridge.beats_in
     bridge.close()
 
     y_int = int8_w.astype(np.int64) @ x16  # exact reference in integers
@@ -98,6 +108,9 @@ def main() -> int:
         "simulated_cycles": cycles,
         "csr_writes": csr_writes,
         "csr_writes_per_weight": csr_writes / (args.rows * args.cols),
+        "host_activation_beats": host_beats,
+        "mode": "resident" if args.resident else "weight_stream" if args.weight_stream else "route_table",
+        "model_load": {"weight_words": load_words, "cycles": load_cycles} if args.resident else None,
         "simulation_wall_s": round(sim_s, 1),
         "exact_integer_match": exact,
         "rtl_int32_outputs": [int(v) for v in np.rint(y_hw_int)],
@@ -115,6 +128,7 @@ def main() -> int:
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({k: report[k] for k in ("exact_integer_match", "passes", "simulated_cycles",
                                               "csr_writes", "csr_writes_per_weight",
+                                              "host_activation_beats", "mode",
                                               "simulation_wall_s", "w8a16_relative_error_vs_bf16",
                                               "int8_compile")}, indent=2))
     print(f"-> {out}")
