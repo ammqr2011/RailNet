@@ -23,6 +23,12 @@ RAIL_W = 8
 class RouteDecoderInt8(wiring.Component):
     """Decodes a 16-bit route ID into up to 3 parallel terms for INT8 Stage-A lanes.
 
+    One cycle of latency: the codebook is read through a registered port, so it
+    maps to block RAM (EBR) instead of being built from LUTs -- a 256-entry
+    codebook read combinationally cost ~3,600 LUT4 per tile on ECP5. The terms
+    for the route id presented in cycle t appear in cycle t+1, gated by
+    valid_in from cycle t.
+
     Codebook entry format (27 bits, three 9-bit term fields; this is what
     elaborate() decodes and what RailNetPCIeDriver.program_layer writes):
       [0:7]   term 0 rail (only the low ceil(log2(rails)) bits are used)
@@ -68,7 +74,7 @@ class RouteDecoderInt8(wiring.Component):
         cb = Memory(shape=unsigned(27), depth=2 * self.depth, init=[0] * (2 * self.depth))
         m.submodules.cb = cb
 
-        rd = cb.read_port(domain="comb")
+        rd = cb.read_port(domain="sync")
         wr = cb.write_port()
 
         m.d.comb += [
@@ -79,7 +85,8 @@ class RouteDecoderInt8(wiring.Component):
         ]
 
         entry = rd.data
-        v_in = self.valid_in
+        v_in = Signal()  # valid_in delayed to line up with the registered read
+        m.d.sync += v_in.eq(self.valid_in)
 
         m.d.comb += [
             self.t0_rail.eq(entry[0:self.ridx_w]),
@@ -418,20 +425,24 @@ class RailNetInt8Tile(wiring.Component):
         m.submodules.lane1 = lane1
         m.submodules.lane2 = lane2
 
+        # x waits one cycle for the route decoder's registered codebook read.
+        x_d = Signal(signed(ACT_W))
+        m.d.sync += x_d.eq(self.x)
+
         m.d.comb += [
-            lane0.x.eq(self.x),
+            lane0.x.eq(x_d),
             lane0.rail.eq(dec.t0_rail),
             lane0.sign.eq(dec.t0_sign),
             lane0.valid.eq(dec.t0_valid),
             lane0.flush.eq(self.flush),
 
-            lane1.x.eq(self.x),
+            lane1.x.eq(x_d),
             lane1.rail.eq(dec.t1_rail),
             lane1.sign.eq(dec.t1_sign),
             lane1.valid.eq(dec.t1_valid),
             lane1.flush.eq(self.flush),
 
-            lane2.x.eq(self.x),
+            lane2.x.eq(x_d),
             lane2.rail.eq(dec.t2_rail),
             lane2.sign.eq(dec.t2_sign),
             lane2.valid.eq(dec.t2_valid),

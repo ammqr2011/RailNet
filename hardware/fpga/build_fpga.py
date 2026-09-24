@@ -183,6 +183,7 @@ def synth_and_pnr_ecp5(
     speed: str = "8",
     dry_run: bool = False,
     lpf: Path | None = None,
+    synth_opts: str = "",
 ) -> dict:
     """Run end-to-end Yosys synthesis and nextpnr-ecp5 P&R for an Amaranth module.
 
@@ -222,7 +223,7 @@ def synth_and_pnr_ecp5(
     ys_content = (
         f"read_rtlil {il_rel}\n"
         f"hierarchy -top {name}\n"
-        f"synth_ecp5 -top {name} -json {json_rel}\n"
+        f"synth_ecp5 -top {name} {synth_opts} -json {json_rel}\n"
     )
     with open(ys_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(ys_content)
@@ -341,6 +342,7 @@ def synth_and_pnr_ecp5(
             else "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)"
         ),
         "lpf_validation": lpf_info,
+        "synth_opts": synth_opts,
     }
 
     if failed:
