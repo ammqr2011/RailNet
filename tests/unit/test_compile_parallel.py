@@ -8,11 +8,13 @@ of a parallel run are byte-identical to a serial run's.
 from __future__ import annotations
 
 import json
+import os
 import struct
 
 import numpy as np
 import pytest
 
+import railnet.compiler.model as model_mod
 from railnet.compiler.model import compile_model, verify_compiled
 from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
 
@@ -76,6 +78,42 @@ def test_parallel_compile_resumes_like_serial(source, tmp_path):
     again = compile_model(str(source), out_dir=str(out), rails=96, max_terms=4,
                           verbose=False, jobs=2, resume=True)
     assert again["tensors"] == first["tensors"]
+
+
+def _die_once_then_compile(spec):
+    """Pool worker: the first call anywhere kills its process, the rest compile."""
+    try:
+        fd = os.open(os.environ["RAILNET_TEST_DIE_MARKER"], os.O_CREAT | os.O_EXCL)
+    except FileExistsError:
+        return model_mod._compile_one(spec)
+    os.close(fd)
+    os._exit(1)
+
+
+def _always_die(spec):
+    os._exit(1)
+
+
+def test_parallel_compile_survives_a_dead_worker(source, tmp_path, monkeypatch):
+    """A worker killed mid-run (OOM, freed by hand) must not lose the run."""
+    serial = _compile(source, tmp_path / "serial", 1)
+    monkeypatch.setenv("RAILNET_TEST_DIE_MARKER", str(tmp_path / "died"))
+    monkeypatch.setattr(model_mod, "_compile_one", _die_once_then_compile)
+    recovered = _compile(source, tmp_path / "recovered", 2)
+
+    assert (tmp_path / "died").exists(), "the injected worker death never happened"
+    assert recovered["verdict"] == "PASS"
+    assert recovered["tensors"] == serial["tensors"]
+    assert verify_compiled(str(tmp_path / "recovered"))["ok"]
+
+
+def test_parallel_compile_gives_up_after_repeated_pool_failures(source, tmp_path,
+                                                                monkeypatch):
+    monkeypatch.setattr(model_mod, "_compile_one", _always_die)
+    with pytest.raises(RuntimeError, match="--resume"):
+        _compile(source, tmp_path / "doomed", 2)
+    # Whatever was stored is flushed, so --resume has a manifest to start from.
+    assert (tmp_path / "doomed" / "manifest.json").exists()
 
 
 def test_invalid_jobs_is_rejected(source, tmp_path):
