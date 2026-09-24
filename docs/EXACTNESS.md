@@ -33,6 +33,13 @@ weight to the bit-identical float64 value. Pinned by
 `tests/unit/test_route_exactness_properties.py`, whose fixture forces multi-term routes so the
 test cannot pass trivially on single-term ones.
 
+**Whole model (2026-09-25):** `research/route_value_exactness.py` compares every compiled
+weight's rail sum with the checkpoint weight in float64 — an exact comparison here, since a
+float64 sum of at most four BF16 values is exact — for all 182 linears: **0 of 697,761,792
+differ** (`results/route_value_exactness.json`). So the rail-factored product
+`Σ_r R_r · Σ_i sign·x_i` is the dense product `Σ_i W_i · x_i` in real arithmetic, and any
+difference a backend shows comes from its arithmetic, not from the representation.
+
 #### Signed zero (known edge case, fixed 2026-09-21)
 
 A route that encodes **-0.0** is a single `+1` term on a rail whose own value is

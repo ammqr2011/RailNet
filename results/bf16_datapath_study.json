@@ -1,0 +1,637 @@
+{
+  "prompt": "The capital of France is",
+  "tokens": 6,
+  "layers": [
+    0,
+    13,
+    25
+  ],
+  "bf16_mismatch_rate_vs_exact_cpu": {
+    "bf16_in": 0.3906627415458937,
+    "dense_bf16": 0.3906658866747182,
+    "exactA_32B": 0.3906627415458937,
+    "tile_lanes": 0.37407533212560384,
+    "tile_1lane": 0.37407533212560384,
+    "fp32_in": 1.8870772946859902e-05,
+    "fp32_exactA": 0.0002044333735909823,
+    "fix16_32B": 0.11646726549919485,
+    "fix24_32B": 0.0011291012479871176,
+    "fix32_32B": 0.00017612721417069243
+  },
+  "bf16_mismatch_counts_vs_exact_cpu": {
+    "bf16_in": [
+      124212,
+      317952
+    ],
+    "dense_bf16": [
+      124213,
+      317952
+    ],
+    "exactA_32B": [
+      124212,
+      317952
+    ],
+    "tile_lanes": [
+      39646,
+      105984
+    ],
+    "tile_1lane": [
+      39646,
+      105984
+    ],
+    "fp32_in": [
+      6,
+      317952
+    ],
+    "fp32_exactA": [
+      65,
+      317952
+    ],
+    "fix16_32B": [
+      37031,
+      317952
+    ],
+    "fix24_32B": [
+      359,
+      317952
+    ],
+    "fix32_32B": [
+      56,
+      317952
+    ]
+  },
+  "datapath_only_mismatch_rate_vs_bf16_inputs": {
+    "dense_bf16": 0.00015411131239935588,
+    "exactA_32B": 0.00013838566827697262,
+    "tile_lanes": 0.00012266002415458937,
+    "tile_1lane": 0.00012266002415458937
+  },
+  "datapath_only_mismatch_counts": {
+    "dense_bf16": [
+      49,
+      317952
+    ],
+    "exactA_32B": [
+      44,
+      317952
+    ],
+    "tile_lanes": [
+      13,
+      105984
+    ],
+    "tile_1lane": [
+      13,
+      105984
+    ]
+  },
+  "weights_whose_route_value_differs_from_the_checkpoint_weight": {
+    "count": 0,
+    "of": 80510976,
+    "note": "exact float64 comparison of the rail sum with the BF16 weight -- not after rounding"
+  },
+  "weights_needing_4_terms": {
+    "count": 135657,
+    "of": 80510976,
+    "fraction": 0.0016849503849015568
+  },
+  "activation_exponent_spread_binades": {
+    "median": 15.0,
+    "p99": 50.75,
+    "max": 54
+  },
+  "exact_stage_a_bits_for_max_spread": 76,
+  "fp32_activation_exponent_spread_binades": {
+    "median": 15.0,
+    "p99": 50.75,
+    "max": 54
+  },
+  "exact_stage_a_bits_for_max_spread_fp32_inputs": 92,
+  "tensors": [
+    {
+      "layer": 0,
+      "role": "q_proj",
+      "shape": [
+        1024,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2615,
+      "dense_bf16_vs_ref": 2615,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 2615,
+      "exactA_32B_vs_bf16_in": 0,
+      "tile_lanes_vs_ref": 780,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 780,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 1,
+      "fix16_32B_vs_ref": 646,
+      "fix24_32B_vs_ref": 7,
+      "fix32_32B_vs_ref": 1,
+      "outputs_full": 6144,
+      "outputs_tile": 2048
+    },
+    {
+      "layer": 0,
+      "role": "k_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 648,
+      "dense_bf16_vs_ref": 648,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 648,
+      "exactA_32B_vs_bf16_in": 0,
+      "tile_lanes_vs_ref": 200,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 200,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 229,
+      "fix24_32B_vs_ref": 6,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 1536,
+      "outputs_tile": 512
+    },
+    {
+      "layer": 0,
+      "role": "v_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 700,
+      "dense_bf16_vs_ref": 700,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 700,
+      "exactA_32B_vs_bf16_in": 0,
+      "tile_lanes_vs_ref": 204,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 204,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 275,
+      "fix24_32B_vs_ref": 4,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 1536,
+      "outputs_tile": 512
+    },
+    {
+      "layer": 0,
+      "role": "o_proj",
+      "shape": [
+        1152,
+        1024
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2490,
+      "dense_bf16_vs_ref": 2490,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 2490,
+      "exactA_32B_vs_bf16_in": 1,
+      "tile_lanes_vs_ref": 777,
+      "tile_lanes_vs_bf16_in": 1,
+      "tile_1lane_vs_ref": 777,
+      "tile_1lane_vs_bf16_in": 1,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 483,
+      "fix24_32B_vs_ref": 2,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 6912,
+      "outputs_tile": 2304
+    },
+    {
+      "layer": 0,
+      "role": "gate_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 13922,
+      "dense_bf16_vs_ref": 13921,
+      "dense_bf16_vs_bf16_in": 4,
+      "exactA_32B_vs_ref": 13922,
+      "exactA_32B_vs_bf16_in": 4,
+      "tile_lanes_vs_ref": 5013,
+      "tile_lanes_vs_bf16_in": 2,
+      "tile_1lane_vs_ref": 5013,
+      "tile_1lane_vs_bf16_in": 2,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 4,
+      "fix16_32B_vs_ref": 3359,
+      "fix24_32B_vs_ref": 30,
+      "fix32_32B_vs_ref": 4,
+      "outputs_full": 41472,
+      "outputs_tile": 13824
+    },
+    {
+      "layer": 0,
+      "role": "up_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 17635,
+      "dense_bf16_vs_ref": 17636,
+      "dense_bf16_vs_bf16_in": 6,
+      "exactA_32B_vs_ref": 17636,
+      "exactA_32B_vs_bf16_in": 10,
+      "tile_lanes_vs_ref": 5851,
+      "tile_lanes_vs_bf16_in": 2,
+      "tile_1lane_vs_ref": 5851,
+      "tile_1lane_vs_bf16_in": 2,
+      "fp32_in_vs_ref": 3,
+      "fp32_exactA_vs_ref": 14,
+      "fix16_32B_vs_ref": 6384,
+      "fix24_32B_vs_ref": 64,
+      "fix32_32B_vs_ref": 9,
+      "outputs_full": 41472,
+      "outputs_tile": 13824
+    },
+    {
+      "layer": 0,
+      "role": "down_proj",
+      "shape": [
+        1152,
+        6912
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2546,
+      "dense_bf16_vs_ref": 2546,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 2545,
+      "exactA_32B_vs_bf16_in": 2,
+      "tile_lanes_vs_ref": 758,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 758,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 1,
+      "fix16_32B_vs_ref": 2253,
+      "fix24_32B_vs_ref": 27,
+      "fix32_32B_vs_ref": 1,
+      "outputs_full": 6912,
+      "outputs_tile": 2304
+    },
+    {
+      "layer": 13,
+      "role": "q_proj",
+      "shape": [
+        1024,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2647,
+      "dense_bf16_vs_ref": 2647,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 2647,
+      "exactA_32B_vs_bf16_in": 0,
+      "tile_lanes_vs_ref": 813,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 813,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 1,
+      "fix16_32B_vs_ref": 771,
+      "fix24_32B_vs_ref": 12,
+      "fix32_32B_vs_ref": 2,
+      "outputs_full": 6144,
+      "outputs_tile": 2048
+    },
+    {
+      "layer": 13,
+      "role": "k_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 670,
+      "dense_bf16_vs_ref": 670,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 670,
+      "exactA_32B_vs_bf16_in": 0,
+      "tile_lanes_vs_ref": 222,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 222,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 215,
+      "fix24_32B_vs_ref": 11,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 1536,
+      "outputs_tile": 512
+    },
+    {
+      "layer": 13,
+      "role": "v_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 658,
+      "dense_bf16_vs_ref": 659,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 659,
+      "exactA_32B_vs_bf16_in": 1,
+      "tile_lanes_vs_ref": 247,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 247,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 197,
+      "fix24_32B_vs_ref": 0,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 1536,
+      "outputs_tile": 512
+    },
+    {
+      "layer": 13,
+      "role": "o_proj",
+      "shape": [
+        1152,
+        1024
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2863,
+      "dense_bf16_vs_ref": 2863,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 2863,
+      "exactA_32B_vs_bf16_in": 2,
+      "tile_lanes_vs_ref": 920,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 920,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 1,
+      "fix16_32B_vs_ref": 256,
+      "fix24_32B_vs_ref": 1,
+      "fix32_32B_vs_ref": 1,
+      "outputs_full": 6912,
+      "outputs_tile": 2304
+    },
+    {
+      "layer": 13,
+      "role": "gate_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 15501,
+      "dense_bf16_vs_ref": 15502,
+      "dense_bf16_vs_bf16_in": 6,
+      "exactA_32B_vs_ref": 15501,
+      "exactA_32B_vs_bf16_in": 4,
+      "tile_lanes_vs_ref": 4297,
+      "tile_lanes_vs_bf16_in": 1,
+      "tile_1lane_vs_ref": 4297,
+      "tile_1lane_vs_bf16_in": 1,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 8,
+      "fix16_32B_vs_ref": 2940,
+      "fix24_32B_vs_ref": 16,
+      "fix32_32B_vs_ref": 7,
+      "outputs_full": 41472,
+      "outputs_tile": 13824
+    },
+    {
+      "layer": 13,
+      "role": "up_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 17214,
+      "dense_bf16_vs_ref": 17214,
+      "dense_bf16_vs_bf16_in": 8,
+      "exactA_32B_vs_ref": 17215,
+      "exactA_32B_vs_bf16_in": 5,
+      "tile_lanes_vs_ref": 5400,
+      "tile_lanes_vs_bf16_in": 2,
+      "tile_1lane_vs_ref": 5400,
+      "tile_1lane_vs_bf16_in": 2,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 12,
+      "fix16_32B_vs_ref": 3575,
+      "fix24_32B_vs_ref": 35,
+      "fix32_32B_vs_ref": 14,
+      "outputs_full": 41472,
+      "outputs_tile": 13824
+    },
+    {
+      "layer": 13,
+      "role": "down_proj",
+      "shape": [
+        1152,
+        6912
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2772,
+      "dense_bf16_vs_ref": 2772,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 2772,
+      "exactA_32B_vs_bf16_in": 1,
+      "tile_lanes_vs_ref": 865,
+      "tile_lanes_vs_bf16_in": 1,
+      "tile_1lane_vs_ref": 865,
+      "tile_1lane_vs_bf16_in": 1,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 1600,
+      "fix24_32B_vs_ref": 14,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 6912,
+      "outputs_tile": 2304
+    },
+    {
+      "layer": 25,
+      "role": "q_proj",
+      "shape": [
+        1024,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2258,
+      "dense_bf16_vs_ref": 2257,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 2257,
+      "exactA_32B_vs_bf16_in": 1,
+      "tile_lanes_vs_ref": 723,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 723,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 1,
+      "fix16_32B_vs_ref": 474,
+      "fix24_32B_vs_ref": 4,
+      "fix32_32B_vs_ref": 1,
+      "outputs_full": 6144,
+      "outputs_tile": 2048
+    },
+    {
+      "layer": 25,
+      "role": "k_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 576,
+      "dense_bf16_vs_ref": 576,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 576,
+      "exactA_32B_vs_bf16_in": 1,
+      "tile_lanes_vs_ref": 174,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 174,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 0,
+      "fix16_32B_vs_ref": 118,
+      "fix24_32B_vs_ref": 2,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 1536,
+      "outputs_tile": 512
+    },
+    {
+      "layer": 25,
+      "role": "v_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 694,
+      "dense_bf16_vs_ref": 694,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 694,
+      "exactA_32B_vs_bf16_in": 2,
+      "tile_lanes_vs_ref": 212,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 212,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 2,
+      "fix16_32B_vs_ref": 169,
+      "fix24_32B_vs_ref": 2,
+      "fix32_32B_vs_ref": 2,
+      "outputs_full": 1536,
+      "outputs_tile": 512
+    },
+    {
+      "layer": 25,
+      "role": "o_proj",
+      "shape": [
+        1152,
+        1024
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2894,
+      "dense_bf16_vs_ref": 2894,
+      "dense_bf16_vs_bf16_in": 1,
+      "exactA_32B_vs_ref": 2894,
+      "exactA_32B_vs_bf16_in": 1,
+      "tile_lanes_vs_ref": 875,
+      "tile_lanes_vs_bf16_in": 1,
+      "tile_1lane_vs_ref": 875,
+      "tile_1lane_vs_bf16_in": 1,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 1,
+      "fix16_32B_vs_ref": 516,
+      "fix24_32B_vs_ref": 3,
+      "fix32_32B_vs_ref": 0,
+      "outputs_full": 6912,
+      "outputs_tile": 2304
+    },
+    {
+      "layer": 25,
+      "role": "gate_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 15352,
+      "dense_bf16_vs_ref": 15353,
+      "dense_bf16_vs_bf16_in": 9,
+      "exactA_32B_vs_ref": 15351,
+      "exactA_32B_vs_bf16_in": 5,
+      "tile_lanes_vs_ref": 4872,
+      "tile_lanes_vs_bf16_in": 2,
+      "tile_1lane_vs_ref": 4872,
+      "tile_1lane_vs_bf16_in": 2,
+      "fp32_in_vs_ref": 2,
+      "fp32_exactA_vs_ref": 8,
+      "fix16_32B_vs_ref": 4892,
+      "fix24_32B_vs_ref": 43,
+      "fix32_32B_vs_ref": 4,
+      "outputs_full": 41472,
+      "outputs_tile": 13824
+    },
+    {
+      "layer": 25,
+      "role": "up_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 16933,
+      "dense_bf16_vs_ref": 16932,
+      "dense_bf16_vs_bf16_in": 8,
+      "exactA_32B_vs_ref": 16933,
+      "exactA_32B_vs_bf16_in": 4,
+      "tile_lanes_vs_ref": 5631,
+      "tile_lanes_vs_bf16_in": 1,
+      "tile_1lane_vs_ref": 5631,
+      "tile_1lane_vs_bf16_in": 1,
+      "fp32_in_vs_ref": 1,
+      "fp32_exactA_vs_ref": 9,
+      "fix16_32B_vs_ref": 5943,
+      "fix24_32B_vs_ref": 56,
+      "fix32_32B_vs_ref": 8,
+      "outputs_full": 41472,
+      "outputs_tile": 13824
+    },
+    {
+      "layer": 25,
+      "role": "down_proj",
+      "shape": [
+        1152,
+        6912
+      ],
+      "tokens": 6,
+      "bf16_in_vs_ref": 2624,
+      "dense_bf16_vs_ref": 2624,
+      "dense_bf16_vs_bf16_in": 0,
+      "exactA_32B_vs_ref": 2624,
+      "exactA_32B_vs_bf16_in": 0,
+      "tile_lanes_vs_ref": 812,
+      "tile_lanes_vs_bf16_in": 0,
+      "tile_1lane_vs_ref": 812,
+      "tile_1lane_vs_bf16_in": 0,
+      "fp32_in_vs_ref": 0,
+      "fp32_exactA_vs_ref": 2,
+      "fix16_32B_vs_ref": 1736,
+      "fix24_32B_vs_ref": 20,
+      "fix32_32B_vs_ref": 2,
+      "outputs_full": 6912,
+      "outputs_tile": 2304
+    }
+  ],
+  "note": "tile_* rows use the last --tile-tokens tokens of each tensor (np.add.at is slow); all numpy float32 ops are single IEEE RNE operations."
+}
