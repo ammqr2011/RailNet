@@ -3,6 +3,34 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: BF16 ağırlık tile'ı — kesin BF16 rail, sabit nokta aktivasyon (2026-09-25, yirmi altıncı tur)
+
+- **`hardware/rtl/bf16w_tile.py` (`RailNetBf16wTile`):** INT8 tile'ın yapısı, ama rail'ler
+  modelin kendi BF16 değerleri.
+  - Stage A: INT8 şeridi genişletildi (`StageAInt8Bram(act_w, acc_w)`, varsayılanlar değişmedi).
+    32 bit blok sabit nokta aktivasyon, 48 bit tamsayı G. Kesin; giriş döngüsünde float toplayıcı yok.
+  - Stage B: G0+G1+G2 → float32 (RNE, yeni `IntToFp32`) → çarpıcı → float32 akümülatör. Pipeline'lı.
+- **Golden model:** `fixed_tile_row`. RTL bit-bit eşit: rastgele veri (24 ve 32 bit) + gerçek
+  Gemma satırı. 4 mutasyonun 4'ü yakalandı.
+- **Neden 32 bit:** çalışma, 32 bit sabit noktanın float32 aktivasyon kadar iyi olduğunu gösterdi
+  (%0.018 vs %0.020).
+- **Henüz yok:** grid'e/top'a/sürücüye bağlanmadı; 4. şerit yok (ağırlıkların %0.17'si 4 terim ister).
+
+## YENİ: BF16 kartın hassasiyeti ölçüldü + çarpıcı hatası düzeltildi (2026-09-25, yirmi beşinci tur)
+
+- **Çalışma (`research/bf16_datapath_study.py`, CLM-33):** 21 gerçek katman, 317,952 çıktı.
+  CPU'nun kesin sonucundan BF16 bitinde ayrılan çıktılar:
+  - BF16 aktivasyon: **%39.1**, akümülatör ne olursa olsun (yoğun BF16 hızlandırıcı da %39.1).
+  - Sabit nokta 16/24/32 bit: %11.6 / %0.11 / **%0.018**. float32 aktivasyon: %0.020.
+  - Sonuç: fark girişin BF16'ya yuvarlanmasından geliyor, akümülatörden değil.
+- **Rail toplamları ağırlıklara gerçek sayılarda birebir eşit:** 80.5M ağırlığın 0'ında fark.
+- **RTL hatası:** `Fp32Multiplier` yuvarlamıyor, kesiyordu (404 çarpımın 194'ü 1 ULP düşük);
+  subnormal girişler 2'nin kuvveti çıkıyordu. İkisi düzeltildi, bit-bit testler eklendi.
+- **BF16 tile artık golden modele bit-bit eşit** (`railnet/runtime/bf16_tile_model.py`); eski tek
+  testi `atol=0.05` idi. Eski "gerçek tensör" testi 4 terimli bir rotayı 3'e kesiyordu; düzeltildi.
+- **Düzeltme:** brief ve HARDWARE.md "BF16 tile 34 MHz" diyordu; bu yalnızca Stage A. Tüm tile 15.39 MHz.
+- **Not:** `railnet.dtypes` BF16 dönüştürücüsü keser (yalnızca karşılaştırmada kullanılıyor).
+
 ## YENİ: Yatırımcı brief'i + canlı demo (2026-09-25, yirmi dördüncü tur)
 
 - **`docs/INVESTOR_BRIEF.md`:** tek sayfa. Her sonuç kanıt düzeyiyle (Measured / Simulated /

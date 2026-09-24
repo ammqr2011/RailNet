@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **633 / 633 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **650 / 650 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -86,7 +86,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **All 697,761,792 compiled weights decode from the on-disk artifact to the exact BF16 bit
   pattern in the checkpoint** — 0 mismatches, 182/182 tensors (`railnet verify-source`,
   `results/compact_migration_verification.json`, `CLM-19`). Routes are in fact exact in
-  float64, not merely after BF16 rounding (`docs/EXACTNESS.md`).
+  float64, not merely after BF16 rounding: every rail sum equals its weight, 0 of 697,761,792
+  differ (`results/route_value_exactness.json`, `docs/EXACTNESS.md`).
 * **Every backend is exact at the default precision (fp64).** `railnet/kernel.py` defines one
   accumulation order — element-major Stage A, sequential Stage B, no fused multiply-add — and
   the numpy reference, its prepared fast path, the C++ SIMD kernel and the numba kernel all
@@ -109,6 +110,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Place & Route Timing on Lattice ECP5:**
   - Integer Stage-A: **178.95 MHz** (5.58 ns critical path).
   - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA; a 400–600 MHz figure for 16nm/22nm ASIC is a *projection*, not measured).
+    The whole float32-accumulating BF16 tile (`full_bf16_tile`, unpipelined) is slower:
+    15.39 MHz / 8,114 LUT4 (`results/rtl_timing.json`), and **11.69 MHz / 10,207 LUT4** since
+    its multiplier rounds correctly (`results/bf16w_tile_pnr.json`).
   - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 97.63 MHz**
     (20 MHz target; 5,421 LUT4, 2,481 FF, 8 EBR, 8 DSP — 2 per tile, none pruned) through a
     pin-light harness (`hardware/fpga/pnr_harness.py` → `results/fpga_grid_harness_pnr.json`,
@@ -164,6 +168,17 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   weight-memory-bound, a large grid compute-bound. The model's first run found per-tile
   CSR programming would cost 20 s per token at 256 tiles; broadcast + auto-increment
   programming (now in the RTL, co-simulated exact) removed that.
+* **The BF16 path: what a card needs, measured, and a tile that keeps the exact weights**
+  (CLM-33, CLM-34, `docs/HARDWARE.md`). On 317,952 outputs of 21 real Gemma3 1B linears, a
+  card fed BF16 activations lands on different BF16 bits than the exact CPU result for
+  **39.1%** of outputs whatever its accumulator — a dense BF16 matmul does the same — while
+  32-bit block-fixed-point activations with an exact integer Stage A stay at **0.018%**
+  (`results/bf16_datapath_study.json`). The rail sums equal the weights exactly for all
+  697,761,792 weights (`results/route_value_exactness.json`), so the representation adds
+  nothing. `RailNetBf16wTile` implements that datapath with the model's own BF16 rails:
+  bit-exact to its golden model in simulation, including on a real Gemma row, and
+  **32.4 MHz / 3,126 LUT4** on ECP5 (one tile; not in the grid yet). Found on the way: the RTL
+  float32 multiplier truncated instead of rounding (half of all products 1 ULP low); fixed.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

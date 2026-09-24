@@ -469,6 +469,34 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The port is a generic in-order request/response interface, the shape of a DRAM controller's read port (LiteDRAM native port, or an AXI4 read bridge); no DRAM controller or board is involved. The on-chip mode is the same fetch path with a 1-cycle responder."
+    },
+    {
+        "claim_id": "CLM-33",
+        "category": "BF16 card precision",
+        "claim": "A card fed BF16 activations cannot stay on the exact CPU result whatever its accumulator; 32-bit block-fixed activations with an exact integer Stage A and a float32 Stage B stay within 0.018% of outputs at BF16 granularity",
+        "claimed_value": "Outputs off the exact float64 result (317,952 outputs, 21 real Gemma3 1B linears): BF16 activations 39.1% (dense float32 matmul 39.1% too); fixed point 16/24/32-bit 11.6% / 0.11% / 0.018%; float32 activations 0.020%. Rail sums equal the weights exactly for 697,761,792 of 697,761,792 weights (research/route_value_exactness.py)",
+        "source": "research/bf16_datapath_study.py -> results/bf16_datapath_study.json; railnet/runtime/bf16_tile_model.py; hardware/rtl/fp32.py (Fp32Multiplier)",
+        "reproduction_command": "pytest tests/unit/test_bf16_tile_model.py hardware/rtl/test_bf16_tiles.py hardware/rtl/test_fp32.py -q",
+        "expected_result": "All pass: the golden model's arithmetic helpers, the RTL BF16 tile bit-exact to the golden model (random data and a real Gemma row), the float32 multiplier bit-exact to IEEE round to nearest even",
+        "actual_result": "CONFIRMED 2026-09-25 (study: python research/bf16_datapath_study.py --layers 0,13,25 --tile-tokens 2, ~25 min). Given BF16 inputs, the float32 datapaths add 0.012-0.015% on top of the input rounding. 0.17% of the weights need four route terms. Found on the way: the RTL float32 multiplier truncated (194/404 random products 1 ULP low) and turned subnormal inputs into powers of two; fixed, and the BF16 tile, whose only previous test allowed atol=0.05, is now bit-exact to its golden model.",
+        "evidence_tier": "MEASURED (numpy bit-accurate datapath models on real activations) + SIMULATED (RTL tile vs golden model)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "One prompt, 6 tokens, 3 of 26 layers; the float32 tile models ran on the last 2 tokens of each tensor. Fraction of outputs whose (truncated) BF16 bits differ is a strict metric: most differences are one ulp. Activations were rounded to BF16 with round to nearest even (railnet.dtypes' converter truncates, and is only used to compare results)."
+    },
+    {
+        "claim_id": "CLM-34",
+        "category": "BF16-weight tile",
+        "claim": "A tile that keeps the model's exact BF16 rails and takes 32-bit fixed-point activations computes bit-exactly what its golden model says, and places on ECP5",
+        "claimed_value": "Bit-exact to fixed_tile_row on random 24/32-bit data and a real Gemma3 1B row; ECP5-85F one tile: 32.4 MHz, 3,126 LUT4, 967 FF, 14 EBR, 4 DSP",
+        "source": "hardware/rtl/bf16w_tile.py; railnet/runtime/bf16_tile_model.py (fixed_tile_row); hardware/rtl/test_bf16w_tile.py; research/bf16w_tile_pnr.py -> results/bf16w_tile_pnr.json",
+        "reproduction_command": "pytest hardware/rtl/test_bf16w_tile.py -q",
+        "expected_result": "5 tests pass: the integer-to-float32 converter rounds to nearest even at 42 and 50 bits, and the tile equals the golden model on synthetic data (24- and 32-bit activations) and on a real Gemma row",
+        "actual_result": "CONFIRMED 2026-09-25: 5/5 pass; injecting a missing rounding step, a dropped lane, a missing input delay or an off-by-one leading-zero count each makes tests fail. P&R: 32.4 MHz (critical path: Stage B's single-cycle float32 accumulate), vs 91.1 MHz for the INT8 tile and 11.7 MHz for the float32-accumulating BF16 tile, same flow.",
+        "evidence_tier": "SIMULATED (RTL vs golden model) + PLACED & ROUTED (nextpnr static timing, ports as pins, no board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "A tile, not a card: not wired into the grid, top or PCIe driver yet; three lanes, so the 0.17% of Gemma weights that need four route terms cannot run on it yet."
     }
 ]
 
