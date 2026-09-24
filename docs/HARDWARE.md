@@ -103,8 +103,9 @@ once, and collect the results.
 port with a prefetch FIFO (`weight_port="external"`), so a DRAM controller can be attached.
 Against a simulated DRAM it is exact at every latency and rate tried
 (`results/dram_latency_sweep.json`). A FIFO as deep as the latency hides it; the memory must
-deliver one word (N × 16 bits for N tiles) per cycle; very long latencies are still paid once
-per output group until cross-group prefetch is added.
+deliver one word (N × 16 bits for N tiles) per cycle. With cross-group prefetch, the
+sequencer streams a whole layer's weights as one run, so the latency is paid once per layer:
+latency 200 with a 256-entry FIFO costs +11.7% (down from +47%).
 
 What a real card still needs, and none of it is designed yet because it depends on the board:
 1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)

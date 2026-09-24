@@ -3,6 +3,15 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Gruplar arası önden getirme (2026-09-25, yirmi üçüncü tur)
+
+- **Değişiklik:** Sıralayıcı artık `REG_SEQ_GO`'da katmanın tüm ağırlıklarını tek ve kesintisiz
+  bir akış olarak istiyor. Bir grubun pası sürerken sonraki grubun ağırlıkları FIFO'ya akıyor.
+- **Sonuç:** DRAM gecikmesi katman başına bir kez ödeniyor.
+  - Gecikme 200 + FIFO 256: +%47 → **+%11.7**.
+  - Gecikme 100: 1,690 → 1,488 çevrim.
+  - Tüm koşular exact.
+
 ## YENİ: DRAM'e hazır ağırlık getirme (2026-09-25, yirmi ikinci tur)
 
 - **Değişiklik:** Ağırlık getirme artık genel bir istek/yanıt bellek portu ve önden getirme

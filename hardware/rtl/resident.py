@@ -156,23 +156,30 @@ class ResidentWeightTop(wiring.Component):
         # ---- weight fetch: request/response port + prefetch FIFO ----
         fifo = SyncFIFOBuffered(width=self.word_w, depth=self.fifo_depth)
         m.submodules.wfifo = fifo
-        req_idx = Signal(16)          # next weight word of this pass to request
-        armed = Signal()              # set when a pass is configured
+        # A fetch stream is a contiguous run of weight words: one pass (per-group
+        # control, armed by REG_X_MODE) or a whole layer (armed by REG_SEQ_GO --
+        # the groups' words are consecutive in memory, so the next group's words
+        # stream into the FIFO while the current pass is still running and a
+        # DRAM's latency is paid once per layer, not once per group).
+        req_idx = Signal(32)          # next word of the stream to request
+        req_limit = Signal(32)        # words in the stream
+        stream_base = Signal(32)
+        armed = Signal()
         outstanding = Signal(range(self.fifo_depth + 2))
         req_valid = Signal()
         req_ready = Signal()
         resp_valid = Signal()
         resp_data = Signal(self.word_w)
         m.d.comb += req_valid.eq(
-            armed & (req_idx < in_features) & (outstanding + fifo.level < self.fifo_depth)
+            armed & (req_idx < req_limit) & (outstanding + fifo.level < self.fifo_depth)
         )
         req_fire = req_valid & req_ready
         with m.If(req_fire):
             m.d.sync += req_idx.eq(req_idx + 1)
-            # A pass requests exactly in_features words, then stops: a later
-            # REG_IN_FEATURES for the next layer must not resume this pass with
-            # the next layer's weight base (that stale word would sit in the FIFO).
-            with m.If(req_idx + 1 >= in_features):
+            # A stream requests exactly req_limit words, then stops: a later
+            # register write for the next layer must not resume it with the next
+            # layer's weight base (that stale word would sit in the FIFO).
+            with m.If(req_idx + 1 >= req_limit):
                 m.d.sync += armed.eq(0)
         with m.If(req_fire & ~resp_valid):
             m.d.sync += outstanding.eq(outstanding + 1)
@@ -195,13 +202,13 @@ class ResidentWeightTop(wiring.Component):
                 w_wr.data.eq(self.s_axis_load_tdata),
                 req_ready.eq(1),
                 w_rd.en.eq(req_fire),
-                w_rd.addr.eq(weight_base + req_idx),
+                w_rd.addr.eq(stream_base + req_idx),
                 resp_valid.eq(resp_q),
                 resp_data.eq(w_rd.data),
             ]
         else:
             m.d.comb += [
-                self.w_req_addr.eq(weight_base + req_idx),
+                self.w_req_addr.eq(stream_base + req_idx),
                 self.w_req_valid.eq(req_valid),
                 req_ready.eq(self.w_req_ready),
                 resp_valid.eq(self.w_resp_valid),
@@ -323,8 +330,7 @@ class ResidentWeightTop(wiring.Component):
             # One cycle: point the fetch at this group's weights, choose the
             # activation source and start the pass.
             m.d.comb += core.seq_start.eq(1)
-            m.d.sync += [weight_base.eq(seq_wbase), k.eq(0), seq_running.eq(1),
-                         armed.eq(1), req_idx.eq(0)]
+            m.d.sync += [weight_base.eq(seq_wbase), k.eq(0), seq_running.eq(1)]
             with m.If(seq_g == 0):
                 m.d.sync += [x_mode.eq(X_MODE_RECORD), replaying.eq(0)]
             with m.Else():
@@ -358,6 +364,11 @@ class ResidentWeightTop(wiring.Component):
                         seq_running.eq(0),
                         seq_g.eq(0),
                         seq_wbase.eq(weight_base),
+                        # one stream for the whole layer
+                        armed.eq(seq_groups != 0),
+                        req_idx.eq(0),
+                        stream_base.eq(weight_base),
+                        req_limit.eq(seq_groups * in_features),
                     ]
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
@@ -373,6 +384,8 @@ class ResidentWeightTop(wiring.Component):
                         replaying.eq(snoop_data[0:2] == X_MODE_REPLAY),
                         armed.eq(1),
                         req_idx.eq(0),
+                        stream_base.eq(weight_base),
+                        req_limit.eq(in_features),
                     ]
                 with m.Case(REG_IN_FEATURES):
                     m.d.sync += in_features.eq(snoop_data[0:16])
