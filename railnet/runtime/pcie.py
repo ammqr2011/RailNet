@@ -40,11 +40,16 @@ REG_CYCLE_COUNT = 0x14
 REG_PROG_ADDR = 0x18
 REG_PROG_DATA = 0x1C
 REG_PROG_CTRL = 0x20
+REG_PROG_DATA_INC = 0x24  # program at the current address, then advance it
+PROG_BROADCAST_BIT = 11   # REG_PROG_ADDR: write every tile at once
 
 # Hardware parameters the driver cannot read back: REG_STATUS reports only the
 # tile count. These are RailNetTop's defaults (hardware/rtl/top.py); a bridge may
 # publish its own (RtlSimBridge.hw_caps) and RailNetPCIeDriver(hw_caps=...) wins.
-DEFAULT_HW_CAPS = {"rails": 32, "codebook_depth": 64, "route_depth": 512, "max_terms": 3}
+DEFAULT_HW_CAPS = {"rails": 32, "codebook_depth": 64, "route_depth": 512, "max_terms": 3,
+                   # REG_PROG_DATA_INC + broadcast (hardware/rtl/axi.py). Off by default so
+                   # the behavioural mock bridges keep their per-entry register model.
+                   "prog_block": False}
 
 # Resident-weight engine registers (hardware/rtl/resident.py ResidentWeightTop).
 REG_WEIGHT_BASE = 0x40
@@ -783,6 +788,10 @@ class RailNetPCIeDriver:
         self._injected_bridge = False
 
         if bridge is not None:
+            # A simulated card runs far slower than wall-clock hardware; let the
+            # bridge say how long "done" may take unless the caller chose.
+            if timeout == DEFAULT_DMA_TIMEOUT_S:
+                self.timeout = float(getattr(bridge, "default_timeout", timeout))
             self.bridge = bridge
             self.hardware_backend = getattr(bridge, "hardware_backend", "external")
             self.link_up = bool(getattr(bridge, "link_up", True))
@@ -1094,7 +1103,7 @@ class RailNetPCIeDriver:
 
         caps = self.hw_caps()
         rails = self._hw_rails(compiled, caps)
-        self._program_rails(rails, caps["num_tiles"])
+        self._program_rails(rails, caps)
         rows = range(min(caps["num_tiles"], int(compiled.out_features)))
         self._program_pass(compiled, rows, 0, min(int(compiled.in_features), caps["route_depth"]), caps)
 
@@ -1142,10 +1151,25 @@ class RailNetPCIeDriver:
         self.write_csr(REG_PROG_DATA, data)
         self.write_csr(REG_PROG_CTRL, 1)
 
-    def _program_rails(self, rails: np.ndarray, num_tiles: int) -> None:
-        for t in range(num_tiles):
-            for r_idx, r_val in enumerate(rails):
-                self._write_prog(t, 2, r_idx, int(r_val) & 0xFF)
+    def _write_prog_block(self, tile: Optional[int], mem_type: int, start: int, values,
+                          caps: Dict[str, int]) -> None:
+        """Entries ``start, start+1, ...`` of one tile's memory, or of every
+        tile's when ``tile`` is None. With block programming that is one
+        address write plus one REG_PROG_DATA_INC per entry, once for all tiles;
+        without it, three writes per entry per tile."""
+        if caps.get("prog_block"):
+            bcast = (1 << PROG_BROADCAST_BIT) if tile is None else 0
+            self.write_csr(REG_PROG_ADDR,
+                           ((tile or 0) & 0xFF) | (mem_type << 8) | bcast | ((start & 0xFFFF) << 16))
+            for v in values:
+                self.write_csr(REG_PROG_DATA_INC, int(v))
+            return
+        for t in (range(caps["num_tiles"]) if tile is None else [tile]):
+            for i, v in enumerate(values):
+                self._write_prog(t, mem_type, start + i, int(v))
+
+    def _program_rails(self, rails: np.ndarray, caps: Dict[str, int]) -> None:
+        self._write_prog_block(None, 2, 0, [int(r) & 0xFF for r in rails], caps)
 
     @staticmethod
     def _codebook_entry(compiled: Any, route: int, max_terms: int) -> int:
@@ -1178,12 +1202,9 @@ class RailNetPCIeDriver:
                     f"codebook holds {caps['codebook_depth']} -- use a smaller route_depth chunk "
                     "or a larger codebook"
                 )
-            for c_idx, route in enumerate(used):
-                self._write_prog(
-                    t, 1, c_idx, self._codebook_entry(compiled, int(route), caps["max_terms"])
-                )
-            for k, c_idx in enumerate(local):
-                self._write_prog(t, 0, k, int(c_idx))
+            entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used]
+            self._write_prog_block(t, 1, 0, entries, caps)
+            self._write_prog_block(t, 0, 0, [int(c) for c in local], caps)
 
     @staticmethod
     def _plan_chunks(route_ids: np.ndarray, rows, in_f: int, caps: Dict[str, int]) -> list:
@@ -1218,7 +1239,7 @@ class RailNetPCIeDriver:
             )
         x16 = x_arr.astype(np.int16)
         rails = self._hw_rails(compiled, caps)
-        self._program_rails(rails, caps["num_tiles"])
+        self._program_rails(rails, caps)
         resident = getattr(self, "_resident", {}).get(id(compiled))
         if resident is not None:
             return self._hw_linear_resident(x16, compiled, caps, resident)
@@ -1265,11 +1286,8 @@ class RailNetPCIeDriver:
         used = np.unique(route_ids)
         global_cb = used.size <= caps["codebook_depth"]
         if global_cb:
-            for t in range(tiles):
-                for c_idx, route in enumerate(used):
-                    self._write_prog(
-                        t, 1, c_idx, self._codebook_entry(compiled, int(route), caps["max_terms"])
-                    )
+            entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used]
+            self._write_prog_block(None, 1, 0, entries, caps)
             local_ids = np.searchsorted(used, route_ids)
         no_route_table = dict(caps, route_depth=0xFFFF)
 
@@ -1292,10 +1310,8 @@ class RailNetPCIeDriver:
                     ids = np.empty((n, k1 - k0), dtype=np.int64)
                     for t, j in enumerate(rows):
                         u, ids[t] = np.unique(route_ids[j, k0:k1], return_inverse=True)
-                        for c, route in enumerate(u):
-                            self._write_prog(
-                                t, 1, c, self._codebook_entry(compiled, int(route), caps["max_terms"])
-                            )
+                        entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in u]
+                        self._write_prog_block(t, 1, 0, entries, caps)
                 self.write_csr(REG_IN_FEATURES, k1 - k0)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
@@ -1372,11 +1388,8 @@ class RailNetPCIeDriver:
         the card; the rest replay them, so the host sends x once per layer."""
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
         tiles = caps["num_tiles"]
-        for t in range(tiles):
-            for c_idx, route in enumerate(handle["used"]):
-                self._write_prog(
-                    t, 1, c_idx, self._codebook_entry(compiled, int(route), caps["max_terms"])
-                )
+        entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in handle["used"]]
+        self._write_prog_block(None, 1, 0, entries, caps)
         y = np.empty(out_f, dtype=np.float64)
         for g, g0 in enumerate(range(0, out_f, tiles)):
             n = min(tiles, out_f - g0)

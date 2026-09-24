@@ -23,6 +23,12 @@ REG_CYCLE_COUNT = 0x14
 REG_PROG_ADDR = 0x18
 REG_PROG_DATA = 0x1C
 REG_PROG_CTRL = 0x20
+# Writing REG_PROG_DATA_INC programs one entry at the current address and
+# advances the address: a block of N entries costs 1 + N writes, not 3N.
+REG_PROG_DATA_INC = 0x24
+# REG_PROG_ADDR bit 11: the entry goes to every tile (rails, and a codebook
+# shared by all tiles, are the same everywhere).
+PROG_BROADCAST_BIT = 11
 
 
 class AxiLiteCsr(wiring.Component):
@@ -101,6 +107,7 @@ class AxiLiteCsr(wiring.Component):
                 "prog_addr": Out(16),
                 "prog_data": Out(32),
                 "prog_strobe": Out(1),
+                "prog_broadcast": Out(1),
             }
         )
 
@@ -128,6 +135,8 @@ class AxiLiteCsr(wiring.Component):
         reg_prog_addr = Signal(16, reset=0)
         reg_prog_data = Signal(32, reset=0)
         reg_prog_strobe = Signal(1, reset=0)
+        reg_prog_broadcast = Signal(1, reset=0)
+        reg_prog_auto_inc = Signal(1, reset=0)
 
         # Drive outputs to core
         m.d.comb += [
@@ -149,6 +158,7 @@ class AxiLiteCsr(wiring.Component):
             self.prog_addr.eq(reg_prog_addr),
             self.prog_data.eq(reg_prog_data),
             self.prog_strobe.eq(reg_prog_strobe),
+            self.prog_broadcast.eq(reg_prog_broadcast),
         ]
 
         # Auto-clear pulses in next cycle if set
@@ -156,6 +166,10 @@ class AxiLiteCsr(wiring.Component):
             m.d.sync += reg_ctrl_start.eq(0)
         with m.If(reg_prog_strobe):
             m.d.sync += reg_prog_strobe.eq(0)
+            # The entry is written at the edge that ends the strobe cycle, with
+            # the address as it was; advance it at that same edge.
+            with m.If(reg_prog_auto_inc):
+                m.d.sync += [reg_prog_addr.eq(reg_prog_addr + 1), reg_prog_auto_inc.eq(0)]
 
         # Autonomous hardware bank swap pulse from top FSM
         with m.If(self.hw_bank_swap):
@@ -218,12 +232,19 @@ class AxiLiteCsr(wiring.Component):
                     m.d.sync += [
                         reg_prog_tile_idx.eq(write_data[0:tidx_w]),
                         reg_prog_mem_type.eq(write_data[8:10]),
+                        reg_prog_broadcast.eq(write_data[PROG_BROADCAST_BIT]),
                         reg_prog_addr.eq(write_data[16:32]),
                     ]
                 with m.Case(REG_PROG_DATA):
                     m.d.sync += reg_prog_data.eq(write_data)
                 with m.Case(REG_PROG_CTRL):
                     m.d.sync += reg_prog_strobe.eq(write_data[0])
+                with m.Case(REG_PROG_DATA_INC):
+                    m.d.sync += [
+                        reg_prog_data.eq(write_data),
+                        reg_prog_strobe.eq(1),
+                        reg_prog_auto_inc.eq(1),
+                    ]
 
         with m.Elif(self.bvalid & self.bready):
             m.d.sync += [

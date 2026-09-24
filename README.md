@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **618 / 618 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **620 / 620 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -133,6 +133,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (route table) or 5,120 (weight stream). The memories are on-chip stand-ins; the card
   DRAM controller and PCIe DMA engine are **not designed** and depend on the board
   (`docs/HARDWARE.md`).
+* **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
+  from cycles read off the RTL's own counter (`in_features + 80` per pass), per-tile LUT and
+  Fmax from nextpnr, and stated assumptions, an INT8 Gemma3 1B card would do ~0.26 tok/s on
+  an ECP5-85F with 4 tiles, ~0.8 with the 19 that fit, ~3.3 with 64 tiles and ~8.6 with 256
+  tiles (6 / 23 tok/s once codebooks are resident and costs overlap). A small board is
+  weight-memory-bound, a large grid compute-bound. The model's first run found per-tile
+  CSR programming would cost 20 s per token at 256 tiles; broadcast + auto-increment
+  programming (now in the RTL, co-simulated exact) removed that.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

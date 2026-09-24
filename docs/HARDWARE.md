@@ -86,8 +86,19 @@ groups *replay* it, so the host sends each activation vector once per layer. On 
 | weight stream | 4 | 7,448 | 2,204 | 5,120 (x + route ids per group) |
 | resident | 4 | 7,465 | 2,213 | **512** (x once) |
 
-Almost all remaining CSR writes are rails + codebook, re-programmed per layer per token.
-Keeping every layer's codebook on the card as well is the next step. The weight and
+Almost all remaining CSR writes were rails + codebook, re-programmed per layer per token and
+per tile. **Broadcast + auto-increment programming** (`REG_PROG_DATA_INC`, `REG_PROG_ADDR` bit
+11) now writes each entry once for all tiles with one register write: resident mode on the same
+slice drops from 2,213 to 213 CSR writes (1,465 simulated cycles), still exact. Keeping every
+layer's codebook on the card, so nothing is re-programmed per token, is the next step.
+
+**Throughput model** (`research/card_throughput_model.py`, MODELLED): one weight per tile per
+cycle plus 80 cycles per pass (measured with the RTL's counter), ~3,660 LUT4 per tile with a
+256-entry codebook and 96→69 MHz from 1 to 8 tiles (nextpnr). The codebook is read
+combinationally, so it is built from LUTs rather than block RAM; a registered read would map
+it to EBR and cut the per-tile cost — an open optimization. For INT8 Gemma3 1B it predicts
+~0.26 tok/s (4 tiles, ECP5-85F), ~0.8 (19 tiles, the most that fit), ~3.3 (64 tiles) and ~8.6
+(256 tiles), rising to 6 / 23 with resident codebooks and overlap. The weight and
 activation memories here are on-chip `Memory` blocks standing in for card DRAM. A real card
 needs a DRAM controller (e.g. LiteDRAM on an FPGA board) behind the same load/fetch
 interface, sized for ~0.7 GB of 8-bit route ids for an INT8 Gemma3 1B.
