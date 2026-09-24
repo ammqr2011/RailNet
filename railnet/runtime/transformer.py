@@ -40,6 +40,43 @@ def _weight_name(layer: int, role: str) -> str:
     return f"model.layers.{layer}.{kind}.{role}.weight"
 
 
+class _LazyLinearsList(list):
+    """A sequence of layer-linear dicts loaded on demand.
+
+    Avoids unpacking hundreds of millions of bit-packed route IDs upfront
+    during model load. Layers are cached once loaded.
+    """
+
+    def __init__(self, loader, n_layers: int):
+        super().__init__([None] * n_layers)
+        self._loader = loader
+        self._n_layers = n_layers
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(self._n_layers))]
+        if index < 0:
+            index += self._n_layers
+        if not (0 <= index < self._n_layers):
+            raise IndexError(f"layer index {index} out of range (0..{self._n_layers - 1})")
+        val = super().__getitem__(index)
+        if val is None:
+            val = self._loader(index)
+            super().__setitem__(index, val)
+        return val
+
+    def __iter__(self):
+        for i in range(self._n_layers):
+            yield self[i]
+
+    def __len__(self):
+        return self._n_layers
+
+    def __repr__(self):
+        loaded = sum(1 for x in super().__iter__() if x is not None)
+        return f"<LazyLinearsList: {loaded}/{self._n_layers} layers loaded>"
+
+
 class RailNetModel:
     def __init__(
         self,
@@ -49,6 +86,7 @@ class RailNetModel:
         backend: str = "auto",
         precision: str = "fp64",
         rnmodel=None,
+        lazy: bool = True,
     ):
         self.manifest = manifest
         self.compiled_dir = Path(compiled_dir)
@@ -98,7 +136,10 @@ class RailNetModel:
         self._final_norm = _bf16_bits_to_f64(self._raw_bits(final_norm_name))
         self._norms: list[dict] = [self._load_layer_norms(b) for b in range(self.n_layers)]
         self._biases: list[dict] = [self._load_layer_biases(b) for b in range(self.n_layers)]
-        self._linears: list[dict] = [self._load_layer_linears(b) for b in range(self.n_layers)]
+        if lazy:
+            self._linears: list[dict] = _LazyLinearsList(self._load_layer_linears, self.n_layers)
+        else:
+            self._linears: list[dict] = [self._load_layer_linears(b) for b in range(self.n_layers)]
         self._dense_cache: dict[str, tuple[np.ndarray, tuple]] = {}
         # memory-tight full-model runs: stream reference weights, and use the
         # non-prepared rail kernel (no ~12 GB of cached gather indices).
@@ -195,9 +236,27 @@ class RailNetModel:
             )
         return compiled
 
+    def preload(self) -> None:
+        """Eagerly load and cache all linear layers across the model."""
+        for _ in self._linears:
+            pass
+
     @property
     def is_fully_compiled(self) -> bool:
         """True iff every layer has all 7 linear roles compiled (rail path usable)."""
+        roles_by_layer: dict[int, set[str]] = {}
+        for entry in self.manifest.get("tensors", {}).values():
+            if entry.get("status") == "PASS" and "layer" in entry and "role" in entry:
+                try:
+                    b = int(entry["layer"])
+                    roles_by_layer.setdefault(b, set()).add(entry["role"])
+                except (ValueError, TypeError):
+                    pass
+        if roles_by_layer:
+            return len(roles_by_layer) == self.n_layers and all(
+                all(role in roles_by_layer.get(b, set()) for role in self._ALL_ROLES)
+                for b in range(self.n_layers)
+            )
         return all(all(role in layer for role in self._ALL_ROLES) for layer in self._linears)
 
     @classmethod
@@ -209,6 +268,7 @@ class RailNetModel:
         precision: str = "fp64",
         source_model: str | None = None,
         verify: bool = True,
+        lazy: bool = True,
     ) -> RailNetModel:
         """Load a compiled directory, its manifest.json, or a ``.rnmodel`` file.
 
@@ -234,6 +294,7 @@ class RailNetModel:
                 backend=backend,
                 precision=precision,
                 rnmodel=rn,
+                lazy=lazy,
             )
         if p.is_dir():
             manifest_path = p / "manifest.json"
@@ -248,6 +309,7 @@ class RailNetModel:
             device=device,
             backend=backend,
             precision=precision,
+            lazy=lazy,
         )
 
     @classmethod
