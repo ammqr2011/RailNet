@@ -61,7 +61,8 @@
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 773.76,
         "broadcast + auto-increment": 485.65,
-        "today: on-card programming engine": 459.45
+        "on-card programming engine": 459.45,
+        "today: engine + layer sequencer": 0.546
       },
       "on_card_engine_ms": 0.734,
       "per_token": {
@@ -73,9 +74,13 @@
           "ms_per_token": 3675.84,
           "tokens_per_s": 0.272
         },
-        "today: on-card engine, serialized": {
+        "engine, serialized": {
           "ms_per_token": 3650.37,
           "tokens_per_s": 0.274
+        },
+        "today: engine + sequencer, serialized": {
+          "ms_per_token": 3191.47,
+          "tokens_per_s": 0.313
         },
         "target: overlapped": {
           "ms_per_token": 2556.59,
@@ -96,7 +101,8 @@
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 3036.28,
         "broadcast + auto-increment": 74.96,
-        "today: on-card programming engine": 48.75
+        "on-card programming engine": 48.75,
+        "today: engine + layer sequencer": 0.546
       },
       "on_card_engine_ms": 0.734,
       "per_token": {
@@ -108,9 +114,13 @@
           "ms_per_token": 980.68,
           "tokens_per_s": 1.02
         },
-        "today: on-card engine, serialized": {
+        "engine, serialized": {
           "ms_per_token": 955.21,
           "tokens_per_s": 1.047
+        },
+        "today: engine + sequencer, serialized": {
+          "ms_per_token": 907.0,
+          "tokens_per_s": 1.103
         },
         "target: overlapped": {
           "ms_per_token": 634.33,
@@ -131,7 +141,8 @@
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 5060.64,
         "broadcast + auto-increment": 55.09,
-        "today: on-card programming engine": 28.89
+        "on-card programming engine": 28.89,
+        "today: engine + layer sequencer": 0.546
       },
       "on_card_engine_ms": 0.734,
       "per_token": {
@@ -143,9 +154,13 @@
           "ms_per_token": 292.36,
           "tokens_per_s": 3.42
         },
-        "today: on-card engine, serialized": {
+        "engine, serialized": {
           "ms_per_token": 266.89,
           "tokens_per_s": 3.747
+        },
+        "today: engine + sequencer, serialized": {
+          "ms_per_token": 238.55,
+          "tokens_per_s": 4.192
         },
         "target: overlapped": {
           "ms_per_token": 160.48,
@@ -166,7 +181,8 @@
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 20135.02,
         "broadcast + auto-increment": 33.67,
-        "today: on-card programming engine": 7.46
+        "on-card programming engine": 7.46,
+        "today: engine + layer sequencer": 0.546
       },
       "on_card_engine_ms": 0.734,
       "per_token": {
@@ -178,9 +194,13 @@
           "ms_per_token": 114.05,
           "tokens_per_s": 8.768
         },
-        "today: on-card engine, serialized": {
+        "engine, serialized": {
           "ms_per_token": 88.58,
           "tokens_per_s": 11.29
+        },
+        "today: engine + sequencer, serialized": {
+          "ms_per_token": 81.66,
+          "tokens_per_s": 12.246
         },
         "target: overlapped": {
           "ms_per_token": 42.13,
@@ -190,5 +210,5 @@
       "bound_in_target": "compute"
     }
   },
-  "reading": "Per token the grid does one weight per tile per cycle, so compute time falls as 1/N; streaming ~0.7 GB of 8-bit route ids per token from card memory does not, so a card becomes memory-bound -- like every LLM accelerator. Per-tile CSR programming grew with N and dominated large grids (the model found it: 20 s per token at 256 tiles); broadcast auto-increment writes made it independent of N, and the on-card programming engine now reduces it to two register writes per linear. What remains between 'today' and 'target' is overlapping compute, weight streaming and host traffic. None of this has run on a board."
+  "reading": "Per token the grid does one weight per tile per cycle, so compute time falls as 1/N; streaming ~0.7 GB of 8-bit route ids per token from card memory does not, so a card becomes memory-bound -- like every LLM accelerator. Per-tile CSR programming grew with N and dominated large grids (the model found it: 20 s per token at 256 tiles); broadcast auto-increment writes made it independent of N, the on-card programming engine and layer sequencer now reduce it to six register writes per linear. What remains between 'today' and 'target' is overlapping compute with weight streaming. None of this has run on a board."
 }

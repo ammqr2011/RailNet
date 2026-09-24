@@ -3,6 +3,21 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kart üstü katman sıralayıcısı (2026-09-25, on sekizinci tur)
+
+Branch: `feature/layer-sequencer`.
+- **Ne değişti:** `REG_SEQ_SHAPE` + `REG_SEQ_GO` ile kart bir katmanın tüm çıkış gruplarını
+  kendisi yürütüyor: ağırlık tabanı, record/replay, tile maskesi, başlatma, `pass_done` bekleme.
+- **Sonuç:** Gerçek dilimde çıkarım başına **6 CSR yazımı, 0 okuma** (önce 31), 1,044 çevrim,
+  exact.
+- **Yakalanan hata:** İlk sürümde yarış durumu vardı. Host'un ilk beat'i, sıralayıcının grup
+  kurulum çevrimine denk gelince önceki grubun ağırlık tabanıyla eşleşiyor ve tüm ağırlıklar bir
+  kayıyordu. Kurulum çevriminde beat kabulü kapatıldı; mutasyon testi bu kilidin gerekli
+  olduğunu doğruluyor.
+- **Model:** host programlama token başına ~0.55 ms. Bugün 64 tile 4.2, 256 tile 12.2 tok/s.
+- **Kalan (karta bağlı, tasarlanmadı):** DRAM denetleyicisi, PCIe endpoint + DMA, ağırlık akışı
+  ile hesaplamanın örtüştürülmesi.
+
 ## YENİ: Kart üstü programlama motoru (2026-09-24, on yedinci tur)
 
 Branch: `feature/resident-codebooks`.

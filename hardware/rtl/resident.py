@@ -17,6 +17,13 @@ on-card memory plus a fetch engine, and this module is that engine:
   the host two register writes instead of rails + codebook over CSR. While it
   runs, the engine holds off AXI-Lite writes (AXI allows a slave to stall), so
   the host cannot start a pass on a half-programmed grid and needs no poll.
+* **Layer sequencer** -- ``REG_SEQ_SHAPE`` (output groups, rows in the last
+  group) + ``REG_SEQ_GO`` run every output group of a layer on the card: for
+  each group it sets the weight base, records (first group) or replays the
+  activations, sets the tile mask and starts the pass through the core's
+  direct control pins, then waits for the pass to finish. The host writes
+  four registers, streams the activation vector once and reads out_features
+  results -- no per-group writes, no status polling.
 * **Activation replay** -- an output group of N tiles needs the whole input
   vector, and a layer has out_features / N groups. In ``record`` mode the
   activations the host streams are also written to an activation buffer; in
@@ -51,6 +58,8 @@ REG_X_MODE = 0x48
 REG_LOAD_TARGET = 0x4C   # 0: weight memory, 1: program memory
 REG_PLAYER_BASE = 0x50   # program-memory address of a layer's rails, then its codebook
 REG_PLAYER_GO = 0x54     # n_rails [0:8] | n_codebook [8:24]; starts the engine
+REG_SEQ_SHAPE = 0x58     # output groups [0:16] | rows in the last group [16:24]
+REG_SEQ_GO = 0x5C        # runs every group of the layer from REG_WEIGHT_BASE
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
 PROG_WORD_W = 27         # a codebook entry; a rail uses the low 8 bits
 
@@ -183,12 +192,17 @@ class ResidentWeightTop(wiring.Component):
         x_wr = xmem.write_port()
         x_rd = xmem.read_port(domain="sync")
 
+        # The sequencer sets up a group (weight base, k, activation source) in
+        # one cycle; no beat may be taken in that cycle, or it would pair with
+        # the previous group's weight base and k would reset under it.
+        seq_setup = Signal()
+
         # ---- source: host beats, or replayed ones ----
         src_valid = Signal()
         src_x = Signal(16)
         src_last = Signal()
         m.d.comb += [
-            src_valid.eq(Mux(replaying, 1, self.s_axis_tvalid & (x_mode != X_MODE_REPLAY))),
+            src_valid.eq(~seq_setup & Mux(replaying, 1, self.s_axis_tvalid & (x_mode != X_MODE_REPLAY))),
             src_x.eq(self.s_axis_tdata[0:16]),
             src_last.eq(Mux(replaying, k + 1 >= in_features, self.s_axis_tlast)),
         ]
@@ -204,7 +218,7 @@ class ResidentWeightTop(wiring.Component):
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
             take.eq(load & src_valid),
-            self.s_axis_tready.eq(load & ~replaying & (x_mode != X_MODE_REPLAY)),
+            self.s_axis_tready.eq(load & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)),
             w_rd.en.eq(load),
             w_rd.addr.eq(weight_base + k),
             x_rd.en.eq(load),
@@ -228,6 +242,40 @@ class ResidentWeightTop(wiring.Component):
             with m.If(replaying & src_last):
                 m.d.sync += replaying.eq(0)
 
+        # ---- layer sequencer ----
+        seq_active = Signal()
+        seq_running = Signal()     # 0: start the next group's pass, 1: wait for it
+        seq_g = Signal(16)
+        seq_groups = Signal(16)
+        seq_last_n = Signal(8)
+        seq_wbase = Signal(w_addr_w)
+        last_group = seq_g + 1 == seq_groups
+        mask = Signal(self.num_tiles)
+        for i in range(self.num_tiles):
+            m.d.comb += mask[i].eq(~last_group | (seq_last_n == 0) | (i < seq_last_n))
+        m.d.comb += [
+            core.seq_mask_en.eq(seq_active),
+            core.seq_tile_mask.eq(mask),
+            seq_setup.eq(seq_active & ~seq_running),
+        ]
+        with m.If(seq_active & ~seq_running):
+            # One cycle: point the fetch at this group's weights, choose the
+            # activation source and start the pass.
+            m.d.comb += core.seq_start.eq(1)
+            m.d.sync += [weight_base.eq(seq_wbase), k.eq(0), seq_running.eq(1)]
+            with m.If(seq_g == 0):
+                m.d.sync += [x_mode.eq(X_MODE_RECORD), replaying.eq(0)]
+            with m.Else():
+                m.d.sync += [x_mode.eq(X_MODE_REPLAY), replaying.eq(1)]
+        with m.Elif(seq_active & seq_running & core.pass_done):
+            m.d.sync += [
+                seq_running.eq(0),
+                seq_g.eq(seq_g + 1),
+                seq_wbase.eq(seq_wbase + in_features),
+            ]
+            with m.If(last_group):
+                m.d.sync += seq_active.eq(0)
+
         # Register writes land after the core's own (at the response handshake)
         # and win over the counter updates above.
         with m.If(commit):
@@ -240,6 +288,15 @@ class ResidentWeightTop(wiring.Component):
                     m.d.sync += load_target.eq(snoop_data[0])
                 with m.Case(REG_PLAYER_BASE):
                     m.d.sync += player_base.eq(snoop_data)
+                with m.Case(REG_SEQ_SHAPE):
+                    m.d.sync += [seq_groups.eq(snoop_data[0:16]), seq_last_n.eq(snoop_data[16:24])]
+                with m.Case(REG_SEQ_GO):
+                    m.d.sync += [
+                        seq_active.eq(seq_groups != 0),
+                        seq_running.eq(0),
+                        seq_g.eq(0),
+                        seq_wbase.eq(weight_base),
+                    ]
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
                         eng_rails.eq(snoop_data[0:8]),

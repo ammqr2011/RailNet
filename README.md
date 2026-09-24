@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **621 / 621 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **622 / 622 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -130,9 +130,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   fetch engine build those beats on the card. Route ids are loaded once per model, and an
   activation record/replay buffer means the host sends each activation vector once per
   layer. An on-card programming engine loads each layer's rails and codebook from card
-  memory after two register writes. On a real 16×128 Gemma slice: exact, 512 host→card bytes
-  and 31 CSR writes per inference, versus 2,048 bytes / 3,602 writes for the route-table
-  flow. The memories are on-chip stand-ins; the card
+  memory, and an on-card layer sequencer runs every output group from one command. On a
+  real 16×128 Gemma slice: exact, 512 host→card bytes and **6 CSR writes, 0 reads** per
+  inference, versus 2,048 bytes / 3,602 writes for the route-table flow. The memories are
+  on-chip stand-ins; the card
   DRAM controller and PCIe DMA engine are **not designed** and depend on the board
   (`docs/HARDWARE.md`).
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
