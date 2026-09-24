@@ -2,6 +2,8 @@
 
 > **RailNet is an open-source research project for lossless topology-driven neural-network execution and a future PCIe-attached AI accelerator.**
 >
+> **Start here:** [`docs/INVESTOR_BRIEF.md`](docs/INVESTOR_BRIEF.md) — one-page status with every result tagged Measured / Simulated / Placed & routed / Modelled, and what still needs real hardware. Live demo on the real model: `python demo/run_demo.py` (`--quick` in ~30 s).
+>
 > 📌 **Detaylı proje eylem planı, Taalas karşılaştırması ve 4 aşamalı yol haritası için [MASTER_ACTION_PLAN.md](MASTER_ACTION_PLAN.md) belgesini inceleyin.**
 
 RailNet replaces dense runtime weight arrays with **shared primitive rails + topology + routing** while preserving the exact same mathematical information (BF16-bitwise).

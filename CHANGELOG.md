@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`docs/INVESTOR_BRIEF.md` and `demo/run_demo.py`**: a one-page status that tags every result with its evidence tier (Measured / Simulated / Placed & routed / Modelled), states the honest limits and what needs real hardware, and points each number at its result file and claim; and a live demo that recomputes the headline results on the real Gemma3 1B model. A full run (2026-09-25): section checksums + 9.1M weights decoded with 0 BF16 mismatches (14 s); rail vs dense forward 0 / 262,144 logit bits, all 26 layers exact (188 s); a real weight slice through the PCIe driver into the RTL, exact, 6 register writes (7 s); "The capital of France is" → " Paris.\n\nThe largest city" through the card's INT8 arithmetic (87 s). `--quick` runs steps 1 and 3 in ~30 s. The README now opens with both.
+
 ### Performance
 - **Cross-group prefetch: DRAM latency paid once per layer, not per output group**: a layer's output groups sit in consecutive weight words, so `REG_SEQ_GO` now arms one fetch stream of `groups × in_features` words (32-bit counters), and the next group's weights stream into the FIFO while the current pass runs. The sequencer's group setup no longer re-arms; per-group control still arms one pass at a time via `REG_X_MODE`. On the 16×256 sweep, all exact: latency 200 with a 256-entry FIFO 2,090 → 1,588 cycles (+47% → +11.7% over latency 1), latency 100 1,690 → 1,488, latency 50 with 64 entries 1,490 → 1,438 (`results/dram_latency_sweep.json` keeps both columns).
 

@@ -1,0 +1,79 @@
+# RailNet — Technical Brief (2026-09-25)
+
+**RailNet stores a neural network's weights as combinations of a few shared values ("rails")
+plus a routing table, losslessly, and executes them on a reprogrammable accelerator: a new
+model is new data, not a new chip.** Fixed-function "weight-in-silicon" designs (e.g. Taalas)
+bake one model into metal masks; RailNet keeps the same fabric and swaps rails + routes.
+
+Every number below links to a result file in this repository and to an entry of the claim
+matrix (`python scripts/verify_all_claims.py`), which also lists what does *not* hold. Evidence
+tiers: **Measured** (run on real data, on a CPU), **Simulated** (cycle-accurate RTL simulation),
+**Placed & routed** (FPGA tool timing, no board), **Modelled** (calculation on stated assumptions).
+
+## 1. Proven on the real model (Gemma3 1B) — Measured
+
+| Result | Evidence |
+|---|---|
+| All **697,761,792** compiled weights decode to the checkpoint's exact BF16 bits — 0 mismatches | CLM-19, `results/compact_migration_verification.json` |
+| RailNet forward pass vs a dense reference of the same graph: **0 / 262,144 logit bits differ**, all 26 layers exact, identical greedy text — with both the numpy reference and the default C++ backend | CLM-23, `results/gemma_repro_auto.json` |
+| Single-file model `.rnmodel`: linears at **0.80×** dense BF16 bytes, every section SHA-256 checked | CLM-22 |
+| INT8 card image: whole model in **0.70 GB** (0.50× dense BF16), every weight verified | CLM-30 |
+| INT8 card arithmetic across the whole model (per-row int8 weights, int16 activations): greedy output **identical to BF16** on the prompts tried (small sample, not a benchmark) | CLM-29 |
+
+## 2. The accelerator — Simulated and Placed & routed, not on a board
+
+The hardware today is an **INT8 (W8A16) tile grid** in RTL (Amaranth), with the card-side
+machinery a PCIe accelerator needs. It has been verified in simulation, including against the
+real PCIe driver code:
+
+| Result | Evidence |
+|---|---|
+| The real PCIe driver drives the RTL (not a model of it) and gets **exact** integer results; this co-simulation found and fixed 3 driver bugs a behavioural mock had hidden | CLM-24 |
+| A **complete real Gemma3 1B projection** (1.18M weights) runs exactly through the whole card flow; the cycle count is within **0.23%** of the throughput model | CLM-28 |
+| Weights resident on the card, an on-card programming engine and a layer sequencer: a whole layer costs the host **6 register writes, 0 reads** (down from 10,803 for the first design) | CLM-25, CLM-26 |
+| Weight fetch through a DRAM-style port with prefetch: **exact at any latency tested (1–200 cycles)**; latency is paid once per layer | CLM-32 |
+| Text generation end to end through the card's INT8 arithmetic (`railnet generate --card`), with an emulator checked integer-for-integer against the RTL | CLM-31 |
+| 4-tile grid **placed & routed on a Lattice ECP5-85F at 97.6 MHz**; ~1,810 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
+
+## 3. Modelled — not measured
+
+- **Throughput** (CLM-27): built from measured RTL cycles and FPGA resources plus assumed tile
+  counts and memory bandwidth. INT8 Gemma3 1B at **~1 token/s** on an ECP5-85F dev board
+  (memory-bound), **~4 tokens/s** with 64 tiles and **~12 tokens/s** with 256 tiles on larger
+  FPGAs. Overlapping weight streaming with compute would raise these by ~1.4–1.9×.
+- **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density
+  inputs come from the literature, and two of them were downgraded after review (CLM-01, CLM-04).
+  Treat it as a model, not as evidence.
+
+## 4. Honest limits
+
+- **No physical card yet.** Every hardware result is simulation or FPGA tool output.
+- **The hardware datapath is INT8.** RailNet's *lossless* BF16 execution is proven on the CPU;
+  a BF16 tile exists in RTL (34 MHz on ECP5), but it is not in the grid.
+- **The CPU runtime is a reference, not a product.** It is ~14× slower than an ordinary dense
+  BLAS matmul, and it exists to prove exactness.
+- **The ASIC flow is not clean.** sky130 DRC is down to 14 violations, but LVS still does not
+  match (CLM-17).
+- Model support proven end to end on real weights: **Gemma3 1B only.** Llama and Qwen run on
+  synthetic test models.
+
+## 5. What needs real hardware — next milestones
+
+1. **Choose an FPGA board with PCIe and DDR** (the design is board-agnostic up to here).
+2. **Integrate a PCIe endpoint + DMA** (e.g. LitePCIe) and a **DRAM controller** (e.g. LiteDRAM)
+   behind the existing AXI-Lite, activation, result and DRAM-style weight ports.
+3. **Bring-up on the board:** run the existing co-simulation tests against the board, then
+   measure real Fmax, tokens/s and power.
+4. **Scale the grid** toward the FPGA's capacity, and add the BF16 tile for the lossless path in
+   hardware.
+5. **ASIC:** close sky130 LVS, then evaluate a production node.
+
+## Reproduce
+
+```bash
+python demo/run_demo.py                  # a few minutes: the headline results, live
+python scripts/verify_all_claims.py      # every claim, its evidence tier and status
+```
+
+`README.md` has the full technical detail; `CHANGELOG.md` and `PROGRESS.md` record how each
+result was reached, including the ones that were corrected.
