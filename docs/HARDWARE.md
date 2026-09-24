@@ -99,9 +99,16 @@ mask, start), so a layer costs the host **6 register writes and no reads**, and 
 runs exact in 1,044 cycles. The host-side work per layer is now: stream the activation vector
 once, and collect the results.
 
+**DRAM-ready fetch:** the weight fetch now goes through a generic in-order request/response
+port with a prefetch FIFO (`weight_port="external"`), so a DRAM controller can be attached.
+Against a simulated DRAM it is exact at every latency and rate tried
+(`results/dram_latency_sweep.json`). A FIFO as deep as the latency hides it; the memory must
+deliver one word (N × 16 bits for N tiles) per cycle; very long latencies are still paid once
+per output group until cross-group prefetch is added.
+
 What a real card still needs, and none of it is designed yet because it depends on the board:
-1. **Card DRAM and its controller** (e.g. LiteDRAM) behind the weight/program load and fetch
-   ports. They are on-chip `Memory` stand-ins today.
+1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)
+   attached to the external weight port; the program memory is still on-chip.
 2. **A PCIe endpoint and DMA engine** (e.g. LitePCIe) carrying AXI-Lite, the activation
    stream, the result stream and the model-load stream.
 3. **Overlap** of weight fetch with compute, so a large grid runs at its compute bound
