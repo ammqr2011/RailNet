@@ -39,6 +39,8 @@ from railnet.safetensors_reader import list_tensors, read_tensor_raw, tensor_met
 ATTN_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP_ROLES = ("gate_proj", "up_proj", "down_proj")
 RAIL_LADDER = (96, 128, 192, 256)
+# How many times a parallel compile rebuilds a broken worker pool before giving up.
+POOL_RESTARTS = 3
 
 
 def _classify(name: str):
@@ -389,16 +391,47 @@ def compile_model(
                 _flush_manifest(out, manifest)
     else:
         from concurrent.futures import ProcessPoolExecutor, as_completed
+        from concurrent.futures.process import BrokenProcessPool
 
-        with ProcessPoolExecutor(max_workers=int(jobs)) as pool:
-            futures = {pool.submit(_compile_one, spec): spec for spec in pending}
-            for fut in as_completed(futures):
-                _store(futures[fut], fut.result())
-                stored += 1
-                # Flush often: a parallel run is long, and --resume rebuilds the
-                # manifest from whatever artifacts are already on disk.
-                if stored % 5 == 0:
-                    _flush_manifest(out, manifest)
+        # A worker that dies abruptly (OOM killer, killed by hand to free
+        # memory) breaks the whole pool and fails every pending future. The
+        # tensors already stored are safe, so rebuild the pool for the rest
+        # instead of throwing away a multi-hour run.
+        remaining = list(pending)
+        restarts = 0
+        while remaining:
+            broken = False
+            with ProcessPoolExecutor(max_workers=int(jobs)) as pool:
+                futures = {pool.submit(_compile_one, spec): spec for spec in remaining}
+                for fut in as_completed(futures):
+                    spec = futures[fut]
+                    try:
+                        result = fut.result()
+                    except BrokenProcessPool:
+                        broken = True
+                        continue
+                    _store(spec, result)
+                    remaining.remove(spec)
+                    stored += 1
+                    # Flush often: a parallel run is long, and --resume rebuilds
+                    # the manifest from whatever artifacts are already on disk.
+                    if stored % 5 == 0:
+                        _flush_manifest(out, manifest)
+            if not broken:
+                break
+            _flush_manifest(out, manifest)
+            restarts += 1
+            if restarts > POOL_RESTARTS:
+                raise RuntimeError(
+                    f"worker pool broke {restarts} times; {stored} tensors stored, "
+                    f"{len(remaining)} left -- rerun with --resume"
+                )
+            if verbose:
+                print(
+                    f"    worker pool broke (worker died); restarting for "
+                    f"{len(remaining)} remaining tensors ({restarts}/{POOL_RESTARTS})",
+                    flush=True,
+                )
 
     manifest["pass_count"] = sum(
         1 for e in manifest["tensors"].values() if e.get("status") == "PASS"
