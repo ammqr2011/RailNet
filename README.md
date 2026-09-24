@@ -107,8 +107,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Place & Route Timing on Lattice ECP5:**
   - Integer Stage-A: **178.95 MHz** (5.58 ns critical path).
   - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA; a 400–600 MHz figure for 16nm/22nm ASIC is a *projection*, not measured).
-  - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 85.57 MHz**
-    (20 MHz target; 6,166 LUT4, 2,404 FF, 4 EBR, 8 DSP — 2 per tile, none pruned) through a
+  - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 97.63 MHz**
+    (20 MHz target; 5,421 LUT4, 2,481 FF, 8 EBR, 8 DSP — 2 per tile, none pruned) through a
     pin-light harness (`hardware/fpga/pnr_harness.py` → `results/fpga_grid_harness_pnr.json`,
     CLM-05). Small test configuration (16 rails, codebook 32, route depth 64); nextpnr static
     timing, no physical board; the AXI/PCIe wrapper is not part of this run.
@@ -124,8 +124,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Weight streaming** (CLM-25): with `RailNetTop(weight_stream=True)` route ids ride on the
   activation stream, so the tiles hold no route table and per-weight CSR programming
   disappears — on the real Gemma slice 1,762 CSR writes instead of 5,469 (a per-layer
-  constant instead of ~5.3 per weight), 3× fewer cycles, still exact; on ECP5 97.98 MHz and
-  0 block RAMs.
+  constant instead of ~5.3 per weight), 3× fewer cycles, still exact; on ECP5 93.34 MHz,
+  with the route-table block RAMs gone (the 4 EBR left hold the codebooks).
 * **Resident weights** (CLM-26, `hardware/rtl/resident.py`): a card-side weight memory and
   fetch engine build those beats on the card. Route ids are loaded once per model, and an
   activation record/replay buffer means the host sends each activation vector once per
@@ -134,10 +134,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   DRAM controller and PCIe DMA engine are **not designed** and depend on the board
   (`docs/HARDWARE.md`).
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
-  from cycles read off the RTL's own counter (`in_features + 80` per pass), per-tile LUT and
-  Fmax from nextpnr, and stated assumptions, an INT8 Gemma3 1B card would do ~0.26 tok/s on
-  an ECP5-85F with 4 tiles, ~0.8 with the 19 that fit, ~3.3 with 64 tiles and ~8.6 with 256
-  tiles (6 / 23 tok/s once codebooks are resident and costs overlap). A small board is
+  from cycles read off the RTL's own counter (`in_features + 81` per pass), per-tile LUT and
+  Fmax from nextpnr (~1,810 LUT4 per tile since the codebook moved to block RAM), and stated
+  assumptions, an INT8 Gemma3 1B card would do ~0.27 tok/s on an ECP5-85F with 4 tiles,
+  ~1.0 with the 38 that fit, ~3.4 with 64 tiles and ~8.8 with 256 tiles (6 / 24 tok/s once
+  codebooks are resident and costs overlap). A small board is
   weight-memory-bound, a large grid compute-bound. The model's first run found per-tile
   CSR programming would cost 20 s per token at 256 tiles; broadcast + auto-increment
   programming (now in the RTL, co-simulated exact) removed that.

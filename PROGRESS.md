@@ -3,6 +3,27 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Codebook blok RAM'e taşındı, tile başına alan ~2× küçük (2026-09-24, on altıncı tur)
+
+Branch: `feature/codebook-ebr`.
+- **Değişiklik:** `RouteDecoderInt8` artık registered okuma yapıyor, codebook EBR'ye eşleniyor.
+  Maliyeti 1 çevrim decoder gecikmesi ve 1 çevrim daha uzun DRAIN; pas = in_f + **81**.
+- **Doğrulama:** Tüm testler değişmeden geçiyor. Mutasyon testi: DRAIN eski haline dönünce 6 test
+  düşüyor, yani uzatma gerekli.
+- **ECP5 ölçekleme** (`-noabc9`):
+
+  | Tile | LUT4 | Fmax |
+  |---|---|---|
+  | 1 | 2,561 | 102 MHz |
+  | 4 | 7,984 | 92 MHz |
+  | 8 | 15,243 | 72 MHz |
+
+  Tile başına ~1,810 LUT (önce ~3,660). ECP5-85F'e ~38 tile sığıyor (önce ~19).
+- **Araç bulgusu:** ABC9, 8 tile EBR grid'inde 40+ dakika takılıyor; klasik ABC 46 s'de bitiriyor.
+- **Model güncellendi:** ECP5 max 1.0 tok/s (önce 0.76), 64 tile 3.4, 256 tile 8.8.
+- **CLM-05/25/26 P&R güncel RTL ile yeniden ölçüldü:** 97.63 / 93.34 / 97.27 MHz.
+- **Derleme:** 9 worker ile düşük öncelikte yeniden başlatıldı (kullanıcı: "tüm sistem gücünü kullan").
+
 ## YENİ: Kart throughput modeli + broadcast programlama (2026-09-24, on beşinci tur)
 
 Branch: `feature/throughput-model` (main'den).

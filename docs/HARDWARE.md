@@ -93,12 +93,12 @@ slice drops from 2,213 to 213 CSR writes (1,465 simulated cycles), still exact. 
 layer's codebook on the card, so nothing is re-programmed per token, is the next step.
 
 **Throughput model** (`research/card_throughput_model.py`, MODELLED): one weight per tile per
-cycle plus 80 cycles per pass (measured with the RTL's counter), ~3,660 LUT4 per tile with a
-256-entry codebook and 96→69 MHz from 1 to 8 tiles (nextpnr). The codebook is read
-combinationally, so it is built from LUTs rather than block RAM; a registered read would map
-it to EBR and cut the per-tile cost — an open optimization. For INT8 Gemma3 1B it predicts
-~0.26 tok/s (4 tiles, ECP5-85F), ~0.8 (19 tiles, the most that fit), ~3.3 (64 tiles) and ~8.6
-(256 tiles), rising to 6 / 23 with resident codebooks and overlap. The weight and
+cycle plus 81 cycles per pass (measured with the RTL's counter), and ~1,810 LUT4 per tile with a
+256-entry codebook, 102→72 MHz from 1 to 8 tiles (nextpnr, `-noabc9`). The codebook used to
+be read combinationally and built from LUTs (~3,660 LUT4 per tile). A registered read, one
+cycle of decoder latency, now maps it to block RAM. For INT8 Gemma3 1B the model predicts
+~0.27 tok/s (4 tiles, ECP5-85F), ~1.0 (38 tiles, the most that fit), ~3.4 (64 tiles) and
+~8.8 (256 tiles), rising to 6 / 24 with resident codebooks and overlap. The weight and
 activation memories here are on-chip `Memory` blocks standing in for card DRAM. A real card
 needs a DRAM controller (e.g. LiteDRAM on an FPGA board) behind the same load/fetch
 interface, sized for ~0.7 GB of 8-bit route ids for an INT8 Gemma3 1B.
