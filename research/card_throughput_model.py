@@ -15,9 +15,10 @@ For an INT8 (W8A16) Gemma3 1B token with resident weights, three costs:
 * weight memory: one 8-bit route id per weight streamed from card memory
   (an INT8 layer has <= 256 routes, so 8 bits address them all);
 * host programming: rails + codebook per linear -- as the driver first did it
-  (three writes per entry, every tile separately), as it does now (one
-  broadcast REG_PROG_DATA_INC per entry, independent of N), and with codebooks
-  kept resident on the card (the next RTL step).
+  (three writes per entry, every tile separately), with one broadcast
+  REG_PROG_DATA_INC per entry (independent of N), and as it does now: the
+  layer's rails + codebook sit in card program memory and an on-card engine
+  programs the tiles after two register writes (REG_PLAYER_BASE, REG_PLAYER_GO).
 
 Today's driver runs these one after another; a finished design would overlap
 them, so both the sum and the max are reported.
@@ -98,7 +99,9 @@ def main() -> int:
         csr_per_tile = len(shapes) * n * prog_entries * CSR_PER_ENTRY * MMIO_WRITE_US * 1e-6 + ctrl_s
         # one address write per block (rails, codebook) + one write per entry
         csr_today = len(shapes) * (2 + prog_entries) * MMIO_WRITE_US * 1e-6 + ctrl_s
-        csr_resident = len(shapes) * 2 * MMIO_WRITE_US * 1e-6 + ctrl_s  # select layer + go
+        csr_engine = len(shapes) * 2 * MMIO_WRITE_US * 1e-6 + ctrl_s  # base + go per linear
+        # the engine itself: one entry per cycle, per linear, on the card
+        engine_s = len(shapes) * (prog_entries + 2) / f_hz
         def tok(parts, overlap):
             t = max(parts) if overlap else sum(parts)
             return {"ms_per_token": round(t * 1e3, 2), "tokens_per_s": round(1.0 / t, 3)}
@@ -113,26 +116,29 @@ def main() -> int:
             "weight_memory_ms": round(memory_s * 1e3, 2),
             "host_programming_ms": {
                 "before: 3 writes per entry per tile": round(csr_per_tile * 1e3, 2),
-                "today: broadcast + auto-increment": round(csr_today * 1e3, 2),
-                "codebooks resident on card": round(csr_resident * 1e3, 2),
+                "broadcast + auto-increment": round(csr_today * 1e3, 2),
+                "today: on-card programming engine": round(csr_engine * 1e3, 2),
             },
+            "on_card_engine_ms": round(engine_s * 1e3, 3),
             "per_token": {
                 "before: serialized, per-tile CSR": tok([compute_s, memory_s, csr_per_tile], False),
-                "today: serialized, broadcast CSR": tok([compute_s, memory_s, csr_today], False),
-                "target: overlapped, resident codebooks": tok([compute_s, memory_s, csr_resident], True),
+                "broadcast CSR, serialized": tok([compute_s, memory_s, csr_today], False),
+                "today: on-card engine, serialized": tok([compute_s, memory_s, csr_engine + engine_s], False),
+                "target: overlapped": tok([compute_s + engine_s, memory_s, csr_engine], True),
             },
             "bound_in_target": max(
-                ("compute", compute_s), ("weight memory", memory_s), ("host programming", csr_resident),
+                ("compute", compute_s), ("weight memory", memory_s), ("host programming", csr_engine),
                 key=lambda kv: kv[1],
             )[0],
         }
         t = rows[name]["per_token"]
         print(f"{name}: N={n}, compute {rows[name]['compute_ms']} ms, memory {rows[name]['weight_memory_ms']} ms, "
               f"CSR before {rows[name]['host_programming_ms']['before: 3 writes per entry per tile']} ms, "
-              f"today {rows[name]['host_programming_ms']['today: broadcast + auto-increment']} ms -> "
+              f"today {rows[name]['host_programming_ms']['today: on-card programming engine']} ms -> "
               f"before {t['before: serialized, per-tile CSR']['tokens_per_s']} tok/s, "
-              f"today {t['today: serialized, broadcast CSR']['tokens_per_s']} tok/s, "
-              f"target {t['target: overlapped, resident codebooks']['tokens_per_s']} tok/s "
+              f"broadcast {t['broadcast CSR, serialized']['tokens_per_s']} tok/s, "
+              f"today {t['today: on-card engine, serialized']['tokens_per_s']} tok/s, "
+              f"target {t['target: overlapped']['tokens_per_s']} tok/s "
               f"({rows[name]['bound_in_target']}-bound)", flush=True)
 
     report = {
@@ -161,8 +167,9 @@ def main() -> int:
             "streaming ~0.7 GB of 8-bit route ids per token from card memory does not, so a card "
             "becomes memory-bound -- like every LLM accelerator. Per-tile CSR programming grew with "
             "N and dominated large grids (the model found it: 20 s per token at 256 tiles); broadcast "
-            "auto-increment writes, now in the RTL and driver, make it independent of N, and "
-            "codebooks resident on the card would remove it. None of this has run on a board."
+            "auto-increment writes made it independent of N, and the on-card programming engine now "
+            "reduces it to two register writes per linear. What remains between 'today' and 'target' "
+            "is overlapping compute, weight streaming and host traffic. None of this has run on a board."
         ),
     }
     out = ROOT / "results" / "card_throughput_model.json"

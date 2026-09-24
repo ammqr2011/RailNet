@@ -55,6 +55,9 @@ DEFAULT_HW_CAPS = {"rails": 32, "codebook_depth": 64, "route_depth": 512, "max_t
 REG_WEIGHT_BASE = 0x40
 REG_LOAD_ADDR = 0x44
 REG_X_MODE = 0x48
+REG_LOAD_TARGET = 0x4C
+REG_PLAYER_BASE = 0x50
+REG_PLAYER_GO = 0x54
 X_MODE_RECORD, X_MODE_REPLAY = 1, 2
 
 # DMA hardening constants
@@ -1238,9 +1241,11 @@ class RailNetPCIeDriver:
                 "instead of letting it be truncated"
             )
         x16 = x_arr.astype(np.int16)
+        resident = getattr(self, "_resident", {}).get(id(compiled))
+        if resident is not None and resident.get("prog") is not None:
+            return self._hw_linear_resident(x16, compiled, caps, resident)
         rails = self._hw_rails(compiled, caps)
         self._program_rails(rails, caps)
-        resident = getattr(self, "_resident", {}).get(id(compiled))
         if resident is not None:
             return self._hw_linear_resident(x16, compiled, caps, resident)
         if caps.get("weight_stream"):
@@ -1376,7 +1381,28 @@ class RailNetPCIeDriver:
         self.write_csr(REG_LOAD_ADDR, base)
         self.bridge.load_words(words, timeout=self.timeout)
         handle = {"base": base, "groups": groups, "in_features": in_f, "used": used,
-                  "words": len(words)}
+                  "words": len(words), "prog": None}
+        if caps.get("prog_engine"):
+            # The layer's rails, then its codebook, in card program memory: at
+            # inference the on-card engine programs the tiles from here.
+            rails = self._hw_rails(compiled, caps)
+            image = [int(r) & 0xFF for r in rails] + [
+                self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used
+            ]
+            if not hasattr(self, "_prog_next"):
+                self._prog_next = 0
+            pbase = self._prog_next
+            if pbase + len(image) > int(caps.get("prog_words", 0)):
+                raise MemoryError(
+                    f"layer program needs {len(image)} words, "
+                    f"{int(caps.get('prog_words', 0)) - pbase} left"
+                )
+            self.write_csr(REG_LOAD_TARGET, 1)
+            self.write_csr(REG_LOAD_ADDR, pbase)
+            self.bridge.load_words(image, timeout=self.timeout)
+            self.write_csr(REG_LOAD_TARGET, 0)
+            self._prog_next = pbase + len(image)
+            handle["prog"] = {"base": pbase, "rails": len(rails), "codebook": int(used.size)}
         self._resident[id(compiled)] = handle
         self._resident_next = base + len(words)
         return handle
@@ -1388,8 +1414,16 @@ class RailNetPCIeDriver:
         the card; the rest replay them, so the host sends x once per layer."""
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
         tiles = caps["num_tiles"]
-        entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in handle["used"]]
-        self._write_prog_block(None, 1, 0, entries, caps)
+        prog = handle.get("prog")
+        if prog is not None:
+            # Two writes: the on-card engine copies rails + codebook into every
+            # tile and holds off further writes until it is done.
+            self.write_csr(REG_PLAYER_BASE, prog["base"])
+            self.write_csr(REG_PLAYER_GO, (prog["rails"] & 0xFF) | (prog["codebook"] << 8))
+        else:
+            entries = [self._codebook_entry(compiled, int(r), caps["max_terms"])
+                       for r in handle["used"]]
+            self._write_prog_block(None, 1, 0, entries, caps)
         y = np.empty(out_f, dtype=np.float64)
         for g, g0 in enumerate(range(0, out_f, tiles)):
             n = min(tiles, out_f - g0)
@@ -1403,7 +1437,8 @@ class RailNetPCIeDriver:
                 self.stream_activations(x16)
             y[g0 : g0 + n] = self.read_results(n, scale=1.0)
         self.last_dispatch = {"passes": -(-out_f // tiles), "output_groups": -(-out_f // tiles),
-                              "codebook": "global", "activations_sent_once": True}
+                              "codebook": "on-card engine" if prog is not None else "global",
+                              "activations_sent_once": True}
         return y * float(getattr(compiled, "scale", 1.0))
 
     def _stream_words(self, words: list) -> None:
