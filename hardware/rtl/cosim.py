@@ -70,6 +70,7 @@ class RtlSimBridge:
             "x_depth": x_depth if resident_words else 0,
             # on-card program memory + engine (ResidentWeightTop)
             "prog_engine": bool(resident_words),
+            "layer_sequencer": bool(resident_words),
             "prog_words": prog_words if resident_words else 0,
         }
         self.max_wait_cycles = max_wait_cycles
@@ -79,6 +80,7 @@ class RtlSimBridge:
         self.beats_in = 0
         self.beats_out = 0
         self.csr_writes = 0
+        self.csr_reads = 0
         self.words_loaded = 0
         self._out = collections.deque()
         self._requests: queue.Queue = queue.Queue()
@@ -98,6 +100,7 @@ class RtlSimBridge:
         self._call("write", offset, int(value) & 0xFFFFFFFF)
 
     def read_csr(self, offset: int) -> int:
+        self.csr_reads += 1
         return self._call("read", offset)
 
     def stream_activations(self, x: np.ndarray, timeout: float | None = None) -> None:

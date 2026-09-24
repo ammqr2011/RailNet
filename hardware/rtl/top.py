@@ -105,6 +105,12 @@ class RailNetTop(wiring.Component):
                 # Direct-pin writes go to every tile (used by an on-card
                 # programming engine; in-band writes use REG_PROG_ADDR bit 11).
                 "prog_broadcast": In(1),
+                # On-card sequencer control (ResidentWeightTop): start a pass
+                # and set its tile mask without going through AXI-Lite.
+                "seq_start": In(1),
+                "seq_mask_en": In(1),
+                "seq_tile_mask": In(num_tiles),
+                "pass_done": Out(1),  # the pass has streamed all its results
             }
         )
 
@@ -205,7 +211,7 @@ class RailNetTop(wiring.Component):
             self.m_axis_tvalid.eq(gather.m_axis_tvalid),
             self.m_axis_tlast.eq(gather.m_axis_tlast),
             gather.m_axis_tready.eq(self.m_axis_tready),
-            gather.tile_mask.eq(csr.tile_mask),
+            gather.tile_mask.eq(Mux(self.seq_mask_en, self.seq_tile_mask, csr.tile_mask)),
         ]
 
         # 6. Top-Level Control FSM & Performance Counter
@@ -226,6 +232,7 @@ class RailNetTop(wiring.Component):
         busy_sig = Signal(1, reset=0)
         done_sig = Signal(1, reset=0)
 
+        m.d.comb += self.pass_done.eq(done_sig)
         m.d.comb += [
             csr.status_busy.eq(busy_sig),
             csr.status_done.eq(done_sig),
@@ -264,6 +271,13 @@ class RailNetTop(wiring.Component):
             csr.hw_bank_swap.eq(0),
         ]
 
+        start = Signal()
+        accumulate = Signal()
+        m.d.comb += [
+            start.eq(csr.ctrl_start | self.seq_start),
+            accumulate.eq(csr.ctrl_accumulate & ~self.seq_start),
+        ]
+
         # Global soft-reset abort across all states
         with m.If(csr.ctrl_soft_reset):
             m.d.sync += [
@@ -282,8 +296,8 @@ class RailNetTop(wiring.Component):
                         busy_sig.eq(0),
                         done_sig.eq(0),
                     ]
-                    with m.If(csr.ctrl_start):
-                        with m.If(csr.ctrl_accumulate):
+                    with m.If(start):
+                        with m.If(accumulate):
                             # Multi-pass chunk: keep Stage-A accumulator contents, do not flush!
                             m.d.sync += [
                                 state.eq(STATE_STREAM_IN),
@@ -390,8 +404,8 @@ class RailNetTop(wiring.Component):
                                 input_counter.eq(0),
                             ]
                     # Remain done until next start
-                    with m.Elif(csr.ctrl_start):
-                        with m.If(csr.ctrl_accumulate):
+                    with m.Elif(start):
+                        with m.If(accumulate):
                             m.d.sync += [
                                 state.eq(STATE_STREAM_IN),
                                 busy_sig.eq(1),
