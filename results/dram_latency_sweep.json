@@ -1,0 +1,255 @@
+{
+  "description": "How DRAM latency, bandwidth and prefetch depth affect the card, on the RTL.",
+  "measured": "2026-09-25",
+  "layer": {
+    "out_features": 16,
+    "in_features": 256,
+    "output_groups": 4,
+    "tiles": 4
+  },
+  "all_exact": true,
+  "runs": [
+    {
+      "dram_latency": 1,
+      "dram_interval": 1,
+      "fifo_depth": 16,
+      "cycles": 1422,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.0
+    },
+    {
+      "dram_latency": 20,
+      "dram_interval": 1,
+      "fifo_depth": 16,
+      "cycles": 1842,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.295
+    },
+    {
+      "dram_latency": 50,
+      "dram_interval": 1,
+      "fifo_depth": 16,
+      "cycles": 3710,
+      "exact": true,
+      "slowdown_vs_latency_1": 2.609
+    },
+    {
+      "dram_latency": 100,
+      "dram_interval": 1,
+      "fifo_depth": 16,
+      "cycles": 6910,
+      "exact": true,
+      "slowdown_vs_latency_1": 4.859
+    },
+    {
+      "dram_latency": 200,
+      "dram_interval": 1,
+      "fifo_depth": 16,
+      "cycles": 13310,
+      "exact": true,
+      "slowdown_vs_latency_1": 9.36
+    },
+    {
+      "dram_latency": 1,
+      "dram_interval": 1,
+      "fifo_depth": 64,
+      "cycles": 1422,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.0
+    },
+    {
+      "dram_latency": 20,
+      "dram_interval": 1,
+      "fifo_depth": 64,
+      "cycles": 1422,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.0
+    },
+    {
+      "dram_latency": 50,
+      "dram_interval": 1,
+      "fifo_depth": 64,
+      "cycles": 1490,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.048
+    },
+    {
+      "dram_latency": 100,
+      "dram_interval": 1,
+      "fifo_depth": 64,
+      "cycles": 2158,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.518
+    },
+    {
+      "dram_latency": 200,
+      "dram_interval": 1,
+      "fifo_depth": 64,
+      "cycles": 3758,
+      "exact": true,
+      "slowdown_vs_latency_1": 2.643
+    },
+    {
+      "dram_latency": 1,
+      "dram_interval": 1,
+      "fifo_depth": 256,
+      "cycles": 1422,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.0
+    },
+    {
+      "dram_latency": 20,
+      "dram_interval": 1,
+      "fifo_depth": 256,
+      "cycles": 1422,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.0
+    },
+    {
+      "dram_latency": 50,
+      "dram_interval": 1,
+      "fifo_depth": 256,
+      "cycles": 1490,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.048
+    },
+    {
+      "dram_latency": 100,
+      "dram_interval": 1,
+      "fifo_depth": 256,
+      "cycles": 1690,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.188
+    },
+    {
+      "dram_latency": 200,
+      "dram_interval": 1,
+      "fifo_depth": 256,
+      "cycles": 2090,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.47
+    },
+    {
+      "dram_latency": 1,
+      "dram_interval": 2,
+      "fifo_depth": 16,
+      "cycles": 2326,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.636
+    },
+    {
+      "dram_latency": 20,
+      "dram_interval": 2,
+      "fifo_depth": 16,
+      "cycles": 2402,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.689
+    },
+    {
+      "dram_latency": 50,
+      "dram_interval": 2,
+      "fifo_depth": 16,
+      "cycles": 3770,
+      "exact": true,
+      "slowdown_vs_latency_1": 2.651
+    },
+    {
+      "dram_latency": 100,
+      "dram_interval": 2,
+      "fifo_depth": 16,
+      "cycles": 6970,
+      "exact": true,
+      "slowdown_vs_latency_1": 4.902
+    },
+    {
+      "dram_latency": 200,
+      "dram_interval": 2,
+      "fifo_depth": 16,
+      "cycles": 13370,
+      "exact": true,
+      "slowdown_vs_latency_1": 9.402
+    },
+    {
+      "dram_latency": 1,
+      "dram_interval": 2,
+      "fifo_depth": 64,
+      "cycles": 2314,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.627
+    },
+    {
+      "dram_latency": 20,
+      "dram_interval": 2,
+      "fifo_depth": 64,
+      "cycles": 2390,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.681
+    },
+    {
+      "dram_latency": 50,
+      "dram_interval": 2,
+      "fifo_depth": 64,
+      "cycles": 2510,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.765
+    },
+    {
+      "dram_latency": 100,
+      "dram_interval": 2,
+      "fifo_depth": 64,
+      "cycles": 2710,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.906
+    },
+    {
+      "dram_latency": 200,
+      "dram_interval": 2,
+      "fifo_depth": 64,
+      "cycles": 4010,
+      "exact": true,
+      "slowdown_vs_latency_1": 2.82
+    },
+    {
+      "dram_latency": 1,
+      "dram_interval": 2,
+      "fifo_depth": 256,
+      "cycles": 2314,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.627
+    },
+    {
+      "dram_latency": 20,
+      "dram_interval": 2,
+      "fifo_depth": 256,
+      "cycles": 2390,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.681
+    },
+    {
+      "dram_latency": 50,
+      "dram_interval": 2,
+      "fifo_depth": 256,
+      "cycles": 2510,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.765
+    },
+    {
+      "dram_latency": 100,
+      "dram_interval": 2,
+      "fifo_depth": 256,
+      "cycles": 2710,
+      "exact": true,
+      "slowdown_vs_latency_1": 1.906
+    },
+    {
+      "dram_latency": 200,
+      "dram_interval": 2,
+      "fifo_depth": 256,
+      "cycles": 3110,
+      "exact": true,
+      "slowdown_vs_latency_1": 2.187
+    }
+  ],
+  "reading": "A prefetch FIFO at least as deep as latency x (words per cycle) hides the latency: the tiles consume one word per cycle, so bandwidth below one word per cycle (interval 2) slows every pass proportionally whatever the FIFO. Part of the first fetch of each pass overlaps the Stage-A flush. A card's DRAM must therefore deliver N x 16 bits per cycle for N tiles (N x 8 with 8-bit route ids), which is the weight-memory bound in the throughput model (CLM-27).",
+  "evidence_tier": "SIMULATED (cycle-accurate RTL; the DRAM is a behavioural latency/bandwidth model)"
+}

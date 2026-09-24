@@ -455,6 +455,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The emulator is only as good as its equality with the RTL, which the test checks on a synthetic model; the full Gemma card image is too large for the RTL simulation's memories."
+    },
+    {
+        "claim_id": "CLM-32",
+        "category": "DRAM-ready weight fetch",
+        "claim": "The resident-weight fetch works behind a DRAM-like memory of any latency and rate, exactly, and a prefetch FIFO as deep as the latency hides it",
+        "claimed_value": "16x256 layer: 1,422 cycles at latency 1; latency 50 with a 64-entry FIFO 1,490; latency 100 with 256 entries 1,690; half bandwidth 2,314; all 30 runs exact",
+        "source": "hardware/rtl/resident.py (weight_port='external', prefetch FIFO), hardware/rtl/cosim.py (DRAM model); tests/hardware/test_dram_latency_cosim.py; research/dram_latency_sweep.py",
+        "reproduction_command": "pytest tests/hardware/test_dram_latency_cosim.py -q",
+        "expected_result": "5 tests pass: exact at latencies 1-60 and intervals 1-3, and a FIFO as deep as the latency hides it while a shallow one starves the tiles",
+        "actual_result": "CONFIRMED 2026-09-25: 5/5 pass; the sweep (results/dram_latency_sweep.json) ran latency 1-200, interval 1-2 and FIFO depth 16/64/256, all exact. A FIFO shallower than the latency starves the tiles (latency 100, 16 entries: 6,910 cycles); one as deep hides most of it; one word per two cycles slows every pass ~1.6x whatever the FIFO. Each output group re-arms the fetch, so a very long latency is still paid once per group (latency 200, 256 entries: 2,090 cycles) -- prefetching the next group's weights during the current pass is the next step.",
+        "evidence_tier": "SIMULATED (cycle-accurate RTL; behavioural DRAM model)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The port is a generic in-order request/response interface, the shape of a DRAM controller's read port (LiteDRAM native port, or an AXI4 read bridge); no DRAM controller or board is involved. The on-chip mode is the same fetch path with a 1-cycle responder."
     }
 ]
 
