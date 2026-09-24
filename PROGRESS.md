@@ -86,6 +86,8 @@ küçüldü) ama **hâlâ tam eşleşmiyor** — kalan ~30 cihazlık farkın seb
 "LVS düzeldi" diye okumamak lazım. `CLM-17` bu sonuca göre güncellendi; eski çalıştırma
 (`results/sky130_sram_1tile_pnr.json`) karşılaştırma için saklandı.
 
+**Ek bulgu (bu tur, log okuyarak — yeni P&R gerektirmedi):** kalan LVS farkının kaynağı bulundu, tam çözülmedi. `38-railnet_top.lef.lvs.log`'daki 'NET mismatches: Class fragments' bölümünün sonunda **isimsiz, otomatik adlandırılmış hücreler** var (`_44582_`, `_29690_` gibi — tümü `mux2_1` pin imzasıyla: A0/A1/S/X): layout tarafında **102** böyle hücre şematik tarafında karşılıksız, şematik tarafında **52** hücre layout'ta karşılıksız. Bu, eski dolgu-hücresi birleşme sorunundan **farklı bir mekanizma** — muhtemelen zamanlama optimizasyon adımlarının (`15-resizer`, `16-resizer_design`) eklediği hücrelerin güçlü Verilog ihracına (`36-write_powered_verilog`) tam yansımaması. Sonraki adım: bu isimsiz örneklerin GDS'teki koordinatlarını bulup hangi optimizasyon adımının eklediğini doğrulamak — bu tur yapılmadı, zaman/kaynak ayrılmadı.
+
 ## YENİ: Derleyicinin "exact stop" hatası bulundu ve düzeltildi (2026-09-22, dokuzuncu tur)
 
 Branch: `feature/learn-basis-exact-stop`. Tam rapor: **`docs/research/COMPILER_EXACT_STOP_2026-09-22.md`**.
