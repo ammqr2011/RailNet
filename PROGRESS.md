@@ -3,6 +3,18 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Yatırımcı brief'i + canlı demo (2026-09-25, yirmi dördüncü tur)
+
+- **`docs/INVESTOR_BRIEF.md`:** tek sayfa. Her sonuç kanıt düzeyiyle (Measured / Simulated /
+  Placed & routed / Modelled) ve kanıt dosyasıyla veriliyor. Dürüst sınırlar ve gerçek donanım
+  gerektiren adımlar da açıkça yazılı.
+- **`demo/run_demo.py`:** gerçek modelde canlı hesaplıyor, ~5 dk (`--quick` ~30 s).
+  - Adım 1: 0 bit hatası.
+  - Adım 2: 0/262,144 logit biti, 26/26 katman exact.
+  - Adım 3: RTL exact, 6 yazım.
+  - Adım 4: kart yolunda "Paris".
+- README artık brief ve demo ile açılıyor.
+
 ## YENİ: Gruplar arası önden getirme (2026-09-25, yirmi üçüncü tur)
 
 - **Değişiklik:** Sıralayıcı artık `REG_SEQ_GO`'da katmanın tüm ağırlıklarını tek ve kesintisiz
