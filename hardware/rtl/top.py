@@ -18,6 +18,9 @@ from hardware.rtl.grid import RailNetGrid
 from hardware.rtl.int8_tile import ACC_W, ACT_W, RAILS_DEFAULT
 from hardware.rtl.noc import PipelinedBroadcaster, ResultGatherConcentrator
 
+# Width of each field of a weight-stream beat (activation, then one route id per tile).
+STREAM_FIELD_W = 16
+
 
 class RailNetTop(wiring.Component):
     """Top-Level RailNet Hardware Accelerator.
@@ -33,12 +36,20 @@ class RailNetTop(wiring.Component):
         codebook_depth: int = 64,
         route_depth: int = 512,
         sram_macro: bool = False,
+        weight_stream: bool = False,
     ):
         self.num_tiles = num_tiles
         self.rails = rails
         self.codebook_depth = codebook_depth
         self.route_depth = route_depth
         self.sram_macro = sram_macro
+        # weight_stream: each s_axis beat carries the activation in bits [0:16]
+        # and, for every tile i, the route id of that tile's output row for this
+        # input in bits [16 + 16*i : 32 + 16*i]. The tiles then need no route
+        # table (RailNetGrid route_source="stream"), and the host or an on-card
+        # DMA engine streams the weights instead of programming them over CSR.
+        self.weight_stream = weight_stream
+        self.stream_w = STREAM_FIELD_W * (num_tiles + 1) if weight_stream else 32
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
 
         super().__init__(
@@ -67,7 +78,7 @@ class RailNetTop(wiring.Component):
                 # -----------------------------------------------------
                 # AXI4-Stream Slave Interface (Input Activations)
                 # -----------------------------------------------------
-                "s_axis_tdata": In(32),
+                "s_axis_tdata": In(self.stream_w),
                 "s_axis_tvalid": In(1),
                 "s_axis_tready": Out(1),
                 "s_axis_tlast": In(1),
@@ -107,6 +118,7 @@ class RailNetTop(wiring.Component):
             codebook_depth=self.codebook_depth,
             route_depth=self.route_depth,
             sram_macro=self.sram_macro,
+            route_source="stream" if self.weight_stream else "bram",
         )
         m.submodules.grid = grid
 
@@ -168,6 +180,13 @@ class RailNetTop(wiring.Component):
                 getattr(grid, f"in_x_{i}").eq(getattr(broadcaster, f"out_x_{i}")),
                 getattr(grid, f"in_valid_{i}").eq(getattr(broadcaster, f"out_valid_{i}")),
             ]
+            if self.weight_stream:
+                # One register, like the broadcaster's, so each tile's route id
+                # reaches the grid in the same cycle as the activation it goes with.
+                lo = STREAM_FIELD_W * (i + 1)
+                route_pipe = Signal(STREAM_FIELD_W, name=f"route_pipe_{i}")
+                m.d.sync += route_pipe.eq(self.s_axis_tdata[lo : lo + STREAM_FIELD_W])
+                m.d.comb += getattr(grid, f"in_route_{i}").eq(route_pipe)
 
         # 5. Connect Grid outputs to Gather inputs
         for i in range(self.num_tiles):

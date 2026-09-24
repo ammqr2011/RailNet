@@ -118,13 +118,14 @@ def write_lpf(path: Path, freq_mhz: float) -> Path:
 
 
 def build(num_tiles: int = 4, freq_mhz: float = 20.0, rails: int = 16, codebook_depth: int = 32,
-          route_depth: int = 64, device: str = "85k", dry_run: bool = False) -> dict:
+          route_depth: int = 64, device: str = "85k", dry_run: bool = False,
+          weight_stream: bool = False) -> dict:
     from hardware.fpga.build_fpga import synth_and_pnr_ecp5
 
-    name = f"railnet_grid{num_tiles}_harness"
+    name = f"railnet_grid{num_tiles}{'_stream' if weight_stream else ''}_harness"
     lpf = write_lpf(BUILD / f"{name}.lpf", freq_mhz)
     harness = GridPnRHarness(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
-                             route_depth=route_depth)
+                             route_depth=route_depth, weight_stream=weight_stream)
     res = synth_and_pnr_ecp5(name, harness, target_freq_mhz=freq_mhz, device=device,
                              dry_run=dry_run, lpf=lpf)
     res["harness"] = {
@@ -132,6 +133,7 @@ def build(num_tiles: int = 4, freq_mhz: float = 20.0, rails: int = 16, codebook_
         "rails": rails,
         "codebook_depth": codebook_depth,
         "route_depth": route_depth,
+        "weight_stream": weight_stream,
         "top_input_bits_driven_by_lfsr": sum(len(v) for v in top_ports(harness.top)[0]),
         "pins": ["clk (P3, LVDS)", "rst_n (T1)", "debug_leds[3:0] (E16, D17, D18, E18)"],
         "scope": (
@@ -148,13 +150,17 @@ def main() -> int:
     ap.add_argument("--freq", type=float, default=20.0, help="target clock, MHz")
     ap.add_argument("--rails", type=int, default=16)
     ap.add_argument("--device", default="85k")
+    ap.add_argument("--codebook-depth", type=int, default=32)
+    ap.add_argument("--weight-stream", action="store_true",
+                    help="route ids arrive with the activations (no per-tile route table)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--out", default=str(ROOT / "results" / "fpga_grid_harness_pnr.json"))
     args = ap.parse_args()
 
     t0 = time.perf_counter()
     res = build(num_tiles=args.tiles, freq_mhz=args.freq, rails=args.rails, device=args.device,
-                dry_run=args.dry_run)
+                dry_run=args.dry_run, codebook_depth=args.codebook_depth,
+                weight_stream=args.weight_stream)
     res["measured"] = time.strftime("%Y-%m-%d")
     res["wall_s"] = round(time.perf_counter() - t0, 1)
     if not args.dry_run:

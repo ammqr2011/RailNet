@@ -37,9 +37,11 @@ class RtlSimBridge:
     hardware_backend = "rtlsim"
 
     def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
-                 route_depth: int = 64, max_wait_cycles: int = 20000):
+                 route_depth: int = 64, max_wait_cycles: int = 20000,
+                 weight_stream: bool = False):
         self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
-                              codebook_depth=codebook_depth, route_depth=route_depth)
+                              codebook_depth=codebook_depth, route_depth=route_depth,
+                              weight_stream=weight_stream)
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
         self.hw_caps = {
@@ -48,6 +50,8 @@ class RtlSimBridge:
             "codebook_depth": codebook_depth,
             "route_depth": route_depth,
             "max_terms": 3,
+            "weight_stream": weight_stream,
+            "stream_width": self.dut.stream_w,
         }
         self.max_wait_cycles = max_wait_cycles
         self.is_connected = True
@@ -55,6 +59,7 @@ class RtlSimBridge:
         self.cycles = 0
         self.beats_in = 0
         self.beats_out = 0
+        self.csr_writes = 0
         self._out = collections.deque()
         self._requests: queue.Queue = queue.Queue()
         self._replies: queue.Queue = queue.Queue()
@@ -69,6 +74,7 @@ class RtlSimBridge:
     # ---- driver-facing bridge API -------------------------------------
 
     def write_csr(self, offset: int, value: int) -> None:
+        self.csr_writes += 1
         self._call("write", offset, int(value) & 0xFFFFFFFF)
 
     def read_csr(self, offset: int) -> int:
@@ -77,6 +83,11 @@ class RtlSimBridge:
     def stream_activations(self, x: np.ndarray, timeout: float | None = None) -> None:
         beats = [int(v) & 0xFFFF for v in np.asarray(x, dtype=np.int16)]
         self._call("stream", beats)
+
+    def stream_words(self, words, timeout: float | None = None) -> None:
+        """Full-width s_axis beats (a weight-stream beat is wider than 16 bits)."""
+        mask = (1 << self.dut.stream_w) - 1
+        self._call("stream", [int(w) & mask for w in words])
 
     def read_results(self, num_outputs: int, scale: float = 1.0,
                      timeout: float | None = None) -> np.ndarray:

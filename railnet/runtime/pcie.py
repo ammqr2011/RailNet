@@ -1213,6 +1213,8 @@ class RailNetPCIeDriver:
         x16 = x_arr.astype(np.int16)
         rails = self._hw_rails(compiled, caps)
         self._program_rails(rails, caps["num_tiles"])
+        if caps.get("weight_stream"):
+            return self._hw_linear_streamed(x16, compiled, caps)
 
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
@@ -1237,6 +1239,82 @@ class RailNetPCIeDriver:
             y[g0 : g0 + n] = part
         self.last_dispatch = {"passes": passes, "output_groups": -(-out_f // caps["num_tiles"])}
         return y * float(getattr(compiled, "scale", 1.0))
+
+    def _hw_linear_streamed(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+        """Weight-stream hardware (RailNetTop(weight_stream=True)): each s_axis
+        beat carries the activation and one route id per tile, so nothing per
+        weight goes over CSR -- the weights are a DMA stream, as they would be
+        from on-card memory. When the tensor's distinct routes fit the tile
+        codebook they are programmed once per dispatch and every output group
+        is a single pass over all inputs; otherwise each chunk gets its own
+        local codebook, as in the route-table path."""
+        out_f, in_f = int(compiled.out_features), int(compiled.in_features)
+        if in_f > 0xFFFF:
+            raise ValueError(f"{in_f} inputs exceed the 16-bit REG_IN_FEATURES")
+        tiles = caps["num_tiles"]
+        route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
+        used = np.unique(route_ids)
+        global_cb = used.size <= caps["codebook_depth"]
+        if global_cb:
+            for t in range(tiles):
+                for c_idx, route in enumerate(used):
+                    self._write_prog(
+                        t, 1, c_idx, self._codebook_entry(compiled, int(route), caps["max_terms"])
+                    )
+            local_ids = np.searchsorted(used, route_ids)
+        no_route_table = dict(caps, route_depth=0xFFFF)
+
+        y = np.empty(out_f, dtype=np.float64)
+        passes = 0
+        for g0 in range(0, out_f, tiles):
+            rows = range(g0, min(g0 + tiles, out_f))
+            n = len(rows)
+            chunks = (
+                [(0, in_f)]
+                if global_cb
+                else self._plan_chunks(route_ids, rows, in_f, no_route_table)
+            )
+            part = None
+            for c_idx, (k0, k1) in enumerate(chunks):
+                passes += 1
+                if global_cb:
+                    ids = local_ids[g0 : g0 + n, k0:k1]
+                else:
+                    ids = np.empty((n, k1 - k0), dtype=np.int64)
+                    for t, j in enumerate(rows):
+                        u, ids[t] = np.unique(route_ids[j, k0:k1], return_inverse=True)
+                        for c, route in enumerate(u):
+                            self._write_prog(
+                                t, 1, c, self._codebook_entry(compiled, int(route), caps["max_terms"])
+                            )
+                self.write_csr(REG_IN_FEATURES, k1 - k0)
+                self.write_csr(REG_OUT_FEATURES, n)
+                self.write_csr(REG_TILE_MASK, (1 << n) - 1)
+                self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
+                beats = []
+                for k in range(k1 - k0):
+                    word = int(x16[k0 + k]) & 0xFFFF
+                    for t in range(n):
+                        word |= (int(ids[t, k]) & 0xFFFF) << (16 * (t + 1))
+                    beats.append(word)
+                self._stream_words(beats)
+                part = self.read_results(n, scale=1.0)
+            y[g0 : g0 + n] = part
+        self.last_dispatch = {
+            "passes": passes,
+            "output_groups": -(-out_f // tiles),
+            "codebook": "global" if global_cb else "per-chunk",
+        }
+        return y * float(getattr(compiled, "scale", 1.0))
+
+    def _stream_words(self, words: list) -> None:
+        """Full-width weight-stream beats to the H2C stream."""
+        if not (self._bridge_dma and hasattr(self.bridge, "stream_words")):
+            raise NotImplementedError(
+                "weight-stream beats are only implemented for bridges with stream_words "
+                "(the RTL co-simulation); a LitePCIe/XDMA card needs a DMA beat-width converter"
+            )
+        self.bridge.stream_words(words, timeout=self.timeout)
 
     def stream_activations(self, x: np.ndarray) -> None:
         """Stream input activation vector into accelerator via AXI4-Stream DMA (H2C)."""

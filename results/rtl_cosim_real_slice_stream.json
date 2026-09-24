@@ -1,0 +1,58 @@
+{
+  "description": "Real Gemma3 1B weights -> INT8 rail compiler -> PCIe driver -> RailNetTop RTL.",
+  "measured": "2026-09-24",
+  "tensor": "model.layers.0.mlp.gate_proj.weight",
+  "slice": {
+    "rows": 8,
+    "cols": 128
+  },
+  "input": "embedding row of token 9259, first 128 dims",
+  "int8_compile": {
+    "rails": 32,
+    "max_rail": 112,
+    "distinct_values": 114,
+    "seconds": 0.007
+  },
+  "hardware_config": {
+    "num_tiles": 4,
+    "rails": 32,
+    "codebook_depth": 256,
+    "route_depth": 64,
+    "max_terms": 3,
+    "weight_stream": true,
+    "stream_width": 80
+  },
+  "passes": {
+    "passes": 2,
+    "output_groups": 2,
+    "codebook": "global"
+  },
+  "simulated_cycles": 5704,
+  "csr_writes": 1762,
+  "csr_writes_per_weight": 1.720703125,
+  "simulation_wall_s": 5.6,
+  "exact_integer_match": true,
+  "rtl_int32_outputs": [
+    75961,
+    459077,
+    415124,
+    3197,
+    -172393,
+    -659156,
+    -338493,
+    276649
+  ],
+  "reference_int_outputs": [
+    75961,
+    459077,
+    415124,
+    3197,
+    -172393,
+    -659156,
+    -338493,
+    276649
+  ],
+  "w8a16_relative_error_vs_bf16": 0.019462682345155434,
+  "evidence_tier": "SIMULATED (RTL simulation; no PCIe link, DMA engine or board)",
+  "notes": "Exactness is of the INT8 W8A16 datapath against its own integer reference. The BF16 comparison measures quantization error only; RailNet's lossless claim is for the BF16 CPU path, which this tile grid does not implement."
+}
