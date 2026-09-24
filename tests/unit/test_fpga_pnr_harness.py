@@ -48,6 +48,28 @@ def test_every_top_input_toggles_and_the_leds_move():
     assert len(leds_seen) > 4, f"LED signature barely moves: {sorted(leds_seen)}"
 
 
+def test_resident_top_harness_drives_every_input():
+    harness = GridPnRHarness(resident_words=64, x_depth=32, **SMALL)
+    ins, _outs = top_ports(harness.top)
+    assert {"s_axis_load_tdata", "s_axis_tdata", "s_axi_wdata"} <= {v.name for v in ins}
+    seen = {v.name: set() for v in ins}
+
+    async def bench(ctx):
+        ctx.set(harness.rst_n, 1)
+        for _ in range(120):
+            ctx.set(harness.clk, 0)
+            await ctx.delay(5e-9)
+            ctx.set(harness.clk, 1)
+            await ctx.delay(5e-9)
+            for v in ins:
+                seen[v.name].add(ctx.get(v))
+
+    sim = Simulator(harness)
+    sim.add_testbench(bench)
+    sim.run()
+    assert not [n for n, vals in seen.items() if len(vals) < 2]
+
+
 def test_input_width_covers_the_whole_top_interface():
     ins, outs = top_ports(GridPnRHarness(**SMALL).top)
     names = {v.name for v in ins}

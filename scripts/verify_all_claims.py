@@ -371,6 +371,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The host builds the 80-bit beats (activation + 4 route ids). A card needs on-card memory holding the route ids and a DMA engine that interleaves them with activations -- neither is designed yet. LitePCIe/XDMA backends raise NotImplementedError for streamed beats rather than guess a packing."
+    },
+    {
+        "claim_id": "CLM-26",
+        "category": "Resident Weights (card-side fetch engine)",
+        "claim": "A card-side weight memory and fetch engine with activation record/replay run a layer exactly while the host sends each activation vector once per layer",
+        "claimed_value": "exact INT8 results on the RTL; host->card activation traffic once per layer, not once per output group",
+        "source": "hardware/rtl/resident.py (ResidentWeightTop), railnet/runtime/pcie.py (load_resident, _hw_linear_resident); tests/hardware/test_resident_weights_cosim.py",
+        "reproduction_command": "pytest tests/hardware/test_resident_weights_cosim.py -q",
+        "expected_result": "4 tests pass: exact 3-group layer with activations crossing the bus once, two resident layers + a batch, INT8 compiler output, refusals (codebook, capacity, no memory)",
+        "actual_result": "CONFIRMED 2026-09-24: 4/4 pass. Real Gemma3 1B slice (16x128 of layer-0 gate_proj, int8, real embedding, 4 output groups), all three modes exact on the RTL: route table {'passes': 8, 'output_groups': 4} passes / 33,413 cycles / 10,803 CSR / 2,048 host bytes; weight stream {'passes': 4, 'output_groups': 4, 'codebook': 'global'} / 7,448 / 2,204 / 5,120; resident {'passes': 4, 'output_groups': 4, 'codebook': 'global', 'activations_sent_once': True} / 7,465 / 2,213 / 512 (results/rtl_cosim_modes_16x128.json). FPGA (harness, ECP5-85F, 4 tiles, 4,096 x 64-bit weight words + 2,048-entry activation buffer on chip): PNR_COMPLETED, 79.99 MHz, 6342 LUT4 / 2506 FF / 10 EBR / 8 DSP (results/fpga_grid_resident_harness_pnr.json).",
+        "evidence_tier": "SIMULATED (RTL simulation; on-chip memories stand in for card DRAM)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "Remaining CSR traffic is rails + codebook re-programmed per layer per token. Card DRAM, its controller and the PCIe DMA engine are not designed and depend on the board; resident mode needs a layer's distinct routes to fit the tile codebook (true for INT8 with 256 entries)."
     }
 ]
 

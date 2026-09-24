@@ -38,10 +38,18 @@ class RtlSimBridge:
 
     def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
                  route_depth: int = 64, max_wait_cycles: int = 20000,
-                 weight_stream: bool = False):
-        self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
-                              codebook_depth=codebook_depth, route_depth=route_depth,
-                              weight_stream=weight_stream)
+                 weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048):
+        if resident_words:
+            from hardware.rtl.resident import ResidentWeightTop
+
+            # Card-side weight memory + fetch engine in front of a streaming core.
+            self.dut = ResidentWeightTop(num_tiles=num_tiles, rails=rails,
+                                         codebook_depth=codebook_depth,
+                                         weight_words=resident_words, x_depth=x_depth)
+        else:
+            self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
+                                  codebook_depth=codebook_depth, route_depth=route_depth,
+                                  weight_stream=weight_stream)
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
         self.hw_caps = {
@@ -50,8 +58,10 @@ class RtlSimBridge:
             "codebook_depth": codebook_depth,
             "route_depth": route_depth,
             "max_terms": 3,
-            "weight_stream": weight_stream,
-            "stream_width": self.dut.stream_w,
+            "weight_stream": weight_stream and not resident_words,
+            "stream_width": getattr(self.dut, "stream_w", 32),
+            "resident_words": resident_words,
+            "x_depth": x_depth if resident_words else 0,
         }
         self.max_wait_cycles = max_wait_cycles
         self.is_connected = True
@@ -60,6 +70,7 @@ class RtlSimBridge:
         self.beats_in = 0
         self.beats_out = 0
         self.csr_writes = 0
+        self.words_loaded = 0
         self._out = collections.deque()
         self._requests: queue.Queue = queue.Queue()
         self._replies: queue.Queue = queue.Queue()
@@ -89,10 +100,18 @@ class RtlSimBridge:
         mask = (1 << self.dut.stream_w) - 1
         self._call("stream", [int(w) & mask for w in words])
 
+    def load_words(self, words, timeout: float | None = None) -> None:
+        """Weight words into card memory over the load stream (a host DMA into
+        card DRAM at model load, on a real card)."""
+        self._call("load", [int(w) for w in words])
+        self.words_loaded += len(words)
+
     def read_results(self, num_outputs: int, scale: float = 1.0,
                      timeout: float | None = None) -> np.ndarray:
         words = self._call("results", int(num_outputs))
-        return np.asarray(words, dtype=np.int32).astype(np.float64) * scale
+        # 32-bit two's complement, whatever signedness the port was declared with.
+        raw = np.array([int(w) & 0xFFFFFFFF for w in words], dtype=np.uint32)
+        return raw.view(np.int32).astype(np.float64) * scale
 
     def get_link_status(self) -> dict[str, Any]:
         return {"link_up": True, "backend": "rtlsim", "cycles": self.cycles}
@@ -145,6 +164,9 @@ class RtlSimBridge:
                     self._replies.put(("ok", await self._axi_read(ctx, req[1])))
                 elif kind == "stream":
                     await self._stream(ctx, req[1])
+                    self._replies.put(("ok", None))
+                elif kind == "load":
+                    await self._load(ctx, req[1])
                     self._replies.put(("ok", None))
                 elif kind == "results":
                     self._replies.put(("ok", await self._collect(ctx, req[1])))
@@ -208,6 +230,14 @@ class RtlSimBridge:
             self.beats_in += 1
         ctx.set(dut.s_axis_tvalid, 0)
         ctx.set(dut.s_axis_tlast, 0)
+
+    async def _load(self, ctx, words: list[int]) -> None:
+        dut = self.dut
+        for w in words:  # s_axis_load_tready is always high
+            ctx.set(dut.s_axis_load_tdata, w)
+            ctx.set(dut.s_axis_load_tvalid, 1)
+            await self._tick(ctx)
+        ctx.set(dut.s_axis_load_tvalid, 0)
 
     async def _collect(self, ctx, n: int) -> list[int]:
         await self._wait(ctx, lambda: len(self._out) >= n, f"produce {n} output beats")
