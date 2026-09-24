@@ -41,14 +41,16 @@ class RtlSimBridge:
 
     def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
                  route_depth: int = 64, max_wait_cycles: int = 20000,
-                 weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048):
+                 weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
+                 prog_words: int = 1024):
         if resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
             # Card-side weight memory + fetch engine in front of a streaming core.
             self.dut = ResidentWeightTop(num_tiles=num_tiles, rails=rails,
                                          codebook_depth=codebook_depth,
-                                         weight_words=resident_words, x_depth=x_depth)
+                                         weight_words=resident_words, x_depth=x_depth,
+                                         prog_words=prog_words)
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,
@@ -66,6 +68,9 @@ class RtlSimBridge:
             "stream_width": getattr(self.dut, "stream_w", 32),
             "resident_words": resident_words,
             "x_depth": x_depth if resident_words else 0,
+            # on-card program memory + engine (ResidentWeightTop)
+            "prog_engine": bool(resident_words),
+            "prog_words": prog_words if resident_words else 0,
         }
         self.max_wait_cycles = max_wait_cycles
         self.is_connected = True
