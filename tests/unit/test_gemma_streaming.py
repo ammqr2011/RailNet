@@ -42,7 +42,7 @@ def test_gemma_config_and_synthetic_weights():
 def test_chunked_linear_compiler():
     """Verify matrix partitioning into 4-tile chunks matching FPGA hardware.
 
-    rails=16 is below CANONICAL_INT8_BASIS's 24-entry exact-coverage floor,
+    rails=16 is below CANONICAL_INT8_BASIS's 23-entry exact-coverage floor,
     and this test only cares about chunk boundaries, not route exactness, so
     it opts into the lossy fallback explicitly rather than exact=True's
     default of raising on values outside a truncated basis.

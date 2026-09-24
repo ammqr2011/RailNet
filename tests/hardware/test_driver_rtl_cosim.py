@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from hardware.rtl.cosim import RtlSimBridge
+from railnet.compiler.int8 import compile_int8_tensor, int8_compiled_tensor, quantize_to_int8
 from railnet.kernel import CompiledTensor
 from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
 
@@ -52,7 +53,7 @@ def _exact(ct, x):
 
 @pytest.fixture(scope="module")
 def bridge():
-    b = RtlSimBridge(num_tiles=4, rails=16, codebook_depth=32, route_depth=16)
+    b = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=32, route_depth=16)
     yield b
     b.close()
 
@@ -99,12 +100,61 @@ def test_driver_refuses_float_activations(bridge):
         RailNetPCIeDriver(bridge=bridge).dispatch_linear(np.full(8, 0.5), ct)
 
 
-def test_driver_refuses_a_chunk_that_overflows_the_codebook():
+def test_driver_splits_rows_to_fit_a_small_codebook():
+    """Real rows use a different route for almost every weight: the codebook,
+    not the route table, then bounds a pass, and the driver must split."""
     small = RtlSimBridge(num_tiles=2, rails=16, codebook_depth=4, route_depth=16)
     try:
         rng = np.random.default_rng(5)
         ct = _int8_tensor(rng, out_f=2, in_f=16, routes=40)
-        with pytest.raises(ValueError, match="codebook holds 4"):
-            RailNetPCIeDriver(bridge=small).dispatch_linear(rng.integers(-5, 6, 16), ct)
+        x = rng.integers(-5, 6, 16)
+        driver = RailNetPCIeDriver(bridge=small)
+        np.testing.assert_array_equal(driver.dispatch_linear(x, ct), _exact(ct, x))
+        # The route table alone allows 1 pass; 16 inputs with <= 4 distinct routes
+        # per pass need at least 4 per output group.
+        assert driver.last_dispatch["passes"] >= 4
     finally:
         small.close()
+
+
+def test_int8_compiler_output_runs_exactly_on_rtl(bridge):
+    """Compiler -> driver -> RTL: what compile_int8_tensor emits is programmable
+    (every rail fits the signed 8-bit rail memory) and exact on the tile grid."""
+    rng = np.random.default_rng(21)
+    w = rng.normal(0, 0.02, (5, 24))
+    w[0, 0] = -np.abs(w).max()  # quantizes to -128, the value that once needed rail 128
+    int8_w, scale = quantize_to_int8(w)
+    ct = int8_compiled_tensor(compile_int8_tensor(raw=int8_w, rails=32, max_terms=3,
+                                                  name="w", scale=scale, shape=w.shape))
+    x = rng.integers(-300, 301, 24)
+    y = RailNetPCIeDriver(bridge=bridge).dispatch_linear(x, ct)
+    np.testing.assert_array_equal(np.rint(y / scale), int8_w.astype(np.int64) @ x)
+
+
+def test_route_with_the_same_rail_twice_is_exact_on_rtl(bridge):
+    """Up to 3 terms of one route can land on one rail in the same cycle."""
+    ct = CompiledTensor.from_parts(
+        name="same_rail", dtype="int8", rail_count=4, max_terms=3,
+        rails=np.array([3, 5, 7, 11]), route_keys=np.arange(3), route_len=np.array([2, 2, 3]),
+        route_rail=np.array([1, 1, 2, 0, 3, 3, 3], dtype=np.uint8),
+        route_neg=np.array([0, 0, 0, 1, 0, 0, 0], dtype=bool),
+        route_ids=np.array([[0, 0, 0, 0], [1, 1, 1, 1], [2, 2, 2, 2], [0, 1, 2, 0]]),
+        shape=(4, 4),
+    )
+    x = np.array([1, 2, 3, 4])
+    np.testing.assert_array_equal(RailNetPCIeDriver(bridge=bridge).dispatch_linear(x, ct),
+                                  [100, 40, 330, 157])
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_chunk_plan_respects_route_table_and_codebook(seed):
+    rng = np.random.default_rng(seed)
+    route_ids = rng.integers(0, int(rng.integers(2, 60)), (4, 97))
+    caps = {"route_depth": int(rng.integers(3, 40)), "codebook_depth": int(rng.integers(1, 12))}
+    rows = range(4)
+    chunks = RailNetPCIeDriver._plan_chunks(route_ids, rows, 97, caps)
+    assert chunks[0][0] == 0 and chunks[-1][1] == 97
+    assert all(a[1] == b[0] for a, b in zip(chunks, chunks[1:]))
+    for k0, k1 in chunks:
+        assert 0 < k1 - k0 <= caps["route_depth"]
+        assert all(len(set(route_ids[j, k0:k1])) <= caps["codebook_depth"] for j in rows)

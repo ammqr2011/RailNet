@@ -26,7 +26,36 @@ By pushing the complexity into the routing topology, RailNet effectively removes
 
 ### 3. Latency and Power Target
 
-If fully realized in hardware, RailNet projects massive reductions in both dynamic power (fewer multipliers, zero dense-weight DRAM fetching) and static power (smaller footprint).
+If fully realized in hardware, RailNet targets lower dynamic power from fewer multipliers. It
+does **not** eliminate weight traffic: the per-weight route map must still be read, at 12–13
+bits per weight on Gemma3 1B versus 16 for dense BF16 (the compact artifact's linears are
+0.80× dense bytes, `results/rnmodel_verification.json`). These are targets, not measurements —
+no RailNet silicon or programmed FPGA exists.
+
+## Status of the hardware path (2026-09-24)
+
+| Piece | State | Evidence |
+|---|---|---|
+| INT8 W8A16 tile (int8 rails, int16 activations, ≤3 terms/route) | RTL simulated bit-exact | `hardware/rtl/test_int8_tile.py`, `tests/hardware/test_pcie_end_to_end.py` |
+| 4-tile grid on ECP5-85F | placed & routed, 85.57 MHz (small config) | `results/fpga_grid_harness_pnr.json` (CLM-05) |
+| PCIe driver hardware path ↔ RTL | exact INT8 results in co-simulation | `tests/hardware/test_driver_rtl_cosim.py` (CLM-24) |
+| sky130 1-tile with SRAM macro | routed; DRC 14 violations; **LVS not matching** | `results/sky130_signoff_1tile.json` (CLM-17) |
+| BF16 tile | RTL exists; 34 MHz on ECP5; not in the grid | `hardware/rtl/bf16_tile.py` |
+| PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
+| On-card memory system for route tables | **not designed** | see below |
+
+**The memory system is the missing architecture piece** (measured,
+`research/hw_codebook_pressure.py` → `results/hw_codebook_pressure.json`). Each tile holds a
+small codebook of decoded routes (RTL default 64 entries) and a route table the driver fills
+over AXI-Lite. Real Gemma3 1B rows use ~650–1,600 distinct routes each, so with the default
+codebook a pass covers ~64 inputs (gate_proj: 18 passes per 4-row group). A 1,024-entry
+codebook cuts that to 3, after which the route table is the limit. But at *every* codebook
+depth, in-band programming costs **~5.5–5.9 AXI-Lite writes per weight per inference**,
+because the route table (one entry per weight) is rewritten every pass. For a 1B-parameter
+model that is ~4×10⁹ register writes per token. So a card for real models has to keep the
+routing tables resident on the card (~1.1 GB for Gemma3 1B) and stream them to the tiles by
+DMA, with each tile's codebook holding a tensor's full route set (thousands of entries). The
+current tile grid is a compute prototype for that system, not the system.
 
 ## Current Emulation (`railnet.hardware`)
 
