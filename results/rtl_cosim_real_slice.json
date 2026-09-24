@@ -11,21 +11,25 @@
     "rails": 32,
     "max_rail": 112,
     "distinct_values": 114,
-    "seconds": 0.018
+    "seconds": 0.009
   },
   "hardware_config": {
     "num_tiles": 4,
     "rails": 32,
     "codebook_depth": 64,
     "route_depth": 64,
-    "max_terms": 3
+    "max_terms": 3,
+    "weight_stream": false,
+    "stream_width": 32
   },
   "passes": {
     "passes": 4,
     "output_groups": 2
   },
   "simulated_cycles": 16909,
-  "simulation_wall_s": 19.9,
+  "csr_writes": 5469,
+  "csr_writes_per_weight": 5.3408203125,
+  "simulation_wall_s": 16.4,
   "exact_integer_match": true,
   "rtl_int32_outputs": [
     75961,

@@ -357,6 +357,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The tile grid is INT8 W8A16 (int8 rails, int16 activations, int32 results, up to 3 terms per route). The BF16 Gemma3 1B model does not run on it; the driver now says so instead of truncating. Hardware parameters the RTL cannot report (codebook depth, route depth, rail count) must be given to the driver (DEFAULT_HW_CAPS / bridge.hw_caps)."
+    },
+    {
+        "claim_id": "CLM-25",
+        "category": "Weight Streaming (RTL + driver)",
+        "claim": "With weight_stream=True the tile grid takes route ids on the activation stream, so per-weight programming over CSR disappears and results stay exact",
+        "claimed_value": "exact INT8 results on the RTL; CSR writes a per-layer constant (rails + codebook) instead of ~5.3 per weight",
+        "source": "hardware/rtl/top.py (weight_stream), hardware/rtl/grid.py (route_source='stream'), railnet/runtime/pcie.py (_hw_linear_streamed); tests/hardware/test_weight_stream_cosim.py",
+        "reproduction_command": "pytest tests/hardware/test_weight_stream_cosim.py -q",
+        "expected_result": "5 tests pass: exact in one pass per output group, 300-input rows on a design whose route table would hold 16, per-chunk codebook fallback, INT8 compiler output, default top unchanged",
+        "actual_result": "CONFIRMED 2026-09-24: 5/5 pass. Real Gemma3 1B slice (8x128 of layer-0 gate_proj, int8-compiled, real token embedding): exact on the RTL in both modes; weight streaming 2 passes / 5,704 cycles / 1,762 CSR writes vs route-table 4 passes / 16,909 cycles / 5,469 CSR writes (results/rtl_cosim_real_slice_stream.json, results/rtl_cosim_real_slice.json). FPGA (same harness and small config as CLM-05, ECP5-85F): PNR_COMPLETED, 97.98 MHz, 6025 LUT4 / 2371 FF / 0 EBR / 8 DSP vs the route-table grid's 6166 LUT4 / 2404 FF / 4 EBR (results/fpga_grid_stream_harness_pnr.json).",
+        "evidence_tier": "SIMULATED (RTL simulation) + PLACED & ROUTED (nextpnr static timing, no board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The host builds the 80-bit beats (activation + 4 route ids). A card needs on-card memory holding the route ids and a DMA engine that interleaves them with activations -- neither is designed yet. LitePCIe/XDMA backends raise NotImplementedError for streamed beats rather than guess a packing."
     }
 ]
 

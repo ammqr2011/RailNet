@@ -3,6 +3,25 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Weight streaming — ağırlıklar CSR yerine akışla (2026-09-24, on üçüncü tur)
+
+Branch: `feature/weight-streaming` (main'den). Önceki turun ölçtüğü mimari açığın ilk adımı:
+`RailNetTop(weight_stream=True)` ile rota ID'leri aktivasyon akışında taşınıyor. Beat =
+`{x, tile başına rota ID}`, 4 tile için 80 bit. Tile'larda rota tablosu yok. Sürücü katman
+başına yalnızca rail ve codebook programlıyor.
+
+| Ölçüm (gerçek Gemma 8×128 dilimi, RTL co-sim) | Route-table | Weight-stream |
+|---|---|---|
+| Exact tam sayı eşleşme | ✅ | ✅ |
+| Pas | 4 | 2 |
+| Simüle çevrim | 16,909 | 5,704 |
+| CSR yazımı | 5,469 (5.3/ağırlık) | 1,762 (katman başına sabit) |
+| ECP5 P&R (harness, aynı config) | 85.57 MHz, 4 EBR | **97.98 MHz, 0 EBR** |
+
+Kalan: bu akışı besleyecek **kart üstü bellek + DMA motoru** (tasarlanmadı; şu an host beat
+üretiyor). LitePCIe/XDMA backend'leri stream beat'leri için `NotImplementedError` veriyor,
+paketlemeyi tahmin etmiyor. CLM-25.
+
 ## YENİ: Dürüst CPU karşılaştırması, 9× exact prefill, 4-tile FPGA P&R, sürücü↔RTL co-sim (2026-09-24, on ikinci tur)
 
 Branch: `feature/learn-basis-exact-stop`. Commit'ler: `6ac8cdd`, `8405591`, `1f5ac88` ve sürücü commit'i.

@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **608 / 608 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **613 / 613 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -121,6 +121,12 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   input (`results/rtl_cosim_real_slice.json`). The tile grid is **INT8 W8A16**: the BF16
   Gemma3 1B model does not run on it, and the driver refuses BF16 rails rather than
   truncating them. No PCIe link, DMA engine or board is involved.
+* **Weight streaming** (CLM-25): with `RailNetTop(weight_stream=True)` route ids ride on the
+  activation stream, so the tiles hold no route table and per-weight CSR programming
+  disappears — on the real Gemma slice 1,762 CSR writes instead of 5,469 (a per-layer
+  constant instead of ~5.3 per weight), 3× fewer cycles, still exact; on ECP5 97.98 MHz and
+  0 block RAMs. The on-card memory and DMA engine that would feed this stream are **not
+  designed yet**; the host builds the beats (`docs/HARDWARE.md`).
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
