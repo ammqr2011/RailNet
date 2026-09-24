@@ -516,15 +516,10 @@ class _ArrayRowLookup:
             raise IndexError(f"token id out of vocab [0, {self.vocab})")
         return _bits_to_f64(self._rows[ids])
 
-    def logits_chunked(self, h_last, chunk_rows=32768) -> np.ndarray:
-        from railnet.embedding import _bits_to_f64
+    def logits_chunked(self, h_last, chunk_rows=None) -> np.ndarray:
+        from railnet.embedding import LOGITS_CHUNK_ROWS, tied_logits
 
-        h = np.asarray(h_last, dtype=np.float64)
-        out = np.empty(self.vocab, dtype=np.float64)
-        for start in range(0, self.vocab, chunk_rows):
-            stop = min(start + chunk_rows, self.vocab)
-            out[start:stop] = _bits_to_f64(self._rows[start:stop]) @ h
-        return out
+        return tied_logits(self._rows, h_last, chunk_rows or LOGITS_CHUNK_ROWS)
 
     def close(self) -> None:
         self._rows = None

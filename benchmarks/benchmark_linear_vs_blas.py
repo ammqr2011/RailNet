@@ -1,0 +1,178 @@
+"""Per-linear CPU cost: RailNet rail kernel vs an in-memory dense BLAS matmul.
+
+The fair CPU baseline for a linear layer is a dense matmul with the weight
+already decoded and resident in RAM -- what any CPU inference engine does. The
+runtime's ``backend="dense"`` path is NOT that: it is a verification reference
+that re-decodes the BF16 weight to float64 on every call, so timing against it
+flatters the rail kernel. This benchmark measures both kernels on the real
+Gemma3 1B layer-0 tensors (every layer has the same seven shapes):
+
+* dense fp32 / fp64: ``x @ W.T`` with ``W`` pre-decoded (numpy -> BLAS)
+* rail cpp fp64: the exact C++ kernel (``auto`` at fp64 -- bit-identical to the
+  numpy reference)
+* rail cpp fp32: the fast, non-exact C++ kernel
+
+for one token (decode) and for a batch of prompt tokens (prefill), and
+projects the per-token cost of all 26 x 7 linears. The LM head is the same
+chunked tied-embedding product on both paths, so it is timed separately and
+not part of the comparison.
+
+Run: python benchmarks/benchmark_linear_vs_blas.py [--artifact compiled]
+Writes results/linear_vs_blas_benchmark.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import statistics
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+ROLES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+
+def _median_ms(fn, reps: int, warm: int = 2) -> float:
+    for _ in range(warm):
+        fn()
+    times = []
+    for _ in range(reps):
+        t0 = time.perf_counter()
+        fn()
+        times.append((time.perf_counter() - t0) * 1000.0)
+    return statistics.median(times)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--artifact", default=str(ROOT / "compiled"))
+    ap.add_argument("--layer", type=int, default=0)
+    ap.add_argument("--reps", type=int, default=7)
+    ap.add_argument("--prefill", type=int, default=16, help="prompt tokens for the batch case")
+    ap.add_argument("--out", default=str(ROOT / "results" / "linear_vs_blas_benchmark.json"))
+    ap.add_argument("--note", default="", help="e.g. other work running on the machine")
+    args = ap.parse_args()
+
+    from railnet.dtypes.bf16 import bf16_array_to_float32
+    from railnet.runtime.linear import cpp_rail_linear, is_cpp_exact
+    from railnet.runtime.transformer import RailNetModel, _weight_name
+    from railnet.safetensors_reader import read_tensor_raw
+
+    if not is_cpp_exact():
+        raise SystemExit("the exact C++ kernel is not available; build it first")
+
+    model = RailNetModel.load(args.artifact, backend="cpp", precision="fp64")
+    comp = model._linears[args.layer]
+    rng = np.random.default_rng(0)
+
+    rows = []
+    for role in ROLES:
+        c = comp[role]
+        raw, shape = read_tensor_raw(_weight_name(args.layer, role), model_file=model.source_model)
+        w32 = bf16_array_to_float32(raw).reshape(shape)
+        w64 = w32.astype(np.float64)
+        x64 = rng.standard_normal(c.in_features)
+        x32 = x64.astype(np.float32)
+        xb64 = rng.standard_normal((args.prefill, c.in_features))
+        xb32 = xb64.astype(np.float32)
+
+        # Sanity: the exact rail kernel and the dense product are the same linear.
+        y_rail = cpp_rail_linear(x64, c, precision="fp64")
+        y_dense = w64 @ x64
+        rel = float(np.max(np.abs(y_rail - y_dense)) / (np.max(np.abs(y_dense)) or 1.0))
+        if rel > 1e-9:
+            raise SystemExit(f"{role}: rail and dense disagree (max rel err {rel:.3g})")
+
+        def rail_batch(xb, prec):
+            return [cpp_rail_linear(xr, c, precision=prec) for xr in xb]
+
+        r = {
+            "role": role,
+            "shape": [int(c.out_features), int(c.in_features)],
+            "weights": int(c.out_features * c.in_features),
+            "rails": int(c.rail_count),
+            "max_terms": int(c.max_terms),
+            "decode_ms": {
+                "dense_blas_fp32": _median_ms(lambda: w32 @ x32, args.reps),
+                "dense_blas_fp64": _median_ms(lambda: w64 @ x64, args.reps),
+                "rail_cpp_fp32": _median_ms(lambda: cpp_rail_linear(x32, c, "fp32"), args.reps),
+                "rail_cpp_fp64_exact": _median_ms(lambda: cpp_rail_linear(x64, c, "fp64"), args.reps),
+            },
+            "prefill_ms": {
+                "dense_blas_fp32": _median_ms(lambda: xb32 @ w32.T, args.reps),
+                "dense_blas_fp64": _median_ms(lambda: xb64 @ w64.T, args.reps),
+                "rail_cpp_fp32": _median_ms(lambda: rail_batch(xb32, "fp32"), max(3, args.reps // 2)),
+                "rail_cpp_fp64_exact": _median_ms(lambda: rail_batch(xb64, "fp64"), max(3, args.reps // 2)),
+            },
+        }
+        rows.append(r)
+        d = r["decode_ms"]
+        print(f"{role:10s} {str(tuple(r['shape'])):14s} decode ms: "
+              f"blas32 {d['dense_blas_fp32']:7.2f}  blas64 {d['dense_blas_fp64']:7.2f}  "
+              f"rail32 {d['rail_cpp_fp32']:8.2f}  rail64 {d['rail_cpp_fp64_exact']:8.2f}", flush=True)
+        del w32, w64
+
+    # LM head: identical on both paths (chunked tied embedding), timed once.
+    h = rng.standard_normal((1, rows[0]["shape"][1]))  # q_proj input width = hidden size
+    lm_head_ms = _median_ms(lambda: model.logits(h), 3, warm=1)
+
+    n_layers = model.n_layers
+    totals = {}
+    for phase in ("decode_ms", "prefill_ms"):
+        totals[phase] = {
+            k: round(n_layers * sum(r[phase][k] for r in rows), 1) for k in rows[0][phase]
+        }
+    dec = totals["decode_ms"]
+    report = {
+        "description": __doc__.split("\n\n")[0],
+        "measured": time.strftime("%Y-%m-%d"),
+        "artifact": os.path.relpath(args.artifact, ROOT),
+        "layer": args.layer,
+        "machine": {
+            "platform": platform.platform(),
+            "processor": platform.processor(),
+            "cpu_count": os.cpu_count(),
+            "numpy": np.__version__,
+            "note": args.note,
+        },
+        "method": (
+            f"median of {args.reps} timed calls after 2 warm-up calls per kernel; dense "
+            "weights pre-decoded to fp32/fp64 and resident in RAM; rail kernel is the C++ "
+            f"library (exact fp64 order v1); prefill = {args.prefill} tokens; the rail "
+            "runtime has no batched kernel, so its prefill is one call per token"
+        ),
+        "per_linear": rows,
+        "projected_linears_per_token_ms": {
+            "decode": dec,
+            f"prefill_{args.prefill}_tokens": totals["prefill_ms"],
+            "note": f"{n_layers} layers x sum of the 7 linears above (all layers share these shapes)",
+        },
+        "lm_head_ms_shared": round(lm_head_ms, 1),
+        "ratios": {
+            "rail_fp64_exact_vs_blas_fp64_decode": round(dec["rail_cpp_fp64_exact"] / dec["dense_blas_fp64"], 1),
+            "rail_fp32_vs_blas_fp32_decode": round(dec["rail_cpp_fp32"] / dec["dense_blas_fp32"], 1),
+        },
+        "interpretation": (
+            "Ratios > 1 mean the rail kernel is that many times SLOWER than an in-memory "
+            "dense BLAS matmul on this CPU. The CPU runtime is the exactness reference and "
+            "software emulator of the rail datapath; any hardware speed or energy advantage "
+            "comes from replacing per-weight multipliers with rail selection + adders in "
+            "silicon and is modeled, not measured on a CPU."
+        ),
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report["projected_linears_per_token_ms"], indent=2))
+    print("ratios:", report["ratios"], " lm_head (shared):", report["lm_head_ms_shared"], "ms")
+    print(f"-> {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

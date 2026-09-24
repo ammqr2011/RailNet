@@ -17,7 +17,7 @@
     "decode_toks_per_sec": 0.13,
     "dense_baseline_decode_1tok_ms": 17980,
     "dense_baseline_toks_per_sec": 0.056,
-    "railnet_vs_dense_speedup": "2.4x faster decode (RailNet compact routing vs safetensors weight streaming)"
+    "railnet_vs_dense_speedup": "WITHDRAWN (2026-09-24): the 'dense baseline' here is the runtime's dense *verification* backend, which re-decodes every weight from BF16 to float64 on each call and in lean mode re-reads it from the safetensors -- not a speed baseline. Against an in-memory BLAS matmul the exact rail kernel is ~14x SLOWER per decode token: see results/linear_vs_blas_benchmark.json."
   },
   "per_layer_breakdown_block0_fp32": {
     "note": "Fine-grained profiling of block 0 after warmup (benchmarks/profile_inference.py)",
@@ -42,9 +42,10 @@
     "array_prep_overhead_ms": "< 2 ms (negligible)"
   },
   "root_cause": {
-    "bottleneck": "rail_linear kernel — random-access gather over route_ids is cache-unfriendly",
+    "bottleneck": "rail_linear kernel -- per-weight route-id gather is cache-unfriendly; plus a ~2-3.5 s LM head",
     "detail": "26 layers x 7 linears x ~41 ms avg = ~7480 ms per decode token",
-    "comparison": "Dense numpy matmul (streaming weights) expected ~1-3 s/token for same model",
-    "implication": "Current kernel is ~3-8x slower than BLAS matmul at decode time; memory savings and exactness guarantee are preserved"
-  }
+    "comparison": "In-memory dense BLAS: ~0.17 s (fp32) / ~0.34 s (fp64) per token for all 182 linears (results/linear_vs_blas_benchmark.json)",
+    "implication": "The rail kernel is ~14x (fp64) / ~27x (fp32) slower than BLAS on this CPU; exactness and the compact encoding are preserved"
+  },
+  "correction": "Measured while a 4-worker compile ran on the same machine, so absolute times are inflated; the TTFT figures exclude the 75 s warm-up (layer unpack + kernel warm), which a user still pays once."
 }

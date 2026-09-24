@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **515 / 515 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **561 / 561 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -185,6 +185,13 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   its cause (plausibly platform numerics; the artifact was compiled on another machine) is
   **not established**. What is established is that it is purely representational.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
+* **The CPU runtime is not faster than dense inference.** Per decode token, the exact C++ rail
+  kernel is ~14× slower than an fp64 BLAS matmul with the weight already in RAM (~27× at
+  fp32) on the real Gemma3 1B shapes (`benchmarks/benchmark_linear_vs_blas.py` →
+  `results/linear_vs_blas_benchmark.json`). The CPU path is the exactness reference and a
+  software model of the rail datapath. An earlier "2.4× faster than dense" figure compared
+  against the `dense` *verification* backend, which re-decodes every weight on every call,
+  and is withdrawn.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
 * FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
   `NotImplementedError`); **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**

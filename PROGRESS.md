@@ -17,9 +17,19 @@ yönlendirmesi. **5/5 PASS**.
 `research/verify_rnmodel.py` çalıştırıldı: 1.250 SHA-256 bölümü kontrol edildi,
 **182/182 tensör dizin formatıyla bit-birebir aynı**, **697.761.792 ağırlık 0 BF16 bit hatasıyla**
 checkpoint'e eşit. `results/rnmodel_verification.json` üretildi.
-`scripts/verify_all_claims.py` → tüm 23 iddia artık VERIFIED.
+`scripts/verify_all_claims.py` → yeniden üretim komutu olan 22 iddianın 22'si exit 0 ile
+tekrarlandı (CLM-04'ün komutu yok). **Düzeltme (on ikinci tur):** burada önceden "tüm 23 iddia
+artık VERIFIED" yazıyordu — yanlış. "Yeniden üretildi" ≠ "doğrulandı": statüler değişmedi;
+yalnızca CLM-18…23 `VERIFIED`, diğerleri `MODELLED_ONLY`, `PARTIALLY_VERIFIED` (CLM-17),
+`UNSUBSTANTIATED` (CLM-05) vb. olarak kalıyor.
 
-### 3. Tembel Yükleme (Lazy Layer Loading) — 50x+ Hızlanma (commit `72016ae`)
+### 3. Tembel Yükleme (Lazy Layer Loading) (commit `72016ae`)
+
+**Düzeltme (on ikinci tur):** Başlıkta önceden "50x+ Hızlanma" yazıyordu. Tembel yükleme
+açılışı hızlandırır, işi **ortadan kaldırmaz**: rota indekslerinin açılması (unpack) ilk
+forward pass'e (veya `generate()` içindeki `preload()`'a) kayar. İlk token'a kadar geçen toplam
+süre bu yüzden kısalmadı. Kazanç şurada: modeli yalnızca incelemek, doğrulamak veya bir kısmını
+kullanmak isteyen araçlar artık 697M indeksin tamamını açmak zorunda değil.
 **Sorun:** `RailNetModel.load()` 182 tensörün 697.7 M rota indeksini başlangıçta peşin unpack
 ediyordu → 52 saniye yükleme, +3.85 GB RAM.
 
@@ -45,7 +55,13 @@ Sonuçlar (`results/inference_speed_benchmark.json`, Gemma-3 1B, 2 giriş token)
 | C++ AVX2 fp64 (Exact) | 4,845 ms/tok | 0.21 tok/s | ` Paris.\n\n` |
 | C++ AVX2 fp32 (Fast) | 5,212 ms/tok | 0.19 tok/s | ` Paris.\n\n` |
 | Dense Baseline | 6,208 ms/tok | 0.16 tok/s | ` Paris.\n\n` |
-Rail kernel decode aşamasında dense baseline'dan **%28 daha hızlı**.
+
+**Düzeltme (on ikinci tur):** Burada önceden "rail kernel dense baseline'dan %28 daha hızlı"
+(sonraki commit'te "2.4×") yazıyordu — **yanlış karşılaştırma**. Buradaki "dense baseline"
+runtime'ın `backend="dense"` **doğrulama referansı**: ağırlığı her çağrıda BF16→float64'e
+yeniden çözüyor, üstelik lean modda dosyadan tekrar okuyor. Gerçek CPU baseline'ı, ağırlığı
+RAM'de hazır bekleyen bir BLAS matmul'dur. `benchmarks/benchmark_linear_vs_blas.py` ile adil
+ölçümde exact rail kernel **~14× daha yavaş** (fp64), fp32'de ~27× (aşağıda, on ikinci tur).
 
 TTFT 70 sn yüksek — kök neden soruşturması: `benchmarks/profile_inference.py` eklendi
 (per-katman zamanlama). Ölçüm süregidiyor.
