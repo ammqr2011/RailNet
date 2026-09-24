@@ -3,6 +3,23 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kart throughput modeli + broadcast programlama (2026-09-24, on beşinci tur)
+
+Branch: `feature/throughput-model` (main'den).
+- **Ölçülen girdiler:**
+  - Pas başına çevrim = **in_features + 80**; RTL'nin kendi REG_CYCLE_COUNT sayacından.
+  - Tile başına ~3,660 LUT; Fmax 1/4/8 tile için 96 / 79 / 69 MHz (nextpnr).
+- **Model** (MODELLED, `results/card_throughput_model.json`): INT8 Gemma3 1B için ECP5 4 tile
+  0.26 tok/s, 19 tile 0.76; 64 tile 3.3; 256 tile 8.6 tok/s. Resident codebook ve örtüşme ile
+  6.0 / 23.2.
+- **Modelin bulduğu darboğaz:** tile başına CSR programlaması (256 tile'da token başına 20 s!).
+  Çözüm RTL'e eklendi: broadcast + otomatik artış (`REG_PROG_DATA_INC`). Gerçek dilimde resident
+  mod 2,213 → **213** CSR ve hâlâ exact.
+- **Açık optimizasyon:** codebook comb okunuyor, bu yüzden LUT'la kuruluyor. Registered okuma
+  EBR'ye eşler ve tile başına maliyeti düşürür.
+- Sürücü artık simülasyon köprüsünün zaman aşımını kullanıyor; 1 s'lik varsayılan uzun paslarda
+  hata veriyordu.
+
 ## YENİ: Kalıcı ağırlıklar — kart üstü getirme motoru + aktivasyon tekrarı (2026-09-24, on dördüncü tur)
 
 Branch: `feature/resident-weights` (main'den). `hardware/rtl/resident.py`

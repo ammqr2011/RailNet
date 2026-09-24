@@ -15,6 +15,56 @@
         "passes": 8,
         "output_groups": 4
       },
+      "simulated_cycles": 11810,
+      "csr_writes": 3602,
+      "host_activation_beats": 512,
+      "model_load": null,
+      "host_beat_bits": 32,
+      "host_bytes_per_inference": 2048
+    },
+    "weight_stream": {
+      "exact_integer_match": true,
+      "passes": {
+        "passes": 4,
+        "output_groups": 4,
+        "codebook": "global"
+      },
+      "simulated_cycles": 1448,
+      "csr_writes": 204,
+      "host_activation_beats": 512,
+      "model_load": null,
+      "host_beat_bits": 80,
+      "host_bytes_per_inference": 5120
+    },
+    "resident": {
+      "exact_integer_match": true,
+      "passes": {
+        "passes": 4,
+        "output_groups": 4,
+        "codebook": "global",
+        "activations_sent_once": true
+      },
+      "simulated_cycles": 1465,
+      "csr_writes": 213,
+      "host_activation_beats": 128,
+      "model_load": {
+        "weight_words": 512,
+        "cycles": 515
+      },
+      "host_beat_bits": 32,
+      "host_bytes_per_inference": 512
+    }
+  },
+  "reproduce": "python research/rtl_cosim_real_slice.py --rows 16 --cols 128 [--weight-stream | --resident]",
+  "evidence_tier": "SIMULATED (RTL simulation; card memory is an on-chip stand-in, no PCIe link or board)",
+  "notes": "Every mode matches int8_weights @ int16_activations exactly. simulated_cycles include the CSR programming cycles. host_bytes_per_inference counts activation (and, for weight_stream, weight) beats only, not CSR traffic.",
+  "modes_before_block_programming": {
+    "route_table": {
+      "exact_integer_match": true,
+      "passes": {
+        "passes": 8,
+        "output_groups": 4
+      },
       "simulated_cycles": 33413,
       "csr_writes": 10803,
       "host_activation_beats": 512,
@@ -55,7 +105,5 @@
       "host_bytes_per_inference": 512
     }
   },
-  "reproduce": "python research/rtl_cosim_real_slice.py --rows 16 --cols 128 [--weight-stream | --resident]",
-  "evidence_tier": "SIMULATED (RTL simulation; card memory is an on-chip stand-in, no PCIe link or board)",
-  "notes": "Every mode matches int8_weights @ int16_activations exactly. CSR writes in weight_stream/resident are almost all per-layer rails + codebook programming (4 tiles x (32 rails + 114 routes) x 3 writes); keeping codebooks resident per layer is the next step. host_bytes_per_inference counts activation (and, for weight_stream, weight) beats only, not CSR traffic."
+  "programming": "broadcast + REG_PROG_DATA_INC (one write per entry, all tiles at once); per-entry numbers kept under modes_before_block_programming"
 }

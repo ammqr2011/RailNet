@@ -161,6 +161,7 @@ class RailNetTop(wiring.Component):
 
         m.d.comb += [
             grid.prog_tile_idx.eq(Mux(in_band_prog, csr.prog_tile_idx, self.prog_tile_idx)),
+            grid.prog_broadcast.eq(in_band_prog & csr.prog_broadcast),
             grid.prog_route_en.eq(self.prog_route_en | (in_band_prog & is_route)),
             grid.prog_route_addr.eq(Mux(in_band_prog & is_route, csr.prog_addr[0:route_addr_w], self.prog_route_addr)),
             grid.prog_route_data.eq(Mux(in_band_prog & is_route, csr.prog_data[0:16], self.prog_route_data)),
