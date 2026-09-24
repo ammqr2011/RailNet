@@ -43,7 +43,8 @@ no RailNet silicon or programmed FPGA exists.
 | BF16 tile | RTL exists; 34 MHz on ECP5; not in the grid | `hardware/rtl/bf16_tile.py` |
 | PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
 | Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
-| On-card memory + DMA engine feeding that stream | **not designed** | see below |
+| Resident weights: card-side weight memory, fetch engine, activation record/replay | RTL simulated exact, incl. real Gemma weights; memory is an on-chip stand-in | `hardware/rtl/resident.py`, `tests/hardware/test_resident_weights_cosim.py`, `results/rtl_cosim_modes_16x128.json` (CLM-26) |
+| Card DRAM + its controller, host DMA engine | **not designed** — needs a board choice | see below |
 
 **The memory system is the missing architecture piece** (measured,
 `research/hw_codebook_pressure.py` → `results/hw_codebook_pressure.json`). Each tile holds a
@@ -69,6 +70,27 @@ value), so a whole layer is one pass per output group. What is still missing is 
 that makes this a card: on-card DRAM holding the ~0.7–1.1 GB of route ids, and a DMA
 engine that interleaves them with activations at the stream's width. Today the host builds
 the beats.
+
+**Second step — resident weights** (`hardware/rtl/resident.py`, `ResidentWeightTop`): the
+fetch engine now sits on the card. Route ids are loaded into a weight memory once per model
+(`RailNetPCIeDriver.load_resident`, one word per output group and input). For each
+activation the engine reads the matching word and builds the wide beat itself. The first
+output group *records* the activation vector into an on-card buffer, and the remaining
+groups *replay* it, so the host sends each activation vector once per layer. On a real
+16×128 Gemma slice (4 output groups), all three modes are exact on the RTL
+(`results/rtl_cosim_modes_16x128.json`):
+
+| Mode | Passes | Cycles | CSR writes | Host → card bytes per inference |
+|---|---|---|---|---|
+| route table | 8 | 33,413 | 10,803 | 2,048 (x per pass) |
+| weight stream | 4 | 7,448 | 2,204 | 5,120 (x + route ids per group) |
+| resident | 4 | 7,465 | 2,213 | **512** (x once) |
+
+Almost all remaining CSR writes are rails + codebook, re-programmed per layer per token.
+Keeping every layer's codebook on the card as well is the next step. The weight and
+activation memories here are on-chip `Memory` blocks standing in for card DRAM. A real card
+needs a DRAM controller (e.g. LiteDRAM on an FPGA board) behind the same load/fetch
+interface, sized for ~0.7 GB of 8-bit route ids for an INT8 Gemma3 1B.
 
 ## Current Emulation (`railnet.hardware`)
 

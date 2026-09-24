@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **613 / 613 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **618 / 618 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -125,8 +125,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   activation stream, so the tiles hold no route table and per-weight CSR programming
   disappears — on the real Gemma slice 1,762 CSR writes instead of 5,469 (a per-layer
   constant instead of ~5.3 per weight), 3× fewer cycles, still exact; on ECP5 97.98 MHz and
-  0 block RAMs. The on-card memory and DMA engine that would feed this stream are **not
-  designed yet**; the host builds the beats (`docs/HARDWARE.md`).
+  0 block RAMs.
+* **Resident weights** (CLM-26, `hardware/rtl/resident.py`): a card-side weight memory and
+  fetch engine build those beats on the card. Route ids are loaded once per model, and an
+  activation record/replay buffer means the host sends each activation vector once per
+  layer. On a real 16×128 Gemma slice: exact, 512 host→card bytes per inference versus 2,048
+  (route table) or 5,120 (weight stream). The memories are on-chip stand-ins; the card
+  DRAM controller and PCIe DMA engine are **not designed** and depend on the board
+  (`docs/HARDWARE.md`).
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

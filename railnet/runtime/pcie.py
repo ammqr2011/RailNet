@@ -46,6 +46,12 @@ REG_PROG_CTRL = 0x20
 # publish its own (RtlSimBridge.hw_caps) and RailNetPCIeDriver(hw_caps=...) wins.
 DEFAULT_HW_CAPS = {"rails": 32, "codebook_depth": 64, "route_depth": 512, "max_terms": 3}
 
+# Resident-weight engine registers (hardware/rtl/resident.py ResidentWeightTop).
+REG_WEIGHT_BASE = 0x40
+REG_LOAD_ADDR = 0x44
+REG_X_MODE = 0x48
+X_MODE_RECORD, X_MODE_REPLAY = 1, 2
+
 # DMA hardening constants
 DEFAULT_DMA_CHUNK_BYTES = 4096
 DEFAULT_CSR_RETRIES = 3
@@ -1213,6 +1219,9 @@ class RailNetPCIeDriver:
         x16 = x_arr.astype(np.int16)
         rails = self._hw_rails(compiled, caps)
         self._program_rails(rails, caps["num_tiles"])
+        resident = getattr(self, "_resident", {}).get(id(compiled))
+        if resident is not None:
+            return self._hw_linear_resident(x16, compiled, caps, resident)
         if caps.get("weight_stream"):
             return self._hw_linear_streamed(x16, compiled, caps)
 
@@ -1305,6 +1314,83 @@ class RailNetPCIeDriver:
             "output_groups": -(-out_f // tiles),
             "codebook": "global" if global_cb else "per-chunk",
         }
+        return y * float(getattr(compiled, "scale", 1.0))
+
+    def load_resident(self, compiled: Any) -> Dict[str, Any]:
+        """Put a layer's route ids into card memory, once per model load.
+
+        One word per (output group, input) packs the codebook address of every
+        tile's row, so at inference the card fetches weights itself and the
+        host sends only activations. Needs hardware with resident weight memory
+        (ResidentWeightTop) and a tensor whose routes fit the tile codebook --
+        true of every INT8 layer with a 256-entry codebook."""
+        caps = self.hw_caps()
+        capacity = int(caps.get("resident_words", 0))
+        if not capacity:
+            raise RuntimeError("this hardware has no resident weight memory")
+        self._hw_rails(compiled, caps)
+        out_f, in_f = int(compiled.out_features), int(compiled.in_features)
+        route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
+        used = np.unique(route_ids)
+        if used.size > caps["codebook_depth"]:
+            raise ValueError(
+                f"{used.size} distinct routes do not fit the {caps['codebook_depth']}-entry "
+                "codebook; resident weights need the whole layer's routes in it"
+            )
+        if in_f > caps.get("x_depth", 0):
+            raise ValueError(f"{in_f} inputs exceed the {caps.get('x_depth')}-entry activation buffer")
+        local = np.searchsorted(used, route_ids)
+        tiles = caps["num_tiles"]
+        groups = -(-out_f // tiles)
+        if not hasattr(self, "_resident"):
+            self._resident, self._resident_next = {}, 0
+        base = self._resident_next
+        if base + groups * in_f > capacity:
+            raise MemoryError(
+                f"layer needs {groups * in_f} weight words, {capacity - base} left of {capacity}"
+            )
+        words = []
+        for g in range(groups):
+            rows = local[g * tiles : (g + 1) * tiles]
+            for k in range(in_f):
+                word = 0
+                for t in range(rows.shape[0]):
+                    word |= int(rows[t, k]) << (16 * t)
+                words.append(word)
+        self.write_csr(REG_LOAD_ADDR, base)
+        self.bridge.load_words(words, timeout=self.timeout)
+        handle = {"base": base, "groups": groups, "in_features": in_f, "used": used,
+                  "words": len(words)}
+        self._resident[id(compiled)] = handle
+        self._resident_next = base + len(words)
+        return handle
+
+    def _hw_linear_resident(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int],
+                            handle: Dict[str, Any]) -> np.ndarray:
+        """Resident weights: codebook once, then per output group only a few
+        CSR writes. The first group streams the activations and records them on
+        the card; the rest replay them, so the host sends x once per layer."""
+        out_f, in_f = int(compiled.out_features), int(compiled.in_features)
+        tiles = caps["num_tiles"]
+        for t in range(tiles):
+            for c_idx, route in enumerate(handle["used"]):
+                self._write_prog(
+                    t, 1, c_idx, self._codebook_entry(compiled, int(route), caps["max_terms"])
+                )
+        y = np.empty(out_f, dtype=np.float64)
+        for g, g0 in enumerate(range(0, out_f, tiles)):
+            n = min(tiles, out_f - g0)
+            self.write_csr(REG_WEIGHT_BASE, handle["base"] + g * in_f)
+            self.write_csr(REG_IN_FEATURES, in_f)
+            self.write_csr(REG_OUT_FEATURES, n)
+            self.write_csr(REG_TILE_MASK, (1 << n) - 1)
+            self.write_csr(REG_X_MODE, X_MODE_RECORD if g == 0 else X_MODE_REPLAY)
+            self.write_csr(REG_CTRL, 1)
+            if g == 0:
+                self.stream_activations(x16)
+            y[g0 : g0 + n] = self.read_results(n, scale=1.0)
+        self.last_dispatch = {"passes": -(-out_f // tiles), "output_groups": -(-out_f // tiles),
+                              "codebook": "global", "activations_sent_once": True}
         return y * float(getattr(compiled, "scale", 1.0))
 
     def _stream_words(self, words: list) -> None:
