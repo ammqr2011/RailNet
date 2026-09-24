@@ -42,7 +42,8 @@ class RtlSimBridge:
     def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
                  route_depth: int = 64, max_wait_cycles: int = 20000,
                  weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
-                 prog_words: int = 1024):
+                 prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
+                 dram_latency: int = 20, dram_interval: int = 1):
         if resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
@@ -50,7 +51,8 @@ class RtlSimBridge:
             self.dut = ResidentWeightTop(num_tiles=num_tiles, rails=rails,
                                          codebook_depth=codebook_depth,
                                          weight_words=resident_words, x_depth=x_depth,
-                                         prog_words=prog_words)
+                                         prog_words=prog_words, weight_port=weight_port,
+                                         fifo_depth=fifo_depth)
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,
@@ -71,6 +73,7 @@ class RtlSimBridge:
             # on-card program memory + engine (ResidentWeightTop)
             "prog_engine": bool(resident_words),
             "layer_sequencer": bool(resident_words),
+            "weight_port": weight_port if resident_words else None,
             "prog_words": prog_words if resident_words else 0,
         }
         self.max_wait_cycles = max_wait_cycles
@@ -81,6 +84,18 @@ class RtlSimBridge:
         self.beats_out = 0
         self.csr_writes = 0
         self.csr_reads = 0
+        # External weight memory ("DRAM") model: in-order responses dram_latency
+        # cycles after a request, at most one request accepted every
+        # dram_interval cycles. Weights are DMAed into it by the host directly.
+        self.external = bool(resident_words) and weight_port == "external"
+        self.dram: dict[int, int] = {}
+        self.dram_latency = int(dram_latency)
+        self.dram_interval = max(1, int(dram_interval))
+        self._dram_q: collections.deque = collections.deque()
+        self._dram_last_accept = -10**9
+        self._load_addr = 0
+        self._load_target = 0
+        self.dram_reads = 0
         self.words_loaded = 0
         self._out = collections.deque()
         self._requests: queue.Queue = queue.Queue()
@@ -97,6 +112,10 @@ class RtlSimBridge:
 
     def write_csr(self, offset: int, value: int) -> None:
         self.csr_writes += 1
+        if offset == 0x44:    # REG_LOAD_ADDR (hardware/rtl/resident.py)
+            self._load_addr = int(value)
+        elif offset == 0x4C:  # REG_LOAD_TARGET
+            self._load_target = int(value) & 1
         self._call("write", offset, int(value) & 0xFFFFFFFF)
 
     def read_csr(self, offset: int) -> int:
@@ -115,7 +134,13 @@ class RtlSimBridge:
     def load_words(self, words, timeout: float | None = None) -> None:
         """Weight words into card memory over the load stream (a host DMA into
         card DRAM at model load, on a real card)."""
-        self._call("load", [int(w) for w in words])
+        if self.external and self._load_target == 0:
+            # weights go to card DRAM by host DMA, not through the card's load stream
+            for i, w in enumerate(words):
+                self.dram[self._load_addr + i] = int(w)
+            self._load_addr += len(words)
+        else:
+            self._call("load", [int(w) for w in words])
         self.words_loaded += len(words)
 
     def read_results(self, num_outputs: int, scale: float = 1.0,
@@ -157,7 +182,25 @@ class RtlSimBridge:
         if ctx.get(self.dut.m_axis_tvalid):
             self._out.append(ctx.get(self.dut.m_axis_tdata))
             self.beats_out += 1
+        popped = False
+        if self.external:
+            dut = self.dut
+            ready = self.cycles - self._dram_last_accept >= self.dram_interval
+            ctx.set(dut.w_req_ready, int(ready))
+            if ready and ctx.get(dut.w_req_valid):
+                addr = int(ctx.get(dut.w_req_addr))
+                self._dram_q.append((self.cycles + self.dram_latency, self.dram.get(addr, 0)))
+                self._dram_last_accept = self.cycles
+                self.dram_reads += 1
+            if self._dram_q and self._dram_q[0][0] <= self.cycles:
+                ctx.set(dut.w_resp_valid, 1)
+                ctx.set(dut.w_resp_data, self._dram_q[0][1])
+                popped = True
+            else:
+                ctx.set(dut.w_resp_valid, 0)
         await ctx.tick()
+        if popped:
+            self._dram_q.popleft()
         self.cycles += 1
 
     async def _bench(self, ctx) -> None:
