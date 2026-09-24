@@ -14,38 +14,28 @@ def _encode(model, prompt, tokenizer):
     return [int(t) for t in prompt], tokenizer
 
 
-def _warmup_kernel(model) -> None:
-    """Fire a tiny dummy rail_linear call so the C++ OpenMP thread pool is
-    initialised before the first timed token.  Without this the very first
-    linear (q_proj on layer 0) pays a ~1 s one-time OS thread-spawn cost that
-    is incorrectly attributed to TTFT.
+def _warmup_kernel(model, backend: str) -> None:
+    """Load every lazily-loaded layer and wake the linear kernel's thread pool.
 
-    The warm-up also triggers lazy layer loading for all 26 layers so that the
-    first real forward pass does not pay the per-layer unpack cost (~2-4 s/layer
-    with lazy=True).  Calling preload() first ensures the linears are in memory
-    before the dummy kernel call, which only needs a single weight row.
+    Not a speedup: the first forward pass would pay both one-time costs anyway
+    (unpacking the bit-packed route ids, spawning the native kernel's threads).
+    Paying them here keeps them out of the prefill step, so per-step timings
+    measure the forward pass. Skipped for the dense reference path, which never
+    touches the compiled layers.
     """
-    from railnet.runtime.linear import is_cpp_available, cpp_rail_linear
-
-    # Eagerly load every layer into the lazy cache.
+    if backend != "rail":
+        return
     model.preload()
+    from railnet.runtime.linear import rail_linear_dispatch
 
-    # Fire a dummy C++ kernel call (1 input, 1 output, 1 rail) to wake the
-    # OpenMP thread pool before the first real token is processed.
-    if is_cpp_available():
-        from railnet.kernel import CompiledTensor
-        import numpy as _np
-
-        # Grab the first compiled tensor that exists and call the kernel with a
-        # single-element slice so the cost is negligible (<1 ms).
-        for layer in model._linears:
-            for _name, c in layer.items():
-                try:
-                    x_tiny = _np.zeros(c.in_features, dtype=_np.float32)
-                    cpp_rail_linear(x_tiny, c, precision="fp32")
-                except Exception:
-                    pass
-                return  # one call is enough
+    for layer in model._linears:
+        for c in layer.values():
+            # Same backend and precision as the forward pass, so the kernel
+            # that is warmed is the kernel that runs.
+            rail_linear_dispatch(
+                np.zeros(c.in_features), c, backend=model.backend, precision=model.precision
+            )
+            return
 
 
 def _step_logits(model, h, caches, pos_offset, backend):
@@ -61,13 +51,10 @@ def generate(
     Returns ``{prompt, prompt_tokens, tokens, text?}`` (``text`` only when a
     tokenizer is available).
 
-    On the first call with a lazy-loaded model this function transparently
-    pre-loads all layers and warms up the C++ thread pool so that TTFT reflects
-    only transformer computation, not OS-level thread-spawn or mmap unpack time.
+    With the rail backend, every lazily-loaded layer is loaded (and the kernel
+    warmed) before the prefill step; see ``_warmup_kernel``.
     """
-    # Pre-load all layers and warm up the C++ OpenMP thread pool so the first
-    # timed forward pass is not dominated by one-time initialisation costs.
-    _warmup_kernel(model)
+    _warmup_kernel(model, backend)
 
     ids, tok = _encode(model, prompt, tokenizer)
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}

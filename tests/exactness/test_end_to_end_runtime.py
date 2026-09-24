@@ -183,6 +183,38 @@ def test_railnet_logits_bf16_exact_vs_dense(compiled):
     )
 
 
+def test_lazy_and_eager_loading_give_identical_logits(compiled):
+    _manifest, out, _tensors = compiled
+    lazy = RailNetModel.load(str(out))
+    eager = RailNetModel.load(str(out), lazy=False)
+    assert "0/2 layers loaded" in repr(lazy._linears)
+    assert lazy.is_fully_compiled and eager.is_fully_compiled
+    assert "0/2 layers loaded" in repr(lazy._linears), "is_fully_compiled forced a load"
+
+    ids = [3, 1, 4, 1, 5]
+    a, b = lazy.forward(ids), eager.forward(ids)
+    assert a.view(np.uint64).tolist() == b.view(np.uint64).tolist()
+    assert "2/2 layers loaded" in repr(lazy._linears)
+    assert lazy._linears[-1] is lazy._linears[1]  # cached, negative index
+    with pytest.raises(IndexError):
+        lazy._linears[2]
+
+
+def test_lazy_is_fully_compiled_matches_the_loaded_layers(compiled):
+    """The manifest shortcut must say what loading every layer would say."""
+    _manifest, out, _tensors = compiled
+    model = RailNetModel.load(str(out))
+    del model.manifest["tensors"]["model.layers.1.mlp.up_proj.weight"]
+    assert not model.is_fully_compiled
+
+
+def test_dense_generation_leaves_lazy_layers_unloaded(compiled):
+    _manifest, out, _tensors = compiled
+    model = RailNetModel.load(str(out))
+    model.generate([2, 7, 1], max_new_tokens=2, backend="dense")
+    assert "0/2 layers loaded" in repr(model._linears)
+
+
 def test_generation_is_deterministic(compiled):
     _manifest, out, _tensors = compiled
     model = RailNetModel.load(str(out))
