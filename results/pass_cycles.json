@@ -1,0 +1,44 @@
+{
+  "description": "Cycles per tile-grid pass, read from the RTL's own performance counter.",
+  "measured": "2026-09-24",
+  "design": {
+    "top": "ResidentWeightTop",
+    "tiles": 4,
+    "rails": 32
+  },
+  "counter": "REG_CYCLE_COUNT (start to done; CSR programming excluded)",
+  "passes": [
+    {
+      "in_features": 32,
+      "recorded_pass_cycles": 112,
+      "replayed_pass_cycles": 112
+    },
+    {
+      "in_features": 128,
+      "recorded_pass_cycles": 208,
+      "replayed_pass_cycles": 208
+    },
+    {
+      "in_features": 512,
+      "recorded_pass_cycles": 592,
+      "replayed_pass_cycles": 592
+    },
+    {
+      "in_features": 1024,
+      "recorded_pass_cycles": 1104,
+      "replayed_pass_cycles": 1104
+    }
+  ],
+  "fit": {
+    "recorded_pass_cycles": {
+      "cycles_per_input": 1.0,
+      "fixed_cycles": 80.0
+    },
+    "replayed_pass_cycles": {
+      "cycles_per_input": 1.0,
+      "fixed_cycles": 80.0
+    }
+  },
+  "evidence_tier": "SIMULATED (cycle-accurate RTL simulation)",
+  "notes": "One tile consumes one input (one weight of its row) per cycle; the fixed part is the Stage-A flush (rails + 3), drain, the Stage-B reduction over the rails and the result gather. Each pass covers num_tiles output rows."
+}

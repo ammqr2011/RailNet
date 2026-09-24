@@ -55,6 +55,29 @@ def test_driver_on_rtl_batch_and_a_second_layer(bridge):
     np.testing.assert_array_equal(driver.dispatch_linear(xb, b), _exact(b, xb))
 
 
+def test_block_programming_is_exact_and_cheaper_than_per_entry(bridge):
+    """Broadcast + REG_PROG_DATA_INC (the bridge advertises prog_block) and the
+    old three-writes-per-entry-per-tile sequence must program the same thing."""
+    rng = np.random.default_rng(12)
+    ct = _int8_tensor(rng, out_f=6, in_f=40)
+    x = rng.integers(-100, 101, ct.in_features)
+    want = _exact(ct, x)
+    counts = {}
+    for label, caps in (("block", None), ("per_entry", {"prog_block": False})):
+        driver = RailNetPCIeDriver(bridge=bridge, hw_caps=caps)
+        before = bridge.csr_writes
+        np.testing.assert_array_equal(driver.dispatch_linear(x, ct), want)
+        counts[label] = bridge.csr_writes - before
+    assert counts["block"] * 2 < counts["per_entry"], counts
+
+
+def test_simulated_bridge_sets_the_done_timeout_unless_the_caller_does(bridge):
+    """A simulated pass takes wall-clock seconds; the 1 s hardware default made
+    long co-simulated passes time out (seen with 1,024-input passes)."""
+    assert RailNetPCIeDriver(bridge=bridge).timeout == RtlSimBridge.default_timeout
+    assert RailNetPCIeDriver(bridge=bridge, timeout=5.0).timeout == 5.0
+
+
 def test_driver_refuses_bf16_rails_instead_of_truncating(bridge):
     rng = np.random.default_rng(3)
     ct = _int8_tensor(rng, out_f=2, in_f=8, dtype="bf16")

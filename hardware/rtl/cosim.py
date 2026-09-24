@@ -35,6 +35,9 @@ _STOP = object()
 
 class RtlSimBridge:
     hardware_backend = "rtlsim"
+    # Wall-clock seconds the driver may wait for "done": a simulated pass runs
+    # at a few thousand cycles per second, not at a card's clock rate.
+    default_timeout = 600.0
 
     def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
                  route_depth: int = 64, max_wait_cycles: int = 20000,
@@ -58,6 +61,7 @@ class RtlSimBridge:
             "codebook_depth": codebook_depth,
             "route_depth": route_depth,
             "max_terms": 3,
+            "prog_block": True,  # REG_PROG_DATA_INC + broadcast are in this RTL
             "weight_stream": weight_stream and not resident_words,
             "stream_width": getattr(self.dut, "stream_w", 32),
             "resident_words": resident_words,
