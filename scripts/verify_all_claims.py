@@ -413,6 +413,34 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "INT8 W8A16 path; the dequantized result is 0.024 relative L2 from the BF16 product (quantization, not RailNet's lossless BF16 path). No PCIe link, DMA engine, DRAM or board involved."
+    },
+    {
+        "claim_id": "CLM-29",
+        "category": "INT8 Card Path Model Quality",
+        "claim": "With per-row int8 weights and full-range int16 activations, the card's W8A16 arithmetic keeps Gemma3 1B's greedy output identical to BF16 on the prompts tried",
+        "claimed_value": "per-tensor weights, A=32767: top-1 3/3, mean KL 0.00592, greedy tokens 20/24, int32 saturation 0/20207616; per-row weights, A=32767: top-1 3/3, mean KL 0.00035, greedy tokens 24/24, int32 saturation 0/20207616; per-row weights, A=4096: top-1 3/3, mean KL 0.00032, greedy tokens 21/24, int32 saturation 0/20207616",
+        "source": "research/int8_quality.py -> results/int8_quality.json",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/int8_quality.json', encoding='utf-8')); print(json.dumps(d['summary']))\"",
+        "expected_result": "per-row, A=32767: top-1 3/3 and greedy 24/24",
+        "actual_result": "CONFIRMED 2026-09-25 on 3 prompts x 8 greedy tokens (an indication, not a benchmark): the whole Gemma3 1B forward pass on the CPU with every linear replaced by an exact emulation of the card's integer arithmetic (int8 x int16, int32-saturated, host dequantization -- the RTL co-simulations return exactly these integers). per-tensor weights, A=32767: top-1 3/3, mean KL 0.00592, greedy tokens 20/24, int32 saturation 0/20207616; per-row weights, A=32767: top-1 3/3, mean KL 0.00035, greedy tokens 24/24, int32 saturation 0/20207616; per-row weights, A=4096: top-1 3/3, mean KL 0.00032, greedy tokens 21/24, int32 saturation 0/20207616. Per-tensor scales (the INT8 compiler's default) cost 4 of 24 greedy tokens; narrowing activations to A=4096 cost 3. No output saturated int32 in any run. The full run takes ~20 minutes, so the reproduction command reads the recorded result.",
+        "evidence_tier": "MEASURED on CPU (emulation of the card's integer arithmetic; few prompts)",
+        "hardware_verified": False,
+        "status": "VERIFIED_ON_SMALL_SAMPLE",
+        "notes": "Not a perplexity or benchmark evaluation. Applies to the INT8 hardware path; RailNet's BF16 path is lossless and not affected."
+    },
+    {
+        "claim_id": "CLM-30",
+        "category": "Card Image Format",
+        "claim": "A card image packs a whole INT8-compiled model for the card, checksummed, decoding exactly to its quantized weights, and loads and runs exactly on the RTL card",
+        "claimed_value": "Gemma3 1B: 182 tensors, 701,825,024 bytes (~0.50x the dense BF16 linears), 697,761,792 weights decode to per-row int8 exactly",
+        "source": "railnet/artifacts/card_image.py (railnet pack-card), RailNetPCIeDriver.load_card_image / dispatch_layer; tests/hardware/test_card_image_cosim.py; research/verify_card_image.py",
+        "reproduction_command": "pytest tests/hardware/test_card_image_cosim.py -q",
+        "expected_result": "3 tests pass: decode == per-row int8, all 14 layers of a synthetic model exact on the RTL card, a corrupted image refused",
+        "actual_result": "CONFIRMED 2026-09-25: 3/3 pass. Real model: railnet pack-card packed all 182 Gemma3 1B linears in ~205 s into 701,825,024 bytes; research/verify_card_image.py checked 728 section SHA-256s in 5.2 s and decoded all 697,761,792 weights from rails + codebook + index to exactly an independent per-row int8 quantization of the checkpoint, scales included (results/card_image_verification.json). The image is tile-count independent: the driver packs per-group words at load time.",
+        "evidence_tier": "MEASURED (file format, full model) + SIMULATED (loading and running on the RTL card)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "The full Gemma image has not been loaded into the simulated card (the on-chip memory stand-in is far smaller); CLM-28 ran one full real tensor through the same load/dispatch path."
     }
 ]
 

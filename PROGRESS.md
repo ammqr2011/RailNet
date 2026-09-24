@@ -3,6 +3,23 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: INT8 kalite ölçümü + kart dosyası `.rncard` (2026-09-25, yirminci tur)
+
+- **INT8 kalite** (CLM-29, 3 prompt × 8 token; gösterge, benchmark değil): tüm Gemma3 1B, kartın
+  tam sayı aritmetiği birebir taklit edilerek koşturuldu. Sonuçlar:
+  - **Satır başına int8 + tam int16 aktivasyon:** üretilen metin BF16 ile **birebir aynı**
+    (24/24 token), KL 0.00035.
+  - **Tensör başına ölçek:** 20/24.
+  - **Dar aktivasyon (A=4096):** 21/24.
+  - **int32 taşması:** hiç yok.
+- **Kart dosyası** (CLM-30):
+  - `railnet pack-card` modelin INT8 halini tek dosyaya paketliyor: rail + codebook + ağırlık
+    başına 1 bayt indeks + satır başına ölçek.
+  - Gemma3 1B **0.70 GB**, ~205 s'de paketleniyor. 697.7M ağırlığın hepsi bağımsız nicelemeyle
+    birebir çözülüyor.
+  - Sürücü: `load_card_image` + `dispatch_layer`. Sentetik modelin 14 katmanı RTL kartında exact.
+- **Derleme** C:'de 9 worker ile sürüyor.
+
 ## YENİ: Tam gerçek tensör RTL'de + belge düzeltmeleri (2026-09-25, on dokuzuncu tur)
 
 - **Tam gerçek tensör:** layer-0 `q_proj` (1024×1152, 1.18M ağırlık) INT8 derlendi ve tüm kart
