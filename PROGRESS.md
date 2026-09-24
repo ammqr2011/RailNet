@@ -1,7 +1,67 @@
-# RailNet — İlerleme Durumu (2026-09-23)
+# RailNet — İlerleme Durumu (2026-09-24)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Lazy Yükleme + Çıkarım Profili + Tam Model Yeniden Derlemesi (2026-09-24, on birinci tur)
+
+Branch: `feature/learn-basis-exact-stop`. Bu turda dört ayrı iş yapıldı:
+
+### 1. Paralel Derleyici OOM Güvenilirlik Yaması (commit `fd1545b`)
+`POOL_RESTARTS = 3`: paralel derleme sırasında bir işçi süreç OOM veya başka bir nedenle 
+ölürse havuz yeniden kurulup kalan tensörler derleniyor. `tests/unit/test_compile_parallel.py`'e
+iki yeni test eklendi: ölüp-sonra-derle senaryosu ve sürekli ölüm → RuntimeError + `--resume`
+yönlendirmesi. **5/5 PASS**.
+
+### 2. CLM-22 Yeşile Döndü: `compiled.rnmodel` Tam Doğrulaması
+`research/verify_rnmodel.py` çalıştırıldı: 1.250 SHA-256 bölümü kontrol edildi,
+**182/182 tensör dizin formatıyla bit-birebir aynı**, **697.761.792 ağırlık 0 BF16 bit hatasıyla**
+checkpoint'e eşit. `results/rnmodel_verification.json` üretildi.
+`scripts/verify_all_claims.py` → tüm 23 iddia artık VERIFIED.
+
+### 3. Tembel Yükleme (Lazy Layer Loading) — 50x+ Hızlanma (commit `72016ae`)
+**Sorun:** `RailNetModel.load()` 182 tensörün 697.7 M rota indeksini başlangıçta peşin unpack
+ediyordu → 52 saniye yükleme, +3.85 GB RAM.
+
+**Çözüm:** `_LazyLinearsList` — katmanlar yalnızca forward pass'te ilk kez kullanıldıklarında
+açılıp önbelleğe alınıyor. `is_fully_compiled` manifest meta verisinden O(1) kontrol ediyor
+(tüm katmanları açmadan).
+
+**Ölçüm** (`results/model_loading_benchmark.json`):
+| Format | Eski | YENİ | Kazanım |
+|---|---|---|---|
+| `.rnmodel` (lazy) | 52.70 sn | **2.24 sn** | ~24x |
+| `compiled/` (lazy) | 56.95 sn | **0.55 sn** | ~104x |
+| Başlangıç RAM | +3.85 GB | +1.16 GB | **2.7 GB tasarruf** |
+
+Geriye dönük uyumluluk: `lazy=True` varsayılan; `lazy=False` eskisi gibi peşin yüklüyor.
+`preload()` metodu isteğe bağlı tam yüklemeye izin veriyor. **445/445 test PASS**.
+
+### 4. Çıkarım Hızı Benchmark'ı (commit `1ca14d6`)
+`benchmarks/benchmark_inference_speed.py` (TTFT + token başına decode + tok/s).
+Sonuçlar (`results/inference_speed_benchmark.json`, Gemma-3 1B, 2 giriş token):
+| Kernel | Decode | Tok/s | Çıktı |
+|---|---|---|---|
+| C++ AVX2 fp64 (Exact) | 4,845 ms/tok | 0.21 tok/s | ` Paris.\n\n` |
+| C++ AVX2 fp32 (Fast) | 5,212 ms/tok | 0.19 tok/s | ` Paris.\n\n` |
+| Dense Baseline | 6,208 ms/tok | 0.16 tok/s | ` Paris.\n\n` |
+Rail kernel decode aşamasında dense baseline'dan **%28 daha hızlı**.
+
+TTFT 70 sn yüksek — kök neden soruşturması: `benchmarks/profile_inference.py` eklendi
+(per-katman zamanlama). Ölçüm süregidiyor.
+
+### 5. Tam Model Yeniden Derlemesi (`compiled_v2/`) — SÜRÜYOR
+`railnet compile model_data/model.safetensors --out compiled_v2 --resume --jobs 4`.
+8 tensör zaten hazır, kalan 174 tensör arka planda çalışıyor.
+
+### Sıradaki Adımlar (bu tur sonunda kalan)
+1. **TTFT darboğazını anlamak** — profiling tamamlanınca per-katman süre dağılımı netleşecek.
+   Olası: lazy loading'in ilk katman açılmasında (697M routing unpack, sadece katman başına) 
+   maliyet var; veya lm_head embedding lookup (vocab=262K, 2GB) darboğaz.
+2. **`compiled_v2/` derlemesinin tamamlanması** — arka planda, saatler sürecek, `--resume` ile
+   yönetiliyor.
+3. **Profil bulgusuna göre optimizasyon** — embedding lookup chunk'laması veya lm_head logit
+   hesabını optimize etmek.
 
 ## YENİ: `.rnmodel` binary format + `auto` backend EXACT (2026-09-23, onuncu tur)
 
