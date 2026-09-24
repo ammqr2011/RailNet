@@ -9,7 +9,12 @@ on-card memory plus a fetch engine, and this module is that engine:
   one word per (output group, input) holding the route id of every tile's row.
 * **Fetch** -- for each activation beat the engine reads the matching word and
   hands ``{x, route ids}`` to the core. ``REG_WEIGHT_BASE`` selects the output
-  group's first word.
+  group's first word. Weights are fetched through a request/response memory
+  port (address + valid/ready out, in-order data + valid back) with a prefetch
+  FIFO, so the memory may answer with any latency and rate -- the shape of a
+  DRAM controller's read port (LiteDRAM native, an AXI4 bridge). With
+  ``weight_port="onchip"`` an on-chip memory answers it one cycle later; with
+  ``"external"`` the port is the component's ``w_req_*`` / ``w_resp_*``.
 * **Programming engine** -- every layer's rails and codebook are also stored in
   card memory (a program memory, loaded with the weights). ``REG_PLAYER_BASE``
   + ``REG_PLAYER_GO`` make the engine copy one layer's entries into all tiles
@@ -45,6 +50,7 @@ from __future__ import annotations
 
 from amaranth import Cat, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
+from amaranth.lib.fifo import SyncFIFOBuffered
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
@@ -75,7 +81,12 @@ _AXI_LITE = {
 
 class ResidentWeightTop(wiring.Component):
     def __init__(self, num_tiles: int = 4, rails: int = 32, codebook_depth: int = 64,
-                 weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024):
+                 weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024,
+                 weight_port: str = "onchip", fifo_depth: int = 16):
+        if weight_port not in ("onchip", "external"):
+            raise ValueError("weight_port must be 'onchip' or 'external'")
+        self.weight_port = weight_port
+        self.fifo_depth = fifo_depth
         self.num_tiles = num_tiles
         self.prog_words = prog_words
         self.weight_words = weight_words
@@ -92,6 +103,11 @@ class ResidentWeightTop(wiring.Component):
             "s_axis_load_tdata": In(self.word_w), "s_axis_load_tvalid": In(1),
             "s_axis_load_tready": Out(1),
         })
+        if weight_port == "external":
+            ports.update({
+                "w_req_addr": Out(32), "w_req_valid": Out(1), "w_req_ready": In(1),
+                "w_resp_data": In(self.word_w), "w_resp_valid": In(1),
+            })
         super().__init__(ports)
 
     def elaborate(self, platform):
@@ -137,17 +153,60 @@ class ResidentWeightTop(wiring.Component):
         k = Signal(16)  # index of the next beat within the pass
         replaying = Signal()
 
-        # ---- weight load stream (host DMA into card memory at model load) ----
-        wmem = Memory(shape=unsigned(self.word_w), depth=self.weight_words, init=[])
-        m.submodules.wmem = wmem
-        w_wr = wmem.write_port()
-        w_rd = wmem.read_port(domain="sync")
-        m.d.comb += [
-            self.s_axis_load_tready.eq(1),
-            w_wr.en.eq(self.s_axis_load_tvalid & ~load_target),
-            w_wr.addr.eq(load_ptr),
-            w_wr.data.eq(self.s_axis_load_tdata),
-        ]
+        # ---- weight fetch: request/response port + prefetch FIFO ----
+        fifo = SyncFIFOBuffered(width=self.word_w, depth=self.fifo_depth)
+        m.submodules.wfifo = fifo
+        req_idx = Signal(16)          # next weight word of this pass to request
+        armed = Signal()              # set when a pass is configured
+        outstanding = Signal(range(self.fifo_depth + 2))
+        req_valid = Signal()
+        req_ready = Signal()
+        resp_valid = Signal()
+        resp_data = Signal(self.word_w)
+        m.d.comb += req_valid.eq(
+            armed & (req_idx < in_features) & (outstanding + fifo.level < self.fifo_depth)
+        )
+        req_fire = req_valid & req_ready
+        with m.If(req_fire):
+            m.d.sync += req_idx.eq(req_idx + 1)
+            # A pass requests exactly in_features words, then stops: a later
+            # REG_IN_FEATURES for the next layer must not resume this pass with
+            # the next layer's weight base (that stale word would sit in the FIFO).
+            with m.If(req_idx + 1 >= in_features):
+                m.d.sync += armed.eq(0)
+        with m.If(req_fire & ~resp_valid):
+            m.d.sync += outstanding.eq(outstanding + 1)
+        with m.Elif(resp_valid & ~req_fire):
+            m.d.sync += outstanding.eq(outstanding - 1)
+        m.d.comb += [fifo.w_en.eq(resp_valid), fifo.w_data.eq(resp_data)]
+
+        m.d.comb += self.s_axis_load_tready.eq(1)
+        if self.weight_port == "onchip":
+            # host DMA into card memory at model load; answers a request next cycle
+            wmem = Memory(shape=unsigned(self.word_w), depth=self.weight_words, init=[])
+            m.submodules.wmem = wmem
+            w_wr = wmem.write_port()
+            w_rd = wmem.read_port(domain="sync")
+            resp_q = Signal()
+            m.d.sync += resp_q.eq(req_fire)
+            m.d.comb += [
+                w_wr.en.eq(self.s_axis_load_tvalid & ~load_target),
+                w_wr.addr.eq(load_ptr),
+                w_wr.data.eq(self.s_axis_load_tdata),
+                req_ready.eq(1),
+                w_rd.en.eq(req_fire),
+                w_rd.addr.eq(weight_base + req_idx),
+                resp_valid.eq(resp_q),
+                resp_data.eq(w_rd.data),
+            ]
+        else:
+            m.d.comb += [
+                self.w_req_addr.eq(weight_base + req_idx),
+                self.w_req_valid.eq(req_valid),
+                req_ready.eq(self.w_req_ready),
+                resp_valid.eq(self.w_resp_valid),
+                resp_data.eq(self.w_resp_data),
+            ]
 
         # ---- program memory + programming engine ----
         p_addr_w = max(1, (self.prog_words - 1).bit_length())
@@ -212,15 +271,16 @@ class ResidentWeightTop(wiring.Component):
         out_valid = Signal()
         out_last = Signal()
         out_x = Signal(16)
+        out_w = Signal(self.word_w)
         out_from_replay = Signal()
         load = Signal()
         take = Signal()
+        w_ok = fifo.r_rdy  # this beat's weight word has arrived
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
-            take.eq(load & src_valid),
-            self.s_axis_tready.eq(load & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)),
-            w_rd.en.eq(load),
-            w_rd.addr.eq(weight_base + k),
+            take.eq(load & src_valid & w_ok),
+            self.s_axis_tready.eq(load & w_ok & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)),
+            fifo.r_en.eq(take),
             x_rd.en.eq(load),
             x_rd.addr.eq(k[:x_addr_w]),
             x_wr.en.eq(take & ~replaying & (x_mode == X_MODE_RECORD)),
@@ -228,13 +288,14 @@ class ResidentWeightTop(wiring.Component):
             x_wr.data.eq(src_x),
             core.s_axis_tvalid.eq(out_valid),
             core.s_axis_tlast.eq(out_last),
-            core.s_axis_tdata.eq(Cat(Mux(out_from_replay, x_rd.data, out_x), w_rd.data)),
+            core.s_axis_tdata.eq(Cat(Mux(out_from_replay, x_rd.data, out_x), out_w)),
         ]
         with m.If(load):
             m.d.sync += [
-                out_valid.eq(src_valid),
+                out_valid.eq(src_valid & w_ok),
                 out_last.eq(src_last),
                 out_x.eq(src_x),
+                out_w.eq(fifo.r_data),
                 out_from_replay.eq(replaying),
             ]
         with m.If(take):
@@ -262,7 +323,8 @@ class ResidentWeightTop(wiring.Component):
             # One cycle: point the fetch at this group's weights, choose the
             # activation source and start the pass.
             m.d.comb += core.seq_start.eq(1)
-            m.d.sync += [weight_base.eq(seq_wbase), k.eq(0), seq_running.eq(1)]
+            m.d.sync += [weight_base.eq(seq_wbase), k.eq(0), seq_running.eq(1),
+                         armed.eq(1), req_idx.eq(0)]
             with m.If(seq_g == 0):
                 m.d.sync += [x_mode.eq(X_MODE_RECORD), replaying.eq(0)]
             with m.Else():
@@ -281,7 +343,7 @@ class ResidentWeightTop(wiring.Component):
         with m.If(commit):
             with m.Switch(snoop_addr[0:8]):
                 with m.Case(REG_WEIGHT_BASE):
-                    m.d.sync += [weight_base.eq(snoop_data), k.eq(0)]
+                    m.d.sync += [weight_base.eq(snoop_data), k.eq(0), armed.eq(0)]
                 with m.Case(REG_LOAD_ADDR):
                     m.d.sync += load_ptr.eq(snoop_data)
                 with m.Case(REG_LOAD_TARGET):
@@ -309,6 +371,8 @@ class ResidentWeightTop(wiring.Component):
                         x_mode.eq(snoop_data[0:2]),
                         k.eq(0),
                         replaying.eq(snoop_data[0:2] == X_MODE_REPLAY),
+                        armed.eq(1),
+                        req_idx.eq(0),
                     ]
                 with m.Case(REG_IN_FEATURES):
                     m.d.sync += in_features.eq(snoop_data[0:16])

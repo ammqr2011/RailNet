@@ -3,6 +3,18 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: DRAM'e hazır ağırlık getirme (2026-09-25, yirmi ikinci tur)
+
+- **Değişiklik:** Ağırlık getirme artık genel bir istek/yanıt bellek portu ve önden getirme
+  FIFO'su üzerinden yapılıyor; herhangi bir DRAM denetleyicisine bağlanabilir. Co-sim
+  köprüsünde DRAM modeli var: gecikme, bant genişliği ve host'un DMA ile yüklemesi.
+- **Sonuç:** gecikme 1–200, FIFO 16/64/256, tam ve yarım bant genişliğinde **30/30 koşu exact**.
+  - FIFO ≥ gecikme olunca gecikme gizleniyor.
+  - Yarım bant genişliği ~1.6× yavaşlatıyor.
+  - Çok uzun gecikme hâlâ grup başına bir kez ödeniyor; sıradaki adım gruplar arası önden getirme.
+- **Yakalanan hata:** pas bittikten sonra açık kalan getirme, bir sonraki katmanın ağırlık
+  tabanıyla devam ediyor ve FIFO'ya bayat kelime bırakıyordu. Düzeltildi. CLM-32.
+
 ## YENİ: Kart yolu uçtan uca — emülatör + `railnet generate --card` (2026-09-25, yirmi birinci tur)
 
 - **Emülatör:** `CardEmulator`, `.rncard`'dan kartın döndüreceği tam sayıların aynısını
