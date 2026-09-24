@@ -1,0 +1,16 @@
+{
+  "image": "gemma3_1b.rncard",
+  "measured": "2026-09-25",
+  "bytes": 701825024,
+  "tensors_in_image": 182,
+  "sections_verified_sha256": 728,
+  "verify_seconds": 5.2,
+  "tensors_decoded": 182,
+  "weights_decoded": 697761792,
+  "mismatched_tensors": [],
+  "ok": true,
+  "quantization": {
+    "weights": "int8 symmetric per output row",
+    "activations": "int16 per vector, chosen by the host at run time"
+  }
+}

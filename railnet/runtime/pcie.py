@@ -1348,21 +1348,29 @@ class RailNetPCIeDriver:
         (ResidentWeightTop) and a tensor whose routes fit the tile codebook --
         true of every INT8 layer with a 256-entry codebook."""
         caps = self.hw_caps()
-        capacity = int(caps.get("resident_words", 0))
-        if not capacity:
+        if not int(caps.get("resident_words", 0)):
             raise RuntimeError("this hardware has no resident weight memory")
-        self._hw_rails(compiled, caps)
-        out_f, in_f = int(compiled.out_features), int(compiled.in_features)
+        rails = self._hw_rails(compiled, caps)
+        out_f = int(compiled.out_features)
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         used = np.unique(route_ids)
-        if used.size > caps["codebook_depth"]:
+        entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used]
+        return self._load_resident_parts(id(compiled), out_f, int(compiled.in_features),
+                                         np.searchsorted(used, route_ids), rails, entries, caps)
+
+    def _load_resident_parts(self, key: Any, out_f: int, in_f: int, local: np.ndarray,
+                             rails: np.ndarray, entries: list, caps: Dict[str, int]) -> Dict[str, Any]:
+        """Load one layer given its codebook-local route index (out_f x in_f),
+        integer rails and codebook words; ``key`` names it for dispatch."""
+        capacity = int(caps.get("resident_words", 0))
+        if len(entries) > caps["codebook_depth"]:
             raise ValueError(
-                f"{used.size} distinct routes do not fit the {caps['codebook_depth']}-entry "
+                f"{len(entries)} distinct routes do not fit the {caps['codebook_depth']}-entry "
                 "codebook; resident weights need the whole layer's routes in it"
             )
         if in_f > caps.get("x_depth", 0):
             raise ValueError(f"{in_f} inputs exceed the {caps.get('x_depth')}-entry activation buffer")
-        local = np.searchsorted(used, route_ids)
+        local = np.asarray(local, dtype=np.int64).reshape(out_f, in_f)
         tiles = caps["num_tiles"]
         groups = -(-out_f // tiles)
         if not hasattr(self, "_resident"):
@@ -1382,15 +1390,12 @@ class RailNetPCIeDriver:
                 words.append(word)
         self.write_csr(REG_LOAD_ADDR, base)
         self.bridge.load_words(words, timeout=self.timeout)
-        handle = {"base": base, "groups": groups, "in_features": in_f, "used": used,
-                  "words": len(words), "prog": None}
+        handle = {"base": base, "groups": groups, "in_features": in_f, "entries": list(entries),
+                  "rails": [int(r) for r in rails], "words": len(words), "prog": None}
         if caps.get("prog_engine"):
             # The layer's rails, then its codebook, in card program memory: at
             # inference the on-card engine programs the tiles from here.
-            rails = self._hw_rails(compiled, caps)
-            image = [int(r) & 0xFF for r in rails] + [
-                self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used
-            ]
+            image = [int(r) & 0xFF for r in rails] + [int(e) for e in entries]
             if not hasattr(self, "_prog_next"):
                 self._prog_next = 0
             pbase = self._prog_next
@@ -1404,8 +1409,8 @@ class RailNetPCIeDriver:
             self.bridge.load_words(image, timeout=self.timeout)
             self.write_csr(REG_LOAD_TARGET, 0)
             self._prog_next = pbase + len(image)
-            handle["prog"] = {"base": pbase, "rails": len(rails), "codebook": int(used.size)}
-        self._resident[id(compiled)] = handle
+            handle["prog"] = {"base": pbase, "rails": len(rails), "codebook": len(entries)}
+        self._resident[key] = handle
         self._resident_next = base + len(words)
         return handle
 
@@ -1423,10 +1428,9 @@ class RailNetPCIeDriver:
             self.write_csr(REG_PLAYER_BASE, prog["base"])
             self.write_csr(REG_PLAYER_GO, (prog["rails"] & 0xFF) | (prog["codebook"] << 8))
         else:
-            entries = [self._codebook_entry(compiled, int(r), caps["max_terms"])
-                       for r in handle["used"]]
-            self._write_prog_block(None, 1, 0, entries, caps)
+            self._write_prog_block(None, 1, 0, handle["entries"], caps)
         groups = -(-out_f // tiles)
+        scale = np.asarray(getattr(compiled, "scale", 1.0), dtype=np.float64)
         if caps.get("layer_sequencer") and self._bridge_dma and self.bridge is not None:
             # The card runs every output group itself; the host streams the
             # activations once and collects all out_features results. No
@@ -1441,7 +1445,7 @@ class RailNetPCIeDriver:
             self.last_dispatch = {"passes": groups, "output_groups": groups,
                                   "codebook": "on-card engine" if prog is not None else "global",
                                   "activations_sent_once": True, "sequencer": True}
-            return np.asarray(y, dtype=np.float64) * float(getattr(compiled, "scale", 1.0))
+            return np.asarray(y, dtype=np.float64) * scale
 
         y = np.empty(out_f, dtype=np.float64)
         for g, g0 in enumerate(range(0, out_f, tiles)):
@@ -1458,7 +1462,44 @@ class RailNetPCIeDriver:
         self.last_dispatch = {"passes": -(-out_f // tiles), "output_groups": -(-out_f // tiles),
                               "codebook": "on-card engine" if prog is not None else "global",
                               "activations_sent_once": True}
-        return y * float(getattr(compiled, "scale", 1.0))
+        return y * scale
+
+    # ---- card images (railnet.artifacts.card_image) ----------------------
+
+    def load_card_image(self, image: Any) -> list:
+        """Load every linear of a card image (path or CardImage) into card
+        memory; returns the layer names, which dispatch_layer takes."""
+        from railnet.artifacts.card_image import CardImage
+
+        if not isinstance(image, CardImage):
+            image = CardImage(str(image))
+        caps = self.hw_caps()
+        if not int(caps.get("resident_words", 0)):
+            raise RuntimeError("card images need hardware with resident weight memory")
+        if not hasattr(self, "_card_layers"):
+            self._card_layers = {}
+        for name in image.names:
+            layer = image.layer(name)
+            if layer.rails.size > caps["rails"]:
+                raise ValueError(f"{name}: {layer.rails.size} rails, the palette holds {caps['rails']}")
+            self._load_resident_parts(name, layer.out_features, layer.in_features, layer.index,
+                                      layer.rails, [int(w) for w in layer.codebook], caps)
+            self._card_layers[name] = layer
+        return image.names
+
+    def dispatch_layer(self, name: str, x: np.ndarray) -> np.ndarray:
+        """One activation vector (or a batch) through a loaded card-image layer."""
+        layer = self._card_layers[name]
+        handle = self._resident[name]
+        caps = self.hw_caps()
+        x_arr = np.asarray(x)
+        if x_arr.ndim == 2:
+            return np.stack([self.dispatch_layer(name, r) for r in x_arr])
+        if not np.array_equal(x_arr, np.round(x_arr)) or np.abs(x_arr).max(initial=0) > 32767:
+            raise ValueError("the tile grid takes int16 activations (W8A16); quantize x first")
+        if handle.get("prog") is None:
+            self._program_rails(np.asarray(handle["rails"]), caps)
+        return self._hw_linear_resident(x_arr.astype(np.int16), layer, caps, handle)
 
     def _stream_words(self, words: list) -> None:
         """Full-width weight-stream beats to the H2C stream."""

@@ -1,0 +1,105 @@
+{
+  "description": "How much model quality does the INT8 card path cost against BF16?",
+  "measured": "2026-09-25",
+  "model": "Gemma3 1B",
+  "emulation": "every linear: int8 weights x int16 activations, int32-saturated, dequantized on the host; everything else float64",
+  "prompts": 3,
+  "greedy_steps": 8,
+  "summary": {
+    "per-tensor weights, A=32767": {
+      "top1_match": "3/3",
+      "mean_kl": 0.00592,
+      "greedy_tokens_matching": "20/24",
+      "saturated_outputs": "0/20207616"
+    },
+    "per-row weights, A=32767": {
+      "top1_match": "3/3",
+      "mean_kl": 0.00035,
+      "greedy_tokens_matching": "24/24",
+      "saturated_outputs": "0/20207616"
+    },
+    "per-row weights, A=4096": {
+      "top1_match": "3/3",
+      "mean_kl": 0.00032,
+      "greedy_tokens_matching": "21/24",
+      "saturated_outputs": "0/20207616"
+    }
+  },
+  "per_prompt": [
+    {
+      "prompt": "The capital of France is",
+      "bf16_text": " Paris.\n\nThe largest city in France",
+      "variants": {
+        "per-tensor weights, A=32767": {
+          "top1_match": true,
+          "kl": 0.011504702795362115,
+          "greedy_tokens_matching": "8/8",
+          "text": " Paris.\n\nThe largest city in France"
+        },
+        "per-row weights, A=32767": {
+          "top1_match": true,
+          "kl": 0.00037721080710963927,
+          "greedy_tokens_matching": "8/8",
+          "text": " Paris.\n\nThe largest city in France"
+        },
+        "per-row weights, A=4096": {
+          "top1_match": true,
+          "kl": 0.00031458844045669274,
+          "greedy_tokens_matching": "8/8",
+          "text": " Paris.\n\nThe largest city in France"
+        }
+      }
+    },
+    {
+      "prompt": "Water boils at a temperature of",
+      "bf16_text": " 100 degrees Celsius.\n\n",
+      "variants": {
+        "per-tensor weights, A=32767": {
+          "top1_match": true,
+          "kl": 0.0061691773310413,
+          "greedy_tokens_matching": "6/8",
+          "text": " 100 degrees Celsius when the"
+        },
+        "per-row weights, A=32767": {
+          "top1_match": true,
+          "kl": 0.000674557271963634,
+          "greedy_tokens_matching": "8/8",
+          "text": " 100 degrees Celsius.\n\n"
+        },
+        "per-row weights, A=4096": {
+          "top1_match": true,
+          "kl": 0.0006444773254030809,
+          "greedy_tokens_matching": "8/8",
+          "text": " 100 degrees Celsius.\n\n"
+        }
+      }
+    },
+    {
+      "prompt": "def fibonacci(n):",
+      "bf16_text": "\n    \"\"\"\n    This function calculates",
+      "variants": {
+        "per-tensor weights, A=32767": {
+          "top1_match": true,
+          "kl": 7.572601464153016e-05,
+          "greedy_tokens_matching": "6/8",
+          "text": "\n  \"\"\"\n  This function calculates"
+        },
+        "per-row weights, A=32767": {
+          "top1_match": true,
+          "kl": 2.4134986646091997e-06,
+          "greedy_tokens_matching": "8/8",
+          "text": "\n    \"\"\"\n    This function calculates"
+        },
+        "per-row weights, A=4096": {
+          "top1_match": true,
+          "kl": 1.6605370630178164e-06,
+          "greedy_tokens_matching": "5/8",
+          "text": "\n    \"\"\"\n    Calculates the"
+        }
+      }
+    }
+  ],
+  "wall_s": 1288.1,
+  "evidence_tier": "MEASURED on CPU (emulation of the card's integer arithmetic, which the RTL co-simulations match exactly)",
+  "notes": "Few prompts: this is an indication, not a benchmark score. INT8 quality is a property of the INT8 hardware path; RailNet's BF16 path is lossless by construction."
+}
