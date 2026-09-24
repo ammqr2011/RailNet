@@ -204,6 +204,69 @@ def auto_backend(precision: str = "fp64") -> str:
     return "numpy"
 
 
+def _resolve_backend(backend: str, precision: str) -> str:
+    choice = backend.lower()
+    if choice == "auto":
+        choice = os.environ.get("RAILNET_BACKEND", "").lower() or auto_backend(precision)
+    return choice
+
+
+def rail_linear_batch(
+    x: np.ndarray,
+    compiled: CompiledTensor,
+    backend: str = "auto",
+    precision: str = "fp64",
+    num_threads: int = 0,
+) -> np.ndarray:
+    """Rail linear over every row of ``x`` ([n_tokens, in_features]).
+
+    Returns ``[n_tokens, out_features]`` float64. When the backend resolves to
+    the C++ kernel at fp64, all rows go through ``railnet_linear_fp64_batch``,
+    which decodes each weight's route once per 16 tokens and is bit-identical
+    to one call per row; otherwise this is one ``rail_linear_dispatch`` per row.
+    """
+    x = np.asarray(x)
+    c = compiled
+    n = int(x.shape[0])
+    choice = _resolve_backend(backend, precision)
+    dll = _load_cpp_module() if choice in ("cpp", "c++", "simd") else None
+    batch_fn = getattr(dll, "railnet_linear_fp64_batch", None) if dll is not None else None
+    if n > 1 and precision == "fp64" and batch_fn is not None and getattr(c, "dtype", "bf16") != "int8":
+        x_cast = np.ascontiguousarray(x, dtype=np.float64)
+        routes = np.ascontiguousarray(c.route_ids.reshape(-1), dtype=np.int32)
+        term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
+        term_s = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
+        rails_cast = np.ascontiguousarray(c.rails_f64, dtype=np.float64)
+        y = np.empty((n, int(c.out_features)), dtype=np.float64)
+        status = batch_fn(
+            x_cast.ctypes.data_as(ctypes.c_void_p),
+            routes.ctypes.data_as(ctypes.c_void_p),
+            term_r.ctypes.data_as(ctypes.c_void_p),
+            term_s.ctypes.data_as(ctypes.c_void_p),
+            rails_cast.ctypes.data_as(ctypes.c_void_p),
+            y.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(n),
+            ctypes.c_int64(int(c.out_features)),
+            ctypes.c_int64(int(c.in_features)),
+            ctypes.c_int32(c.rail_count),
+            ctypes.c_int32(c.max_terms),
+            ctypes.c_int32(num_threads),
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_linear_fp64_batch returned error code {status}")
+        scale = float(getattr(c, "scale", 1.0))
+        if scale != 1.0:
+            y *= scale
+        return y
+
+    out = np.empty((n, int(c.out_features)), dtype=np.float64)
+    for r in range(n):
+        out[r] = rail_linear_dispatch(
+            x[r], c, backend=backend, precision=precision, num_threads=num_threads
+        )
+    return out
+
+
 def rail_linear_dispatch(
     x: np.ndarray,
     compiled: CompiledTensor,
@@ -221,14 +284,7 @@ def rail_linear_dispatch(
             "fp32" (fast SIMD, not exact).
         num_threads: Thread count for multi-threading (0 = default).
     """
-    backend_choice = backend.lower()
-    if backend_choice == "auto":
-        env_backend = os.environ.get("RAILNET_BACKEND", "").lower()
-        if env_backend:
-            backend_choice = env_backend
-
-    if backend_choice == "auto":
-        backend_choice = auto_backend(precision)
+    backend_choice = _resolve_backend(backend, precision)
 
     if backend_choice in ("cpp", "c++", "simd"):
         return cpp_rail_linear(x, compiled, precision=precision, num_threads=num_threads)
@@ -253,6 +309,7 @@ __all__ = [
     "cpp_rail_linear",
     "numba_rail_linear",
     "rail_linear_dispatch",
+    "rail_linear_batch",
     "is_cpp_available",
     "is_cpp_exact",
     "auto_backend",

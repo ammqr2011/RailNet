@@ -369,11 +369,9 @@ class RailNetModel:
                     out[r] = kern(x[r].astype(np.float64), c)
                 return out
 
-            from railnet.runtime.linear import rail_linear_dispatch
-            out = np.empty((x.shape[0], c.out_features), dtype=np.float64)
-            for r in range(x.shape[0]):
-                out[r] = rail_linear_dispatch(x[r], c, backend=self.backend, precision=self.precision)
-            return out
+            from railnet.runtime.linear import rail_linear_batch
+
+            return rail_linear_batch(x, c, backend=self.backend, precision=self.precision)
 
         return lin
 
