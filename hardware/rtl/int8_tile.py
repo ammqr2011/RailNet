@@ -23,16 +23,17 @@ RAIL_W = 8
 class RouteDecoderInt8(wiring.Component):
     """Decodes a 16-bit route ID into up to 3 parallel terms for INT8 Stage-A lanes.
 
-    Codebook entry format (27 bits):
-      [0:5]   term 0 rail (0..31)
-      [6]     term 0 sign (0: +, 1: -)
-      [7]     term 0 active (1: active)
-      [8:13]  term 1 rail
-      [14]    term 1 sign
-      [15]    term 1 active
-      [16:21] term 2 rail
-      [22]    term 2 sign
-      [23]    term 2 active
+    Codebook entry format (27 bits, three 9-bit term fields; this is what
+    elaborate() decodes and what RailNetPCIeDriver.program_layer writes):
+      [0:7]   term 0 rail (only the low ceil(log2(rails)) bits are used)
+      [7]     term 0 sign (0: +, 1: -)
+      [8]     term 0 active (1: active)
+      [9:16]  term 1 rail
+      [16]    term 1 sign
+      [17]    term 1 active
+      [18:25] term 2 rail
+      [25]    term 2 sign
+      [26]    term 2 active
     """
 
     def __init__(self, rails: int = RAILS_DEFAULT, depth: int = CODEBOOK_DEPTH):

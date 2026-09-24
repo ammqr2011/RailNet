@@ -55,7 +55,7 @@ flowchart LR
     B --> C[".rnmodel artifact\nrails + routing table\n(model-specific, no dense weights)"]
     C --> D["RailNet Runtime\n(CPU simulator, NumPy)"]
     D --> E["Verification\nbit-exact vs dense reference"]
-    D -.future.-> F["PCIe accelerator\n(driver exists, hardware mocked)"]
+    D -.future.-> F["PCIe accelerator\n(driver runs against the RTL in simulation;\nno card yet)"]
     F -.research.-> G["FPGA / ASIC rail fabric\n(RTL simulated + partial sky130 P&R)"]
 ```
 
@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **561 / 561 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **599 / 599 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -112,6 +112,13 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
     pin-light harness (`hardware/fpga/pnr_harness.py` → `results/fpga_grid_harness_pnr.json`,
     CLM-05). Small test configuration (16 rails, codebook 32, route depth 64); nextpnr static
     timing, no physical board; the AXI/PCIe wrapper is not part of this run.
+* **PCIe driver ↔ RTL co-simulation** (CLM-24): the driver's real hardware code path — CSR
+  programming, AXI-Stream DMA, done polling — drives `RailNetTop` in the Amaranth simulator
+  (`hardware/rtl/cosim.py`) and returns the **exact integer result** of an INT8 layer larger
+  than the grid (output groups × Stage-A-accumulated input chunks;
+  `tests/hardware/test_driver_rtl_cosim.py`). The tile grid is **INT8 W8A16**: the BF16
+  Gemma3 1B model does not run on it, and the driver refuses BF16 rails rather than
+  truncating them. No PCIe link, DMA engine or board is involved.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

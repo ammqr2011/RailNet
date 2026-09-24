@@ -3,6 +3,50 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Dürüst CPU karşılaştırması, 9× exact prefill, 4-tile FPGA P&R, sürücü↔RTL co-sim (2026-09-24, on ikinci tur)
+
+Branch: `feature/learn-basis-exact-stop`. Commit'ler: `6ac8cdd`, `8405591`, `1f5ac88` ve sürücü commit'i.
+
+| İş | Sonuç | Kanıt |
+|---|---|---|
+| Adil CPU baseline | Exact rail kernel, RAM'deki fp64 BLAS'tan **~14× yavaş** (fp32'de ~27×). "Dense'den 2.4× hızlı" iddiası **geri çekildi** (kıyas doğrulama referansına karşıydı) | `results/linear_vs_blas_benchmark.json` |
+| LM head | 3.6 s → 2.1 s/token, **bit-bit aynı** (chunk 32768'de sabit: BLAS dgemv satır sayısına göre bit değiştiriyor — ölçüldü) | `tests/unit/test_tied_logits.py` |
+| Toplu exact prefill kernel | 16 token 3.79 s → 0.42 s (**9.1×**), 64 token 8.0×, **bit-bit aynı** | `railnet_linear_fp64_batch`, 25 yeni test |
+| CLM-23 tam model | `--backend auto` (C++ fp64): **0 / 262,144 logit biti farklı, 26/26 katman exact** | `results/gemma_repro_auto.json` |
+| 4-tile grid FPGA P&R (CLM-05) | İlk kez yerleşti+rotalandı: ECP5-85F **85.57 MHz** (hedef 20), 6,166 LUT / 8 DSP | `results/fpga_grid_harness_pnr.json` |
+| Sürücü ↔ RTL co-sim (CLM-24) | Sürücünün donanım kod yolu gerçek RTL'de **tam sayı exact** sonuç veriyor (6×40 katman, 2 grup × 3 chunk); mutasyon testi doğrulandı | `tests/hardware/test_driver_rtl_cosim.py` |
+| Sürücü hataları (co-sim buldu) | tile sayısından fazla çıkış → yalnız ilk 4 döndü; codebook ilk 64 rota; BF16 rail'ler sessizce 0'a yuvarlanıyordu — **düzeltildi** | CHANGELOG *Fixed* |
+
+**Önceki turdaki yanlış ifadeler düzeltildi** (aşağıdaki on birinci tur bölümünde işaretli):
+"tüm 23 iddia VERIFIED", "50× yükleme hızlanması", "dense'den %28/2.4× hızlı". Ayrıca README'de
+Taalas die alanı / TCO rakamları "Verified" başlığı altındaydı. Artık **model çıktısı** olarak
+etiketli.
+
+### Gerçek donanım gerektiren adımlar (simülasyonla kapatılamaz)
+1. **PCIe kartı üzerinde bring-up.** LitePCIe/XDMA ile gerçek MMIO+DMA (CLM-08) ve bir kartta
+   `railnet_pcie_wrapper.v` + PLL + CDC. Bunun için bir FPGA kartı gerekiyor (ECP5 Versa ya da
+   Artix-7 PCIe). Co-sim, sürücü↔RTL protokolünü kapatıyor, ama PCIe link'ini, DMA motorunu ve
+   saat alanı geçişini kapatmıyor.
+2. **Kartta ölçülen Fmax/güç.** Şu an nextpnr statik zamanlama tahmini (Tier 5).
+3. **ASIC.** sky130 LVS hâlâ eşleşmiyor (~30 cihaz farkı), 4-tile sky130 grid hiç denenmedi,
+   tape-out yok.
+
+### Mimari gerçeklik (yatırımcı sunumu için net)
+- Kanıtlanmış olan **yazılım**: kayıpsız rail+route gösterimi, Gemma3 1B'de exact (bit-bit)
+  çıkarım, tek dosyalık `.rnmodel`.
+- **Donanım datapath'i şu an INT8 W8A16** (int8 rail, int16 aktivasyon, rota başına ≤3 terim).
+  BF16 Gemma3 1B bu tile grid'inde koşmuyor. Bunun için BF16 tile (`bf16_tile.py`, ECP5'te
+  34 MHz) ya da modelin INT8'e derlenmesi gerekiyor. İkisi de açık iş.
+- CPU runtime'ı hız ürünü değil; exactness referansı ve datapath'in yazılım modeli.
+
+### Sıradaki adımlar
+1. `compiled_v2/` yeniden derlemesi (arka planda, `--resume`, 4 worker) bitince: `verify-source`,
+   `.rnmodel` yeniden paketleme.
+2. INT8 derlenmiş gerçek bir Gemma katmanını (`--mixed-precision` MLP int8) co-sim üzerinden
+   çalıştırmak. Codebook derinliği ve rota tablosu boyutu, gerçek satırlara karşı ölçülecek.
+3. sky130 LVS kalan fark (resizer/CTS round-trip hipotezi).
+4. Main'e `--no-ff` merge (push için kullanıcıya sorulacak).
+
 ## YENİ: Lazy Yükleme + Çıkarım Profili + Tam Model Yeniden Derlemesi (2026-09-24, on birinci tur)
 
 Branch: `feature/learn-basis-exact-stop`. Bu turda dört ayrı iş yapıldı:

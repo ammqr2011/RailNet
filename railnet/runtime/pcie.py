@@ -41,6 +41,11 @@ REG_PROG_ADDR = 0x18
 REG_PROG_DATA = 0x1C
 REG_PROG_CTRL = 0x20
 
+# Hardware parameters the driver cannot read back: REG_STATUS reports only the
+# tile count. These are RailNetTop's defaults (hardware/rtl/top.py); a bridge may
+# publish its own (RtlSimBridge.hw_caps) and RailNetPCIeDriver(hw_caps=...) wins.
+DEFAULT_HW_CAPS = {"rails": 32, "codebook_depth": 64, "route_depth": 512, "max_terms": 3}
+
 # DMA hardening constants
 DEFAULT_DMA_CHUNK_BYTES = 4096
 DEFAULT_CSR_RETRIES = 3
@@ -729,7 +734,13 @@ class RailNetPCIeDriver:
         max_retries: int = DEFAULT_CSR_RETRIES,
         dma_chunk: int = DEFAULT_DMA_CHUNK_BYTES,
         timeout: float = DEFAULT_DMA_TIMEOUT_S,
+        bridge: Any = None,
+        hw_caps: Optional[Dict[str, int]] = None,
     ):
+        """``bridge`` injects a bridge object (write_csr / read_csr /
+        stream_activations / read_results), e.g. hardware.rtl.cosim.RtlSimBridge
+        running the RTL; it is then driven through the same hardware code path
+        as a LitePCIe card. ``hw_caps`` overrides DEFAULT_HW_CAPS."""
         self.device_name = device_name
         self.base_addr = base_addr
         self.verbose = verbose
@@ -762,6 +773,16 @@ class RailNetPCIeDriver:
         self.link_up = False
         self.last_error: Optional[str] = None
         self.dma_stats: Dict[str, Any] = {"ops": 0, "retries": 0, "errors": 0}
+        self._hw_caps_override: Dict[str, int] = dict(hw_caps or {})
+        self._injected_bridge = False
+
+        if bridge is not None:
+            self.bridge = bridge
+            self.hardware_backend = getattr(bridge, "hardware_backend", "external")
+            self.link_up = bool(getattr(bridge, "link_up", True))
+            self._injected_bridge = True
+            self.is_hardware = True
+            return
 
         if backend == "mock":
             self.bridge = MockPCIeBridge()
@@ -882,6 +903,12 @@ class RailNetPCIeDriver:
         if self.hardware_backend == "ftdi":
             self.is_hardware = self.bridge.is_connected if hasattr(self.bridge, "is_connected") else False
 
+    @property
+    def _bridge_dma(self) -> bool:
+        """CSR and DMA go through self.bridge (LitePCIe or an injected bridge),
+        not XDMA file descriptors."""
+        return getattr(self, "_injected_bridge", False) or self.hardware_backend == "litepcie"
+
     def _xdma_probe_link(self) -> bool:
         """Probe XDMA link by reading REG_STATUS."""
         if self._fd_user is None:
@@ -902,7 +929,7 @@ class RailNetPCIeDriver:
         """Check if PCIe link is training and responsive."""
         if self.hardware_backend == "mock":
             return True
-        if self.hardware_backend == "litepcie" and self.bridge is not None:
+        if self._bridge_dma and self.bridge is not None:
             try:
                 # Re-probe
                 if hasattr(self.bridge, "_probe_link"):
@@ -1012,7 +1039,7 @@ class RailNetPCIeDriver:
                             raise RuntimeError(f"XDMA CSR write failed @0x{offset:02x}: {e}") from e
                 if last_exc:
                     raise RuntimeError(str(last_exc)) from last_exc
-            elif self.hardware_backend == "litepcie" and self.bridge is not None:
+            elif self._bridge_dma and self.bridge is not None:
                 # Delegate to LitePCIeBridge with its own retry
                 self.bridge.write_csr(offset, value)
                 self.dma_stats["ops"] += 1
@@ -1043,7 +1070,7 @@ class RailNetPCIeDriver:
                             self.last_error = str(e)
                             raise RuntimeError(f"XDMA CSR read failed @0x{offset:02x}: {e}") from e
                 raise RuntimeError(str(last_exc)) from last_exc  # type: ignore
-            elif self.hardware_backend == "litepcie" and self.bridge is not None:
+            elif self._bridge_dma and self.bridge is not None:
                 v = self.bridge.read_csr(offset)
                 self.dma_stats["ops"] += 1
                 return v
@@ -1059,69 +1086,133 @@ class RailNetPCIeDriver:
             self.bridge.program_tensor(compiled)
             return
 
-        status = self.read_csr(REG_STATUS)
-        num_tiles = (status >> 8) & 0xFF
-        if num_tiles == 0:
-            num_tiles = 4
+        caps = self.hw_caps()
+        rails = self._hw_rails(compiled, caps)
+        self._program_rails(rails, caps["num_tiles"])
+        rows = range(min(caps["num_tiles"], int(compiled.out_features)))
+        self._program_pass(compiled, rows, 0, min(int(compiled.in_features), caps["route_depth"]), caps)
 
-        in_features = getattr(compiled, "in_features", 128)
-        out_features = getattr(compiled, "out_features", num_tiles)
+    # ---- hardware (INT8 W8A16 tile grid) programming and dispatch ----------
+    #
+    # One tile computes one output row: its route table maps input position ->
+    # codebook address, its codebook holds up to 3 signed rail terms per entry,
+    # and its rail palette holds int8 rails. A layer with more rows than tiles
+    # runs in groups of num_tiles rows; a row longer than the route table runs
+    # in chunks accumulated in the tiles' Stage-A memory (REG_CTRL bit 2).
 
-        # 1. Program Rails (type=2) across all tiles
-        rails = getattr(compiled, "rails_int32", None)
-        if rails is None:
-            rails = np.asarray(compiled.rails_f64, dtype=np.int32)
+    def hw_caps(self) -> Dict[str, int]:
+        """Hardware limits: DEFAULT_HW_CAPS <- bridge.hw_caps <- hw_caps=...;
+        the tile count comes from REG_STATUS unless given."""
+        caps = dict(DEFAULT_HW_CAPS)
+        caps.update(getattr(self.bridge, "hw_caps", None) or {})
+        caps.update(getattr(self, "_hw_caps_override", {}))
+        if not caps.get("num_tiles"):
+            caps["num_tiles"] = ((self.read_csr(REG_STATUS) >> 8) & 0xFF) or 4
+        return caps
+
+    @staticmethod
+    def _hw_rails(compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+        """The tensor's rails as int8 values, or a clear error. The tile grid is
+        an INT8 (W8A16) datapath; programming BF16 rails into it would silently
+        truncate them to integers."""
+        name = getattr(compiled, "tensor_name", getattr(compiled, "name", "tensor"))
+        rails_f = np.asarray(compiled.rails_f64, dtype=np.float64)
+        if not np.all(np.isfinite(rails_f)) or not np.array_equal(rails_f, np.round(rails_f)):
+            raise ValueError(
+                f"{name}: rails are not integers (dtype {getattr(compiled, 'dtype', '?')}); the "
+                "RailNet tile grid is an INT8 W8A16 datapath -- run this tensor on the CPU "
+                "runtime or compile it with dtype='int8'"
+            )
+        if rails_f.size and (rails_f.min() < -128 or rails_f.max() > 127):
+            raise ValueError(f"{name}: rails outside the int8 range [-128, 127]")
+        if rails_f.size > caps["rails"] or rails_f.size > 128:
+            raise ValueError(
+                f"{name}: {rails_f.size} rails, the hardware rail palette holds {caps['rails']}"
+            )
+        return rails_f.astype(np.int64)
+
+    def _write_prog(self, tile: int, mem_type: int, addr: int, data: int) -> None:
+        self.write_csr(REG_PROG_ADDR, (tile & 0xFF) | (mem_type << 8) | ((addr & 0xFFFF) << 16))
+        self.write_csr(REG_PROG_DATA, data)
+        self.write_csr(REG_PROG_CTRL, 1)
+
+    def _program_rails(self, rails: np.ndarray, num_tiles: int) -> None:
         for t in range(num_tiles):
             for r_idx, r_val in enumerate(rails):
-                addr_word = (t & 0xFF) | (2 << 8) | ((r_idx & 0xFFFF) << 16)
-                self.write_csr(REG_PROG_ADDR, addr_word)
-                self.write_csr(REG_PROG_DATA, int(r_val) & 0xFF)
-                self.write_csr(REG_PROG_CTRL, 1)
+                self._write_prog(t, 2, r_idx, int(r_val) & 0xFF)
 
-        # 2. Program Codebook (type=1) across all tiles
-        num_terms = compiled.term_rail.shape[1] if (hasattr(compiled, "term_rail") and compiled.term_rail is not None) else 0
-        if num_terms > 0:
-            max_entries = min(64, compiled.term_rail.shape[0])
-            for t in range(num_tiles):
-                for c_idx in range(max_entries):
-                    if not any(compiled.term_active[c_idx, m] for m in range(num_terms)):
-                        continue
-                    t0_r = int(compiled.term_rail[c_idx, 0]) if num_terms > 0 else 0
-                    t0_s = (1 if compiled.term_sign[c_idx, 0] < 0 else 0) if num_terms > 0 else 0
-                    t0_v = (1 if compiled.term_active[c_idx, 0] else 0) if num_terms > 0 else 0
+    @staticmethod
+    def _codebook_entry(compiled: Any, route: int, max_terms: int) -> int:
+        """27-bit codebook word (hardware/rtl/int8_tile.py RouteDecoderInt8):
+        three 9-bit fields of rail[0:7] | sign[7] | active[8]."""
+        active = np.flatnonzero(np.asarray(compiled.term_active[route]))
+        if active.size > max_terms:
+            raise ValueError(
+                f"route {route} has {active.size} active terms; a codebook entry holds {max_terms}"
+            )
+        word = 0
+        for slot, t in enumerate(active):
+            rail = int(compiled.term_rail[route, t])
+            neg = 1 if compiled.term_sign[route, t] < 0 else 0
+            word |= ((rail & 0x7F) | (neg << 7) | (1 << 8)) << (9 * slot)
+        return word
 
-                    t1_r = int(compiled.term_rail[c_idx, 1]) if num_terms > 1 else 0
-                    t1_s = (1 if compiled.term_sign[c_idx, 1] < 0 else 0) if num_terms > 1 else 0
-                    t1_v = (1 if compiled.term_active[c_idx, 1] else 0) if num_terms > 1 else 0
+    def _program_pass(self, compiled: Any, rows, k0: int, k1: int, caps: Dict[str, int]) -> None:
+        """Codebook + route table of each tile for output rows ``rows``, inputs
+        [k0, k1). Codebook addresses are local to the tile and the pass, so a
+        layer may use any number of routes as long as one row's chunk uses at
+        most codebook_depth distinct ones. Every entry is written, empty ones
+        too, so nothing from a previous layer survives."""
+        route_ids = np.asarray(compiled.route_ids).reshape(int(compiled.out_features), -1)
+        for t, j in enumerate(rows):
+            used, local = np.unique(route_ids[j, k0:k1], return_inverse=True)
+            if used.size > caps["codebook_depth"]:
+                raise ValueError(
+                    f"row {j}, inputs {k0}:{k1} use {used.size} distinct routes; the tile "
+                    f"codebook holds {caps['codebook_depth']} -- use a smaller route_depth chunk "
+                    "or a larger codebook"
+                )
+            for c_idx, route in enumerate(used):
+                self._write_prog(
+                    t, 1, c_idx, self._codebook_entry(compiled, int(route), caps["max_terms"])
+                )
+            for k, c_idx in enumerate(local):
+                self._write_prog(t, 0, k, int(c_idx))
 
-                    t2_r = int(compiled.term_rail[c_idx, 2]) if num_terms > 2 else 0
-                    t2_s = (1 if compiled.term_sign[c_idx, 2] < 0 else 0) if num_terms > 2 else 0
-                    t2_v = (1 if compiled.term_active[c_idx, 2] else 0) if num_terms > 2 else 0
+    def _hw_linear(self, x: np.ndarray, compiled: Any) -> np.ndarray:
+        """One activation vector through the tile grid: every row and input."""
+        caps = self.hw_caps()
+        x_arr = np.asarray(x)
+        if not np.array_equal(x_arr, np.round(x_arr)) or np.abs(x_arr).max(initial=0) > 32767:
+            raise ValueError(
+                "the tile grid takes int16 activations (W8A16); quantize x before dispatch "
+                "instead of letting it be truncated"
+            )
+        x16 = x_arr.astype(np.int16)
+        rails = self._hw_rails(compiled, caps)
+        self._program_rails(rails, caps["num_tiles"])
 
-                    entry_word = (
-                        (t0_r & 0x7F) | (t0_s << 7) | (t0_v << 8) |
-                        ((t1_r & 0x7F) << 9) | (t1_s << 16) | (t1_v << 17) |
-                        ((t2_r & 0x7F) << 18) | (t2_s << 25) | (t2_v << 26)
-                    )
-                    addr_word = (t & 0xFF) | (1 << 8) | ((c_idx & 0xFFFF) << 16)
-                    self.write_csr(REG_PROG_ADDR, addr_word)
-                    self.write_csr(REG_PROG_DATA, entry_word & 0x7FFFFFF)
-                    self.write_csr(REG_PROG_CTRL, 1)
-
-        # 3. Program Route BRAMs (type=0) for each tile
-        routes = getattr(compiled, "route_ids", None)
-        if routes is not None:
-            routes_arr = np.asarray(routes, dtype=np.int32)
-            if routes_arr.ndim == 1:
-                routes_arr = routes_arr.reshape(1, -1)
-            for t in range(min(num_tiles, routes_arr.shape[0])):
-                row_routes = routes_arr[t]
-                for k in range(min(in_features, len(row_routes))):
-                    r_val = int(row_routes[k])
-                    addr_word = (t & 0xFF) | (0 << 8) | ((k & 0xFFFF) << 16)
-                    self.write_csr(REG_PROG_ADDR, addr_word)
-                    self.write_csr(REG_PROG_DATA, r_val & 0xFFFF)
-                    self.write_csr(REG_PROG_CTRL, 1)
+        out_f, in_f = int(compiled.out_features), int(compiled.in_features)
+        step = caps["route_depth"]
+        y = np.empty(out_f, dtype=np.float64)
+        for g0 in range(0, out_f, caps["num_tiles"]):
+            rows = range(g0, min(g0 + caps["num_tiles"], out_f))
+            n = len(rows)
+            part = None
+            for c_idx, k0 in enumerate(range(0, in_f, step)):
+                k1 = min(k0 + step, in_f)
+                self._program_pass(compiled, rows, k0, k1, caps)
+                self.write_csr(REG_IN_FEATURES, k1 - k0)
+                self.write_csr(REG_OUT_FEATURES, n)
+                self.write_csr(REG_TILE_MASK, (1 << n) - 1)
+                # The first chunk flushes Stage-A; later ones accumulate into it.
+                self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
+                self.stream_activations(x16[k0:k1])
+                # Every pass streams its rows out; only the last holds the full
+                # sum -- earlier ones are drained so the C2H queue stays empty.
+                part = self.read_results(n, scale=1.0)
+            y[g0 : g0 + n] = part
+        return y * float(getattr(compiled, "scale", 1.0))
 
     def stream_activations(self, x: np.ndarray) -> None:
         """Stream input activation vector into accelerator via AXI4-Stream DMA (H2C)."""
@@ -1131,7 +1222,7 @@ class RailNetPCIeDriver:
             return
 
         # Hardware path: handle backend-specific DMA
-        if self.hardware_backend == "litepcie" and self.bridge is not None:
+        if self._bridge_dma and self.bridge is not None:
             # LitePCIeBridge handles chunking internally
             try:
                 self.bridge.stream_activations(x, timeout=self.timeout)
@@ -1174,7 +1265,7 @@ class RailNetPCIeDriver:
         if not self.is_hardware:
             return self.bridge.read_results(num_outputs, scale=scale)
 
-        if self.hardware_backend == "litepcie" and self.bridge is not None:
+        if self._bridge_dma and self.bridge is not None:
             # LitePCIe path handles polling internally, but we still wait for done
             t0 = time.monotonic()
             while True:
@@ -1250,13 +1341,7 @@ class RailNetPCIeDriver:
             return out
         return self._dispatch_single_vector(x_arr, compiled)
 
-    CHUNK_SIZE = 512
-
     def _dispatch_single_vector(self, x: np.ndarray, compiled: Any) -> np.ndarray:
-        in_f = int(compiled.in_features)
-        out_f = int(compiled.out_features)
-        scale = float(getattr(compiled, "scale", 1.0))
-
         if not self.is_hardware:
             if not self.bridge.auto_swap_en:
                 self.bridge.program_tensor(compiled)
@@ -1264,38 +1349,7 @@ class RailNetPCIeDriver:
                 self.bridge.program_tensor(compiled, bank=self.bridge.active_bank)
             return self.bridge.dma_transfer(x)
 
-        # Physical hardware execution with automatic multi-pass chunking for in_f > 512
-        # GATE 1 Showstopper 2 fix: preserve Stage-A accumulator across chunks via ctrl_accumulate
-        if in_f <= self.CHUNK_SIZE:
-            self.write_csr(REG_IN_FEATURES, in_f)
-            self.write_csr(REG_OUT_FEATURES, out_f)
-            self.write_csr(REG_TILE_MASK, 0xFFFFFFFF)
-            self.write_csr(REG_CTRL, 1)  # start=1, accumulate=0 (flush)
-            self.stream_activations(x)
-            return self.read_results(out_f, scale=scale)
-
-        # Multi-pass chunked execution
-        num_chunks = (in_f + self.CHUNK_SIZE - 1) // self.CHUNK_SIZE
-        for c_idx in range(num_chunks):
-            start_k = c_idx * self.CHUNK_SIZE
-            end_k = min(in_f, start_k + self.CHUNK_SIZE)
-            chunk_len = end_k - start_k
-            chunk_x = x[start_k:end_k]
-
-            self.write_csr(REG_IN_FEATURES, chunk_len)
-            self.write_csr(REG_OUT_FEATURES, out_f)
-            self.write_csr(REG_TILE_MASK, 0xFFFFFFFF)
-
-            if c_idx == 0:
-                # First chunk: flush Stage-A (ctrl_accumulate=0)
-                self.write_csr(REG_CTRL, 1)
-            else:
-                # Subsequent chunks: accumulate into Stage-A without flushing (ctrl_accumulate=1)
-                self.write_csr(REG_CTRL, 5)  # start=1, accumulate=1 (bit2)
-
-            self.stream_activations(chunk_x)
-
-        return self.read_results(out_f, scale=scale)
+        return self._hw_linear(x, compiled)
 
     def get_cycle_count(self) -> int:
         return self.read_csr(REG_CYCLE_COUNT)
