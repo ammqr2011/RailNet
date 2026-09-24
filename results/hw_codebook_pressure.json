@@ -1,0 +1,292 @@
+{
+  "description": "How far does one tile-grid pass get on real Gemma3 1B rows?",
+  "measured": "2026-09-24",
+  "artifact": "compiled (Gemma3 1B), layer 0",
+  "tiles": 4,
+  "route_depth": 512,
+  "rows_sampled_per_tensor": 64,
+  "csr_writes_per_entry": 3,
+  "tensors": {
+    "down_proj": {
+      "shape": [
+        1152,
+        6912
+      ],
+      "distinct_routes_in_tensor": 4756,
+      "mean_distinct_routes_per_row": 1622.21875,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 107.5,
+          "mean_inputs_per_pass": 64.29767441860466,
+          "csr_writes_per_output_row": 40910.390625,
+          "csr_writes_per_weight": 5.918748643663195
+        },
+        "256": {
+          "passes_per_output_group": 25.0,
+          "mean_inputs_per_pass": 276.48,
+          "csr_writes_per_output_row": 39188.015625,
+          "csr_writes_per_weight": 5.669562445746528
+        },
+        "1024": {
+          "passes_per_output_group": 14.0,
+          "mean_inputs_per_pass": 493.7142857142857,
+          "csr_writes_per_output_row": 37666.03125,
+          "csr_writes_per_weight": 5.449367947048611
+        },
+        "2048": {
+          "passes_per_output_group": 14.0,
+          "mean_inputs_per_pass": 493.7142857142857,
+          "csr_writes_per_output_row": 37666.03125,
+          "csr_writes_per_weight": 5.449367947048611
+        },
+        "8192": {
+          "passes_per_output_group": 14.0,
+          "mean_inputs_per_pass": 493.7142857142857,
+          "csr_writes_per_output_row": 37666.03125,
+          "csr_writes_per_weight": 5.449367947048611
+        }
+      }
+    },
+    "gate_proj": {
+      "shape": [
+        6912,
+        1152
+      ],
+      "distinct_routes_in_tensor": 4509,
+      "mean_distinct_routes_per_row": 738.6875,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 18.0,
+          "mean_inputs_per_pass": 64.0,
+          "csr_writes_per_output_row": 6814.5,
+          "csr_writes_per_weight": 5.915364583333333
+        },
+        "256": {
+          "passes_per_output_group": 5.0,
+          "mean_inputs_per_pass": 230.4,
+          "csr_writes_per_output_row": 6510.234375,
+          "csr_writes_per_weight": 5.6512451171875
+        },
+        "1024": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6291.375,
+          "csr_writes_per_weight": 5.461263020833333
+        },
+        "2048": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6291.375,
+          "csr_writes_per_weight": 5.461263020833333
+        },
+        "8192": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6291.375,
+          "csr_writes_per_weight": 5.461263020833333
+        }
+      }
+    },
+    "k_proj": {
+      "shape": [
+        256,
+        1152
+      ],
+      "distinct_routes_in_tensor": 2774,
+      "mean_distinct_routes_per_row": 694.65625,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 18.0,
+          "mean_inputs_per_pass": 64.0,
+          "csr_writes_per_output_row": 6796.40625,
+          "csr_writes_per_weight": 5.899658203125
+        },
+        "256": {
+          "passes_per_output_group": 4.0,
+          "mean_inputs_per_pass": 288.0,
+          "csr_writes_per_output_row": 6438.1875,
+          "csr_writes_per_weight": 5.588704427083333
+        },
+        "1024": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6204.984375,
+          "csr_writes_per_weight": 5.386271158854167
+        },
+        "2048": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6204.984375,
+          "csr_writes_per_weight": 5.386271158854167
+        },
+        "8192": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6204.984375,
+          "csr_writes_per_weight": 5.386271158854167
+        }
+      }
+    },
+    "o_proj": {
+      "shape": [
+        1152,
+        1024
+      ],
+      "distinct_routes_in_tensor": 3304,
+      "mean_distinct_routes_per_row": 658.78125,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 16.0,
+          "mean_inputs_per_pass": 64.0,
+          "csr_writes_per_output_row": 6046.171875,
+          "csr_writes_per_weight": 5.9044647216796875
+        },
+        "256": {
+          "passes_per_output_group": 4.0,
+          "mean_inputs_per_pass": 256.0,
+          "csr_writes_per_output_row": 5763.140625,
+          "csr_writes_per_weight": 5.6280670166015625
+        },
+        "1024": {
+          "passes_per_output_group": 2.0,
+          "mean_inputs_per_pass": 512.0,
+          "csr_writes_per_output_row": 5485.734375,
+          "csr_writes_per_weight": 5.3571624755859375
+        },
+        "2048": {
+          "passes_per_output_group": 2.0,
+          "mean_inputs_per_pass": 512.0,
+          "csr_writes_per_output_row": 5485.734375,
+          "csr_writes_per_weight": 5.3571624755859375
+        },
+        "8192": {
+          "passes_per_output_group": 2.0,
+          "mean_inputs_per_pass": 512.0,
+          "csr_writes_per_output_row": 5485.734375,
+          "csr_writes_per_weight": 5.3571624755859375
+        }
+      }
+    },
+    "q_proj": {
+      "shape": [
+        1024,
+        1152
+      ],
+      "distinct_routes_in_tensor": 3361,
+      "mean_distinct_routes_per_row": 699.6875,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 18.0,
+          "mean_inputs_per_pass": 64.0,
+          "csr_writes_per_output_row": 6799.40625,
+          "csr_writes_per_weight": 5.902262369791667
+        },
+        "256": {
+          "passes_per_output_group": 4.1875,
+          "mean_inputs_per_pass": 275.1044776119403,
+          "csr_writes_per_output_row": 6446.765625,
+          "csr_writes_per_weight": 5.596150716145833
+        },
+        "1024": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6209.203125,
+          "csr_writes_per_weight": 5.389933268229167
+        },
+        "2048": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6209.203125,
+          "csr_writes_per_weight": 5.389933268229167
+        },
+        "8192": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6209.203125,
+          "csr_writes_per_weight": 5.389933268229167
+        }
+      }
+    },
+    "up_proj": {
+      "shape": [
+        6912,
+        1152
+      ],
+      "distinct_routes_in_tensor": 4494,
+      "mean_distinct_routes_per_row": 743.78125,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 18.0,
+          "mean_inputs_per_pass": 64.0,
+          "csr_writes_per_output_row": 6816.375,
+          "csr_writes_per_weight": 5.9169921875
+        },
+        "256": {
+          "passes_per_output_group": 4.875,
+          "mean_inputs_per_pass": 236.30769230769232,
+          "csr_writes_per_output_row": 6517.40625,
+          "csr_writes_per_weight": 5.657470703125
+        },
+        "1024": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6298.734375,
+          "csr_writes_per_weight": 5.4676513671875
+        },
+        "2048": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6298.734375,
+          "csr_writes_per_weight": 5.4676513671875
+        },
+        "8192": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6298.734375,
+          "csr_writes_per_weight": 5.4676513671875
+        }
+      }
+    },
+    "v_proj": {
+      "shape": [
+        256,
+        1152
+      ],
+      "distinct_routes_in_tensor": 2687,
+      "mean_distinct_routes_per_row": 700.46875,
+      "by_codebook_depth": {
+        "64": {
+          "passes_per_output_group": 18.0,
+          "mean_inputs_per_pass": 64.0,
+          "csr_writes_per_output_row": 6800.671875,
+          "csr_writes_per_weight": 5.903361002604167
+        },
+        "256": {
+          "passes_per_output_group": 4.3125,
+          "mean_inputs_per_pass": 267.1304347826087,
+          "csr_writes_per_output_row": 6453.65625,
+          "csr_writes_per_weight": 5.602132161458333
+        },
+        "1024": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6220.171875,
+          "csr_writes_per_weight": 5.399454752604167
+        },
+        "2048": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6220.171875,
+          "csr_writes_per_weight": 5.399454752604167
+        },
+        "8192": {
+          "passes_per_output_group": 3.0,
+          "mean_inputs_per_pass": 384.0,
+          "csr_writes_per_output_row": 6220.171875,
+          "csr_writes_per_weight": 5.399454752604167
+        }
+      }
+    }
+  },
+  "interpretation": "With the RTL's default 64-entry tile codebook a pass covers ~64 inputs of a real row (rows use a distinct route for most weights); a larger codebook cuts passes until the route table (route_depth) becomes the limit. But CSR writes per weight stay ~5.5-5.9 at every codebook depth, because each pass must also rewrite the route table -- one entry per weight. With in-band AXI-Lite programming, every token therefore re-sends ~6 register writes per weight of the model (~4e9 for Gemma3 1B). The tile grid is a compute prototype; a card for real models needs the routing tables (~1.1 GB for Gemma3 1B at 12-13 bits per weight) resident in on-card memory and streamed to the tiles by DMA. That memory system is not designed yet."
+}

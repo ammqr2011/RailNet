@@ -70,7 +70,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **599 / 599 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+* **608 / 608 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -116,7 +116,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   programming, AXI-Stream DMA, done polling — drives `RailNetTop` in the Amaranth simulator
   (`hardware/rtl/cosim.py`) and returns the **exact integer result** of an INT8 layer larger
   than the grid (output groups × Stage-A-accumulated input chunks;
-  `tests/hardware/test_driver_rtl_cosim.py`). The tile grid is **INT8 W8A16**: the BF16
+  `tests/hardware/test_driver_rtl_cosim.py`) — including a slice of **real Gemma3 1B
+  weights** (8×128 of layer-0 `gate_proj`, int8-compiled) with a real token embedding as
+  input (`results/rtl_cosim_real_slice.json`). The tile grid is **INT8 W8A16**: the BF16
   Gemma3 1B model does not run on it, and the driver refuses BF16 rails rather than
   truncating them. No PCIe link, DMA engine or board is involved.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature

@@ -1179,6 +1179,28 @@ class RailNetPCIeDriver:
             for k, c_idx in enumerate(local):
                 self._write_prog(t, 0, k, int(c_idx))
 
+    @staticmethod
+    def _plan_chunks(route_ids: np.ndarray, rows, in_f: int, caps: Dict[str, int]) -> list:
+        """Input chunks [k0, k1) for one output group. A chunk is as long as the
+        route table allows, but ends early where any row of the group would need
+        more distinct routes than the tile codebook holds -- real tensors use a
+        different route for almost every weight, so on them the codebook, not
+        the route table, sets the chunk length."""
+        chunks, k0 = [], 0
+        while k0 < in_f:
+            seen = [set() for _ in rows]
+            k1 = k0
+            while k1 < in_f and k1 - k0 < caps["route_depth"]:
+                ids = [int(route_ids[j, k1]) for j in rows]
+                if any(len(sn) + (g not in sn) > caps["codebook_depth"] for sn, g in zip(seen, ids)):
+                    break
+                for sn, g in zip(seen, ids):
+                    sn.add(g)
+                k1 += 1
+            chunks.append((k0, k1))
+            k0 = k1
+        return chunks
+
     def _hw_linear(self, x: np.ndarray, compiled: Any) -> np.ndarray:
         """One activation vector through the tile grid: every row and input."""
         caps = self.hw_caps()
@@ -1193,14 +1215,15 @@ class RailNetPCIeDriver:
         self._program_rails(rails, caps["num_tiles"])
 
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
-        step = caps["route_depth"]
+        route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         y = np.empty(out_f, dtype=np.float64)
+        passes = 0
         for g0 in range(0, out_f, caps["num_tiles"]):
             rows = range(g0, min(g0 + caps["num_tiles"], out_f))
             n = len(rows)
             part = None
-            for c_idx, k0 in enumerate(range(0, in_f, step)):
-                k1 = min(k0 + step, in_f)
+            for c_idx, (k0, k1) in enumerate(self._plan_chunks(route_ids, rows, in_f, caps)):
+                passes += 1
                 self._program_pass(compiled, rows, k0, k1, caps)
                 self.write_csr(REG_IN_FEATURES, k1 - k0)
                 self.write_csr(REG_OUT_FEATURES, n)
@@ -1212,6 +1235,7 @@ class RailNetPCIeDriver:
                 # sum -- earlier ones are drained so the C2H queue stays empty.
                 part = self.read_results(n, scale=1.0)
             y[g0 : g0 + n] = part
+        self.last_dispatch = {"passes": passes, "output_groups": -(-out_f // caps["num_tiles"])}
         return y * float(getattr(compiled, "scale", 1.0))
 
     def stream_activations(self, x: np.ndarray) -> None:

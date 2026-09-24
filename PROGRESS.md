@@ -16,6 +16,9 @@ Branch: `feature/learn-basis-exact-stop`. Commit'ler: `6ac8cdd`, `8405591`, `1f5
 | 4-tile grid FPGA P&R (CLM-05) | İlk kez yerleşti+rotalandı: ECP5-85F **85.57 MHz** (hedef 20), 6,166 LUT / 8 DSP | `results/fpga_grid_harness_pnr.json` |
 | Sürücü ↔ RTL co-sim (CLM-24) | Sürücünün donanım kod yolu gerçek RTL'de **tam sayı exact** sonuç veriyor (6×40 katman, 2 grup × 3 chunk); mutasyon testi doğrulandı | `tests/hardware/test_driver_rtl_cosim.py` |
 | Sürücü hataları (co-sim buldu) | tile sayısından fazla çıkış → yalnız ilk 4 döndü; codebook ilk 64 rota; BF16 rail'ler sessizce 0'a yuvarlanıyordu — **düzeltildi** | CHANGELOG *Fixed* |
+| INT8 derleyici ↔ donanım uyumsuzluğu | Kanonik taban rail **128** içeriyordu, oysa tile rail belleği işaretli 8 bit; hiçbir int8 katman programlanamazdı. Taban 112'de bitiyor ([−128,127] tam kapsama, kaba kuvvetle doğrulandı) | `tests/unit/test_int8_compiler.py` |
+| **Gerçek Gemma ağırlıkları RTL'de** | layer-0 gate_proj'dan 8×128 dilim → int8 derleme → sürücü → RTL: **tam sayı exact**, 4 pas, 16,909 çevrim. W8A16 niceleme hatası %1.9 (bilgi amaçlı) | `results/rtl_cosim_real_slice.json` |
+| Codebook'a göre pas planlama | Sürücü chunk'ları codebook'a sığacak şekilde kendisi bölüyor (4 girişlik codebook'la bile exact) | `_plan_chunks`, co-sim testleri |
 
 **Önceki turdaki yanlış ifadeler düzeltildi** (aşağıdaki on birinci tur bölümünde işaretli):
 "tüm 23 iddia VERIFIED", "50× yükleme hızlanması", "dense'den %28/2.4× hızlı". Ayrıca README'de
@@ -38,6 +41,13 @@ etiketli.
   BF16 Gemma3 1B bu tile grid'inde koşmuyor. Bunun için BF16 tile (`bf16_tile.py`, ECP5'te
   34 MHz) ya da modelin INT8'e derlenmesi gerekiyor. İkisi de açık iş.
 - CPU runtime'ı hız ürünü değil; exactness referansı ve datapath'in yazılım modeli.
+- **Ölçülen mimari açık, bellek sistemi** (`results/hw_codebook_pressure.json`): gerçek
+  satırlarda satır başına ~650–1,600 farklı rota var. Varsayılan 64'lük tile codebook'u ile
+  bir pas ~64 girişi kapsıyor. Codebook büyütülse de, her pasta rota tablosu yeniden yazıldığı
+  için CSR yazımı **ağırlık başına ~5.5–5.9'da** sabit kalıyor: 1B modelde token başına ~4×10⁹
+  register yazımı. Gerçek kart için rota tabloları kart üstünde kalıcı durmalı (~1.1 GB) ve
+  DMA ile tile'lara akmalı. Bu bellek sistemi henüz tasarlanmadı (`docs/HARDWARE.md`).
+  Sürücü artık chunk'ları codebook'a sığacak şekilde kendisi bölüyor (`_plan_chunks`).
 
 ### Sıradaki adımlar
 1. `compiled_v2/` yeniden derlemesi (arka planda, `--resume`, 4 worker) bitince: `verify-source`,
