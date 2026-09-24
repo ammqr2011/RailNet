@@ -42,7 +42,8 @@ no RailNet silicon or programmed FPGA exists.
 | sky130 1-tile with SRAM macro | routed; DRC 14 violations; **LVS not matching** | `results/sky130_signoff_1tile.json` (CLM-17) |
 | BF16 tile | RTL exists; 34 MHz on ECP5; not in the grid | `hardware/rtl/bf16_tile.py` |
 | PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
-| On-card memory system for route tables | **not designed** | see below |
+| Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
+| On-card memory + DMA engine feeding that stream | **not designed** | see below |
 
 **The memory system is the missing architecture piece** (measured,
 `research/hw_codebook_pressure.py` → `results/hw_codebook_pressure.json`). Each tile holds a
@@ -56,6 +57,18 @@ model that is ~4×10⁹ register writes per token. So a card for real models has
 routing tables resident on the card (~1.1 GB for Gemma3 1B) and stream them to the tiles by
 DMA, with each tile's codebook holding a tensor's full route set (thousands of entries). The
 current tile grid is a compute prototype for that system, not the system.
+
+**First step taken — weight streaming** (`RailNetTop(weight_stream=True)`): each AXI-Stream
+beat carries the activation plus one 16-bit route id per tile (80 bits for 4 tiles), and the
+tiles have no route table at all. The driver programs rails and codebook once per layer over
+CSR and streams everything else. On the real 8×128 Gemma slice this is exact on the RTL with
+2 passes instead of 4, 5,704 simulated cycles instead of 16,909, and 1,762 CSR writes instead
+of 5,469 — and the CSR count is now a per-layer constant (rails + codebook) rather than
+~5.3 per weight. For INT8 layers a 256-entry codebook holds every route (one per int8
+value), so a whole layer is one pass per output group. What is still missing is the part
+that makes this a card: on-card DRAM holding the ~0.7–1.1 GB of route ids, and a DMA
+engine that interleaves them with activations at the stream's width. Today the host builds
+the beats.
 
 ## Current Emulation (`railnet.hardware`)
 
