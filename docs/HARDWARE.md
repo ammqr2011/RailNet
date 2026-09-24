@@ -89,8 +89,13 @@ groups *replay* it, so the host sends each activation vector once per layer. On 
 Almost all remaining CSR writes were rails + codebook, re-programmed per layer per token and
 per tile. **Broadcast + auto-increment programming** (`REG_PROG_DATA_INC`, `REG_PROG_ADDR` bit
 11) now writes each entry once for all tiles with one register write: resident mode on the same
-slice drops from 2,213 to 213 CSR writes (1,465 simulated cycles), still exact. Keeping every
-layer's codebook on the card, so nothing is re-programmed per token, is the next step.
+slice drops from 2,213 to 213 CSR writes (1,465 simulated cycles), still exact. **On-card
+programming engine:** every layer's rails + codebook now also sit in card program memory,
+and two register writes (`REG_PLAYER_BASE`, `REG_PLAYER_GO`) make an engine copy them into
+all tiles at one entry per cycle. While it runs, the wrapper holds off AXI-Lite writes: 31
+CSR writes per inference on the slice, still exact. What the host still does per output
+group is control: weight base, sizes, mode, start, and one status read. An on-card **layer
+sequencer** that runs every group of a layer from one command is the next step.
 
 **Throughput model** (`research/card_throughput_model.py`, MODELLED): one weight per tile per
 cycle plus 81 cycles per pass (measured with the RTL's counter), and ~1,810 LUT4 per tile with a

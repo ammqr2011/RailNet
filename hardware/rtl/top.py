@@ -102,6 +102,9 @@ class RailNetTop(wiring.Component):
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
                 "prog_rail_data": In(signed(8)),
+                # Direct-pin writes go to every tile (used by an on-card
+                # programming engine; in-band writes use REG_PROG_ADDR bit 11).
+                "prog_broadcast": In(1),
             }
         )
 
@@ -161,7 +164,7 @@ class RailNetTop(wiring.Component):
 
         m.d.comb += [
             grid.prog_tile_idx.eq(Mux(in_band_prog, csr.prog_tile_idx, self.prog_tile_idx)),
-            grid.prog_broadcast.eq(in_band_prog & csr.prog_broadcast),
+            grid.prog_broadcast.eq(Mux(in_band_prog, csr.prog_broadcast, self.prog_broadcast)),
             grid.prog_route_en.eq(self.prog_route_en | (in_band_prog & is_route)),
             grid.prog_route_addr.eq(Mux(in_band_prog & is_route, csr.prog_addr[0:route_addr_w], self.prog_route_addr)),
             grid.prog_route_data.eq(Mux(in_band_prog & is_route, csr.prog_data[0:16], self.prog_route_data)),

@@ -73,6 +73,38 @@ def test_resident_int8_compiler_output():
         card.close()
 
 
+def test_on_card_engine_programs_layers_with_two_writes():
+    """Rails + codebook live in card program memory; switching layers costs the
+    host REG_PLAYER_BASE + REG_PLAYER_GO, and the engine stalls the next
+    writes until the tiles are programmed. A 200-route codebook keeps the
+    engine busy for ~230 cycles, longer than the writes that follow it."""
+    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=2048,
+                        x_depth=128, prog_words=1024)
+    try:
+        rng = np.random.default_rng(5)
+        a = int8_tensor(rng, out_f=9, in_f=64, rails=24, routes=200)
+        b = int8_tensor(rng, out_f=5, in_f=48, rails=12, routes=150)
+        engine = RailNetPCIeDriver(bridge=card)
+        engine.load_resident(a)
+        engine.load_resident(b)
+        xa, xb = rng.integers(-80, 81, 64), rng.integers(-80, 81, 48)
+        for ct, x in ((a, xa), (b, xb), (a, xa)):  # each switch reprograms the grid
+            before = card.csr_writes
+            np.testing.assert_array_equal(engine.dispatch_linear(x, ct), exact_product(ct, x))
+            groups = -(-ct.out_features // 4)
+            assert engine.last_dispatch["codebook"] == "on-card engine"
+            assert card.csr_writes - before <= 2 + groups * 8  # nothing per rail/route
+
+        # The host-programmed path on the same RTL gives the same answer.
+        host = RailNetPCIeDriver(bridge=card, hw_caps={"prog_engine": False})
+        host._resident_next = engine._resident_next  # its own weight region
+        host.load_resident(a)
+        np.testing.assert_array_equal(host.dispatch_linear(xa, a), exact_product(a, xa))
+        assert host.last_dispatch["codebook"] == "global"
+    finally:
+        card.close()
+
+
 def test_resident_refusals(card):
     rng = np.random.default_rng(4)
     driver = RailNetPCIeDriver(bridge=card)
