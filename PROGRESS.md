@@ -3,6 +3,36 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kalıcı ağırlıklar — kart üstü getirme motoru + aktivasyon tekrarı (2026-09-24, on dördüncü tur)
+
+Branch: `feature/resident-weights` (main'den). `hardware/rtl/resident.py`
+(`ResidentWeightTop`), weight-stream çekirdeğinin önünde çalışıyor:
+- **Ağırlık belleği:** model yüklenirken bir kez dolduruluyor.
+- **Getirme motoru:** her aktivasyon için ilgili rota word'ünü okuyup beat'i kendisi kuruyor.
+- **Record/replay tamponu:** x yalnızca ilk çıkış grubunda host'tan geliyor, sonraki gruplarda
+  kart kendi tamponundan tekrar oynatıyor.
+
+Sürücü: `load_resident(compiled)` + otomatik kalıcı dispatch.
+
+Gerçek Gemma 16×128 dilimi, 4 çıkış grubu, **üç mod da exact**
+(`results/rtl_cosim_modes_16x128.json`):
+
+| Mod | Pas | Çevrim | CSR | Host→kart bayt/çıkarım |
+|---|---|---|---|---|
+| route-table | 8 | 33,413 | 10,803 | 2,048 |
+| weight-stream | 4 | 7,448 | 2,204 | 5,120 |
+| **resident** | 4 | 7,465 | 2,213 | **512** |
+
+ECP5-85F P&R (harness, 4,096 ağırlık word'ü + 2,048'lik aktivasyon tamponu on-chip):
+**79.99 MHz**, 6,342 LUT, 10 EBR. Not: aynı P&R arka plan süreci olarak iki kez rotalama
+ortasında sessizce öldü. Ön planda koşunca sorunsuz tamamlandı, yani sorun ortamdaydı,
+tasarımda değil. Uzun nextpnr koşuları ön planda yapılmalı.
+
+Kalan CSR'ın neredeyse tamamı her token'da yeniden yazılan rail + codebook. Sıradaki adım:
+katman codebook'larını da kartta tutmak. Bellekler on-chip `Memory`, yani kart DRAM'inin
+yerine geçen bir model. Gerçek kartta DRAM denetleyicisi (ör. LiteDRAM) gerekiyor; bu,
+**kart seçimine bağlı** ve tasarlanmadı. CLM-26.
+
 ## YENİ: Weight streaming — ağırlıklar CSR yerine akışla (2026-09-24, on üçüncü tur)
 
 Branch: `feature/weight-streaming` (main'den). Önceki turun ölçtüğü mimari açığın ilk adımı:

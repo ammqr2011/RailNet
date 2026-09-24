@@ -1,0 +1,61 @@
+{
+  "description": "Real Gemma3 1B slice (16x128 of layer-0 gate_proj, int8-compiled, real token embedding) through the PCIe driver on the RTL in the three hardware modes",
+  "measured": "2026-09-24",
+  "tensor": "model.layers.0.mlp.gate_proj.weight",
+  "slice": {
+    "rows": 16,
+    "cols": 128
+  },
+  "input": "embedding row of token 9259, first 128 dims",
+  "w8a16_relative_error_vs_bf16": 0.01891630076842709,
+  "modes": {
+    "route_table": {
+      "exact_integer_match": true,
+      "passes": {
+        "passes": 8,
+        "output_groups": 4
+      },
+      "simulated_cycles": 33413,
+      "csr_writes": 10803,
+      "host_activation_beats": 512,
+      "model_load": null,
+      "host_beat_bits": 32,
+      "host_bytes_per_inference": 2048
+    },
+    "weight_stream": {
+      "exact_integer_match": true,
+      "passes": {
+        "passes": 4,
+        "output_groups": 4,
+        "codebook": "global"
+      },
+      "simulated_cycles": 7448,
+      "csr_writes": 2204,
+      "host_activation_beats": 512,
+      "model_load": null,
+      "host_beat_bits": 80,
+      "host_bytes_per_inference": 5120
+    },
+    "resident": {
+      "exact_integer_match": true,
+      "passes": {
+        "passes": 4,
+        "output_groups": 4,
+        "codebook": "global",
+        "activations_sent_once": true
+      },
+      "simulated_cycles": 7465,
+      "csr_writes": 2213,
+      "host_activation_beats": 128,
+      "model_load": {
+        "weight_words": 512,
+        "cycles": 515
+      },
+      "host_beat_bits": 32,
+      "host_bytes_per_inference": 512
+    }
+  },
+  "reproduce": "python research/rtl_cosim_real_slice.py --rows 16 --cols 128 [--weight-stream | --resident]",
+  "evidence_tier": "SIMULATED (RTL simulation; card memory is an on-chip stand-in, no PCIe link or board)",
+  "notes": "Every mode matches int8_weights @ int16_activations exactly. CSR writes in weight_stream/resident are almost all per-layer rails + codebook programming (4 tiles x (32 rails + 114 routes) x 3 writes); keeping codebooks resident per layer is the next step. host_bytes_per_inference counts activation (and, for weight_stream, weight) beats only, not CSR traffic."
+}
