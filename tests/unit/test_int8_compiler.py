@@ -14,6 +14,28 @@ from railnet.compiler.int8 import (
 from railnet.core.tensor import RailTensor
 
 
+def test_canonical_basis_covers_every_int8_value_exactly():
+    """All 256 int8 values route exactly within 3 terms using the canonical
+    basis alone -- the guarantee compile_int8_tensor(exact=True) relies on."""
+    rails = np.array(CANONICAL_INT8_BASIS)
+    routes = compile_int8_routes(np.arange(-128, 128), rails, max_terms=3)
+    for v in range(-128, 128):
+        terms = routes[v & 0xFF]
+        assert len(terms) <= 3
+        assert sum(-rails[r] if s else rails[r] for r, s in terms) == v
+
+
+def test_int8_rails_fit_the_tiles_signed_8bit_rail_memory():
+    """The INT8 tile stores rails as signed 8-bit; the compiler must never
+    emit one it cannot hold (the basis used to end in 128, and a frequent
+    weight of -128 would add |v| = 128)."""
+    assert max(CANONICAL_INT8_BASIS) <= 127
+    w = np.full((16, 16), -128, dtype=np.int8)
+    w[0, :4] = [127, -127, 1, 0]
+    t = compile_int8_tensor(raw=w, rails=32, max_terms=3, name="edge")
+    assert int(np.max(np.abs(t.rails_bits))) <= 127
+
+
 def test_quantize_and_dequantize():
     rng = np.random.default_rng(42)
     weights = rng.normal(0, 0.05, size=(64, 128)).astype(np.float32)
@@ -88,7 +110,7 @@ def test_compile_int8_tensor():
 
 def test_compile_int8_tensor_raises_when_rails_too_small_for_exact_coverage():
     """CANONICAL_INT8_BASIS guarantees exact [-128,127] coverage at its full
-    24 entries, but learn_int8_basis truncates it to fit a smaller `rails`
+    23 entries, but learn_int8_basis truncates it to fit a smaller `rails`
     budget. compile_int8_routes then falls back to a nearest-3-term
     approximation for values that fall outside the truncated basis --
     previously this fallback was returned silently and `exact` was never

@@ -98,8 +98,10 @@ def _validate_lpf(lpf_path: Path) -> dict:
         txt = lpf_path.read_text(encoding="utf-8")
         res["has_core_clk"] = "FREQUENCY" in txt and "core_clk" in txt
         res["has_cdc"] = "BLOCK ASYNCPATHS" in txt or "ASYNCPATHS" in txt
-        if not res["has_core_clk"]:
-            res["warnings"].append("LPF missing FREQUENCY for core_clk")
+        # Any clock constraint will do: a single-clock design (the P&R harness)
+        # constrains its one clock port, not a net named core_clk.
+        if "FREQUENCY" not in txt:
+            res["warnings"].append("LPF has no FREQUENCY constraint")
     except Exception as e:
         res["warnings"].append(f"LPF read error: {e}")
     return res
@@ -180,8 +182,13 @@ def synth_and_pnr_ecp5(
     package: str = "CABGA381",
     speed: str = "8",
     dry_run: bool = False,
+    lpf: Path | None = None,
 ) -> dict:
-    """Run end-to-end Yosys synthesis and nextpnr-ecp5 P&R for an Amaranth module."""
+    """Run end-to-end Yosys synthesis and nextpnr-ecp5 P&R for an Amaranth module.
+
+    ``lpf`` overrides the pin file (default: ecp5_versa.lpf for the top-level
+    targets, none for tiles).
+    """
     if not HAVE_YOWASP:
         raise RuntimeError("yowasp-yosys or yowasp-nextpnr-ecp5 not installed.")
 
@@ -204,7 +211,9 @@ def synth_and_pnr_ecp5(
     pnr_log_rel = pnr_log.relative_to(ROOT).as_posix()
 
     # Validate LPF for top-level targets
-    lpf_info = _validate_lpf(LPF_ECP5) if name in ("railnet_top_2x2", "railnet_dual_clk_top") else {"warnings": []}
+    if lpf is None and name in ("railnet_top_2x2", "railnet_dual_clk_top") and LPF_ECP5.exists():
+        lpf = LPF_ECP5
+    lpf_info = _validate_lpf(lpf) if lpf is not None else {"warnings": []}
     if lpf_info.get("warnings"):
         for w in lpf_info["warnings"]:
             print(f"[{name} - ECP5] LPF WARNING: {w}")
@@ -248,8 +257,8 @@ def synth_and_pnr_ecp5(
         "-q",
     ]
     # Only top-level grids need LPF; tiles use default auto placement
-    if LPF_ECP5.exists() and name in ("railnet_top_2x2", "railnet_dual_clk_top"):
-        pnr_args.extend(["--lpf", LPF_ECP5.relative_to(ROOT).as_posix()])
+    if lpf is not None:
+        pnr_args.extend(["--lpf", Path(lpf).resolve().relative_to(ROOT).as_posix()])
 
     t1 = time.perf_counter()
     # nextpnr signals failure by raising SystemExit. Swallowing it silently made

@@ -14,11 +14,16 @@ import numpy as np
 from railnet.core.shape import Shape
 from railnet.core.tensor import RailTensor
 
-# Canonical integer basis ensuring 100% exact coverage of [-128, 127] with <= 3 terms
+# Canonical integer basis: exact coverage of [-128, 127] with <= 3 terms on
+# distinct rails (checked exhaustively by tests/unit/test_int8_compiler.py).
+# Every rail must fit the INT8 tile's signed 8-bit rail memory, so the largest
+# is 112: an earlier basis ended in 128, which the hardware cannot hold (-128
+# is reached as -16 - 112 instead).
 CANONICAL_INT8_BASIS = [
     1, 2, 3, 4, 5, 7, 8, 9, 11, 13, 15, 16,
-    20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128
+    20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112
 ]
+INT8_RAIL_MAX = 127
 
 
 def quantize_to_int8(weight: np.ndarray) -> tuple[np.ndarray, float]:
@@ -75,7 +80,8 @@ def learn_int8_basis(
     for v in frequent_vals:
         if len(basis_set) >= rails:
             break
-        basis_set.add(int(abs(v)))
+        if abs(int(v)) <= INT8_RAIL_MAX:  # |-128| does not fit an int8 rail
+            basis_set.add(abs(int(v)))
 
     # Ensure rail count does not exceed limit
     rail_list = sorted(list(basis_set))
@@ -188,6 +194,33 @@ def compile_int8_routes(
     return routes
 
 
+def int8_compiled_tensor(rt: RailTensor):
+    """The runtime's CompiledTensor for an INT8 RailTensor from compile_int8_tensor.
+
+    Route keys are the uint8 patterns ``v & 0xFF`` that ``rt.route_ids`` holds,
+    so the ids index the term table directly. This is what the CPU INT8 kernels
+    and RailNetPCIeDriver consume.
+    """
+    from railnet.kernel import CompiledTensor
+
+    keys = sorted(rt.routes)
+    shape = tuple(rt.shape.dims)
+    return CompiledTensor.from_parts(
+        name=rt.name,
+        dtype="int8",
+        rail_count=rt.rail_count,
+        max_terms=rt.max_terms,
+        rails=np.asarray(rt.rails_bits),
+        route_keys=np.array(keys, dtype=np.int64),
+        route_len=np.array([len(rt.routes[k]) for k in keys], dtype=np.int64),
+        route_rail=np.array([r for k in keys for r, _ in rt.routes[k]], dtype=np.uint8),
+        route_neg=np.array([bool(s) for k in keys for _, s in rt.routes[k]], dtype=bool),
+        route_ids=np.asarray(rt.route_ids).reshape(shape),
+        shape=shape,
+        scale=float(rt.metadata["scale"]),
+    )
+
+
 def _reconstruct_int8_route(route: tuple[tuple[int, int], ...], rail_list: list[int]) -> int:
     total = 0
     for idx, sgn in route:
@@ -218,7 +251,7 @@ def compile_int8_tensor(
             its target value and raise instead of silently keeping
             compile_int8_routes' nearest-approximation fallback. That
             fallback only triggers when `rails` truncates
-            CANONICAL_INT8_BASIS below its 24-entry exact-coverage
+            CANONICAL_INT8_BASIS below its 23-entry exact-coverage
             guarantee (see its module docstring).
     """
     if raw.dtype == np.int8:

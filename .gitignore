@@ -18,6 +18,7 @@ htmlcov/
 # RailNet artifacts / outputs
 compiled/
 compiled_legacy_backup/
+compiled_v2/
 scratch/
 results/
 hardware/rtl/build/
@@ -59,3 +60,5 @@ SuperRail/inventory.json
 SuperRail/*_log.txt
 SuperRail/*_err.txt
 SuperRail/*_out.txt
+hardware/asic/openlane/*/runs/
+*.srchash

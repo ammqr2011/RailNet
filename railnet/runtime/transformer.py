@@ -40,6 +40,43 @@ def _weight_name(layer: int, role: str) -> str:
     return f"model.layers.{layer}.{kind}.{role}.weight"
 
 
+class _LazyLinearsList(list):
+    """A sequence of layer-linear dicts loaded on demand.
+
+    Avoids unpacking hundreds of millions of bit-packed route IDs upfront
+    during model load. Layers are cached once loaded.
+    """
+
+    def __init__(self, loader, n_layers: int):
+        super().__init__([None] * n_layers)
+        self._loader = loader
+        self._n_layers = n_layers
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(self._n_layers))]
+        if index < 0:
+            index += self._n_layers
+        if not (0 <= index < self._n_layers):
+            raise IndexError(f"layer index {index} out of range (0..{self._n_layers - 1})")
+        val = super().__getitem__(index)
+        if val is None:
+            val = self._loader(index)
+            super().__setitem__(index, val)
+        return val
+
+    def __iter__(self):
+        for i in range(self._n_layers):
+            yield self[i]
+
+    def __len__(self):
+        return self._n_layers
+
+    def __repr__(self):
+        loaded = sum(1 for x in super().__iter__() if x is not None)
+        return f"<LazyLinearsList: {loaded}/{self._n_layers} layers loaded>"
+
+
 class RailNetModel:
     def __init__(
         self,
@@ -47,10 +84,15 @@ class RailNetModel:
         compiled_dir: Path,
         device=None,
         backend: str = "auto",
-        precision: str = "fp32",
+        precision: str = "fp64",
+        rnmodel=None,
+        lazy: bool = True,
     ):
         self.manifest = manifest
         self.compiled_dir = Path(compiled_dir)
+        # A railnet.artifacts.rnmodel.RnModelFile when running from a single
+        # .rnmodel file; None for a compiled directory.
+        self._rn = rnmodel
         self.device = device
         self.backend = backend
         self.precision = precision
@@ -65,34 +107,39 @@ class RailNetModel:
         self.n_layers = int(manifest.get("num_hidden_layers") or self.config.get("num_hidden_layers", 0))
 
         self.source_model = self._resolve(manifest.get("source_model"))
-        if self.source_model is None or not self.source_model.exists():
-            raise FileNotFoundError(
-                f"source safetensors not found ({manifest.get('source_model')!r}); "
-                "norms + embedding are read from it at runtime"
-            )
+        source_found = self.source_model is not None and self.source_model.exists()
+        if not source_found:
+            self.source_model = None
+            if rnmodel is None or not rnmodel.self_contained:
+                raise FileNotFoundError(
+                    f"source safetensors not found ({manifest.get('source_model')!r}); "
+                    "norms + embedding are read from it at runtime"
+                    + (" (or pack the .rnmodel with --include-embedding)" if rnmodel else "")
+                )
         self.tokenizer_path = self._resolve(manifest.get("tokenizer"))
 
         consts = manifest.get("constants", {})
         emb_name = consts.get("embedding", "model.embed_tokens.weight")
-        self._emb = MmapRowLookup(emb_name, model_file=self.source_model)
+        self._emb = self._row_lookup(emb_name)
 
         # Handle tied vs untied lm_head
         lm_head_name = consts.get("lm_head")
         if lm_head_name and lm_head_name not in ("tied_to_embedding", emb_name):
             try:
-                self._lm_head = MmapRowLookup(lm_head_name, model_file=self.source_model)
+                self._lm_head = self._row_lookup(lm_head_name)
             except Exception:
                 self._lm_head = self._emb
         else:
             self._lm_head = self._emb
 
         final_norm_name = consts.get("final_norm", "model.norm.weight")
-        self._final_norm = _bf16_bits_to_f64(
-            read_tensor_raw(final_norm_name, model_file=self.source_model)[0]
-        )
+        self._final_norm = _bf16_bits_to_f64(self._raw_bits(final_norm_name))
         self._norms: list[dict] = [self._load_layer_norms(b) for b in range(self.n_layers)]
         self._biases: list[dict] = [self._load_layer_biases(b) for b in range(self.n_layers)]
-        self._linears: list[dict] = [self._load_layer_linears(b) for b in range(self.n_layers)]
+        if lazy:
+            self._linears: list[dict] = _LazyLinearsList(self._load_layer_linears, self.n_layers)
+        else:
+            self._linears: list[dict] = [self._load_layer_linears(b) for b in range(self.n_layers)]
         self._dense_cache: dict[str, tuple[np.ndarray, tuple]] = {}
         # memory-tight full-model runs: stream reference weights, and use the
         # non-prepared rail kernel (no ~12 GB of cached gather indices).
@@ -132,6 +179,20 @@ class RailNetModel:
                     return (base / rel).resolve()
         return cand
 
+    def _raw_bits(self, name: str) -> np.ndarray:
+        """A small non-compiled tensor's BF16 bits: from the .rnmodel if it
+        carries it, else from the source safetensors. KeyError if absent."""
+        if self._rn is not None and self._rn.has_raw(name):
+            return self._rn.raw_bits(name)
+        if self.source_model is None:
+            raise KeyError(name)
+        return read_tensor_raw(name, model_file=self.source_model)[0]
+
+    def _row_lookup(self, name: str):
+        if self._rn is not None:
+            return self._rn.row_lookup(name, source_model=self.source_model)
+        return MmapRowLookup(name, model_file=self.source_model)
+
     def _load_layer_norms(self, b: int) -> dict:
         norms = {}
         for key in self.ctx.layer_norm_keys:
@@ -140,8 +201,7 @@ class RailNetModel:
             else:
                 name = f"model.layers.{b}.{key}.weight"
             try:
-                raw, _ = read_tensor_raw(name, model_file=self.source_model)
-                norms[key] = _bf16_bits_to_f64(raw)
+                norms[key] = _bf16_bits_to_f64(self._raw_bits(name))
             except KeyError:
                 pass
         return norms
@@ -151,8 +211,7 @@ class RailNetModel:
         for role in getattr(self.ctx, "bias_keys", ()):
             name = f"model.layers.{b}.self_attn.{role}.bias"
             try:
-                raw, _ = read_tensor_raw(name, model_file=self.source_model)
-                biases[role] = _bf16_bits_to_f64(raw)
+                biases[role] = _bf16_bits_to_f64(self._raw_bits(name))
             except KeyError:
                 pass
         return biases
@@ -163,8 +222,11 @@ class RailNetModel:
         from railnet.artifacts.route_packing import load_route_ids
 
         compiled = {}
-        for entry in self.manifest["tensors"].values():
+        for name, entry in self.manifest["tensors"].items():
             if entry.get("status") != "PASS" or entry.get("layer") != b:
+                continue
+            if self._rn is not None:
+                compiled[entry["role"]] = self._rn.compiled_tensor(name)
                 continue
             route_ids = load_route_ids(self.compiled_dir, entry)
             compiled[entry["role"]] = CompiledTensor(
@@ -174,9 +236,27 @@ class RailNetModel:
             )
         return compiled
 
+    def preload(self) -> None:
+        """Eagerly load and cache all linear layers across the model."""
+        for _ in self._linears:
+            pass
+
     @property
     def is_fully_compiled(self) -> bool:
         """True iff every layer has all 7 linear roles compiled (rail path usable)."""
+        roles_by_layer: dict[int, set[str]] = {}
+        for entry in self.manifest.get("tensors", {}).values():
+            if entry.get("status") == "PASS" and "layer" in entry and "role" in entry:
+                try:
+                    b = int(entry["layer"])
+                    roles_by_layer.setdefault(b, set()).add(entry["role"])
+                except (ValueError, TypeError):
+                    pass
+        if roles_by_layer:
+            return len(roles_by_layer) == self.n_layers and all(
+                all(role in roles_by_layer.get(b, set()) for role in self._ALL_ROLES)
+                for b in range(self.n_layers)
+            )
         return all(all(role in layer for role in self._ALL_ROLES) for layer in self._linears)
 
     @classmethod
@@ -185,13 +265,37 @@ class RailNetModel:
         artifact_path: str,
         device=None,
         backend: str = "auto",
-        precision: str = "fp32",
+        precision: str = "fp64",
+        source_model: str | None = None,
+        verify: bool = True,
+        lazy: bool = True,
     ) -> RailNetModel:
+        """Load a compiled directory, its manifest.json, or a ``.rnmodel`` file.
+
+        For a ``.rnmodel`` (format v2), ``verify`` checks every section's
+        SHA-256 before use, and ``source_model`` points at the checkpoint when
+        the embedding was referenced rather than packed (it is found next to
+        the file / in model_data/ otherwise, and checked against the hash the
+        file recorded).
+        """
         p = Path(artifact_path)
         if p.suffix == ".rnmodel":
-            from railnet.artifacts.reader import read_rnmodel
+            from railnet.artifacts.rnmodel import RnModelFile, is_rnmodel_v2
 
-            return read_rnmodel(str(p), device=device)
+            if not is_rnmodel_v2(str(p)):
+                from railnet.artifacts.reader import read_rnmodel
+
+                return read_rnmodel(str(p), device=device)
+            rn = RnModelFile(str(p), verify=verify)
+            return cls(
+                rn.manifest(source_model),
+                p.parent,
+                device=device,
+                backend=backend,
+                precision=precision,
+                rnmodel=rn,
+                lazy=lazy,
+            )
         if p.is_dir():
             manifest_path = p / "manifest.json"
         else:
@@ -205,6 +309,7 @@ class RailNetModel:
             device=device,
             backend=backend,
             precision=precision,
+            lazy=lazy,
         )
 
     @classmethod
@@ -264,11 +369,9 @@ class RailNetModel:
                     out[r] = kern(x[r].astype(np.float64), c)
                 return out
 
-            from railnet.runtime.linear import rail_linear_dispatch
-            out = np.empty((x.shape[0], c.out_features), dtype=np.float64)
-            for r in range(x.shape[0]):
-                out[r] = rail_linear_dispatch(x[r], c, backend=self.backend, precision=self.precision)
-            return out
+            from railnet.runtime.linear import rail_linear_batch
+
+            return rail_linear_batch(x, c, backend=self.backend, precision=self.precision)
 
         return lin
 
@@ -366,6 +469,15 @@ class RailNetModel:
     # ---- tokenizer ----------------------------------------------
 
     def get_tokenizer(self):
+        embedded = self._rn.tokenizer_json() if self._rn is not None else None
+        if embedded is not None:
+            try:
+                from tokenizers import Tokenizer
+            except ImportError as e:
+                raise ImportError(
+                    "pip install tokenizers  (or: pip install 'railnet[gemma]')"
+                ) from e
+            return Tokenizer.from_str(embedded)
         if self.tokenizer_path is None or not Path(self.tokenizer_path).exists():
             raise FileNotFoundError(
                 "no tokenizer.json recorded in the manifest — pass tokenizer= to generate()"

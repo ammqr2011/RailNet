@@ -55,7 +55,7 @@ flowchart LR
     B --> C[".rnmodel artifact\nrails + routing table\n(model-specific, no dense weights)"]
     C --> D["RailNet Runtime\n(CPU simulator, NumPy)"]
     D --> E["Verification\nbit-exact vs dense reference"]
-    D -.future.-> F["PCIe accelerator\n(driver exists, hardware mocked)"]
+    D -.future.-> F["PCIe accelerator\n(driver runs against the RTL in simulation;\nno card yet)"]
     F -.research.-> G["FPGA / ASIC rail fabric\n(RTL simulated + partial sky130 P&R)"]
 ```
 
@@ -70,7 +70,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **497 / 497 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-21).
+* **608 / 608 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-24).
+
 
 ### 2. Full-Model Exactness (Gemma3 1B)
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
@@ -84,23 +85,18 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   pattern in the checkpoint** — 0 mismatches, 182/182 tensors (`railnet verify-source`,
   `results/compact_migration_verification.json`, `CLM-19`). Routes are in fact exact in
   float64, not merely after BF16 rounding (`docs/EXACTNESS.md`).
-* **This exactness result requires `--backend numpy`** (the float64 reference kernel). The
-  default runtime backend (`auto`, the C++ SIMD kernel at `precision="fp32"`) is faster but
-  is a genuinely different numeric path — quantified 2026-09-15 on the real Gemma3 1B
-  checkpoint: **max absolute logit error 3.15e-5** across all 262,144 logits over a 26-layer,
-  3-token forward pass, with **greedy argmax identical** to the numpy path (both predict
-  token 107). This is the expected cost of float32 vs float64, not a bug — but it is not the
-  backend the "0/262144" exactness claim above was measured with, so use `--backend numpy`
-  (or `RailNetModel.load(..., backend="numpy")`) for any exactness-sensitive use.
-  `--backend cpp --precision fp64` (now wired through the CLI and `RailNetModel.load`,
-  previously only reachable by calling the low-level kernel functions directly) closes this
-  to **max absolute logit error 8.70e-14** on the same real 26-layer forward pass — about
-  **360,000× smaller** than the fp32 default, and still argmax-identical
-  (`results/backend_precision_comparison.json`, `CLM-18`;
-  `tests/exactness/test_mixed_precision_runtime.py`,
-  `tests/unit/test_cpu_kernels.py::test_cpp_kernel_fp64`). Not literally bit-identical,
-  because the SIMD kernel sums terms in a different order than the sequential Python
-  reference, which is an inherent floating-point property, not something a bug fix removes.
+* **Every backend is exact at the default precision (fp64).** `railnet/kernel.py` defines one
+  accumulation order — element-major Stage A, sequential Stage B, no fused multiply-add — and
+  the numpy reference, its prepared fast path, the C++ SIMD kernel and the numba kernel all
+  follow it, returning **bit-identical float64** results (`tests/unit/test_exact_backends.py`).
+  So `--backend auto` (the default, C++ when available) inherits the results above rather than
+  being a separate unproven path, as it was until 2026-09-22 (then: 3.15e-5 max absolute logit
+  error at fp32, 8.70e-14 at fp64). `auto` accepts the C++ kernel only when the compiled
+  library reports that order, so a stale build falls back instead of quietly using another one.
+  Re-measured on the full model with `--backend auto` (C++ fp64, batched prefill): **0 / 262,144
+  logit bits differ, 26 / 26 layers exact** (`results/gemma_repro_auto.json`, CLM-23).
+  **`--precision fp32` is still not exact** (~3e-5 max absolute logit error): it is the fast
+  SIMD path, opt-in only.
 * Embedding: exact mmap row lookup (NOT compressed).
 * Runtime dense linear weight arrays: **ABSENT**.
 * Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric).
@@ -110,31 +106,56 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Full 3-lane `RailNetFullTile` consumes only 2 DSPs** (`results/rtl_synth.json`).
 * **Place & Route Timing on Lattice ECP5:**
   - Integer Stage-A: **178.95 MHz** (5.58 ns critical path).
-  - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA, projecting to **400–600 MHz in 16nm/22nm ASIC**).
-* **Taalas vs RailNet PPA & TCO Model:**
-  - RailNet ReRAM (Path B) fits Gemma3 1B on a **single 169.3 mm² monolithic die** at 0.28W.
-  - **78% net TCO savings ($33.9M reduction on a 10,000-chip fleet across 5 models)** compared to Taalas's fixed metal ROM masks (`results/taalas_vs_railnet_ppa.json`).
+  - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA; a 400–600 MHz figure for 16nm/22nm ASIC is a *projection*, not measured).
+  - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 85.57 MHz**
+    (20 MHz target; 6,166 LUT4, 2,404 FF, 4 EBR, 8 DSP — 2 per tile, none pruned) through a
+    pin-light harness (`hardware/fpga/pnr_harness.py` → `results/fpga_grid_harness_pnr.json`,
+    CLM-05). Small test configuration (16 rails, codebook 32, route depth 64); nextpnr static
+    timing, no physical board; the AXI/PCIe wrapper is not part of this run.
+* **PCIe driver ↔ RTL co-simulation** (CLM-24): the driver's real hardware code path — CSR
+  programming, AXI-Stream DMA, done polling — drives `RailNetTop` in the Amaranth simulator
+  (`hardware/rtl/cosim.py`) and returns the **exact integer result** of an INT8 layer larger
+  than the grid (output groups × Stage-A-accumulated input chunks;
+  `tests/hardware/test_driver_rtl_cosim.py`) — including a slice of **real Gemma3 1B
+  weights** (8×128 of layer-0 `gate_proj`, int8-compiled) with a real token embedding as
+  input (`results/rtl_cosim_real_slice.json`). The tile grid is **INT8 W8A16**: the BF16
+  Gemma3 1B model does not run on it, and the driver refuses BF16 rails rather than
+  truncating them. No PCIe link, DMA engine or board is involved.
+* **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
+  memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
+  - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
+  - Modelled: 78% net TCO savings ($33.9M on a 10,000-chip fleet across 5 models) versus Taalas's fixed metal ROM masks (`results/taalas_vs_railnet_ppa.json`).
 
-### 4. sky130 ASIC Place & Route (partial — routing congestion fixed, sign-off not clean)
+### 4. sky130 ASIC Place & Route (partial — DRC nearly clean, LVS not clean)
 * The route-table storage was originally flip-flop-based, which caused a **9.4× area
   blowup** and made global routing fail with congestion error `GRT-0119` — a 4-tile grid
-  could not even place.
-* Replacing it with a real `sky130_sram_1kbyte_1rw1r_8x1024_8` **SRAM macro** and running
-  a genuine OpenLane classic flow (synthesis → floorplan → placement → CTS → global
-  routing → detailed routing → STA → GDSII) on a 1-tile design: **TritonRoute completes
-  with 0 router-side DRC violations** — the specific congestion failure is gone.
-* **This is a narrow, partial result, not a manufacturable chip.** In the same runs,
-  Magic's independent post-layout DRC reported **708,145 violations** and LVS reported
-  **3,831 errors** ("netlists do not match"). Log/script forensics (2026-09-15, no
-  Docker needed) narrowed both, though neither is fixed or re-verified yet: the DRC
-  violation *text* itself names "SRAM core", and this OpenLane checkout's DRC script
-  has no macro-exclusion mechanism, so the macro's full-detail internal geometry is
-  being checked as generic digital layout. The LVS netlists are **identical (149,689
-  devices) before netgen's parallel/series device-merging pass** — the 45,696-vs-45,103
-  split is introduced entirely by that merge step, most likely involving the decap/
-  fill/tap filler cells that make up over half the design (not confirmed to involve
-  the SRAM macro at all). The 4-tile grid has never been attempted with the SRAM macro.
-  See `results/sky130_sram_1tile_pnr.json` and `CLM-17` in `scripts/verify_all_claims.py`.
+  could not even place. Replacing it with a real `sky130_sram_1kbyte_1rw1r_8x1024_8`
+  **SRAM macro** fixed that: a full OpenLane classic flow (synthesis → floorplan →
+  placement → CTS → global routing → detailed routing → STA → GDSII) on a 1-tile design
+  gives **TritonRoute 0 router-side DRC violations** and clean timing (no hold/setup
+  violations).
+* **Original sign-off run (2026-09-15) was not clean**: Magic post-layout DRC reported
+  708,145 violations, LVS reported 3,831 errors ("netlists do not match"). Root causes,
+  found from log forensics and the PDK's own `libs.tech/netgen/sky130A_setup.tcl`: Magic
+  was checking the *foundry SRAM macro's own internal geometry* against generic digital
+  rules instead of treating it as a verified black box, and the PDK's own filler-cell
+  LVS-exclusion logic was gated behind a mode (`MAGIC_EXT_USE_GDS=1`) that hangs for
+  ~1 hour extracting this macro transistor-by-transistor.
+* **Fixed and re-run to completion (2026-09-23/24, `railnet_top_1tile_sram_signoff/`,
+  flow reported `[SUCCESS]: Flow complete.`):** `MAGIC_DRC_USE_GDS=0` makes Magic read the
+  macro through its maglef (abstract) view instead of its full GDS — standard practice for
+  a vendor-verified hard macro. A project-local copy of the PDK's netgen setup applies its
+  filler-cell exclusion unconditionally, without needing `MAGIC_EXT_USE_GDS=1`. Result:
+  **Magic DRC 708,145 → 14 violations**, all one rule (`met3.3d`, a metal-3 spacing rule)
+  at 2 locations, unrelated to the macro. **LVS device-count gap 593 → 30** (compared
+  devices 149,689 → ~45,100, confirming filler cells are now genuinely excluded rather
+  than merging asymmetrically) — **LVS still reports "netlists do not match"**, on a
+  problem roughly 95% smaller than before; the remaining ~30-device gap is not yet
+  explained.
+* **Still not a manufacturable chip**: LVS does not pass, and the 4-tile grid has never
+  been attempted. See `results/sky130_signoff_1tile.json` (new, fixed run),
+  `results/sky130_sram_1tile_pnr.json` (original run, kept for comparison), and `CLM-17`
+  in `scripts/verify_all_claims.py`.
 
 ## What is NOT claimed
 
@@ -181,6 +202,13 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   its cause (plausibly platform numerics; the artifact was compiled on another machine) is
   **not established**. What is established is that it is purely representational.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
+* **The CPU runtime is not faster than dense inference.** Per decode token, the exact C++ rail
+  kernel is ~14× slower than an fp64 BLAS matmul with the weight already in RAM (~27× at
+  fp32) on the real Gemma3 1B shapes (`benchmarks/benchmark_linear_vs_blas.py` →
+  `results/linear_vs_blas_benchmark.json`). The CPU path is the exactness reference and a
+  software model of the rail datapath. An earlier "2.4× faster than dense" figure compared
+  against the `dense` *verification* backend, which re-decodes every weight on every call,
+  and is withdrawn.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
 * FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
   `NotImplementedError`); **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
@@ -190,12 +218,15 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   int8, attention bf16) exists and is tested (`tests/exactness/test_mixed_precision_runtime.py`)
   and is now reachable from the CLI too (`railnet compile ... --mixed-precision` — it was
   implemented and tested but had no CLI flag until 2026-09-15).
-* The default runtime backend (`auto`) is not the backend the exactness claims above were
-  measured with — see "Full-Model Exactness" above.
-* sky130 P&R DRC/LVS sign-off is **NOT clean** for the 1-tile SRAM-macro design (708K Magic
-  DRC violations, 3,831 LVS errors; both narrowed to a likely mechanism by log analysis,
-  neither fixed or re-verified) and a 4-tile grid has never been attempted with the SRAM
-  macro route table — see "sky130 ASIC Place & Route" above.
+* The full Gemma3 1B forward pass **has now been re-run with `--backend auto`** (2026-09-24,
+  C++ fp64 kernel, `results/gemma_repro_auto.json`): 0 / 262,144 logit bits differ from the
+  dense reference, 26 / 26 layers exact, greedy tokens identical — CLM-23. Scope: one host,
+  one 2-token prompt; exactness across other CPUs/compilers is by construction (fixed
+  order, no FMA), not re-measured.
+* sky130 P&R sign-off is **NOT clean** for the 1-tile SRAM-macro design: DRC is down to 14
+  violations of one unrelated metal-spacing rule, but **LVS still reports "netlists do not
+  match"** (a ~30-device gap, down from 593), and a 4-tile grid has never been attempted
+  with the SRAM macro route table — see "sky130 ASIC Place & Route" above.
 
 ## Installation
 
@@ -228,11 +259,16 @@ railnet generate compiled --prompt "Hello" --backend cpp --precision fp64   # ~1
 ```
 
 `compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
-compile a subset while iterating. Measured 2026-09-15: a single
-`(256, 1152)` bf16 tensor (rails=96, terms=4, exact) took **31m16s** on this
-host; a 1B model has 182 such tensors, so a full from-scratch compile is a
-multi-hour operation, not a demo-time one — the Quick Demo above assumes an
-already-compiled `compiled/` directory (see `railnet compile --resume`).
+compile a subset while iterating. Measured on this host, the same `(256, 1152)` bf16 tensor
+(`layers.0.self_attn.k_proj`, rails=96, terms=4, exact) took **31m16s** with the old
+basis-learning loop (2026-09-15) and **524 s** with the current default (2026-09-22), at an
+**identical** route cost: the old loop's "exact stop" tested greedy coverage and never fired,
+so it always ran all 300 iterations (`docs/research/COMPILER_EXACT_STOP_2026-09-22.md`).
+Larger MLP tensors take longer, and a tensor that is not exact at 96 rails still runs the
+full search before escalating — a full from-scratch 1B compile remains a many-hour job, not a
+demo-time one, so the Quick Demo above assumes an already-compiled `compiled/` directory
+(see `railnet compile --resume`). `--exact-stop first` is much faster still, at the cost of
+1.6–20 % longer routes.
 
 Python:
 
@@ -262,8 +298,9 @@ Every load-bearing claim in this README (and beyond it — hardware PPA, FPGA/AS
 P&R, CDC RTL correctness, PCIe simulation) is registered as one entry in
 `scripts/verify_all_claims.py`'s `CLAIMS_DATABASE`, each with its own
 reproduction command, evidence tier, and honest actual-vs-expected result —
-including the ones that don't hold up (e.g. `CLM-05`'s dead FPGA-grid Fmax
-figure, `CLM-17`'s DRC/LVS failure). Run all of them and regenerate the matrix
+including the ones that don't hold up (e.g. `CLM-05`'s original FPGA-grid Fmax
+figure, which had no completed P&R behind it until the 2026-09-24 harness run, and
+`CLM-17`'s LVS failure). Run all of them and regenerate the matrix
 with one command:
 
 ```bash

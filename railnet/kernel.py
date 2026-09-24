@@ -78,35 +78,138 @@ class CompiledTensor:
         self.in_features = int(shape[1])
         self.load_seconds = time.perf_counter() - t0
 
+    @classmethod
+    def from_parts(
+        cls,
+        *,
+        name: str,
+        dtype: str,
+        rail_count: int,
+        max_terms: int,
+        rails: np.ndarray,
+        route_keys: np.ndarray,
+        route_len: np.ndarray,
+        route_rail: np.ndarray,
+        route_neg: np.ndarray,
+        route_ids: np.ndarray,
+        shape,
+        scale: float = 1.0,
+    ) -> "CompiledTensor":
+        """Build a CompiledTensor from flat binary route-table arrays.
+
+        This is what the `.rnmodel` container stores (railnet/artifacts/rnmodel.py):
+        route `route_keys[k]` has `route_len[k]` terms, taken in order from the
+        flat `route_rail` / `route_neg` arrays. The term tables are filled with one
+        vectorized scatter instead of a Python loop over a JSON dict, and are
+        identical to what `__init__` builds from the equivalent JSON artifact.
+        Integrity is checked by the container (per-section SHA-256), not here.
+        """
+        t0 = time.perf_counter()
+        self = cls.__new__(cls)
+        self.checksum_ok = True
+        self.tensor_name = name
+        self.rail_count = int(rail_count)
+        self.max_terms = int(max_terms)
+        self.dtype = dtype
+        self.scale = float(scale)
+        if dtype == "int8":
+            self.rails_f64 = np.asarray(rails, dtype=np.float64)
+            self.rails_int32 = np.asarray(rails, dtype=np.int32)
+        else:
+            self.rails_f64 = bf16_array_to_float32(np.asarray(rails, dtype=np.uint16)).astype(
+                np.float64
+            )
+            self.rails_int32 = None
+
+        keys = np.asarray(route_keys, dtype=np.int64)
+        lens = np.asarray(route_len, dtype=np.int64)
+        rows = int(keys.max()) + 1 if keys.size else 0
+        mt = self.max_terms
+        self.term_rail = np.zeros((rows, mt), dtype=np.int32)
+        self.term_sign = np.zeros((rows, mt), dtype=np.int8)
+        self.term_active = np.zeros((rows, mt), dtype=bool)
+        if lens.size and lens.max() > mt:
+            raise ValueError(f"{name}: a route has {int(lens.max())} terms > max_terms={mt}")
+        starts = np.concatenate([[0], np.cumsum(lens)[:-1]]) if lens.size else lens
+        row_of_term = np.repeat(keys, lens)
+        pos_in_route = np.arange(int(lens.sum())) - np.repeat(starts, lens)
+        self.term_rail[row_of_term, pos_in_route] = np.asarray(route_rail, dtype=np.int32)
+        self.term_sign[row_of_term, pos_in_route] = np.where(
+            np.asarray(route_neg, dtype=bool), -1, 1
+        ).astype(np.int8)
+        self.term_active[row_of_term, pos_in_route] = True
+
+        self.route_ids = np.asarray(route_ids).astype(np.int32).reshape(tuple(shape))
+        self.shape = tuple(int(d) for d in shape)
+        self.out_features = int(self.shape[0])
+        self.in_features = int(self.shape[1])
+        self.load_seconds = time.perf_counter() - t0
+        return self
+
+
+# ---------------------------------------------------------------------------
+# The exact accumulation order
+#
+# Floating-point addition is not associative, so "exact" backends must agree on
+# ONE order, not merely on the math. Every exact backend (this reference, the
+# C++ fp64 kernel, the numba fp64 kernel) computes each output as:
+#
+#   Stage A  G[j, r] = sum over input i = 0, 1, 2, ... (ascending) of
+#            sign * x[i], for each term of route(j, i) that uses rail r
+#            (a rail appears at most once per route, so within one weight
+#            there is nothing to order). Accumulator starts at 0.0.
+#   Stage B  Y[j] = G[j, 0] * R[0]; then Y[j] += G[j, r] * R[r] for r = 1..R-1,
+#            each product rounded before it is added (no fused multiply-add).
+#   Scale    Y *= scale when scale != 1.
+#
+# Stage A uses np.bincount, whose weighted accumulation is a plain sequential
+# loop over its input -- so feeding it the terms in element-major order is what
+# fixes the order. Stage B is an explicit loop over rails instead of
+# `.sum(axis=1)`, whose pairwise reduction is a numpy implementation detail.
+# tests/unit/test_exact_backends.py pins every exact backend to bit-identical
+# output.
+# ---------------------------------------------------------------------------
+
+_CHUNK_ELEMENTS = 1 << 20
+
+
+def _stage_b(G, rails_f64, out_features, rail_count):
+    Gm = G.reshape(out_features, rail_count)
+    Y = Gm[:, 0] * rails_f64[0]
+    for r in range(1, rail_count):
+        Y += Gm[:, r] * rails_f64[r]
+    return Y
+
+
+def _stage_a_chunks(c):
+    """Yield (row_start, row_stop, ii, idx, ss) per chunk of whole rows, with the
+    active terms in element-major order (element ascending, term position
+    ascending within an element). Row chunks never split a G slot, so chunking
+    does not change any accumulation order."""
+    in_f = c.in_features
+    rows_per_chunk = max(1, _CHUNK_ELEMENTS // in_f)
+    flat = c.route_ids.reshape(-1)
+    for j0 in range(0, c.out_features, rows_per_chunk):
+        j1 = min(c.out_features, j0 + rows_per_chunk)
+        g = flat[j0 * in_f : j1 * in_f]
+        n = g.size
+        act = c.term_active[g]  # (n, max_terms), element-major when flattened
+        ii = np.broadcast_to((np.arange(n) % in_f)[:, None], act.shape)[act].astype(np.int32)
+        local = ((np.arange(n) // in_f) * c.rail_count).astype(np.int64)
+        idx = (local[:, None] + c.term_rail[g])[act]
+        ss = c.term_sign[g][act]
+        yield j0, j1, ii, idx, ss
+
 
 def rail_linear(x, compiled):
+    """Reference rail linear, float64, in the exact accumulation order above."""
     c = compiled
-    g = c.route_ids.reshape(-1)
-    n = g.size
-    ii = np.arange(n) % c.in_features
-    xv = x[ii]
-    jjR = ((np.arange(n) // c.in_features) * c.rail_count).astype(np.int64)
-
-    acc_index = []
-    acc_weight = []
-
-    for t in range(c.max_terms):
-        act = c.term_active[g, t]
-        if not np.any(act):
-            continue
-        rr = c.term_rail[g[act], t]
-        ss = c.term_sign[g[act], t]
-        acc_index.append(jjR[act] + rr)
-        acc_weight.append(ss * xv[act])
-
-    if acc_index:
-        idx = np.concatenate(acc_index)
-        wgt = np.concatenate(acc_weight)
-        G = np.bincount(idx, weights=wgt, minlength=c.out_features * c.rail_count)
-    else:
-        G = np.zeros(c.out_features * c.rail_count)
-
-    Y = (G.reshape(c.out_features, c.rail_count) * c.rails_f64[None, :]).sum(axis=1)
+    x = np.asarray(x, dtype=np.float64)
+    R = c.rail_count
+    G = np.zeros(c.out_features * R, dtype=np.float64)
+    for j0, j1, ii, idx, ss in _stage_a_chunks(c):
+        G[j0 * R : j1 * R] = np.bincount(idx, weights=ss * x[ii], minlength=(j1 - j0) * R)
+    Y = _stage_b(G, c.rails_f64, c.out_features, R)
     scale = getattr(c, "scale", 1.0)
     if scale != 1.0:
         Y = Y * scale
@@ -117,55 +220,26 @@ def prepare(c):
     """
     Hoist invariant index/sign structures out of the hot loop.
 
-    Pure restructuring: the resulting bincount accumulation
-    ORDER is identical to rail_linear, so float64 results are
-    bit-identical. Called once per tensor before generation.
+    Pure restructuring: the element-major term order is the same as
+    rail_linear's, so float64 results are bit-identical. Called once per
+    tensor before generation.
     """
     if getattr(c, "prepared", False):
         return
-
-    g = c.route_ids.reshape(-1)
-
-    n = g.size
-
-    ii = (np.arange(n) % c.in_features).astype(np.int32)
-
-    jjR = ((np.arange(n) // c.in_features) * c.rail_count).astype(np.int64)
-
-    ii_parts = []
-
-    idx_parts = []
-
-    ss_parts = []
-
-    for t in range(c.max_terms):
-        act = c.term_active[g, t]
-
-        if not np.any(act):
-            continue
-
-        sel = np.flatnonzero(act)
-
-        ii_parts.append(ii[sel])
-
-        idx_parts.append(jjR[sel] + c.term_rail[g[sel], t])
-
-        ss_parts.append(c.term_sign[g[sel], t])
-
+    R = c.rail_count
+    ii_parts, idx_parts, ss_parts = [], [], []
+    for j0, _j1, ii, idx, ss in _stage_a_chunks(c):
+        ii_parts.append(ii)  # input index: identical in chunk-local and global terms
+        idx_parts.append(idx + j0 * R)
+        ss_parts.append(ss)
     if ii_parts:
-        c.p_ii = np.concatenate(ii_parts)
-
+        c.p_ii = np.concatenate(ii_parts).astype(np.int32)
         c.p_idx = np.concatenate(idx_parts).astype(np.int64)
-
         c.p_ss = np.concatenate(ss_parts)
-
     else:
         c.p_ii = np.zeros(0, dtype=np.int32)
-
         c.p_idx = np.zeros(0, dtype=np.int64)
-
         c.p_ss = np.zeros(0, dtype=np.int8)
-
     c.prepared = True
 
 
@@ -178,17 +252,13 @@ def rail_linear_fast(x, c):
     if not getattr(c, "prepared", False):
         prepare(c)
 
-    xv = x[c.p_ii]
-
-    w = c.p_ss * xv
-
+    x = np.asarray(x, dtype=np.float64)
     G = np.bincount(
         c.p_idx,
-        weights=w,
+        weights=c.p_ss * x[c.p_ii],
         minlength=c.out_features * c.rail_count,
     )
-
-    Y = (G.reshape(c.out_features, c.rail_count) * c.rails_f64[None, :]).sum(axis=1)
+    Y = _stage_b(G, c.rails_f64, c.out_features, c.rail_count)
     scale = getattr(c, "scale", 1.0)
     if scale != 1.0:
         Y = Y * scale

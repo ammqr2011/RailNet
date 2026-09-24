@@ -39,6 +39,14 @@ This writes `compiled/manifest.json` plus per-layer rail tables and route-id
 maps. `--only` / `--limit` (CLI) or the same kwargs (Python) restrict the run
 to a subset while iterating; `max_iters` caps the basis-learning loop.
 
+Basis learning stops as soon as it is useful to. `exact_stop="best"` (the default) checks
+exhaustive exactness at power-of-two iterations, spends up to `refine_iters` (64) iterations
+shortening routes once the basis is exact, and searches for exactness up to `max_iters` only
+when it is not exact yet. `exact_stop="first"` returns the first exact basis (fastest, longer
+routes); `exact_stop=False` (`--exact-stop off`) is the old run-every-iteration loop. Every
+mode produces an exact artifact or fails loudly, so the choice only trades compile time
+against route length — see `docs/research/COMPILER_EXACT_STOP_2026-09-22.md`.
+
 ## Running the runtime
 
 ```python
@@ -85,7 +93,8 @@ wraps this together with the structural check and storage accounting, writing
 Directories compiled before compact route indexing store one raw 16-bit BF16 pattern per
 weight. Re-encoding them does **not** require a recompile — compaction is a relabeling of an
 already-solved routing table, while the expensive part of `compile` is the rail-basis search
-(measured: 31m16s for one `(256, 1152)` tensor, so 182 tensors is a multi-day job):
+(measured on one `(256, 1152)` tensor: 31m16s with the old loop, 524 s with the current
+default — still many hours for 182 tensors, versus minutes for a migration):
 
 ```bash
 railnet migrate compiled --dry-run --source model_data/model.safetensors   # report, write nothing

@@ -143,6 +143,72 @@ def verify_tensor_against_source(
     return result
 
 
+def _decode_compiled_tensor(ct) -> np.ndarray:
+    """Every weight of a CompiledTensor, decoded from its term tables (float64).
+    First term initializes, so -0.0 survives (see "Signed zero", docs/EXACTNESS.md)."""
+    g = ct.route_ids.reshape(-1)
+    recon = np.zeros(g.size, dtype=np.float64)
+    for t in range(ct.max_terms):
+        act = ct.term_active[g, t]
+        if not np.any(act):
+            continue
+        contrib = ct.term_sign[g[act], t] * ct.rails_f64[ct.term_rail[g[act], t]]
+        if t == 0:
+            recon[act] = contrib
+        else:
+            recon[act] += contrib
+    return recon
+
+
+def verify_rnmodel_against_source(
+    rnmodel_path: str, source_model: str | None = None, *, verbose: bool = True
+) -> dict:
+    """Tier 1 weight exactness for a ``.rnmodel`` file: decode every compiled
+    weight through the same term tables the runtime builds from the file, and
+    require the checkpoint's exact BF16 bits."""
+    from railnet.artifacts.rnmodel import RnModelFile
+    from railnet.safetensors_reader import read_tensor_raw
+
+    rn = RnModelFile(rnmodel_path, verify=True)
+    manifest = rn.manifest(source_model)
+    src = resolve_source_model(manifest, Path(rnmodel_path).parent, source_model)
+    if src is None:
+        return {"ok": False, "error": "source checkpoint not found",
+                "hint": "pass --source /path/to/model.safetensors"}
+
+    per_tensor: dict[str, dict] = {}
+    total_weights = total_mismatches = 0
+    failed: list[str] = []
+    names = [n for n, t in rn.header["tensors"].items() if t["dtype"] == "bf16"]
+    for i, name in enumerate(names):
+        ct = rn.compiled_tensor(name)
+        got = fp32_array_to_bf16_bits(_decode_compiled_tensor(ct).astype(np.float32))
+        target, _shape = read_tensor_raw(name, model_file=src)
+        target = target.reshape(-1)
+        mismatches = int(np.count_nonzero(got != target)) if got.size == target.size else -1
+        ok = mismatches == 0
+        per_tensor[name] = {"ok": ok, "weights": int(got.size), "bf16_bit_mismatches": mismatches}
+        total_weights += int(got.size)
+        total_mismatches += max(mismatches, 0)
+        if not ok:
+            failed.append(name)
+        if verbose and (i + 1) % 20 == 0:
+            print(f"  [{i + 1}/{len(names)}] {total_weights:,} weights checked, "
+                  f"{total_mismatches} mismatches", flush=True)
+
+    return {
+        "ok": not failed,
+        "rnmodel": str(rnmodel_path),
+        "source_model": str(src),
+        "tensors_checked": len(names),
+        "tensors_failed": len(failed),
+        "failed_tensors": failed[:20],
+        "weights_checked": total_weights,
+        "bf16_bit_mismatches": total_mismatches,
+        "per_tensor": per_tensor,
+    }
+
+
 def verify_against_source(
     compiled_dir: str, source_model: str | None = None, *, verbose: bool = True
 ) -> dict:

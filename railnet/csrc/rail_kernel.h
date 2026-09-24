@@ -25,6 +25,7 @@ extern "C" {
 /**
  * Check CPU instruction set capabilities at runtime.
  */
+RAILNET_API int railnet_exact_order_version(void);
 RAILNET_API int railnet_has_avx2(void);
 RAILNET_API int railnet_has_avx512(void);
 
@@ -78,6 +79,27 @@ RAILNET_API int railnet_linear_fp64(
     const int8_t* term_sign,
     const double* rails,
     double* y,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t max_terms,
+    int32_t num_threads
+);
+
+/**
+ * Batched FP64 linear for prompt prefill: x is [n_tokens, in_features] and y
+ * is [n_tokens, out_features], row-major. Bit-identical to n_tokens calls of
+ * railnet_linear_fp64; each route is decoded once per block of tokens.
+ * Returns -3 if a work buffer cannot be allocated.
+ */
+RAILNET_API int railnet_linear_fp64_batch(
+    const double* x,
+    const int32_t* route_ids,
+    const int32_t* term_rail,
+    const int8_t* term_sign,
+    const double* rails,
+    double* y,
+    int64_t n_tokens,
     int64_t out_features,
     int64_t in_features,
     int32_t rail_count,

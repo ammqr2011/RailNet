@@ -39,6 +39,8 @@ from railnet.safetensors_reader import list_tensors, read_tensor_raw, tensor_met
 ATTN_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP_ROLES = ("gate_proj", "up_proj", "down_proj")
 RAIL_LADDER = (96, 128, 192, 256)
+# How many times a parallel compile rebuilds a broken worker pool before giving up.
+POOL_RESTARTS = 3
 
 
 def _classify(name: str):
@@ -129,6 +131,100 @@ def _write_artifact(path: Path, tensor) -> str:
     return data["checksum_sha256"]
 
 
+def _compile_one(spec: dict) -> dict:
+    """Compile one tensor through the rail-count escalation ladder.
+
+    Top-level (picklable) so compile_model can run it in worker processes. It
+    only computes; the caller writes artifacts. Returns the RailTensor (or None),
+    the rail count used, the last error, and the progress lines it produced.
+    """
+    compiler = RailNetCompiler(model="generic", default_dtype=spec["dtype"])
+    name, target_dtype = spec["name"], spec["target_dtype"]
+    log: list[str] = []
+
+    def say(msg: str) -> None:
+        log.append(msg)
+        if spec["verbose"]:
+            print(msg, flush=True)
+
+    raw, shape = read_tensor_raw(name, model_file=spec["src"])
+    meta = tensor_metadata(name, model_file=spec["src"])
+    assert meta["dtype"] == "BF16", f"{name}: expected BF16, got {meta['dtype']}"
+    say(f"[{spec['index'] + 1}/{spec['total']}] {name}  shape={tuple(shape)} dtype={target_dtype}")
+
+    tensor = None
+    rails = spec["rails"]
+    used_rails = rails
+    last_exc = ""
+
+    if target_dtype == "int8":
+        try:
+            target_rails = 32 if rails > 64 else rails
+            tensor = compiler.compile_tensor(
+                raw, dtype="int8", rails=target_rails, max_terms=3, name=name, shape=tuple(shape)
+            )
+            used_rails = target_rails
+        except Exception as exc:
+            last_exc = str(exc)
+    else:
+        # Escalation ladder for BF16: retry at more rails (and more iters) until lossless.
+        max_iters = spec["max_iters"]
+        ladder = [(rails, max_iters), *[(r, max(max_iters, 60)) for r in RAIL_LADDER if r > rails]]
+        for r, it in ladder:
+            try:
+                tensor = compiler.compile_tensor(
+                    raw,
+                    dtype=spec["dtype"],
+                    rails=r,
+                    max_terms=spec["max_terms"],
+                    name=name,
+                    shape=tuple(shape),
+                    max_iters=it,
+                    exact_stop=spec["exact_stop"],
+                    refine_iters=spec["refine_iters"],
+                )
+                used_rails = r
+                break
+            except RuntimeError as exc:
+                last_exc = str(exc)
+                say(f"    rails={r}: {exc} — escalating")
+
+    return {"tensor": tensor, "used_rails": used_rails, "error": last_exc, "log": log}
+
+
+def _write_tensor(
+    out: Path, art_path: Path, map_path: Path, tensor, spec: dict, used_rails: int
+) -> dict:
+    """Write one compiled tensor's route map + artifact; return its manifest entry."""
+    assert tensor.route_ids is not None
+    shape = tuple(tensor.shape.dims)
+    map_path.parent.mkdir(parents=True, exist_ok=True)
+    route_bit_width = None
+    if spec["target_dtype"] == "bf16":
+        _compact_route_encoding(tensor)
+        packed_bytes, route_bit_width, packed_count = pack_route_ids(tensor.route_ids)
+        assert packed_count == tensor.route_ids.size
+        np.save(map_path, np.frombuffer(packed_bytes, dtype=np.uint8))
+    else:
+        np.save(map_path, tensor.route_ids.astype(np.uint16).reshape(shape))
+
+    digest = _write_artifact(art_path, tensor)
+
+    return {
+        "status": "PASS",
+        "layer": spec["layer"],
+        "role": spec["role"],
+        "dtype": spec["target_dtype"],
+        "scale": float(getattr(tensor, "metadata", {}).get("scale", 1.0)),
+        "shape": list(shape),
+        "rails": used_rails,
+        "artifact": str(art_path.relative_to(out)),
+        "route_map": str(map_path.relative_to(out)),
+        "route_bit_width": route_bit_width,
+        "sha256": digest,
+    }
+
+
 def compile_model(
     safetensors_path: str,
     out_dir: str = "compiled",
@@ -143,7 +239,20 @@ def compile_model(
     resume: bool = False,
     verbose: bool = True,
     mixed_precision: bool = False,
+    exact_stop: str | bool = "best",
+    refine_iters: int | None = None,
+    jobs: int = 1,
 ) -> dict:
+    """Compile every dense linear of a safetensors model into `out_dir`.
+
+    `jobs` > 1 compiles tensors in that many worker processes (the rail-basis
+    search is single-threaded and dominates the cost). Workers only compute;
+    this process writes every artifact and the manifest, so output is
+    identical to a serial run -- the compiler is deterministic -- and
+    `resume` works the same way.
+    """
+    if int(jobs) < 1:
+        raise ValueError(f"jobs must be >= 1, got {jobs!r}")
     src = Path(safetensors_path).resolve()
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -156,8 +265,6 @@ def compile_model(
     if tokenizer_path is None:
         guess = src.parent / "tokenizer.json"
         tokenizer_path = str(guess) if guess.exists() else None
-
-    compiler = RailNetCompiler(model="generic", default_dtype=dtype)
 
     targets = []
     for name in list_tensors(model_file=src):
@@ -183,7 +290,12 @@ def compile_model(
         "source_model": str(src),
         "tokenizer": tokenizer_path,
         "num_hidden_layers": config.get("num_hidden_layers"),
-        "compiler": {"rails": rails, "max_terms": max_terms},
+        "compiler": {
+            "rails": rails,
+            "max_terms": max_terms,
+            "exact_stop": exact_stop,
+            "refine_iters": refine_iters,
+        },
         "runtime_weight_array": "ABSENT",
         "tensors": {},
         "constants": {
@@ -203,6 +315,7 @@ def compile_model(
     }
 
     failed = []
+    pending = []
     for i, (name, layer, role) in enumerate(targets):
         art_path = out / "layers" / f"layer_{layer:02d}" / f"{role}.json"
         map_path = out / "layers" / f"layer_{layer:02d}" / f"{role}.routeids.npy"
@@ -227,91 +340,98 @@ def compile_model(
                     print(f"[{i + 1}/{len(targets)}] {name}  (resumed)", flush=True)
                 continue
 
-        raw, shape = read_tensor_raw(name, model_file=src)
-        meta = tensor_metadata(name, model_file=src)
-        assert meta["dtype"] == "BF16", f"{name}: expected BF16, got {meta['dtype']}"
-
         is_mlp = role in MLP_ROLES
-        target_dtype = "int8" if (mixed_precision and is_mlp) else dtype
-        if verbose:
-            print(f"[{i + 1}/{len(targets)}] {name}  shape={tuple(shape)} dtype={target_dtype}", flush=True)
+        pending.append(
+            {
+                "index": i,
+                "total": len(targets),
+                "src": str(src),
+                "name": name,
+                "layer": layer,
+                "role": role,
+                "target_dtype": "int8" if (mixed_precision and is_mlp) else dtype,
+                "dtype": dtype,
+                "rails": rails,
+                "max_terms": max_terms,
+                "max_iters": max_iters,
+                "exact_stop": exact_stop,
+                "refine_iters": refine_iters,
+                "verbose": verbose and jobs == 1,
+            }
+        )
 
-        tensor = None
-        used_rails = rails
-        last_exc = ""
-
-        if target_dtype == "int8":
-            try:
-                target_rails = 32 if rails > 64 else rails
-                tensor = compiler.compile_tensor(
-                    raw,
-                    dtype="int8",
-                    rails=target_rails,
-                    max_terms=3,
-                    name=name,
-                    shape=tuple(shape),
-                )
-                used_rails = target_rails
-            except Exception as exc:
-                last_exc = str(exc)
-        else:
-            # Escalation ladder for BF16: retry at more rails (and more iters) until lossless.
-            ladder = [(rails, max_iters), *[(r, max(max_iters, 60)) for r in RAIL_LADDER if r > rails]]
-            for r, it in ladder:
-                try:
-                    tensor = compiler.compile_tensor(
-                        raw,
-                        dtype=dtype,
-                        rails=r,
-                        max_terms=max_terms,
-                        name=name,
-                        shape=tuple(shape),
-                        max_iters=it,
-                    )
-                    used_rails = r
-                    break
-                except RuntimeError as exc:
-                    last_exc = str(exc)
-                    if verbose:
-                        print(f"    rails={r}: {exc} — escalating", flush=True)
-
+    def _store(spec: dict, result: dict) -> None:
+        name = spec["name"]
+        if verbose and jobs > 1:
+            for line in result["log"]:
+                print(line, flush=True)
+        tensor = result["tensor"]
         if tensor is None:
-            failed.append((name, last_exc))
-            manifest["tensors"][name] = {"status": "FAILED", "error": last_exc}
+            failed.append((name, result["error"]))
+            manifest["tensors"][name] = {"status": "FAILED", "error": result["error"]}
             if verbose:
-                print(f"    FAILED: {last_exc}", flush=True)
-            continue
+                print(f"    FAILED: {result['error']}", flush=True)
+            return
+        layer_dir = out / "layers" / f"layer_{spec['layer']:02d}"
+        manifest["tensors"][name] = _write_tensor(
+            out,
+            layer_dir / f"{spec['role']}.json",
+            layer_dir / f"{spec['role']}.routeids.npy",
+            tensor,
+            spec,
+            result["used_rails"],
+        )
 
-        assert tensor.route_ids is not None
-        map_path.parent.mkdir(parents=True, exist_ok=True)
-        route_bit_width = None
-        if target_dtype == "bf16":
-            _compact_route_encoding(tensor)
-            packed_bytes, route_bit_width, packed_count = pack_route_ids(tensor.route_ids)
-            assert packed_count == tensor.route_ids.size
-            np.save(map_path, np.frombuffer(packed_bytes, dtype=np.uint8))
-        else:
-            np.save(map_path, tensor.route_ids.astype(np.uint16).reshape(tuple(shape)))
+    stored = 0
+    if jobs == 1:
+        for spec in pending:
+            _store(spec, _compile_one(spec))
+            stored += 1
+            if stored % 10 == 0:
+                _flush_manifest(out, manifest)
+    else:
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        from concurrent.futures.process import BrokenProcessPool
 
-        digest = _write_artifact(art_path, tensor)
-
-        scale_val = float(getattr(tensor, "metadata", {}).get("scale", 1.0))
-        manifest["tensors"][name] = {
-            "status": "PASS",
-            "layer": layer,
-            "role": role,
-            "dtype": target_dtype,
-            "scale": scale_val,
-            "shape": list(shape),
-            "rails": used_rails,
-            "artifact": str(art_path.relative_to(out)),
-            "route_map": str(map_path.relative_to(out)),
-            "route_bit_width": route_bit_width,
-            "sha256": digest,
-        }
-
-        if (i + 1) % 10 == 0:
+        # A worker that dies abruptly (OOM killer, killed by hand to free
+        # memory) breaks the whole pool and fails every pending future. The
+        # tensors already stored are safe, so rebuild the pool for the rest
+        # instead of throwing away a multi-hour run.
+        remaining = list(pending)
+        restarts = 0
+        while remaining:
+            broken = False
+            with ProcessPoolExecutor(max_workers=int(jobs)) as pool:
+                futures = {pool.submit(_compile_one, spec): spec for spec in remaining}
+                for fut in as_completed(futures):
+                    spec = futures[fut]
+                    try:
+                        result = fut.result()
+                    except BrokenProcessPool:
+                        broken = True
+                        continue
+                    _store(spec, result)
+                    remaining.remove(spec)
+                    stored += 1
+                    # Flush often: a parallel run is long, and --resume rebuilds
+                    # the manifest from whatever artifacts are already on disk.
+                    if stored % 5 == 0:
+                        _flush_manifest(out, manifest)
+            if not broken:
+                break
             _flush_manifest(out, manifest)
+            restarts += 1
+            if restarts > POOL_RESTARTS:
+                raise RuntimeError(
+                    f"worker pool broke {restarts} times; {stored} tensors stored, "
+                    f"{len(remaining)} left -- rerun with --resume"
+                )
+            if verbose:
+                print(
+                    f"    worker pool broke (worker died); restarting for "
+                    f"{len(remaining)} remaining tensors ({restarts}/{POOL_RESTARTS})",
+                    flush=True,
+                )
 
     manifest["pass_count"] = sum(
         1 for e in manifest["tensors"].values() if e.get("status") == "PASS"

@@ -1,0 +1,187 @@
+{
+  "model": "D:\\Projects\\2026\\Ongoing\\RailNet\\model_data\\model.safetensors",
+  "out": "D:\\Projects\\2026\\Ongoing\\RailNet\\compiled",
+  "verify_compiled": {
+    "ok": true,
+    "compiled_dir": "D:\\Projects\\2026\\Ongoing\\RailNet\\compiled",
+    "verdict": "PASS",
+    "tensors_checked": 182,
+    "pass_count": 182,
+    "problems": []
+  },
+  "backend": "auto",
+  "precision": "fp64",
+  "auto_resolved_to": "cpp",
+  "verify_forward": {
+    "prompt_len": 2,
+    "vocab": 262144,
+    "logit_bf16_mismatch": 0,
+    "logits_exact": true,
+    "runtime_dense_weights": false,
+    "layers": [
+      {
+        "layer": 0,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 1,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 2,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 3,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 4,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 5,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 6,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 7,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 8,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 9,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 10,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 11,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 12,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 13,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 14,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 15,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 16,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 17,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 18,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 19,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 20,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 21,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 22,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 23,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 24,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      },
+      {
+        "layer": 25,
+        "hidden_bf16_mismatch": 0,
+        "exact": true
+      }
+    ],
+    "first_divergent_layer": null,
+    "all_layers_exact": true,
+    "verdict": "PASS"
+  },
+  "verify_generation": {
+    "prompt": [
+      2,
+      9259
+    ],
+    "rail_tokens": [
+      607,
+      506,
+      861,
+      4610,
+      236764,
+      564,
+      236789,
+      236757
+    ],
+    "dense_tokens": [
+      607,
+      506,
+      861,
+      4610,
+      236764,
+      564,
+      236789,
+      236757
+    ],
+    "rail_text": " with the new update, I'm",
+    "token_sequence_exact": true,
+    "verdict": "PASS"
+  },
+  "verdict": "PASS"
+}

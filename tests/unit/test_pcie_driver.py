@@ -202,6 +202,9 @@ def test_pcie_driver_program_layer_all_tiles_and_codebook():
     """Verify that program_layer programs all tiles, codebook, routes, and rails."""
     driver = RailNetPCIeDriver("railnet_test_prog")
     c = _make_dummy_compiled(in_features=16, out_features=4, rail_count=8, num_routes=16)
+    # The tile grid is INT8: float rails used to be truncated to 0 silently here;
+    # the driver now refuses them, so program int8-valued rails.
+    c.rails_f64 = np.arange(1, 9, dtype=np.float64)
 
     # Force driver to execute the real hardware programming sequence on its mock bridge
     driver.is_hardware = True

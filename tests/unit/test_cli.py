@@ -80,13 +80,18 @@ def test_compile_without_flag_defaults_to_false(monkeypatch, tmp_path):
 
 
 def test_run_and_generate_default_backend_and_precision():
+    """The default is the EXACT path: auto + fp64, where every backend is
+    bit-identical to the numpy reference (tests/unit/test_exact_backends.py).
+    fp32 is the fast, non-exact SIMD path and must stay opt-in."""
     args = _parse(["run", "compiled"])
     assert args.backend == "auto"
-    assert args.precision == "fp32"
+    assert args.precision == "fp64"
 
     args = _parse(["generate", "compiled", "--prompt", "hi"])
     assert args.backend == "auto"
-    assert args.precision == "fp32"
+    assert args.precision == "fp64"
+
+    assert _parse(["run", "compiled", "--precision", "fp32"]).precision == "fp32"
 
 
 def test_run_backend_and_precision_flags_thread_through(monkeypatch, capsys):
@@ -98,7 +103,7 @@ def test_run_backend_and_precision_flags_thread_through(monkeypatch, capsys):
 
             return np.zeros(8, dtype=np.float64)
 
-    def fake_load(artifact_path, device=None, backend="auto", precision="fp32"):
+    def fake_load(artifact_path, device=None, backend="auto", precision="fp64"):
         captured["backend"] = backend
         captured["precision"] = precision
         return FakeModel()
@@ -126,7 +131,7 @@ def test_generate_backend_and_precision_flags_thread_through(monkeypatch, capsys
         def generate(self, prompt, max_new_tokens=32):
             return {"tokens": [1, 2, 3], "text": "ok"}
 
-    def fake_load(artifact_path, device=None, backend="auto", precision="fp32"):
+    def fake_load(artifact_path, device=None, backend="auto", precision="fp64"):
         captured["backend"] = backend
         captured["precision"] = precision
         return FakeModel()
@@ -239,3 +244,41 @@ def test_verify_source_returns_nonzero_when_verification_fails(monkeypatch):
     from railnet.cli import cmd_verify_source
 
     assert cmd_verify_source(_parse(["verify-source", "compiled"])) == 1
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [([], "best"), (["--exact-stop", "first"], "first"), (["--exact-stop", "off"], False)],
+)
+def test_compile_exact_stop_flag_threads_through(monkeypatch, argv, expected):
+    captured = {}
+
+    def fake_compile_model(path, **kwargs):
+        captured.update(kwargs)
+        return {"verdict": "PASS", "pass_count": 1, "fail_count": 0}
+
+    import railnet.compiler.model as compiler_model_mod
+
+    monkeypatch.setattr(compiler_model_mod, "compile_model", fake_compile_model)
+    from railnet.cli import cmd_compile
+
+    cmd_compile(_parse(["compile", "m.safetensors", *argv]))
+    assert captured["exact_stop"] == expected
+
+
+def test_compile_refine_iters_flag_threads_through(monkeypatch):
+    captured = {}
+
+    def fake_compile_model(path, **kwargs):
+        captured.update(kwargs)
+        return {"verdict": "PASS", "pass_count": 1, "fail_count": 0}
+
+    import railnet.compiler.model as compiler_model_mod
+
+    monkeypatch.setattr(compiler_model_mod, "compile_model", fake_compile_model)
+    from railnet.cli import cmd_compile
+
+    cmd_compile(_parse(["compile", "m.safetensors"]))
+    assert captured["refine_iters"] is None  # library default (64) applies
+    cmd_compile(_parse(["compile", "m.safetensors", "--refine-iters", "16"]))
+    assert captured["refine_iters"] == 16

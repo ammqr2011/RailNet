@@ -29,6 +29,9 @@ def cmd_compile(args):
         limit=args.limit,
         resume=args.resume,
         mixed_precision=args.mixed_precision,
+        exact_stop=False if args.exact_stop == "off" else args.exact_stop,
+        refine_iters=args.refine_iters,
+        jobs=args.jobs,
     )
     print(
         json.dumps(
@@ -48,8 +51,27 @@ def cmd_verify(args):
 
     p = Path(args.path)
     if p.suffix == ".rnmodel":
+        from railnet.artifacts.rnmodel import RnModelFile, is_rnmodel_v2
+
+        if is_rnmodel_v2(str(p)):
+            try:
+                rn = RnModelFile(str(p), verify=True)
+            except ValueError as exc:
+                print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+                return 1
+            h = rn.header
+            print(json.dumps({
+                "ok": True,
+                "format_version": h["version"],
+                "tensors": len(h["tensors"]),
+                "sections_verified": len(h["sections"]),
+                "self_contained": rn.self_contained,
+                "bytes": p.stat().st_size,
+            }, indent=2))
+            return 0
         ok, info = verify_rnmodel(str(p))
         print(json.dumps({"ok": ok, "header": info}, indent=2))
+        return 0 if ok else 1
     elif p.is_dir() or p.name == "manifest.json":
         from railnet.compiler.model import verify_compiled
 
@@ -106,9 +128,12 @@ def cmd_migrate(args):
 
 
 def cmd_verify_source(args):
-    from railnet.verification.source import verify_against_source
+    from railnet.verification.source import verify_against_source, verify_rnmodel_against_source
 
-    report = verify_against_source(args.path, args.source, verbose=not args.quiet)
+    if Path(args.path).suffix == ".rnmodel":
+        report = verify_rnmodel_against_source(args.path, args.source, verbose=not args.quiet)
+    else:
+        report = verify_against_source(args.path, args.source, verbose=not args.quiet)
     per_tensor = report.pop("per_tensor", None)
     if args.out and per_tensor is not None:
         report["per_tensor_written_to"] = args.out
@@ -118,6 +143,20 @@ def cmd_verify_source(args):
         )
     print(json.dumps(report, indent=2))
     return 0 if report.get("ok") else 1
+
+
+def cmd_pack(args):
+    from railnet.artifacts.rnmodel import pack_compiled_dir
+
+    summary = pack_compiled_dir(
+        args.path,
+        args.out,
+        source_model=args.source,
+        include_embedding=args.include_embedding,
+        include_tokenizer=not args.no_tokenizer,
+        verbose=not args.quiet,
+    )
+    print(json.dumps(summary, indent=2))
 
 
 def cmd_info(args):
@@ -151,6 +190,31 @@ def build_parser():
         help="MLP roles (gate/up/down_proj) compile to int8, attention stays bf16 "
         "(overrides --dtype for MLP tensors; see docs/EXACTNESS.md)",
     )
+    s.add_argument(
+        "--exact-stop",
+        choices=("best", "first", "off"),
+        default="best",
+        help="when basis learning stops (checked at power-of-two iterations against the "
+        "exhaustive route search): 'best' (default) spends up to --refine-iters iterations "
+        "keeping the exact basis with the fewest route terms per weight, and keeps searching "
+        "up to --max-iters only if nothing is exact yet; 'first' returns the first exact basis "
+        "(fastest, longer routes); 'off' runs every --max-iters iteration (the pre-2026-09-21 "
+        "behavior)",
+    )
+    s.add_argument(
+        "--refine-iters",
+        type=int,
+        default=None,
+        help="iteration budget for --exact-stop best to shorten routes once the basis is "
+        "exact (default 64); never limits the search for exactness itself",
+    )
+    s.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="compile this many tensors in parallel worker processes (output is identical "
+        "to a serial run; use at most the number of physical cores)",
+    )
     s.set_defaults(func=cmd_compile)
     s = sub.add_parser("verify")
     s.add_argument("path")
@@ -161,10 +225,10 @@ def build_parser():
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument(
         "--precision",
-        default="fp32",
-        help="cpp/numba kernel precision: fp32 (fast, ~3.8e-7 abs error vs the fp64 "
-        "reference) or fp64 (~1 ULP of float64, ignored by the numpy backend which is "
-        "always float64)",
+        default="fp64",
+        help="kernel precision: fp64 (default; exact -- every backend is bit-identical to "
+        "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
+        "Gemma3 1B; ignored by the numpy backend, which is always float64)",
     )
     s.set_defaults(func=cmd_run)
     s = sub.add_parser("generate")
@@ -174,10 +238,10 @@ def build_parser():
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument(
         "--precision",
-        default="fp32",
-        help="cpp/numba kernel precision: fp32 (fast, ~3.8e-7 abs error vs the fp64 "
-        "reference) or fp64 (~1 ULP of float64, ignored by the numpy backend which is "
-        "always float64)",
+        default="fp64",
+        help="kernel precision: fp64 (default; exact -- every backend is bit-identical to "
+        "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
+        "Gemma3 1B; ignored by the numpy backend, which is always float64)",
     )
     s.set_defaults(func=cmd_generate)
     s = sub.add_parser("benchmark")
@@ -226,6 +290,23 @@ def build_parser():
     s.add_argument("--out", default=None, help="write the full per-tensor report to this JSON file")
     s.add_argument("--quiet", action="store_true")
     s.set_defaults(func=cmd_verify_source)
+    s = sub.add_parser(
+        "pack",
+        help="pack a compiled directory into one binary .rnmodel file (format v2) that "
+        "`railnet run` / `railnet generate` can load directly",
+    )
+    s.add_argument("path", help="compiled artifact directory")
+    s.add_argument("--out", required=True, help="output .rnmodel path")
+    s.add_argument("--source", default=None, help="source .safetensors (norms, embedding hash)")
+    s.add_argument(
+        "--include-embedding",
+        action="store_true",
+        help="copy the embedding into the file (fully self-contained, ~0.6 GB larger for "
+        "Gemma3 1B); by default it is referenced and hash-checked at load",
+    )
+    s.add_argument("--no-tokenizer", action="store_true", help="do not embed tokenizer.json")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(func=cmd_pack)
     s = sub.add_parser("artifact")
     s.add_argument("sub")
     s.add_argument("path")

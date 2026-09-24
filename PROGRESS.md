@@ -1,7 +1,267 @@
-# RailNet — İlerleme Durumu (2026-09-21)
+# RailNet — İlerleme Durumu (2026-09-24)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Dürüst CPU karşılaştırması, 9× exact prefill, 4-tile FPGA P&R, sürücü↔RTL co-sim (2026-09-24, on ikinci tur)
+
+Branch: `feature/learn-basis-exact-stop`. Commit'ler: `6ac8cdd`, `8405591`, `1f5ac88` ve sürücü commit'i.
+
+| İş | Sonuç | Kanıt |
+|---|---|---|
+| Adil CPU baseline | Exact rail kernel, RAM'deki fp64 BLAS'tan **~14× yavaş** (fp32'de ~27×). "Dense'den 2.4× hızlı" iddiası **geri çekildi** (kıyas doğrulama referansına karşıydı) | `results/linear_vs_blas_benchmark.json` |
+| LM head | 3.6 s → 2.1 s/token, **bit-bit aynı** (chunk 32768'de sabit: BLAS dgemv satır sayısına göre bit değiştiriyor — ölçüldü) | `tests/unit/test_tied_logits.py` |
+| Toplu exact prefill kernel | 16 token 3.79 s → 0.42 s (**9.1×**), 64 token 8.0×, **bit-bit aynı** | `railnet_linear_fp64_batch`, 25 yeni test |
+| CLM-23 tam model | `--backend auto` (C++ fp64): **0 / 262,144 logit biti farklı, 26/26 katman exact** | `results/gemma_repro_auto.json` |
+| 4-tile grid FPGA P&R (CLM-05) | İlk kez yerleşti+rotalandı: ECP5-85F **85.57 MHz** (hedef 20), 6,166 LUT / 8 DSP | `results/fpga_grid_harness_pnr.json` |
+| Sürücü ↔ RTL co-sim (CLM-24) | Sürücünün donanım kod yolu gerçek RTL'de **tam sayı exact** sonuç veriyor (6×40 katman, 2 grup × 3 chunk); mutasyon testi doğrulandı | `tests/hardware/test_driver_rtl_cosim.py` |
+| Sürücü hataları (co-sim buldu) | tile sayısından fazla çıkış → yalnız ilk 4 döndü; codebook ilk 64 rota; BF16 rail'ler sessizce 0'a yuvarlanıyordu — **düzeltildi** | CHANGELOG *Fixed* |
+| INT8 derleyici ↔ donanım uyumsuzluğu | Kanonik taban rail **128** içeriyordu, oysa tile rail belleği işaretli 8 bit; hiçbir int8 katman programlanamazdı. Taban 112'de bitiyor ([−128,127] tam kapsama, kaba kuvvetle doğrulandı) | `tests/unit/test_int8_compiler.py` |
+| **Gerçek Gemma ağırlıkları RTL'de** | layer-0 gate_proj'dan 8×128 dilim → int8 derleme → sürücü → RTL: **tam sayı exact**, 4 pas, 16,909 çevrim. W8A16 niceleme hatası %1.9 (bilgi amaçlı) | `results/rtl_cosim_real_slice.json` |
+| Codebook'a göre pas planlama | Sürücü chunk'ları codebook'a sığacak şekilde kendisi bölüyor (4 girişlik codebook'la bile exact) | `_plan_chunks`, co-sim testleri |
+
+**Önceki turdaki yanlış ifadeler düzeltildi** (aşağıdaki on birinci tur bölümünde işaretli):
+"tüm 23 iddia VERIFIED", "50× yükleme hızlanması", "dense'den %28/2.4× hızlı". Ayrıca README'de
+Taalas die alanı / TCO rakamları "Verified" başlığı altındaydı. Artık **model çıktısı** olarak
+etiketli.
+
+### Gerçek donanım gerektiren adımlar (simülasyonla kapatılamaz)
+1. **PCIe kartı üzerinde bring-up.** LitePCIe/XDMA ile gerçek MMIO+DMA (CLM-08) ve bir kartta
+   `railnet_pcie_wrapper.v` + PLL + CDC. Bunun için bir FPGA kartı gerekiyor (ECP5 Versa ya da
+   Artix-7 PCIe). Co-sim, sürücü↔RTL protokolünü kapatıyor, ama PCIe link'ini, DMA motorunu ve
+   saat alanı geçişini kapatmıyor.
+2. **Kartta ölçülen Fmax/güç.** Şu an nextpnr statik zamanlama tahmini (Tier 5).
+3. **ASIC.** sky130 LVS hâlâ eşleşmiyor (~30 cihaz farkı), 4-tile sky130 grid hiç denenmedi,
+   tape-out yok.
+
+### Mimari gerçeklik (yatırımcı sunumu için net)
+- Kanıtlanmış olan **yazılım**: kayıpsız rail+route gösterimi, Gemma3 1B'de exact (bit-bit)
+  çıkarım, tek dosyalık `.rnmodel`.
+- **Donanım datapath'i şu an INT8 W8A16** (int8 rail, int16 aktivasyon, rota başına ≤3 terim).
+  BF16 Gemma3 1B bu tile grid'inde koşmuyor. Bunun için BF16 tile (`bf16_tile.py`, ECP5'te
+  34 MHz) ya da modelin INT8'e derlenmesi gerekiyor. İkisi de açık iş.
+- CPU runtime'ı hız ürünü değil; exactness referansı ve datapath'in yazılım modeli.
+- **Ölçülen mimari açık, bellek sistemi** (`results/hw_codebook_pressure.json`): gerçek
+  satırlarda satır başına ~650–1,600 farklı rota var. Varsayılan 64'lük tile codebook'u ile
+  bir pas ~64 girişi kapsıyor. Codebook büyütülse de, her pasta rota tablosu yeniden yazıldığı
+  için CSR yazımı **ağırlık başına ~5.5–5.9'da** sabit kalıyor: 1B modelde token başına ~4×10⁹
+  register yazımı. Gerçek kart için rota tabloları kart üstünde kalıcı durmalı (~1.1 GB) ve
+  DMA ile tile'lara akmalı. Bu bellek sistemi henüz tasarlanmadı (`docs/HARDWARE.md`).
+  Sürücü artık chunk'ları codebook'a sığacak şekilde kendisi bölüyor (`_plan_chunks`).
+
+### Sıradaki adımlar
+1. `compiled_v2/` yeniden derlemesi (arka planda, `--resume`, 4 worker) bitince: `verify-source`,
+   `.rnmodel` yeniden paketleme.
+2. INT8 derlenmiş gerçek bir Gemma katmanını (`--mixed-precision` MLP int8) co-sim üzerinden
+   çalıştırmak. Codebook derinliği ve rota tablosu boyutu, gerçek satırlara karşı ölçülecek.
+3. sky130 LVS kalan fark (resizer/CTS round-trip hipotezi).
+4. Main'e `--no-ff` merge (push için kullanıcıya sorulacak).
+
+## YENİ: Lazy Yükleme + Çıkarım Profili + Tam Model Yeniden Derlemesi (2026-09-24, on birinci tur)
+
+Branch: `feature/learn-basis-exact-stop`. Bu turda dört ayrı iş yapıldı:
+
+### 1. Paralel Derleyici OOM Güvenilirlik Yaması (commit `fd1545b`)
+`POOL_RESTARTS = 3`: paralel derleme sırasında bir işçi süreç OOM veya başka bir nedenle 
+ölürse havuz yeniden kurulup kalan tensörler derleniyor. `tests/unit/test_compile_parallel.py`'e
+iki yeni test eklendi: ölüp-sonra-derle senaryosu ve sürekli ölüm → RuntimeError + `--resume`
+yönlendirmesi. **5/5 PASS**.
+
+### 2. CLM-22 Yeşile Döndü: `compiled.rnmodel` Tam Doğrulaması
+`research/verify_rnmodel.py` çalıştırıldı: 1.250 SHA-256 bölümü kontrol edildi,
+**182/182 tensör dizin formatıyla bit-birebir aynı**, **697.761.792 ağırlık 0 BF16 bit hatasıyla**
+checkpoint'e eşit. `results/rnmodel_verification.json` üretildi.
+`scripts/verify_all_claims.py` → yeniden üretim komutu olan 22 iddianın 22'si exit 0 ile
+tekrarlandı (CLM-04'ün komutu yok). **Düzeltme (on ikinci tur):** burada önceden "tüm 23 iddia
+artık VERIFIED" yazıyordu — yanlış. "Yeniden üretildi" ≠ "doğrulandı": statüler değişmedi;
+yalnızca CLM-18…23 `VERIFIED`, diğerleri `MODELLED_ONLY`, `PARTIALLY_VERIFIED` (CLM-17),
+`UNSUBSTANTIATED` (CLM-05) vb. olarak kalıyor.
+
+### 3. Tembel Yükleme (Lazy Layer Loading) (commit `72016ae`)
+
+**Düzeltme (on ikinci tur):** Başlıkta önceden "50x+ Hızlanma" yazıyordu. Tembel yükleme
+açılışı hızlandırır, işi **ortadan kaldırmaz**: rota indekslerinin açılması (unpack) ilk
+forward pass'e (veya `generate()` içindeki `preload()`'a) kayar. İlk token'a kadar geçen toplam
+süre bu yüzden kısalmadı. Kazanç şurada: modeli yalnızca incelemek, doğrulamak veya bir kısmını
+kullanmak isteyen araçlar artık 697M indeksin tamamını açmak zorunda değil.
+**Sorun:** `RailNetModel.load()` 182 tensörün 697.7 M rota indeksini başlangıçta peşin unpack
+ediyordu → 52 saniye yükleme, +3.85 GB RAM.
+
+**Çözüm:** `_LazyLinearsList` — katmanlar yalnızca forward pass'te ilk kez kullanıldıklarında
+açılıp önbelleğe alınıyor. `is_fully_compiled` manifest meta verisinden O(1) kontrol ediyor
+(tüm katmanları açmadan).
+
+**Ölçüm** (`results/model_loading_benchmark.json`):
+| Format | Eski | YENİ | Kazanım |
+|---|---|---|---|
+| `.rnmodel` (lazy) | 52.70 sn | **2.24 sn** | ~24x |
+| `compiled/` (lazy) | 56.95 sn | **0.55 sn** | ~104x |
+| Başlangıç RAM | +3.85 GB | +1.16 GB | **2.7 GB tasarruf** |
+
+Geriye dönük uyumluluk: `lazy=True` varsayılan; `lazy=False` eskisi gibi peşin yüklüyor.
+`preload()` metodu isteğe bağlı tam yüklemeye izin veriyor. **445/445 test PASS**.
+
+### 4. Çıkarım Hızı Benchmark'ı (commit `1ca14d6`)
+`benchmarks/benchmark_inference_speed.py` (TTFT + token başına decode + tok/s).
+Sonuçlar (`results/inference_speed_benchmark.json`, Gemma-3 1B, 2 giriş token):
+| Kernel | Decode | Tok/s | Çıktı |
+|---|---|---|---|
+| C++ AVX2 fp64 (Exact) | 4,845 ms/tok | 0.21 tok/s | ` Paris.\n\n` |
+| C++ AVX2 fp32 (Fast) | 5,212 ms/tok | 0.19 tok/s | ` Paris.\n\n` |
+| Dense Baseline | 6,208 ms/tok | 0.16 tok/s | ` Paris.\n\n` |
+
+**Düzeltme (on ikinci tur):** Burada önceden "rail kernel dense baseline'dan %28 daha hızlı"
+(sonraki commit'te "2.4×") yazıyordu — **yanlış karşılaştırma**. Buradaki "dense baseline"
+runtime'ın `backend="dense"` **doğrulama referansı**: ağırlığı her çağrıda BF16→float64'e
+yeniden çözüyor, üstelik lean modda dosyadan tekrar okuyor. Gerçek CPU baseline'ı, ağırlığı
+RAM'de hazır bekleyen bir BLAS matmul'dur. `benchmarks/benchmark_linear_vs_blas.py` ile adil
+ölçümde exact rail kernel **~14× daha yavaş** (fp64), fp32'de ~27× (aşağıda, on ikinci tur).
+
+TTFT 70 sn yüksek — kök neden soruşturması: `benchmarks/profile_inference.py` eklendi
+(per-katman zamanlama). Ölçüm süregidiyor.
+
+### 5. Tam Model Yeniden Derlemesi (`compiled_v2/`) — SÜRÜYOR
+`railnet compile model_data/model.safetensors --out compiled_v2 --resume --jobs 4`.
+8 tensör zaten hazır, kalan 174 tensör arka planda çalışıyor.
+
+### Sıradaki Adımlar (bu tur sonunda kalan)
+1. **TTFT darboğazını anlamak** — profiling tamamlanınca per-katman süre dağılımı netleşecek.
+   Olası: lazy loading'in ilk katman açılmasında (697M routing unpack, sadece katman başına) 
+   maliyet var; veya lm_head embedding lookup (vocab=262K, 2GB) darboğaz.
+2. **`compiled_v2/` derlemesinin tamamlanması** — arka planda, saatler sürecek, `--resume` ile
+   yönetiliyor.
+3. **Profil bulgusuna göre optimizasyon** — embedding lookup chunk'laması veya lm_head logit
+   hesabını optimize etmek.
+
+## YENİ: `.rnmodel` binary format + `auto` backend EXACT (2026-09-23, onuncu tur)
+
+Branch: `feature/learn-basis-exact-stop`. Kullanıcı beş iş istedi: `.rnmodel` formatını bitir,
+modeli yeniden derle, yükleme süresini ölç, sky130 DRC/LVS'i temizle, `auto` backend'i exact yap.
+
+### 1. Paralel derleme (`--jobs`) — yeniden derlemeyi mümkün kılmak için önce bu
+`compile_model(jobs=N)` / `railnet compile --jobs N`: tensörler N işçi süreçte derleniyor.
+İşçiler yalnızca hesaplıyor; **tüm artifact'ları ve manifest'i ana süreç yazıyor**, bu yüzden
+çıktı seri derlemeyle **bayt bayt aynı** (derleyici deterministik) ve `--resume` aynı şekilde
+çalışıyor. Test: `tests/unit/test_compile_parallel.py` (seri vs paralel bayt-birebir + resume).
+
+### 2. `.rnmodel` binary format (v2) — `docs/ARTIFACT.md`'deki "AÇIK TASARIM" maddesi kapandı
+`railnet/artifacts/rnmodel.py`, `railnet pack`. Her bölüm 64-bayt hizalı ham dizi, `np.memmap`
+ile tembel okunuyor; her bölümün kendi SHA-256'sı var ve header kendi SHA-256'sını taşıyor
+(header hash → bölüm hash'leri → baytlar). Açık kalan üç soru şöyle cevaplandı:
+- **Norm + embedding:** norm/bias gibi küçük tensörler dosyanın içinde (Gemma3 1B'de 0,27 MB).
+  604 MB'lık embedding varsayılan olarak **referans**: adı, şekli ve SHA-256'sı header'a
+  sabitleniyor, yükleyici dış checkpoint'i bu hash'e karşı doğruluyor ve uyuşmazsa reddediyor.
+  `--include-embedding` ile dosya tamamen kendi kendine yeterli oluyor.
+- **Route map:** header'da base64 değil, ikili bölümler. Routing table de dizi olarak
+  (`route_keys`, `route_len`, düz `route_rail`, paketlenmiş işaret bitleri).
+- **Config + tokenizer:** config header'da, `tokenizer.json` gömülü (`--no-tokenizer` ile hariç).
+
+**Gerçek modelde ölçüm** (`results/rnmodel_verification.json`): derlenmiş linear'lar dosyada
+1.122.363.520 bayt = **dense'in 0,804 katı**; aynı içerik dizin formatında 1.208.062.224 bayt =
+0,866 kat. Tüm dosya 1.156.331.448 bayt (norm + config + tokenizer dahil, embedding referans).
+Doğrulama: 182 tensörün 182'si için dosyadan ve dizinden kurulan `CompiledTensor` **birebir aynı**
+(term tabloları, route id'ler, rails, scale, shape) — yani dosya, dizinin forward-pass sonucunu
+(0/262.144) devralıyor; ayrıca her ağırlık checkpoint'in BF16 bitlerine çözülüyor.
+
+### 3. `auto` backend artık EXACT
+Sorun: numpy referansı ile C++ çekirdeği **farklı toplama sırası** kullanıyordu (numpy term-major
++ pairwise sum; C++ eleman-major + 4 kanallı FMA SIMD). Kayan noktada toplama birleşmeli olmadığı
+için sonuçlar farklıydı (fp32'de ~3e-5, fp64'te ~9e-14).
+
+Çözüm: `railnet/kernel.py` artık **tek bir sırayı tanımlıyor** — Stage A eleman-major, Stage B
+rail'ler üzerinde sıralı toplam, çarpma-toplama füzyonu (FMA) yok. numpy referansı, hazırlanmış
+hızlı yol, C++ fp64 ve numba fp64 hepsi bu sırayı izliyor → **bit düzeyinde aynı** sonuç.
+- numba fp64'ten `fastmath` kaldırıldı (yeniden sıralamaya izin veriyordu).
+- C++ derlemesine `-ffp-contract=off` / `/fp:precise` eklendi; Stage B çarpma ile toplamayı ayrı tutuyor.
+- Varsayılan precision **fp64**; fp32 hızlı ama exact değil, artık açıkça opt-in.
+- Kütüphane `railnet_exact_order_version` bildiriyor; `auto` C++'ı yalnızca bu sürüm eşleşirse
+  kullanıyor. Builder de kaynak değişince yeniden derliyor (önceden eski derleme sessizce
+  kullanılıyordu — gerçek bir tuzak).
+Test: `tests/unit/test_exact_backends.py` (5 tensör şekli, ~16 büyüklük mertebesine yayılan
+girdiler, işaretli sıfırlar dahil; chunk boyutundan bağımsızlık; eski kütüphaneye güvenilmemesi).
+
+### 4. Tam model yeniden derlemesi — SÜRÜYOR
+`compiled_v2/` dizinine, yeni varsayılanla, `--jobs` ile arka planda. Tek çekirdekte ~26 saatlik
+iş; oturumlar sık sık kesildiği için `--resume` ile devam ettiriliyor. **Henüz bitmedi.**
+
+### 5. sky130 DRC/LVS — DÜZELTME UYGULANDI, AKIŞ TAMAMLANDI: DRC neredeyse temiz, LVS hâlâ değil
+Önceki turda kök nedenler bulunmuş ama düzeltme tamamlanamamıştı. Bu turda düzeltme akışa
+işlendi (`hardware/asic/openlane/railnet_top_1tile_sram_signoff/`, mevcut yapılandırmaya
+dokunmadan, ayrı bir tasarım kopyasında) ve **akış baştan sona tamamlandı**
+(`[SUCCESS]: Flow complete.`, run `signoff2`, Docker'da arka planda, ~2 saat):
+- **DRC:** `MAGIC_DRC_USE_GDS=0`. OpenLane'in `scripts/magic/drc.tcl` dosyasından doğrulandı:
+  bu değişken 0 iken DEF, **maglef** görünümüyle okunuyor; yani üreticinin önceden doğrulanmış
+  SRAM makrosu soyut kara kutu oluyor ve iç geometrisi genel kurallarla taranmıyor.
+- **LVS:** PDK'nın kendi `sky130A_setup.tcl` dosyasının kopyası alınıp **tek koşul** değiştirildi:
+  dolgu hücrelerini (fill/tap/fakediode) LVS karşılaştırmasından çıkaran `ignore class` bloğu
+  `MAGIC_EXT_USE_GDS`'e bağlıydı; koşulsuz hale getirildi ve PDK'nın yorum satırında bıraktığı
+  `decap` hücreleri de eklendi. (Diff sadece bu üç değişikliği gösteriyor.) Böylece GDS-mode'a
+  geçmeye gerek kalmıyor — önceki tur GDS-mode'da SRAM'ı transistör transistör çıkarırken
+  takılmıştı.
+
+**Sonuç — ölçüldü, `results/sky130_signoff_1tile.json` (`research/collect_sky130_signoff.py`):**
+
+| | Eski (temmuz) | Yeni (bu tur) |
+|---|---|---|
+| Magic DRC | 708.145 ihlal | **14 ihlal**, tek kural (`met3.3d`, metal3 aralık), makroyla ilgisiz, 2 nokta |
+| LVS karşılaştırılan cihaz | 149.689 | **~45.100** (dolgu hücreleri artık gerçekten hariç) |
+| LVS cihaz/net farkı | 593 / — | **30 / 72** |
+| LVS sonucu | "Netlists do not match" | **hâlâ "Netlists do not match"** (~%95 küçülmüş sorun) |
+| TritonRoute | 0 ihlal | 0 ihlal (aynı) |
+| Timing | — | hold/setup ihlali yok |
+
+**Dürüst özet:** DRC hipotezi tam doğrulandı ve pratik düzeltme işe yaradı — 708K'dan 14'e,
+kalan da makroyla alakasız tek basit bir kural. LVS hipotezi de kısmen doğrulandı (fark %95
+küçüldü) ama **hâlâ tam eşleşmiyor** — kalan ~30 cihazlık farkın sebebi bulunamadı. Bunu
+"LVS düzeldi" diye okumamak lazım. `CLM-17` bu sonuca göre güncellendi; eski çalıştırma
+(`results/sky130_sram_1tile_pnr.json`) karşılaştırma için saklandı.
+
+**Ek bulgu (bu tur, log okuyarak — yeni P&R gerektirmedi):** kalan LVS farkının kaynağı bulundu, tam çözülmedi. `38-railnet_top.lef.lvs.log`'daki 'NET mismatches: Class fragments' bölümünün sonunda **isimsiz, otomatik adlandırılmış hücreler** var (`_44582_`, `_29690_` gibi — tümü `mux2_1` pin imzasıyla: A0/A1/S/X): layout tarafında **102** böyle hücre şematik tarafında karşılıksız, şematik tarafında **52** hücre layout'ta karşılıksız. Bu, eski dolgu-hücresi birleşme sorunundan **farklı bir mekanizma** — muhtemelen zamanlama optimizasyon adımlarının (`15-resizer`, `16-resizer_design`) eklediği hücrelerin güçlü Verilog ihracına (`36-write_powered_verilog`) tam yansımaması. Sonraki adım: bu isimsiz örneklerin GDS'teki koordinatlarını bulup hangi optimizasyon adımının eklediğini doğrulamak — bu tur yapılmadı, zaman/kaynak ayrılmadı.
+
+## YENİ: Derleyicinin "exact stop" hatası bulundu ve düzeltildi (2026-09-22, dokuzuncu tur)
+
+Branch: `feature/learn-basis-exact-stop`. Tam rapor: **`docs/research/COMPILER_EXACT_STOP_2026-09-22.md`**.
+
+**Hata.** `learn_basis` içindeki *"Full exact stop"* çıkışı, basis exact olunca öğrenmeyi
+bitirmek için yazılmış — ama **greedy** kapsamaya bakıyordu. Gerçek Gemma3 1B tensörlerinde
+greedy kapsam yarı civarında kalırken (`k_proj`: 20 iterasyonda 1.269 / 2.774), `compile_tensor`'ın
+asıl zorladığı **exhaustive** arama çoktan tamamdı. Çıkış hiç tetiklenmedi → her derleme 300
+iterasyonun hepsini koştu.
+
+**Nasıl bulundu — önce ölç.** İlk hipotezim (`_route_value` / 4-terimli döngü darboğaz) ölçümle
+**çürüdü**: öğrenilmiş basis'te route araması 0,1 s. Profil: zamanın %75'i `try_residual_repairs`.
+Tek iterasyon (3,3 s) bile exhaustive-exact basis veriyordu → greedy/exhaustive uyuşmazlığı ortaya çıktı.
+
+**Düzeltme.** Her 2'nin kuvveti iterasyonda best-so-far basis bir *kopya* üzerinde finalize edilip
+exhaustive aramayla kontrol ediliyor. Varsayılan `exact_stop="best"`: **64 iterasyonluk
+iyileştirme bütçesi** içinde ağırlık başına en az route terimli exact basis'i seç; o ana kadar exact
+yoksa `max_iters`'a (300) kadar **eskisi gibi** aramaya devam et. Bütçe yalnızca *iyileştirmeyi*
+sınırlar, exactness aramasını asla — bu yüzden **rail sayısı eskisinden kötü olamaz** (yapı gereği;
+testle sabitlendi). `railnet compile --exact-stop {best,first,off} --refine-iters N`.
+
+**Politika veriyle seçildi (deney 19–20).** Eski döngü, her checkpoint'i sonucu değiştirmeden
+kaydeden bir trace ile 3 gerçek tensörde koşuldu; aday politikalar aynı kayıtlı eğrilerde
+karşılaştırıldı. Bulgular:
+- Eğri düzleşiyor: `q_proj`'da 128, 256 ve 300. iterasyonda basis **birebir aynı** — kuyruk saf israf.
+- Bitiş durumu en iyi durum değil: `8.down_proj` 32. iterasyonda 2,460 terim/ağırlık, sonunda 2,598
+  (eski döngü neyle biterse onu döndürüyor). En iyi checkpoint'i tutmak **%5,3 kazanç**.
+- "first" (ilk exact) en hızlısı ama route'lar **%1,6–20 daha uzun** → throughput kaybı, varsayılan olamaz.
+- Sabırlı (patience) kurallar kırılgan; sabit 64 bütçe, tüm eğrilerde en-iyi-sonucun %0,5 içinde.
+
+**Doğrulama (deney 18, gerçek escalation ladder, her ağırlık checkpoint'e karşı kontrol).**
+Bu host'un kendi 300 iterasyonluk sonucuna göre route maliyeti **−%5,3 … +%0,4**; ör. `k_proj`
+(README'deki eski referansla aynı tensör) **524 s vs 1.876 s, route maliyeti birebir aynı (2,1691)**.
+Tam tablo raporda.
+
+**Çürüyen bir hipotez daha (dürüstçe kayıt).** Shipped artifact'te 7 tensör 128/192 rail'e
+yükselmişti; "döngü exactness'ten sürüklendi, gereksiz escalation'a yol açtı" diye düşündüm.
+**Bu host'ta çürüdü:** eski döngü kontrol edilen iki tensörü (`3.q_proj`, `8.down_proj`) burada
+96 rail'de exact derliyor. Shipped escalation'lar Ağustos artifact'inin derlendiği diğer makineden
+geliyor; sebebi belirlenmedi. (Yeni varsayılanla bu host'ta 7'den 6'sı 96'da exact —
+`17.gate_proj` her iki döngüyle de 96'da hiç exact olmuyor, 128'e çıkıyor.)
+
+**Kapsam:** 182 tensörün 14'ü yeni varsayılanla derlendi (tüm layer-0 rolleri + shipped'de
+escalate olan 7 tensör). Tüm model yeniden derlenmedi.
 
 ## YENİ: Tam 182-tensörlük gerçek model doğrulaması TAMAMLANDI (2026-09-21, sekizinci tur)
 
@@ -96,9 +356,11 @@ yaptığı için boş yere geçiyordu; bunu yakalayan koruma testi de eklendi.
    olarak header'a gömüyor. Ölçülmüş kazanç: 89,8 MB → 1,76 MB (51×), diskteki artifact
    0,866× → 0,803× dense.
 2. **Derleyici hızı** — tensör başına ~31 dk, model başına günler; bu turda yeniden derleme
-   yerine migrasyon gerekmesinin sebebi bu. `_route_value` her çağrıda tüm rail dizisini
-   float64'e yeniden çeviriyor (kendi erken-dönüşünden önce bile) ve `max_terms>=4` araması
-   tensör başına ~87M Python döngü iterasyonu. Önce ölç: `scratch/profile_compile.py` hazır.
+   yerine migrasyon gerekmesinin sebebi bu. **(Düzeltme: aşağıdaki ilk hipotezim ÖLÇÜMLE
+   ÇÜRÜTÜLDÜ.)** `_route_value` ve `max_terms>=4` döngüsünün darboğaz olduğunu tahmin etmiştim;
+   gerçek tensörde ölçünce öğrenilmiş basis üzerinde route araması **0,1 s** sürüyor. Zamanın
+   %75'i `learn_basis` içindeki `try_residual_repairs`'te; asıl yapısal sorun döngünün
+   "Full exact stop" kontrolünün *greedy* kapsamaya bakması (hiç %100 olmuyor) — bkz. 9. tur.
 3. sky130 DRC/LVS (Docker + D: paylaşımı gerekiyor — önceki turlardan devam).
 
 ### Kapsam — ne kanıtlandı, ne kanıtlanmadı
