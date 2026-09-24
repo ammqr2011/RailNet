@@ -59,7 +59,7 @@ def main() -> int:
     args = ap.parse_args()
 
     from railnet.dtypes.bf16 import bf16_array_to_float32
-    from railnet.runtime.linear import cpp_rail_linear, is_cpp_exact
+    from railnet.runtime.linear import cpp_rail_linear, is_cpp_exact, rail_linear_batch
     from railnet.runtime.transformer import RailNetModel, _weight_name
     from railnet.safetensors_reader import read_tensor_raw
 
@@ -89,6 +89,10 @@ def main() -> int:
             raise SystemExit(f"{role}: rail and dense disagree (max rel err {rel:.3g})")
 
         def rail_batch(xb, prec):
+            # What the runtime does for a prompt: the batched exact kernel at
+            # fp64, one call per token at fp32 (no batched fp32 kernel).
+            if prec == "fp64":
+                return rail_linear_batch(xb, c, backend="cpp", precision="fp64")
             return [cpp_rail_linear(xr, c, precision=prec) for xr in xb]
 
         r = {
@@ -143,8 +147,9 @@ def main() -> int:
         "method": (
             f"median of {args.reps} timed calls after 2 warm-up calls per kernel; dense "
             "weights pre-decoded to fp32/fp64 and resident in RAM; rail kernel is the C++ "
-            f"library (exact fp64 order v1); prefill = {args.prefill} tokens; the rail "
-            "runtime has no batched kernel, so its prefill is one call per token"
+            f"library (exact fp64 order v1); prefill = {args.prefill} tokens through the "
+            "batched exact kernel at fp64 (railnet_linear_fp64_batch, as the runtime does) "
+            "and one call per token at fp32"
         ),
         "per_linear": rows,
         "projected_linears_per_token_ms": {
@@ -156,6 +161,9 @@ def main() -> int:
         "ratios": {
             "rail_fp64_exact_vs_blas_fp64_decode": round(dec["rail_cpp_fp64_exact"] / dec["dense_blas_fp64"], 1),
             "rail_fp32_vs_blas_fp32_decode": round(dec["rail_cpp_fp32"] / dec["dense_blas_fp32"], 1),
+            f"rail_fp64_exact_vs_blas_fp64_prefill_{args.prefill}": round(
+                totals["prefill_ms"]["rail_cpp_fp64_exact"] / totals["prefill_ms"]["dense_blas_fp64"], 1
+            ),
         },
         "interpretation": (
             "Ratios > 1 mean the rail kernel is that many times SLOWER than an in-memory "

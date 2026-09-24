@@ -93,6 +93,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   being a separate unproven path, as it was until 2026-09-22 (then: 3.15e-5 max absolute logit
   error at fp32, 8.70e-14 at fp64). `auto` accepts the C++ kernel only when the compiled
   library reports that order, so a stale build falls back instead of quietly using another one.
+  Re-measured on the full model with `--backend auto` (C++ fp64, batched prefill): **0 / 262,144
+  logit bits differ, 26 / 26 layers exact** (`results/gemma_repro_auto.json`, CLM-23).
   **`--precision fp32` is still not exact** (~3e-5 max absolute logit error): it is the fast
   SIMD path, opt-in only.
 * Embedding: exact mmap row lookup (NOT compressed).
@@ -201,11 +203,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   int8, attention bf16) exists and is tested (`tests/exactness/test_mixed_precision_runtime.py`)
   and is now reachable from the CLI too (`railnet compile ... --mixed-precision` — it was
   implemented and tested but had no CLI flag until 2026-09-15).
-* A full Gemma3 1B forward pass with `--backend auto` has not been re-run since the exact
-  accumulation order landed (2026-09-22); CLM-19's 0/262,144-mismatch figure was measured
-  with `--backend numpy`. Bit-identity is proven at kernel and synthetic-model level
-  (`tests/unit/test_exact_backends.py`), so the full-model result is expected to hold, but
-  is not yet independently re-measured — see CLM-23.
+* The full Gemma3 1B forward pass **has now been re-run with `--backend auto`** (2026-09-24,
+  C++ fp64 kernel, `results/gemma_repro_auto.json`): 0 / 262,144 logit bits differ from the
+  dense reference, 26 / 26 layers exact, greedy tokens identical — CLM-23. Scope: one host,
+  one 2-token prompt; exactness across other CPUs/compilers is by construction (fixed
+  order, no FMA), not re-measured.
 * sky130 P&R sign-off is **NOT clean** for the 1-tile SRAM-macro design: DRC is down to 14
   violations of one unrelated metal-spacing rule, but **LVS still reports "netlists do not
   match"** (a ~30-device gap, down from 593), and a 4-tile grid has never been attempted

@@ -18,6 +18,7 @@ from railnet.runtime.linear import (
     cpp_rail_linear,
     is_cpp_available,
     is_cpp_exact,
+    rail_linear_batch,
     rail_linear_dispatch,
 )
 from railnet.runtime.numba_kernel import is_numba_available, numba_rail_linear
@@ -101,6 +102,31 @@ def test_auto_at_default_precision_is_bit_identical(case):
     np.testing.assert_array_equal(
         _bits(rail_linear_dispatch(x, ct)), _bits(rail_linear(x, ct))
     )
+
+
+@pytest.mark.skipif(not is_cpp_available(), reason="C++ kernel not buildable here")
+@pytest.mark.parametrize("n_tokens", [2, 15, 16, 17, 40])
+def test_cpp_batched_prefill_is_bit_identical(case, n_tokens):
+    """railnet_linear_fp64_batch == one reference call per token, bit for bit,
+    across token-block boundaries (16) and partial last blocks."""
+    from railnet.runtime.linear import _load_cpp_module
+
+    # Otherwise rail_linear_batch silently takes the per-row path and this passes vacuously.
+    assert hasattr(_load_cpp_module(), "railnet_linear_fp64_batch"), "stale C++ build"
+    ct, x = case
+    rng = np.random.default_rng(n_tokens)
+    xs = np.stack([x] + [_inputs(rng, ct.in_features) for _ in range(n_tokens - 1)])
+    got = rail_linear_batch(xs, ct, backend="cpp", precision="fp64")
+    assert got.shape == (n_tokens, ct.out_features)
+    want = np.stack([rail_linear(row, ct) for row in xs])
+    np.testing.assert_array_equal(_bits(got), _bits(want))
+
+
+def test_batched_linear_falls_back_to_per_row_calls(case):
+    ct, x = case
+    xs = np.stack([x, x[::-1].copy()])
+    got = rail_linear_batch(xs, ct, backend="numpy")
+    np.testing.assert_array_equal(_bits(got), _bits(np.stack([rail_linear(r, ct) for r in xs])))
 
 
 def test_chunking_does_not_change_the_order(monkeypatch):

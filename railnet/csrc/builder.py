@@ -282,6 +282,24 @@ def get_native_kernel(force_rebuild: bool = False):
         ]
         dll.railnet_linear_fp64.restype = ctypes.c_int
 
+        # railnet_linear_fp64_batch (absent from libraries built before it)
+        if hasattr(dll, "railnet_linear_fp64_batch"):
+            dll.railnet_linear_fp64_batch.argtypes = [
+                ctypes.c_void_p,  # const double* x [n_tokens, in]
+                ctypes.c_void_p,  # const int32_t* route_ids
+                ctypes.c_void_p,  # const int32_t* term_rail
+                ctypes.c_void_p,  # const int8_t* term_sign
+                ctypes.c_void_p,  # const double* rails
+                ctypes.c_void_p,  # double* y [n_tokens, out]
+                ctypes.c_int64,   # n_tokens
+                ctypes.c_int64,   # out_features
+                ctypes.c_int64,   # in_features
+                ctypes.c_int32,   # rail_count
+                ctypes.c_int32,   # max_terms
+                ctypes.c_int32,   # num_threads
+            ]
+            dll.railnet_linear_fp64_batch.restype = ctypes.c_int
+
         # railnet_linear_int8_w8a_float
         dll.railnet_linear_int8_w8a_float.argtypes = [
             ctypes.c_void_p,  # const float* x
