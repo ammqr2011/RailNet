@@ -1,8 +1,35 @@
 # RailNet: Reprogrammable Weight-in-Silicon AI Architecture
 ## Kapsamlı Proje Tanımı, Başarılanlar, 4 Aşamalı Eylem Planı ve Yol Haritası
 
-> **Tarih:** Eylül 2026  
-> **Proje Durumu:** Donanım RTL Doğrulandı (0 DSP Gather, ECP5 P&R), Çoklu Model Ailesi Desteği (Llama-3/3.2, Qwen-2.5, Gemma-3) Tamamlandı (Step 1 ✅), CPU Çekirdek Hızlandırmasına Hazır (Step 2 🚀).
+> ⚠️ **Güncellik ve düzeltme notu (2026-09-25).** Bu belge 2026-09-15 durumunu anlatır. O
+> tarihten bu yana bazı ifadeler aşıldı ya da gereğinden güçlü söylenmişti. **Güncel ve
+> doğrulanmış durum için `README.md`, `PROGRESS.md`, `docs/HARDWARE.md` ve iddia matrisine
+> (`scripts/verify_all_claims.py` → `results/claim_verification_matrix.json`) bakın.** Aşağıdaki
+> bölümlerde şu düzeltmeler geçerli:
+>
+> | Belgedeki ifade | Doğrusu |
+> |---|---|
+> | "INT8 ve FP16 derleme merdiveni — TAMAMLANDI" | **FP16 derleyicisi yok:** `compile_tensor(dtype="fp16")` `NotImplementedError` veriyor. BF16 (kayıpsız, Gemma3 1B'de uçtan uca kanıtlı) ve INT8 (exact kontrollü) çalışıyor. |
+> | "3 büyük model ailesi tam destekli" (Llama, Qwen, Gemma) | Runtime Llama/Qwen bağlamlarını içeriyor ve **sentetik mini modellerle** test ediliyor. **Gerçek ağırlıklarla uçtan uca doğrulanan tek model Gemma3 1B.** |
+> | §1.5 PPA/TCO tablosu (169.3 mm², 0.28 W, %78 TCO tasarrufu) | **Model çıktısı, ölçüm değil.** Girdileri literatür bellek yoğunluklarını içeriyor; CLM-01/CLM-04 "modelled/unverified" durumuna düşürüldü. |
+> | "Sub-watt onayı (<1W)" | Simülatör/model sonucu; ölçülmüş güç yok. |
+> | "Matematiksel tez donanımda kanıtlandı" / "Donanım RTL Doğrulandı" | Kanıtlanan: RTL **simülasyonda** bit-exact, FPGA'da yerleşim/rotalama (nextpnr statik zamanlama). Programlanmış bir kart, ölçülmüş hız/güç ya da temiz bir ASIC sign-off (sky130 LVS eşleşmiyor) **yok**. |
+> | "ASIC'te 400–600 MHz'e denk gelir" | Projeksiyon; ölçülmedi. |
+> | Ekim öncesi CPU hız karşılaştırmaları | CPU runtime'ı dense BLAS'tan ~14× yavaş (exact fp64). CPU yolu bir hız ürünü değil, exactness referansı. |
+>
+> Bu tarihten sonra eklenenler ve doğrulananlar (2026-09-22…25):
+> - Tam model `--backend auto` exactness (0/262,144 logit biti).
+> - `.rnmodel` v2.
+> - 4-tile grid ECP5 P&R (~98 MHz).
+> - PCIe sürücüsü ↔ RTL co-simülasyonu, gerçek Gemma ağırlıklarıyla exact.
+> - Weight streaming, kalıcı ağırlıklar, kart üstü programlama motoru ve katman sıralayıcısı:
+>   katman başına 6 register yazımı.
+> - Ölçülen girdilerle kart throughput modeli (**modelled**).
+>
+> Ayrıntılar `CHANGELOG.md`'de.
+
+> **Tarih:** Eylül 2026 (2026-09-15 durumu — yukarıdaki nota bakın)  
+> **Proje Durumu (o tarihte):** Donanım RTL Doğrulandı (0 DSP Gather, ECP5 P&R), Çoklu Model Ailesi Desteği (Llama-3/3.2, Qwen-2.5, Gemma-3) Tamamlandı (Step 1 ✅), CPU Çekirdek Hızlandırmasına Hazır (Step 2 🚀).
 
 ---
 
