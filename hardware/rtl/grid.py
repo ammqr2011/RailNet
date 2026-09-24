@@ -36,7 +36,10 @@ class RailNetGrid(wiring.Component):
         codebook_depth: int = 64,
         route_depth: int = ROUTE_DEPTH_DEFAULT,
         sram_macro: bool = False,
+        route_source: str = "bram",
     ):
+        if route_source not in ("bram", "stream"):
+            raise ValueError(f"route_source must be 'bram' or 'stream', not {route_source!r}")
         self.num_tiles = num_tiles
         self.rails = rails
         self.codebook_depth = codebook_depth
@@ -46,6 +49,12 @@ class RailNetGrid(wiring.Component):
         # tile, for ASIC builds. The macros have no simulation model here, so
         # the default must stay False.
         self.sram_macro = sram_macro
+        # "bram": each tile reads its route ids from a local route table the host
+        # programs over CSR (one entry per weight, rewritten every pass).
+        # "stream": route ids arrive with each activation beat (in_route_i), so
+        # the weights can live in on-card memory and be streamed by DMA; the
+        # tiles keep only rails and codebook, and there is no route table.
+        self.route_source = route_source
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
 
         ports = {
@@ -75,6 +84,8 @@ class RailNetGrid(wiring.Component):
         for i in range(num_tiles):
             ports[f"in_x_{i}"] = In(signed(ACT_W))
             ports[f"in_valid_{i}"] = In(1)
+            if route_source == "stream":
+                ports[f"in_route_{i}"] = In(16)
             ports[f"tile_done_{i}"] = Out(1)
             ports[f"tile_busy_{i}"] = Out(1)
             ports[f"tile_y_{i}"] = Out(signed(ACC_W))
@@ -98,7 +109,9 @@ class RailNetGrid(wiring.Component):
             route_wr_data = Signal(16)
             route_wr_en = Signal()
 
-            if self.sram_macro:
+            if self.route_source == "stream":
+                pass  # no route table: ids come with the activations
+            elif self.sram_macro:
                 # Two 8-bit macros side by side give the 16-bit word. Port 1 is
                 # the read port (always selected), port 0 does the writes.
                 # csb0/web0/csb1 are ACTIVE LOW, and every macro input is
@@ -149,6 +162,8 @@ class RailNetGrid(wiring.Component):
             # Synchronous pipeline register to align input activation with 1-cycle SRAM read latency
             x_q = Signal(signed(ACT_W), reset=0)
             valid_q = Signal(1, reset=0)
+            # Streamed route id, registered with x so it lines up the same way.
+            route_q = Signal(16, reset=0)
 
             with m.If(self.flush | self.start_reduction):
                 m.d.sync += [
@@ -164,6 +179,8 @@ class RailNetGrid(wiring.Component):
                     x_q.eq(in_x),
                     valid_q.eq(1),
                 ]
+                if self.route_source == "stream":
+                    m.d.sync += route_q.eq(getattr(self, f"in_route_{i}"))
             with m.Else():
                 m.d.sync += valid_q.eq(0)
 
@@ -184,7 +201,7 @@ class RailNetGrid(wiring.Component):
             # Connect tile inputs
             m.d.comb += [
                 tile.x.eq(x_q),
-                tile.route_id.eq(route_rd_data),
+                tile.route_id.eq(route_q if self.route_source == "stream" else route_rd_data),
                 tile.valid_in.eq(valid_q),
                 tile.flush.eq(self.flush),
                 tile.start_reduction.eq(self.start_reduction),
