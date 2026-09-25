@@ -95,3 +95,48 @@ def test_a_corrupted_card_image_is_refused(image, tmp_path):
     bad.write_bytes(bytes(data))
     with pytest.raises(ValueError):
         CardImage(str(bad))
+
+
+def test_every_layer_stays_resident_with_programs_in_card_memory(image):
+    """An on-chip program memory holds a few layers' rails + codebooks; with
+    prog_port="external" they sit in card DRAM next to the weights and the engine
+    reads them back through the weight port, so a whole model stays loaded. Every
+    layer, in both orders, through a DRAM with latency: exact, 6 writes, 0 reads,
+    and every program word fetched from card memory."""
+    path, _st, _t = image
+    img = CardImage(str(path))
+    kw = dict(num_tiles=4, rails=32, codebook_depth=256, resident_words=8192, x_depth=64, prog_words=256)
+    onchip = RtlSimBridge(**kw)
+    try:
+        with pytest.raises(MemoryError, match="layer program"):
+            RailNetPCIeDriver(bridge=onchip).load_card_image(path)
+    finally:
+        onchip.close()
+
+    card = RtlSimBridge(weight_port="external", prog_port="external", dram_latency=23, dram_interval=2,
+                        fifo_depth=32, **kw)
+    try:
+        driver = RailNetPCIeDriver(bridge=card)
+        names = driver.load_card_image(path)
+        program = sum(len(h["rails"]) + len(h["entries"]) for h in driver._resident.values())
+        assert program > kw["prog_words"]
+        rng = np.random.default_rng(5)
+        for name in list(names) + list(reversed(names)):
+            layer, handle = img.layer(name), driver._resident[name]
+            x = rng.integers(-300, 301, layer.in_features)
+            w0, r0, d0 = card.csr_writes, card.csr_reads, card.dram_reads
+            y = driver.dispatch_layer(name, x)
+            np.testing.assert_array_equal(np.rint(y / layer.scale), layer.int8_weights() @ x, err_msg=name)
+            assert (card.csr_writes - w0, card.csr_reads - r0) == (6, 0)
+            assert card.dram_reads - d0 == handle["words"] + len(handle["rails"]) + len(handle["entries"])
+    finally:
+        card.close()
+
+
+def test_programs_in_card_memory_need_a_wide_enough_external_port():
+    from hardware.rtl.resident import ResidentWeightTop
+
+    with pytest.raises(ValueError, match="external weight port"):
+        ResidentWeightTop(num_tiles=4, prog_port="external")
+    with pytest.raises(ValueError, match="must fit a card-memory word"):
+        ResidentWeightTop(num_tiles=2, route_w=8, weight_port="external", prog_port="external")

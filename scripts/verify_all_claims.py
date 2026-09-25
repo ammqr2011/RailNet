@@ -545,7 +545,7 @@ CLAIMS_DATABASE = [
         "category": "Card top-level (two clock domains)",
         "claim": "The whole accelerator runs behind a PCIe-clock boundary: the unchanged PCIe driver gets exact results through RailNetCardTop with two unrelated clocks, the exported Verilog matches the board-facing wrapper, and the card places and routes with both clocks",
         "claimed_value": "INT8 and BF16-weight layers exact with the core clock slower (77 MHz) and faster (143 MHz) than a 100 MHz host clock; on ECP5-85F post-route, INT8 card core 89.01 / host 139.92 MHz, exact-weight card core 69.48 / host 132.94 MHz",
-        "source": "hardware/rtl/card.py; hardware/fpga/railnet_card_wrapper.v; tests/hardware/test_card_top_cosim.py; tests/hardware/test_card_wrapper_verilog.py; python -m hardware.fpga.pnr_harness --card -> results/fpga_railnet_card4_pnr.json, results/fpga_railnet_card4_bf16w_pnr.json",
+        "source": "hardware/rtl/card.py; hardware/fpga/railnet_card_wrapper.v; tests/hardware/test_card_top_cosim.py; tests/hardware/test_card_wrapper_verilog.py; python -m hardware.fpga.pnr_harness --card --prog-port onchip -> results/fpga_railnet_card4_onchip_prog_pnr.json, results/fpga_railnet_card4_bf16w_onchip_prog_pnr.json (with programs in card DRAM: CLM-39)",
         "reproduction_command": "pytest tests/hardware/test_card_top_cosim.py tests/hardware/test_card_wrapper_verilog.py -q",
         "expected_result": "6 tests pass: 3 dual-clock co-simulations through the PCIe driver (INT8 at two clock ratios, BF16-weight), 2 wrapper/Verilog elaborations with no port-width mismatch, 1 deliberately wrong width that is caught",
         "actual_result": "CONFIRMED 2026-09-25: 6/6 pass. The first version failed with the core slower than the host: a model load's last words were still in the load FIFO when REG_LOAD_TARGET crossed, and landed in the wrong memory. The card now holds AXI-Lite writes until the load FIFO drains; removing the gate fails both slow-core tests. P&R (pnr_harness.py --card, 4 tiles, 32 rails, 256-entry codebook, DRAM port; host on the 100 MHz pin, core from an EHXPLLL at 75 MHz): PNR_COMPLETED, core 89.01 MHz (post-placement 79.15), host 139.92 MHz, 8,852 LUT4 / 3,604 FF / 8 EBR / 9 DSP, ~95 s; the worst cross-domain paths end in reset synchronizers of the CDC FIFOs. Exact-weight card (--datapath bf16w, 96 rails, single-banked 8,192-entry codebook, 4 lanes, route_w 13, PLL at 62.5 MHz, -noabc9): core 69.48 MHz (post-placement 64.44), host 132.94 MHz, 18,630 LUT4 / 7,659 FF / 106 EBR / 13 DSP -- its grid alone was 68.89 MHz / 16,530 LUT4 / 100 EBR (CLM-37).",
@@ -553,6 +553,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "No PCIe hard IP, DMA engine or DRAM controller is included (board-dependent), and no board has been programmed. The P&R harness drives the card's ports from LFSRs: it times the logic, not the protocol."
+    },
+    {
+        "claim_id": "CLM-39",
+        "category": "Whole-model program store in card memory",
+        "claim": "The on-card programming engine reads every layer's rails and codebook from card DRAM through the weight port, so a whole model stays resident; results stay exact through a DRAM with latency, including across the card's clock boundary",
+        "claimed_value": "Gemma3 1B program store: 52,234 words (INT8), 704,773 (BF16 weights, ~7x an ECP5-85F's block RAM) -- in card DRAM instead of on chip; 14-layer card image exact at 6 writes / 0 reads per layer; on ECP5-85F the INT8 card 89.79 MHz core / 135.78 MHz host with 6 EBR, the exact-weight card 70.69 / 134.93 MHz with 104 EBR",
+        "source": "hardware/rtl/resident.py (prog_port); railnet/runtime/pcie.py (_load_resident_parts); tests/hardware/test_card_image_cosim.py, test_bf16w_card_cosim.py, test_card_top_cosim.py; results/fpga_railnet_card4_pnr.json, results/fpga_railnet_card4_bf16w_pnr.json",
+        "reproduction_command": "pytest tests/hardware/test_card_image_cosim.py tests/hardware/test_card_top_cosim.py -q",
+        "expected_result": "all pass, incl. every layer of a synthetic card image with programs in card memory (both orders, DRAM latency 23, half rate), the too-small on-chip program memory refused, and the card top with weights and programs in DRAM on the core clock",
+        "actual_result": "CONFIRMED 2026-09-25: pass; per layer the DRAM reads equal weight words + program words exactly. Three mutations each fail the tests: every response routed to the weight fetch, the per-layer entry counter not reset, a program placed over its layer's weights. Program-store sizes from the compiled model: INT8 card image 182 layers, 5,824 rails + 46,410 codebook words = 52,234; BF16 compile 17,760 rails + 687,013 routes = 704,773. P&R (pnr_harness.py --card, prog in DRAM): INT8 card core 89.79 MHz, host 135.78 MHz, 9,123 LUT4 / 6 EBR (with the on-chip program memory: 89.01 / 139.92 MHz, 8,852 LUT4 / 8 EBR, results/fpga_railnet_card4_onchip_prog_pnr.json); exact-weight card (96 rails, 8,192-entry single-banked codebook, 4 lanes, route_w 13): core 70.69 MHz, host 134.93 MHz, 18,568 LUT4 / 104 EBR (on-chip program: 69.48 / 132.94 MHz, 106 EBR).",
+        "evidence_tier": "SIMULATED (cycle-accurate RTL co-simulation, behavioural DRAM model) + PLACED & ROUTED (nextpnr-ecp5, no board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The engine only reads while the weight fetch is idle, which the driver's order guarantees (results are read before the next layer's PLAYER_GO); a real card's DRAM controller must also accept the host's DMA writes (a second port), which is board integration."
     }
 ]
 

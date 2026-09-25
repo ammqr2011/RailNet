@@ -78,7 +78,8 @@ def test_input_width_covers_the_whole_top_interface():
     assert {"m_axis_tdata", "s_axi_rdata", "irq"} <= {v.name for v in outs}
 
 
-CARD_SMALL = dict(num_tiles=2, rails=8, codebook_depth=8, x_depth=32, prog_words=32, route_w=4)
+CARD_SMALL = dict(num_tiles=2, rails=8, codebook_depth=8, x_depth=32, prog_words=32, route_w=4,
+                  prog_port="onchip")  # 2 x 4-bit route ids: too narrow for program words
 
 
 def test_card_harness_has_three_pins_and_a_pll():

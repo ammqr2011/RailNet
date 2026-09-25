@@ -46,7 +46,7 @@ def _elaborate(workdir: Path, monkeypatch, params: dict) -> str:
 
 @pytest.mark.parametrize("kw", [
     {"datapath": "int8", "rails": 16, "route_w": 8},
-    {"datapath": "bf16w", "rails": 16, "route_w": 6, "lanes": 4, "codebook_banks": 1},
+    {"datapath": "bf16w", "rails": 16, "route_w": 9, "lanes": 4, "codebook_banks": 1},
 ], ids=["int8", "bf16w"])
 def test_card_wrapper_matches_the_exported_card_top(tmp_path, monkeypatch, kw):
     params = export_card_verilog(out_path=str(tmp_path / "railnet_card_top.v"), num_tiles=4, codebook_depth=32,
