@@ -26,35 +26,54 @@ from railnet.runtime.pcie import (
 from hardware.fpga.build_fpga import build_fpga, get_default_targets
 
 ROOT = Path(__file__).resolve().parents[2]
-WRAPPER_V = ROOT / "hardware" / "fpga" / "railnet_pcie_wrapper.v"
+WRAPPER_V = ROOT / "hardware" / "fpga" / "railnet_card_wrapper.v"
+LEGACY_WRAPPER_V = ROOT / "hardware" / "fpga" / "railnet_pcie_wrapper.v"
 XDC_PATH = ROOT / "hardware" / "fpga" / "qmtech_artix7_pcie.xdc"
 LPF_PATH = ROOT / "hardware" / "fpga" / "ecp5_versa.lpf"
+# pins of the board top (PCIe IP, clocking) that the constraint files are written for;
+# everything else they name must be a card-wrapper port
+BOARD_TOP_PINS = {"sys_clk", "pcie_refclk_p", "pcie_refclk_n", "pcie_rx_p", "pcie_rx_n", "pcie_tx_p",
+                  "pcie_tx_n", "clk_100_p", "clk_100_n", "rst_n", "pcie_perst_n"}
 
 
-def test_wrapper_verilog_exists_and_declares_ports():
-    """Verify synthesizable railnet_pcie_wrapper.v exists and has key ports."""
+def _wrapper_ports(path: Path) -> set:
+    text = path.read_text(encoding="utf-8")
+    return set(re.findall(r"\b(?:input|output)\s+wire\s+(?:\[[^\]]+\]\s*)?(\w+)", text))
+
+
+def test_card_wrapper_declares_the_board_facing_ports():
+    """railnet_card_wrapper.v: the card's PCIe-side streams, CSR, IRQ and DRAM port."""
     assert WRAPPER_V.exists(), f"Missing wrapper at {WRAPPER_V}"
-    text = WRAPPER_V.read_text(encoding="utf-8")
+    ports = _wrapper_ports(WRAPPER_V)
+    expected_ports = {
+        "pcie_clk", "pcie_rst_n", "core_clk", "core_rst_n",
+        "s_axi_awaddr", "s_axi_wdata", "s_axi_rdata",
+        "s_axis_act_tdata", "s_axis_act_tvalid", "s_axis_act_tready",
+        "s_axis_load_tdata", "s_axis_load_tvalid", "s_axis_load_tready",
+        "m_axis_res_tdata", "m_axis_res_tvalid", "m_axis_res_tready",
+        "w_req_addr", "w_req_valid", "w_req_ready", "w_resp_data", "w_resp_valid",
+        "irq_out", "debug_leds",
+    }
+    assert expected_ports <= ports, sorted(expected_ports - ports)
 
-    expected_ports = [
-        "pcie_clk",
-        "pcie_rst_n",
-        "core_clk",
-        "core_rst_n",
-        "s_axi_awaddr",
-        "s_axi_wdata",
-        "s_axi_rdata",
-        "s_axis_dma_tdata",
-        "s_axis_dma_tvalid",
-        "s_axis_dma_tready",
-        "m_axis_dma_tdata",
-        "m_axis_dma_tvalid",
-        "m_axis_dma_tready",
-        "irq_out",
-        "debug_leds",
-    ]
-    for port in expected_ports:
-        assert re.search(rf"\b{port}\b", text), f"Port '{port}' missing in railnet_pcie_wrapper.v"
+
+def test_the_route_table_wrapper_is_marked_legacy():
+    text = LEGACY_WRAPPER_V.read_text(encoding="utf-8")
+    assert "LEGACY" in text.split("module railnet_pcie_wrapper")[0]
+    assert "railnet_card_wrapper.v" in text
+
+
+def _constrained_ports(text: str) -> set:
+    names = set(re.findall(r"get_ports\s+\{?([A-Za-z_]\w*)", text))
+    names |= set(re.findall(r'(?:COMP|PORT)\s+"([A-Za-z_]\w*)', text))
+    return names
+
+
+@pytest.mark.parametrize("path", [XDC_PATH, LPF_PATH], ids=["xdc", "lpf"])
+def test_constraint_files_name_card_wrapper_ports_or_board_top_pins(path):
+    """Every port a pin file constrains is a card-wrapper port or a named board-top pin."""
+    stray = _constrained_ports(path.read_text(encoding="utf-8")) - _wrapper_ports(WRAPPER_V) - BOARD_TOP_PINS
+    assert not stray, sorted(stray)
 
 
 def test_artix7_xdc_syntax_and_port_alignment():
@@ -154,6 +173,37 @@ def test_ftdi_usb_bridge_packet_protocol():
     assert pkt_dma[0] == bridge.CMD_DMA_H2C
     assert int.from_bytes(pkt_dma[1:3], byteorder="big") == len(payload)
     assert pkt_dma[3:] == payload
+
+
+def test_card_wrapper_build_elaborates_and_writes_an_out_of_context_script(tmp_path):
+    """--with-wrapper on Artix-7: the card wrapper is elaborated around the exported card
+    top (port widths checked) and the Vivado script synthesizes it out of context with the
+    card's widths as generics; nothing is claimed about timing in a dry run."""
+    res = build_fpga(target_platform="artix7", dry_run=True, with_wrapper=True, results_path=tmp_path / "a.json")
+    card = res["targets"]["railnet_card_wrapper_artix7"]
+    check = res["wrapper_validation"]
+    assert check["syntax_ok"] and not check["width_mismatches"], check
+    assert card["status"] == "DRY_RUN_SCRIPTS_GENERATED" and res["build_status"] == "OK"
+    tcl = Path(card["generated_files"][0]).read_text(encoding="utf-8")
+    assert "synth_design -top railnet_card_wrapper" in tcl and "-mode out_of_context" in tcl
+    for k, v in check["params"].items():
+        assert f"-generic {k}={v}" in tcl
+    assert "write_bitstream" not in tcl
+    assert "pnr_harness --card" in res["card_pnr"]
+
+
+def test_synthesis_without_timing_reports_no_fmax():
+    """Yosys synth_xilinx maps cells but runs no timing analysis: no Fmax, no timing
+    verdict (the flow used to report the target clock as achieved)."""
+    from hardware.fpga.build_fpga import synth_and_pnr_artix7
+    from hardware.rtl.tiles import StageABram
+
+    res = synth_and_pnr_artix7("stagea8_synth_only", StageABram(8), target_freq_mhz=50.0)
+    if res.get("vivado_found"):
+        pytest.skip("Vivado installed: this checks the Yosys-only path")
+    assert res["achieved_fmax_mhz"] is None and res["timing_met"] is None
+    assert res["evidence_tier"].startswith("SYNTHESIZED") and "no timing" in res["evidence_tier"]
+    assert res["resources"]["lut"] > 0 and res["resources"]["ff"] > 0
 
 
 def test_fpga_build_cli_dryrun(tmp_path):

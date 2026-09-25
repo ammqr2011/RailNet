@@ -28,7 +28,7 @@ jobs:
         run: |
           pytest -q --tb=line
 
-      - name: FPGA dry-run synth (ECP5 + Artix-7 wrapper)
+      - name: FPGA dry-run synth (ECP5 + Artix-7 card wrapper, legacy dual-clock top)
         run: |
           python hardware/fpga/build_fpga.py --target ecp5 --dry-run --with-dual-clock
           python hardware/fpga/build_fpga.py --target artix7 --dry-run --with-wrapper --with-dual-clock
@@ -49,4 +49,4 @@ jobs:
       - name: Check hardened driver APIs (no hardware)
         run: |
           python -c "from railnet.runtime.pcie import RailNetPCIeDriver; d=RailNetPCIeDriver('ci_test',backend='mock'); print(d.get_link_status()); print(d.get_dma_stats()); assert d.run_self_test(); d.close(); print('driver hardened OK')"
-          python -c "from hardware.fpga.build_fpga import _check_wrapper_syntax, _validate_xdc, _validate_lpf; from pathlib import Path; print(_check_wrapper_syntax()); print(_validate_xdc(Path('hardware/fpga/qmtech_artix7_pcie.xdc'))); print(_validate_lpf(Path('hardware/fpga/ecp5_versa.lpf')))"
+          python -c "from hardware.fpga.build_fpga import _check_card_wrapper, _validate_xdc, _validate_lpf; from pathlib import Path; c=_check_card_wrapper(); print({k: c[k] for k in ('syntax_ok', 'width_mismatches', 'params')}); assert c['syntax_ok']; print(_validate_xdc(Path('hardware/fpga/qmtech_artix7_pcie.xdc'))); print(_validate_lpf(Path('hardware/fpga/ecp5_versa.lpf')))"

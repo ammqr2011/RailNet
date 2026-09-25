@@ -2,6 +2,12 @@
 # RailNet Lattice ECP5 Physical Preference File (LPF)
 # Target Board: Lattice ECP5-5G Versa Development Kit (LFE5UM5G-45F / 85F)
 # Package: CABGA381
+#
+# For a BOARD TOP that is not written yet (PCIe IP + PLL +
+# hardware/fpga/railnet_card_wrapper.v). The card itself has been placed and
+# routed with the harness's own pins (pnr_harness.py --card: clk P3, rst_n T1,
+# LEDs E16/D17/D18/E18 -- the sites below); the PCIe sites have not been checked
+# against the board schematic or used in any run.
 # =============================================================================
 
 BLOCK RESETPATHS;
@@ -21,7 +27,7 @@ FREQUENCY PORT "clk_100_p" 100.0 MHz;
 # Both are asynchronous - CDC via Gray-coded AsyncFIFO (hardware/rtl/cdc.py)
 FREQUENCY NET "core_clk" 85.0 MHz;
 FREQUENCY NET "host_clk" 50.0 MHz;
-# For dual-clock top (railnet_dual_clk_top) - host 50 MHz (FTDI/USB) or 62.5 MHz (PCIe)
+# The card wrapper's host clock (railnet_card_wrapper.v pcie_clk)
 FREQUENCY NET "pcie_clk" 62.5 MHz;
 
 # -----------------------------------------------------------------------------
