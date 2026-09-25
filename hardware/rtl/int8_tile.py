@@ -71,7 +71,9 @@ class RouteDecoderInt8(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         cb_addr_w = max(1, (self.depth - 1).bit_length())
-        cb = Memory(shape=unsigned(27), depth=2 * self.depth, init=[0] * (2 * self.depth))
+        # Bank bit above the address bits: a power-of-two depth per bank, so bank 1 of a
+        # non-power-of-two codebook does not run past the end of the memory.
+        cb = Memory(shape=unsigned(27), depth=2 << cb_addr_w, init=[0] * (2 << cb_addr_w))
         m.submodules.cb = cb
 
         rd = cb.read_port(domain="sync")

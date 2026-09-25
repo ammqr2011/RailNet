@@ -167,7 +167,8 @@ class RouteDecoderN(wiring.Component):
         m = Module()
         cb_addr_w = max(1, (self.depth - 1).bit_length())
         tw = self.term_w
-        cb = Memory(shape=unsigned(tw * self.lanes), depth=2 * self.depth, init=[0] * (2 * self.depth))
+        # Bank bit above the address bits: a power-of-two depth per bank (see RouteDecoderInt8).
+        cb = Memory(shape=unsigned(tw * self.lanes), depth=2 << cb_addr_w, init=[0] * (2 << cb_addr_w))
         m.submodules.cb = cb
         rd = cb.read_port(domain="sync")
         wr = cb.write_port()

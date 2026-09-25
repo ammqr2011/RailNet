@@ -3,6 +3,20 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kesin ağırlık kartı kalıcı ağırlık top'unda (2026-09-25, otuz birinci tur)
+
+- **`ResidentWeightTop(datapath="bf16w")`:** ağırlıklar kart belleğinde, rail+codebook kart
+  üstü motordan, tüm çıkış grupları sıralayıcıdan. Rail üs tabanı `REG_PLAYER_GO[24:32]` ile
+  taşınıyor → katman başına yine **6 yazım, 0 okuma**. Sentetik katman ve gerçek gate_proj
+  dilimi golden modele bit-bit eşit; yanlış üs tabanı mutasyonu yakalandı.
+- **Bellek bulgusu:** resident modda her tile'ın codebook'u katmanın tüm rotalarını tutmalı.
+  BF16 Gemma tensörleri **2,676–4,780** farklı rota kullanıyor (INT8'de en fazla 256). 4,096'lık
+  codebook ile 4-tile grid: 66.76 MHz, **100 EBR** (tile başına 25) → ECP5-85F'e ~8 tile.
+  Tek bankalı codebook bunu yarıya indirir (8 tile'da tüm katmanların rotalarını yüklemek token
+  hesabının ~%0.8'i; en küçük katmanlarda ~%10).
+- **Gizli hata düzeltildi:** 2'nin kuvveti olmayan codebook derinliğinde 1. banka belleğin
+  dışına taşıyordu (hiçbir gerçek yapılandırma etkilenmedi); test eklendi.
+
 ## YENİ: Tüm model kesin ağırlık kartından + blok RAM tasarrufu (2026-09-25, 29–30. turlar)
 
 - **`Bf16wCardEmulator`:** kartın aritmetiğini bit-bit hesaplıyor (rail toplamı = ağırlık
