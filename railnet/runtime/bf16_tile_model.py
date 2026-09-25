@@ -197,12 +197,26 @@ def exact_tile_row(x_int, route_ids, codebook_words, rails_bf16, exp_base: int |
     return np.uint32(int_to_f32_bits(acc))
 
 
+def block_fixed(x, act_w: int = 32) -> tuple[np.ndarray, float]:
+    """One activation vector as act_w-bit integers times one power-of-two scale
+    (round to nearest) -- what the driver sends a BF16-weight card."""
+    xf = np.asarray(x, dtype=np.float64)
+    if not np.all(np.isfinite(xf)):
+        raise ValueError("activations must be finite")
+    m = float(np.max(np.abs(xf), initial=0.0))
+    if m == 0.0:
+        return np.zeros(xf.shape, dtype=np.int64), 1.0
+    scale = 2.0 ** (np.floor(np.log2(m)) + 1 - (act_w - 1))
+    top = 2 ** (act_w - 1) - 1
+    return np.clip(np.rint(xf / scale), -top, top).astype(np.int64), float(scale)
+
+
 def tile_rows(x_bf16, route_ids_2d, codebook_words, rails_bf16) -> np.ndarray:
     """Every row of a weight block: (rows, n) route ids -> (rows,) float32 bits."""
     return np.array([tile_row(x_bf16, r, codebook_words, rails_bf16) for r in np.asarray(route_ids_2d)],
                     dtype=np.uint32)
 
 
-__all__ = ["LANES", "bf16_bits_to_f32", "decode_terms", "encode_terms", "exact_tile_row", "f32_to_bf16_bits",
+__all__ = ["LANES", "bf16_bits_to_f32", "block_fixed", "decode_terms", "encode_terms", "exact_tile_row", "f32_to_bf16_bits",
            "fixed_tile_row", "int_to_f32_bits", "mul_f32", "rail_exp_base", "rail_parts", "term_width", "tile_row",
            "tile_rows"]

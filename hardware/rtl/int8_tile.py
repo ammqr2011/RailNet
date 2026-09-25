@@ -111,13 +111,19 @@ class StageAInt8Bram(wiring.Component):
     execute with zero pipeline bubbles.
     """
 
-    def __init__(self, rails: int = RAILS_DEFAULT, act_w: int = ACT_W, acc_w: int = ACC_W):
+    def __init__(self, rails: int = RAILS_DEFAULT, act_w: int = ACT_W, acc_w: int = ACC_W,
+                 shared_read_port: bool = False):
         self.rails = rails
         self.ridx_w = max(1, (rails - 1).bit_length())
         # Widths are parameters so the BF16-weight tile (bf16w_tile.py) can reuse
         # this lane with wider fixed-point activations and accumulators.
         self.act_w = act_w
         self.acc_w = acc_w
+        # shared_read_port: Stage B's readout uses the accumulate path's read port
+        # whenever no term is in flight, instead of a second port. A memory with two
+        # read ports is built as two copies, so this halves the block RAM of wide
+        # accumulators. Safe because Stage B reads only after Stage A has drained.
+        self.shared_read_port = shared_read_port
 
         super().__init__(
             {
@@ -141,12 +147,14 @@ class StageAInt8Bram(wiring.Component):
 
         rd_sync = mem.read_port(domain="sync")
         wr = mem.write_port()
-        rd_b_sync = mem.read_port(domain="sync")
-
-        m.d.comb += [
-            rd_b_sync.addr.eq(self.g_addr),
-            self.g_data.eq(rd_b_sync.data),
-        ]
+        if not self.shared_read_port:
+            rd_b_sync = mem.read_port(domain="sync")
+            m.d.comb += [
+                rd_b_sync.addr.eq(self.g_addr),
+                self.g_data.eq(rd_b_sync.data),
+            ]
+        else:
+            m.d.comb += self.g_data.eq(rd_sync.data)
 
         # Multi-cycle flush logic
         fcnt = Signal(range(self.rails + 1))
@@ -165,8 +173,14 @@ class StageAInt8Bram(wiring.Component):
         r1_sign = Signal()
         r1_x = Signal(signed(ACT_W))
         r1_valid = Signal()
+        r1_valid_any = Signal()  # a term in stage 1, flush or not
+        m.d.sync += r1_valid_any.eq(self.valid)
 
-        m.d.comb += rd_sync.addr.eq(self.rail)
+        if self.shared_read_port:
+            # A term being issued or in the RMW stage owns the port; otherwise Stage B does.
+            m.d.comb += rd_sync.addr.eq(Mux(self.valid | r1_valid_any, self.rail, self.g_addr))
+        else:
+            m.d.comb += rd_sync.addr.eq(self.rail)
         m.d.sync += [
             r1_rail.eq(self.rail),
             r1_sign.eq(self.sign),

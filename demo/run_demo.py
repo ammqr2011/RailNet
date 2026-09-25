@@ -9,6 +9,9 @@ is read back from a results file: every number is computed now.
      of the same graph: logit bits that differ, layers exact.       [Measured]
   3. The accelerator   -- a slice of real Gemma weights, INT8-compiled, driven
      by the real PCIe driver code into the RTL design, exact.       [Simulated]
+  3b. Exact weights    -- the same slice as the model's own BF16 rails on the
+     BF16-weight card, through the driver into the RTL: its error against the
+     checkpoint product next to the INT8 card's.                    [Simulated]
   4. The card path     -- text generated through the card's INT8 arithmetic
      from the card image (emulator checked against the RTL).        [Measured]
 
@@ -111,6 +114,44 @@ def rtl_slice(model: Path) -> str:
             f"reference; {writes} register writes for the whole layer (engine + sequencer)")
 
 
+@step("3b. The same slice with the exact BF16 weights (BF16-weight card)", "Simulated")
+def rtl_slice_bf16w(model: Path) -> str:
+    import json
+
+    from hardware.rtl.cosim import RtlSimBridge
+    from railnet.artifacts.route_packing import load_tensor_route_ids
+    from railnet.dtypes.bf16 import bf16_array_to_float32
+    from railnet.embedding import MmapRowLookup
+    from railnet.kernel import CompiledTensor
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from railnet.safetensors_reader import read_tensor_raw
+
+    name = "model.layers.0.mlp.gate_proj.weight"
+    data = json.loads((ROOT / "compiled" / "layers" / "layer_00" / "gate_proj.json").read_text(encoding="utf-8"))
+    ids = load_tensor_route_ids(ROOT / "compiled", name)[:8, :128]
+    keys = sorted(int(k) for k in np.unique(ids))
+    terms = [data["routes"][str(k)] for k in keys]
+    ct = CompiledTensor.from_parts(
+        name=name, dtype="bf16", rail_count=data["rail_count"], max_terms=4,
+        rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
+        route_len=np.array([len(t) for t in terms]), route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
+        route_neg=np.array([s < 0 for t in terms for _, s in t]),
+        route_ids=np.vectorize({k: i for i, k in enumerate(keys)}.get)(ids), shape=(8, 128),
+    )
+    raw, shape = read_tensor_raw(name, model_file=str(model))
+    w = bf16_array_to_float32(raw).reshape(shape)[:8, :128].astype(np.float64)
+    x = MmapRowLookup(model_file=str(model)).rows_f64([9259])[0][:128]
+    card = RtlSimBridge(num_tiles=4, rails=int(data["rail_count"]), codebook_depth=128, route_depth=128,
+                        datapath="bf16w", lanes=4)
+    try:
+        y = RailNetPCIeDriver(bridge=card).dispatch_linear(x, ct)
+    finally:
+        card.close()
+    rel = float(np.linalg.norm(y - w @ x) / np.linalg.norm(w @ x))
+    return (f"8x128 of layer-0 gate_proj as BF16 rails + routes on the RTL card: {rel:.1e} relative error "
+            "against the checkpoint weights' product (the INT8 card: 1.9%)")
+
+
 @step("4. Text through the card's INT8 arithmetic", "Measured (emulator checked against RTL)")
 def card_generate(model: Path, card: Path, prompt: str, tokens: int) -> str:
     from railnet.runtime.transformer import RailNetModel
@@ -138,6 +179,7 @@ def main() -> int:
     if not args.quick:
         exact_forward(rnmodel, model, args.prompt)
     rtl_slice(model)
+    rtl_slice_bf16w(model)
     if not args.quick:
         card_generate(model, card, args.prompt, args.tokens)
 

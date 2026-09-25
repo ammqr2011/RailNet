@@ -412,7 +412,8 @@ class RailNetBf16wTile(wiring.Component):
             dec.prog_bank.eq(self.prog_bank),
         ]
 
-        lanes = [StageAInt8Bram(rails=self.rails, act_w=self.act_w, acc_w=self.acc_w) for _ in range(self.lanes)]
+        lanes = [StageAInt8Bram(rails=self.rails, act_w=self.act_w, acc_w=self.acc_w, shared_read_port=True)
+                 for _ in range(self.lanes)]
         # x waits one cycle for the route decoder's registered codebook read.
         x_d = Signal(signed(self.act_w))
         m.d.sync += x_d.eq(self.x)
