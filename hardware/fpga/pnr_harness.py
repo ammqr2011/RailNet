@@ -208,15 +208,17 @@ class CardPnRHarness(wiring.Component):
 def build_card(core_mhz: float = 75.0, host_mhz: float = 100.0, num_tiles: int = 4, rails: int = 32,
                codebook_depth: int = 256, x_depth: int = 2048, prog_words: int = 1024,
                device: str = "85k", dry_run: bool = False, synth_opts: str = "", datapath: str = "int8",
-               lanes: int = 3, codebook_banks: int = 2, route_w: int = 16) -> dict:
+               lanes: int = 3, codebook_banks: int = 2, route_w: int = 16, prog_port: str = "external") -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock."""
     from hardware.fpga.build_fpga import synth_and_pnr_ecp5
 
-    name = f"railnet_card{num_tiles}" + ("_bf16w" if datapath == "bf16w" else "") + "_harness"
+    name = (f"railnet_card{num_tiles}" + ("_bf16w" if datapath == "bf16w" else "")
+            + ("_onchip_prog" if prog_port == "onchip" else "") + "_harness")
     lpf = write_lpf(BUILD / f"{name}.lpf", host_mhz)
     harness = CardPnRHarness(core_mhz=core_mhz, num_tiles=num_tiles, rails=rails,
                              codebook_depth=codebook_depth, x_depth=x_depth, prog_words=prog_words,
-                             datapath=datapath, lanes=lanes, codebook_banks=codebook_banks, route_w=route_w)
+                             datapath=datapath, lanes=lanes, codebook_banks=codebook_banks, route_w=route_w,
+                             prog_port=prog_port)
     res = synth_and_pnr_ecp5(name, harness, target_freq_mhz=core_mhz, device=device, dry_run=dry_run,
                              lpf=lpf, synth_opts=synth_opts)
     res["harness"] = {
@@ -226,7 +228,7 @@ def build_card(core_mhz: float = 75.0, host_mhz: float = 100.0, num_tiles: int =
                       f"{PLL_PRESETS[core_mhz]})",
         "num_tiles": num_tiles, "rails": rails, "codebook_depth": codebook_depth, "x_depth": x_depth,
         "prog_words": prog_words, "datapath": datapath, "lanes": lanes, "codebook_banks": codebook_banks,
-        "route_w": route_w,
+        "route_w": route_w, "prog_port": prog_port,
         "scope": ("fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
                   "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"),
     }
@@ -305,6 +307,8 @@ def main() -> int:
                     help="--card: PLL core clock, MHz")
     ap.add_argument("--route-w", type=int, default=16, help="--card: route-id bits per tile")
     ap.add_argument("--x-depth-card", type=int, default=2048, help="--card: activation buffer depth")
+    ap.add_argument("--prog-port", choices=("external", "onchip"), default="external",
+                    help="--card: rails + codebooks read from card DRAM (default) or an on-chip program memory")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -314,7 +318,8 @@ def main() -> int:
         res = build_card(core_mhz=args.core_freq, host_mhz=100.0, num_tiles=args.tiles, rails=args.rails,
                          codebook_depth=args.codebook_depth, x_depth=args.x_depth_card, device=args.device,
                          dry_run=args.dry_run, synth_opts=args.synth_opts, datapath=args.datapath,
-                         lanes=args.lanes, codebook_banks=args.codebook_banks, route_w=args.route_w)
+                         lanes=args.lanes, codebook_banks=args.codebook_banks, route_w=args.route_w,
+                         prog_port=args.prog_port)
         args.out = args.out or str(ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json")
     else:
         res = None

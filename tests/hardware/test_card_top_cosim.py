@@ -61,3 +61,32 @@ def test_bf16w_card_top_runs_the_exact_datapath_across_the_clock_boundary():
         np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
     finally:
         card.close()
+
+
+@pytest.mark.parametrize("core_period", [1.3e-8, 0.7e-8])
+def test_card_top_with_weights_and_programs_in_card_dram(core_period):
+    """The configuration the Verilog wrapper exposes: weights and each layer's rails +
+    codebook in card DRAM (answered on the core clock, 15 core cycles of latency), the
+    host on its own clock. Two layers loaded, each run twice in turn: exact."""
+    rng = np.random.default_rng(8)
+    cts, scales = [], []
+    for shape in ((10, 48), (6, 32)):
+        w = rng.normal(0, 0.02, shape)
+        int8_w, scale = quantize_to_int8(w)
+        cts.append((int8_compiled_tensor(compile_int8_tensor(raw=int8_w, rails=32, max_terms=3, name="w",
+                                                             scale=scale, shape=w.shape)), int8_w, scale))
+    card = _card(core_period, num_tiles=4, rails=32, codebook_depth=256, resident_words=4096, x_depth=64,
+                 prog_words=64, route_w=8, weight_port="external", prog_port="external", dram_latency=15,
+                 fifo_depth=32)
+    try:
+        driver = RailNetPCIeDriver(bridge=card)
+        for ct, _w, _s in cts:
+            driver.load_resident(ct)
+        for ct, int8_w, scale in cts + cts:
+            x = rng.integers(-400, 401, ct.in_features)
+            w0, r0 = card.csr_writes, card.csr_reads
+            np.testing.assert_array_equal(np.rint(driver.dispatch_linear(x, ct) / scale),
+                                          int8_w.astype(np.int64) @ x)
+            assert (card.csr_writes - w0, card.csr_reads - r0) == (6, 0)
+    finally:
+        card.close()

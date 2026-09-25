@@ -1495,6 +1495,7 @@ class RailNetPCIeDriver:
             raise MemoryError(
                 f"layer needs {groups * in_f} weight words, {capacity - base} left of {capacity}"
             )
+        next_free = base + groups * in_f
         words = []
         for g in range(groups):
             rows = local[g * tiles : (g + 1) * tiles]
@@ -1512,22 +1513,36 @@ class RailNetPCIeDriver:
             # inference the on-card engine programs the tiles from here.
             rail_mask = 0xFFFF if caps.get("datapath", "int8") == "bf16w" else 0xFF
             image = [int(r) & rail_mask for r in rails] + [int(e) for e in entries]
-            if not hasattr(self, "_prog_next"):
-                self._prog_next = 0
-            pbase = self._prog_next
-            if pbase + len(image) > int(caps.get("prog_words", 0)):
-                raise MemoryError(
-                    f"layer program needs {len(image)} words, "
-                    f"{int(caps.get('prog_words', 0)) - pbase} left"
-                )
-            self.write_csr(REG_LOAD_TARGET, 1)
-            self.write_csr(REG_LOAD_ADDR, pbase)
-            self.bridge.load_words(image, timeout=self.timeout)
-            self.write_csr(REG_LOAD_TARGET, 0)
-            self._prog_next = pbase + len(image)
+            if caps.get("prog_port") == "external":
+                # Program words in card memory right after the layer's weights, loaded
+                # the same way (a host DMA into card DRAM); the engine reads them back
+                # through the weight port, so the program store is as large as card
+                # memory and every layer of a model stays resident.
+                pbase = next_free
+                if pbase + len(image) > capacity:
+                    raise MemoryError(
+                        f"layer program needs {len(image)} words, {capacity - pbase} left of {capacity}"
+                    )
+                self.write_csr(REG_LOAD_ADDR, pbase)
+                self.bridge.load_words(image, timeout=self.timeout)
+                next_free = pbase + len(image)
+            else:
+                if not hasattr(self, "_prog_next"):
+                    self._prog_next = 0
+                pbase = self._prog_next
+                if pbase + len(image) > int(caps.get("prog_words", 0)):
+                    raise MemoryError(
+                        f"layer program needs {len(image)} words, "
+                        f"{int(caps.get('prog_words', 0)) - pbase} left"
+                    )
+                self.write_csr(REG_LOAD_TARGET, 1)
+                self.write_csr(REG_LOAD_ADDR, pbase)
+                self.bridge.load_words(image, timeout=self.timeout)
+                self.write_csr(REG_LOAD_TARGET, 0)
+                self._prog_next = pbase + len(image)
             handle["prog"] = {"base": pbase, "rails": len(rails), "codebook": len(entries)}
         self._resident[key] = handle
-        self._resident_next = base + len(words)
+        self._resident_next = next_free
         return handle
 
     def _hw_linear_resident(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int],
