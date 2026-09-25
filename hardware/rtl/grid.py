@@ -44,6 +44,7 @@ class RailNetGrid(wiring.Component):
         route_source: str = "bram",
         datapath: str = "int8",
         lanes: int = 3,
+        codebook_banks: int = 2,
     ):
         if route_source not in ("bram", "stream"):
             raise ValueError(f"route_source must be 'bram' or 'stream', not {route_source!r}")
@@ -53,6 +54,9 @@ class RailNetGrid(wiring.Component):
             raise ValueError("the INT8 tile has three lanes")
         self.datapath = datapath
         self.lanes = lanes
+        if codebook_banks != 2 and datapath != "bf16w":
+            raise ValueError("single-banked codebooks are a BF16-weight grid option")
+        self.codebook_banks = codebook_banks
         # Activation width into each tile, codebook word width, rail word width.
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
@@ -222,7 +226,8 @@ class RailNetGrid(wiring.Component):
                 tile = RailNetInt8Tile(rails=self.rails, codebook_depth=self.codebook_depth)
             else:
                 tile = RailNetBf16wTile(rails=self.rails, codebook_depth=self.codebook_depth, act_w=self.act_w,
-                                        acc_w=BF16W_ACC_W, lanes=self.lanes, stage_b="exact")
+                                        acc_w=BF16W_ACC_W, lanes=self.lanes, stage_b="exact",
+                                        codebook_banks=self.codebook_banks)
                 m.d.comb += tile.rail_exp_base.eq(self.rail_exp_base)
                 range_errors.append(tile.range_error)
             setattr(m.submodules, f"tile_{i}", tile)

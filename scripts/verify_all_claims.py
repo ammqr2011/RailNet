@@ -525,6 +525,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_ON_SMALL_SAMPLE",
         "notes": "Three prompts: an indication, not a benchmark. The emulator computes from the checkpoint's BF16 weights, which the card's rails and routes reproduce exactly (0 of 697,761,792 differ); norms, attention, embedding and LM head run in float64 on the host, as with a card."
+    },
+    {
+        "claim_id": "CLM-37",
+        "category": "Exact-weight card throughput (model)",
+        "claim": "Tokens per second the BF16-weight (exact) card would reach on Gemma3 1B, from measured RTL cycles, FPGA resources and real route counts plus stated assumptions",
+        "claimed_value": "ECP5-85F (8 tiles fit with whole-layer codebooks): 0.37 tok/s serialized, 0.69 overlapped; 64 tiles: 2.9 / 5.2; 256 tiles: 7.4 / 12.8 -- about half the INT8 card at the same tile count",
+        "source": "research/card_throughput_model_bf16w.py -> results/card_throughput_model_bf16w.json; inputs results/pass_cycles_bf16w.json (research/measure_pass_cycles_bf16w.py) and results/fpga_grid4_bf16w_cb8192_1bank_harness_pnr.json",
+        "reproduction_command": "python research/card_throughput_model_bf16w.py",
+        "expected_result": "writes results/card_throughput_model_bf16w.json with the scenarios above",
+        "actual_result": "Measured inputs: a pass costs exactly in_features + 216 cycles (32/128/512/1024 inputs, 96 rails, each result equal to the golden model); the 4-tile grid with a single-banked 8,192-entry codebook routes at 68.89 MHz with 16,530 LUT4 / 100 EBR, so ~8 tiles fit an ECP5-85F (block-RAM-bound); linears use 2,676-4,780 distinct routes. Assumed: 16 bits of route id per weight from card memory, the INT8 model's memory bandwidths, 0.5 us per register write, the 4-tile clock for larger grids.",
+        "evidence_tier": "MODELLED (measured cycle, resource and route-count inputs; tile counts, memory bandwidth and MMIO cost assumed)",
+        "hardware_verified": False,
+        "status": "MODELLED_ONLY",
+        "notes": "Linears only (no LM head or attention). The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap."
     }
 ]
 
