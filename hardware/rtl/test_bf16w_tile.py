@@ -343,3 +343,34 @@ def _assert_real_weights(data, role, part, row, cols, ids_row):
     rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
     got = np.array([sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in ids_row])
     assert np.array_equal(got, w), "route ids do not reproduce the checkpoint weights"
+
+
+def test_codebook_bank_one_with_a_non_power_of_two_depth():
+    """Bank 1 of a 24-entry codebook: its addresses (bank bit above 5 address bits) run
+    to 32 + 23, past a 2 x 24-entry memory -- the memory is sized per power of two."""
+    from hardware.rtl.bf16w_tile import RouteDecoderN
+
+    dut = RouteDecoderN(rails=16, depth=24, lanes=3)
+    words = [_word([(i % 16, 1), ((i + 3) % 16, -1)]) for i in range(24)]
+    got = []
+
+    async def tb(ctx):
+        ctx.set(dut.prog_bank, 1)
+        for a, w in enumerate(words):
+            ctx.set(dut.prog_en, 1)
+            ctx.set(dut.prog_addr, a)
+            ctx.set(dut.prog_data, w)
+            await ctx.tick()
+        ctx.set(dut.prog_en, 0)
+        ctx.set(dut.active_bank, 1)
+        for a in range(24):
+            ctx.set(dut.route_id, a)
+            ctx.set(dut.valid_in, 1)
+            await ctx.tick()
+            got.append((ctx.get(dut.t0_rail), ctx.get(dut.t1_rail), ctx.get(dut.t1_sign)))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    assert got == [(a % 16, (a + 3) % 16, 1) for a in range(24)]

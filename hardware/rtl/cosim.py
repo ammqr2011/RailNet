@@ -45,8 +45,6 @@ class RtlSimBridge:
                  weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
                  prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
                  dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3):
-        if datapath != "int8" and resident_words:
-            raise NotImplementedError("ResidentWeightTop has no BF16-weight datapath yet")
         if resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
@@ -55,7 +53,7 @@ class RtlSimBridge:
                                          codebook_depth=codebook_depth,
                                          weight_words=resident_words, x_depth=x_depth,
                                          prog_words=prog_words, weight_port=weight_port,
-                                         fifo_depth=fifo_depth)
+                                         fifo_depth=fifo_depth, datapath=datapath, lanes=lanes)
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,

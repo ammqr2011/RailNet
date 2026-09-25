@@ -36,7 +36,11 @@ on-card memory plus a fetch engine, and this module is that engine:
   each activation vector once per layer instead of once per group.
 
 The host-side activation format is the route-table top's (x in bits [0:16] of
-a 32-bit beat); AXI-Lite and results pass straight through. The engine's own
+a 32-bit beat, or all 32 bits for ``datapath="bf16w"``); AXI-Lite and results
+pass straight through. With ``datapath="bf16w"`` the core has BF16-weight tiles:
+program-memory words are as wide as a codebook entry, rails are 16-bit BF16
+patterns, and ``REG_PLAYER_GO`` bits [24:32] carry the layer's rail exponent
+base, which the engine hands to the core (so a layer still costs six writes). The engine's own
 registers are taken from the AXI-Lite writes it sees (the core ignores those
 addresses): ``REG_WEIGHT_BASE``, ``REG_LOAD_ADDR``, ``REG_X_MODE``; replay
 length comes from the core's own ``REG_IN_FEATURES``.
@@ -82,7 +86,8 @@ _AXI_LITE = {
 class ResidentWeightTop(wiring.Component):
     def __init__(self, num_tiles: int = 4, rails: int = 32, codebook_depth: int = 64,
                  weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024,
-                 weight_port: str = "onchip", fifo_depth: int = 16):
+                 weight_port: str = "onchip", fifo_depth: int = 16, datapath: str = "int8",
+                 lanes: int = 3):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
         self.weight_port = weight_port
@@ -92,15 +97,20 @@ class ResidentWeightTop(wiring.Component):
         self.weight_words = weight_words
         self.x_depth = x_depth
         self.word_w = STREAM_FIELD_W * num_tiles
+        self.datapath = datapath
         self.core = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
-                               route_depth=16, weight_stream=True)
+                               route_depth=16, weight_stream=True, datapath=datapath, lanes=lanes)
+        self.act_w = self.core.act_w
+        # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
+        self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
+        self.load_w = max(self.word_w, self.prog_w)
         ports = dict(_AXI_LITE)
         ports.update({
             "s_axis_tdata": In(32), "s_axis_tvalid": In(1), "s_axis_tready": Out(1),
             "s_axis_tlast": In(1),
             "m_axis_tdata": Out(signed(ACC_W)), "m_axis_tvalid": Out(1),
             "m_axis_tready": In(1), "m_axis_tlast": Out(1),
-            "s_axis_load_tdata": In(self.word_w), "s_axis_load_tvalid": In(1),
+            "s_axis_load_tdata": In(self.load_w), "s_axis_load_tvalid": In(1),
             "s_axis_load_tready": Out(1),
         })
         if weight_port == "external":
@@ -199,7 +209,7 @@ class ResidentWeightTop(wiring.Component):
             m.d.comb += [
                 w_wr.en.eq(self.s_axis_load_tvalid & ~load_target),
                 w_wr.addr.eq(load_ptr),
-                w_wr.data.eq(self.s_axis_load_tdata),
+                w_wr.data.eq(self.s_axis_load_tdata[: self.word_w]),
                 req_ready.eq(1),
                 w_rd.en.eq(req_fire),
                 w_rd.addr.eq(stream_base + req_idx),
@@ -217,14 +227,14 @@ class ResidentWeightTop(wiring.Component):
 
         # ---- program memory + programming engine ----
         p_addr_w = max(1, (self.prog_words - 1).bit_length())
-        pmem = Memory(shape=unsigned(PROG_WORD_W), depth=self.prog_words, init=[])
+        pmem = Memory(shape=unsigned(self.prog_w), depth=self.prog_words, init=[])
         m.submodules.pmem = pmem
         p_wr = pmem.write_port()
         p_rd = pmem.read_port(domain="sync")
         m.d.comb += [
             p_wr.en.eq(self.s_axis_load_tvalid & load_target),
             p_wr.addr.eq(load_ptr),
-            p_wr.data.eq(self.s_axis_load_tdata[:PROG_WORD_W]),
+            p_wr.data.eq(self.s_axis_load_tdata[: self.prog_w]),
         ]
         player_base = Signal(p_addr_w)
         eng_idx = Signal(16)       # next entry to read
@@ -244,16 +254,21 @@ class ResidentWeightTop(wiring.Component):
             core.prog_broadcast.eq(q_valid),
             core.prog_rail_en.eq(q_valid & is_rail),
             core.prog_rail_addr.eq(q_idx),
-            core.prog_rail_data.eq(p_rd.data[:8]),
+            core.prog_rail_data.eq(p_rd.data[: 16 if self.datapath == "bf16w" else 8]),
             core.prog_cb_en.eq(q_valid & ~is_rail),
             core.prog_cb_addr.eq(q_idx - eng_rails),
-            core.prog_cb_data.eq(p_rd.data),
+            core.prog_cb_data.eq(p_rd.data[: self.core.cb_w]),
+        ]
+        exp_base = Signal(8)  # BF16-weight grids: the layer's rail exponent base
+        m.d.comb += [
+            core.ext_rail_exp_base_en.eq(1 if self.datapath == "bf16w" else 0),
+            core.ext_rail_exp_base.eq(exp_base),
         ]
         with m.If(self.s_axis_load_tvalid):
             m.d.sync += load_ptr.eq(load_ptr + 1)
 
         # ---- activation buffer (record / replay) ----
-        xmem = Memory(shape=unsigned(16), depth=self.x_depth, init=[])
+        xmem = Memory(shape=unsigned(self.act_w), depth=self.x_depth, init=[])
         m.submodules.xmem = xmem
         x_wr = xmem.write_port()
         x_rd = xmem.read_port(domain="sync")
@@ -265,11 +280,11 @@ class ResidentWeightTop(wiring.Component):
 
         # ---- source: host beats, or replayed ones ----
         src_valid = Signal()
-        src_x = Signal(16)
+        src_x = Signal(self.act_w)
         src_last = Signal()
         m.d.comb += [
             src_valid.eq(~seq_setup & Mux(replaying, 1, self.s_axis_tvalid & (x_mode != X_MODE_REPLAY))),
-            src_x.eq(self.s_axis_tdata[0:16]),
+            src_x.eq(self.s_axis_tdata[0 : self.act_w]),
             src_last.eq(Mux(replaying, k + 1 >= in_features, self.s_axis_tlast)),
         ]
 
@@ -277,7 +292,7 @@ class ResidentWeightTop(wiring.Component):
         # edge a beat is captured, so their data lines up with that beat ----
         out_valid = Signal()
         out_last = Signal()
-        out_x = Signal(16)
+        out_x = Signal(self.act_w)
         out_w = Signal(self.word_w)
         out_from_replay = Signal()
         load = Signal()
@@ -372,6 +387,7 @@ class ResidentWeightTop(wiring.Component):
                     ]
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
+                        exp_base.eq(snoop_data[24:32]),
                         eng_rails.eq(snoop_data[0:8]),
                         eng_total.eq(snoop_data[0:8] + snoop_data[8:24]),
                         eng_idx.eq(0),
