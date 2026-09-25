@@ -98,3 +98,26 @@ def test_full_pipeline_matches_measured_compression_direction():
     assert packed_bytes < dense_uint16_bytes
     savings_pct = 100 * (1 - packed_bytes / dense_uint16_bytes)
     assert savings_pct > 15  # matches the ~18-25% measured range
+
+
+@pytest.mark.parametrize("bit_width", list(range(1, 26)))
+def test_fast_unpack_equals_the_bitwise_reference(bit_width, monkeypatch):
+    """The gather-and-shift unpacker returns exactly what the bit-by-bit one does, for
+    every width it handles, counts that end mid-byte, and across chunk boundaries."""
+    import railnet.artifacts.route_packing as rp
+
+    monkeypatch.setattr(rp, "_UNPACK_CHUNK", 3)  # many chunks of 3 rows (24 ids)
+    rng = np.random.default_rng(bit_width)
+    for count in (1, 7, 8, 9, 100, 1001):
+        ids = rng.integers(0, 1 << bit_width, count, dtype=np.int64)
+        ids[0] = (1 << bit_width) - 1  # all ones
+        packed, width, n = rp.pack_route_ids(ids, bit_width)
+        assert (width, n) == (bit_width, count)
+        ref = rp._unpack_route_ids_bitwise(packed, bit_width, count)
+        np.testing.assert_array_equal(ref, ids)
+        engines = ["numpy"] + (["numba"] if rp._numba_unpacker() is not None else [])
+        for engine in engines:
+            for dtype in (np.int64, np.int32):
+                got = rp.unpack_route_ids(packed, bit_width, count, dtype=dtype, engine=engine)
+                assert got.dtype == dtype
+                np.testing.assert_array_equal(got, ids, err_msg=engine)

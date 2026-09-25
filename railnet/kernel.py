@@ -139,7 +139,7 @@ class CompiledTensor:
         ).astype(np.int8)
         self.term_active[row_of_term, pos_in_route] = True
 
-        self.route_ids = np.asarray(route_ids).astype(np.int32).reshape(tuple(shape))
+        self.route_ids = np.asarray(route_ids, dtype=np.int32).reshape(tuple(shape))  # no copy if int32
         self.shape = tuple(int(d) for d in shape)
         self.out_features = int(self.shape[0])
         self.in_features = int(self.shape[1])

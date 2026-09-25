@@ -167,6 +167,42 @@ def test_a_referenced_embedding_from_a_different_checkpoint_is_refused(compiled,
         RailNetModel.load(str(path), backend="numpy", source_model=str(other))
 
 
+def test_verify_false_hashes_nothing_and_verify_true_checks_the_embedding(compiled, packed, tmp_path):
+    """verify=False opens without hashing -- the referenced embedding included (on Gemma3
+    1B that hash was ~2.5 s of a 3 s open, paid even with verify=False). The default,
+    verify=True, still refuses an embedding that differs from the packed checkpoint's."""
+    _root, _out, st = compiled
+    path, _ = packed
+    other = tmp_path / "model.safetensors"
+    data = bytearray(st.read_bytes())
+    header_len = struct.unpack("<Q", bytes(data[:8]))[0]
+    header = json.loads(bytes(data[8:8 + header_len]))
+    start = 8 + header_len + header["model.embed_tokens.weight"]["data_offsets"][0]
+    data[start] ^= 0x01
+    other.write_bytes(bytes(data))
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        RailNetModel.load(str(path), backend="numpy", source_model=str(other), verify=True)
+    RailNetModel.load(str(path), backend="numpy", source_model=str(other), verify=False)  # no hashing
+
+
+def test_the_embedding_is_a_view_on_the_mapping_not_a_copy(compiled, packed):
+    """Slicing an mmap object returns bytes: the row lookup used to read the whole table
+    into memory at load. It must be a view on the mapping."""
+    import mmap
+
+    from railnet.embedding import MmapRowLookup
+
+    _root, _out, st = compiled
+    lookup = MmapRowLookup("model.embed_tokens.weight", model_file=str(st))
+    base = lookup._rows
+    while isinstance(base, np.ndarray):
+        base = base.base
+    if isinstance(base, memoryview):
+        base = base.obj
+    assert isinstance(base, mmap.mmap), type(base)  # was bytes: a 604 MB copy on Gemma3 1B
+    lookup.close()
+
+
 @pytest.mark.parametrize("region", ["section", "header"])
 def test_any_changed_byte_is_detected(packed, tmp_path, region):
     path, _ = packed

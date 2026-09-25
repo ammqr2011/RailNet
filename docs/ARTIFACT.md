@@ -70,6 +70,20 @@ Measured on the real Gemma3 1B artifact (`results/rnmodel_verification.json`):
 | the same content as a compiled directory | 1,208,062,224 | 0.866× |
 | whole file (+ norms, config, tokenizer; embedding referenced) | 1,156,331,448 | — |
 
+**Load time** (`compiled_v2.rnmodel`, `benchmarks/benchmark_loading_times.py --repeat 3`, medians,
+a desktop with other applications running — `results/model_loading_benchmark.json` also holds the
+previous code measured the same way):
+
+| | now | before 2026-09-25 |
+|---|---:|---:|
+| open, `verify=False` (sections and embedding mapped, nothing read) | **0.057 s**, +3 MB | 3.55 s, +1,155 MB |
+| open, `verify=True` (every section and the referenced embedding hashed) | 8.0 s | 9.6 s |
+| every layer's route ids unpacked | 10.5 s | 86.2 s |
+| open, then the first token's logits | **16.0 s** | 98.5 s |
+
+`railnet run` / `railnet generate` verify by default; `--no-verify` opens fast (run `railnet verify`
+on the file once instead).
+
 Packing is lossless by construction and verified: `research/verify_rnmodel.py`
 rebuilds every `CompiledTensor` from both the file and the directory and
 requires identical term tables, route ids, rails, scale and shape — so the
