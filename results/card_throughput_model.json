@@ -1,39 +1,39 @@
 {
   "description": "What would a RailNet card do per token? A model built on measured numbers.",
   "evidence_tier": "MODELLED (inputs: measured RTL cycles + nextpnr Fmax/LUTs; assumed tile counts, memory bandwidth, MMIO cost)",
-  "computed": "2026-09-24",
+  "computed": "2026-09-25",
   "model": "Gemma3 1B, INT8 W8A16, resident weights; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
   "measured_inputs": {
     "pass_cycles": "1.0 x in_features + 81.0 (results/pass_cycles.json, rails=32)",
-    "fmax_MHz_min_over_1_4_8_tiles": 71.89,
-    "lut4_per_tile": 1811.7,
-    "lut4_base": 749.3,
+    "fmax_MHz_min_over_1_4_8_tiles": 84.75,
+    "lut4_per_tile": 1823.6,
+    "lut4_base": 720.4,
     "scaling_runs": {
       "1": {
-        "achieved_fmax_mhz": 102.13,
+        "achieved_fmax_mhz": 97.89,
         "resources": {
-          "lut4": 2561,
-          "dff": 1089,
+          "lut4": 2544,
+          "dff": 1093,
           "dist_ram16": 0,
           "ebr_bram18k": 1,
           "dsp_mult18x18": 2
         }
       },
       "4": {
-        "achieved_fmax_mhz": 91.52,
+        "achieved_fmax_mhz": 89.82,
         "resources": {
-          "lut4": 7984,
-          "dff": 2510,
+          "lut4": 7938,
+          "dff": 2521,
           "dist_ram16": 0,
           "ebr_bram18k": 4,
           "dsp_mult18x18": 8
         }
       },
       "8": {
-        "achieved_fmax_mhz": 71.89,
+        "achieved_fmax_mhz": 84.75,
         "resources": {
-          "lut4": 15243,
-          "dff": 4395,
+          "lut4": 15309,
+          "dff": 4414,
           "dist_ram16": 0,
           "ebr_bram18k": 8,
           "dsp_mult18x18": 16
@@ -53,10 +53,10 @@
       "tiles": 4,
       "weight_memory_GBps": 1.1,
       "memory_note": "DDR3 x16 @ 800 MT/s, ~70% efficiency",
-      "clock_MHz": 71.89,
-      "est_lut4": 7996,
+      "clock_MHz": 84.75,
+      "est_lut4": 8014,
       "passes_per_token": 114816,
-      "compute_ms": 2555.86,
+      "compute_ms": 2168.03,
       "weight_memory_ms": 634.33,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 773.76,
@@ -64,27 +64,27 @@
         "on-card programming engine": 459.45,
         "today: engine + layer sequencer": 0.546
       },
-      "on_card_engine_ms": 0.734,
+      "on_card_engine_ms": 0.623,
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 3963.95,
-          "tokens_per_s": 0.252
+          "ms_per_token": 3576.12,
+          "tokens_per_s": 0.28
         },
         "broadcast CSR, serialized": {
-          "ms_per_token": 3675.84,
-          "tokens_per_s": 0.272
+          "ms_per_token": 3288.01,
+          "tokens_per_s": 0.304
         },
         "engine, serialized": {
-          "ms_per_token": 3650.37,
-          "tokens_per_s": 0.274
+          "ms_per_token": 3262.43,
+          "tokens_per_s": 0.307
         },
         "today: engine + sequencer, serialized": {
-          "ms_per_token": 3191.47,
-          "tokens_per_s": 0.313
+          "ms_per_token": 2803.53,
+          "tokens_per_s": 0.357
         },
         "target: overlapped": {
-          "ms_per_token": 2556.59,
-          "tokens_per_s": 0.391
+          "ms_per_token": 2168.65,
+          "tokens_per_s": 0.461
         }
       },
       "bound_in_target": "compute"
@@ -93,10 +93,10 @@
       "tiles": 38,
       "weight_memory_GBps": 1.1,
       "memory_note": "tiles limited by LUTs; same DDR3",
-      "clock_MHz": 71.89,
-      "est_lut4": 69594,
+      "clock_MHz": 84.75,
+      "est_lut4": 70016,
       "passes_per_token": 12142,
-      "compute_ms": 271.39,
+      "compute_ms": 230.21,
       "weight_memory_ms": 634.33,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 3036.28,
@@ -104,23 +104,23 @@
         "on-card programming engine": 48.75,
         "today: engine + layer sequencer": 0.546
       },
-      "on_card_engine_ms": 0.734,
+      "on_card_engine_ms": 0.623,
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 3942.0,
-          "tokens_per_s": 0.254
+          "ms_per_token": 3900.82,
+          "tokens_per_s": 0.256
         },
         "broadcast CSR, serialized": {
-          "ms_per_token": 980.68,
-          "tokens_per_s": 1.02
+          "ms_per_token": 939.5,
+          "tokens_per_s": 1.064
         },
         "engine, serialized": {
-          "ms_per_token": 955.21,
-          "tokens_per_s": 1.047
+          "ms_per_token": 913.91,
+          "tokens_per_s": 1.094
         },
         "today: engine + sequencer, serialized": {
-          "ms_per_token": 907.0,
-          "tokens_per_s": 1.103
+          "ms_per_token": 865.71,
+          "tokens_per_s": 1.155
         },
         "target: overlapped": {
           "ms_per_token": 634.33,
@@ -133,10 +133,10 @@
       "tiles": 64,
       "weight_memory_GBps": 9.0,
       "memory_note": "DDR4 x64 @ 1600 MT/s, ~70% efficiency",
-      "clock_MHz": 71.89,
-      "est_lut4": 116699,
+      "clock_MHz": 84.75,
+      "est_lut4": 117429,
       "passes_per_token": 7176,
-      "compute_ms": 159.74,
+      "compute_ms": 135.5,
       "weight_memory_ms": 77.53,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 5060.64,
@@ -144,27 +144,27 @@
         "on-card programming engine": 28.89,
         "today: engine + layer sequencer": 0.546
       },
-      "on_card_engine_ms": 0.734,
+      "on_card_engine_ms": 0.623,
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 5297.91,
-          "tokens_per_s": 0.189
+          "ms_per_token": 5273.67,
+          "tokens_per_s": 0.19
         },
         "broadcast CSR, serialized": {
-          "ms_per_token": 292.36,
-          "tokens_per_s": 3.42
+          "ms_per_token": 268.12,
+          "tokens_per_s": 3.73
         },
         "engine, serialized": {
-          "ms_per_token": 266.89,
-          "tokens_per_s": 3.747
+          "ms_per_token": 242.54,
+          "tokens_per_s": 4.123
         },
         "today: engine + sequencer, serialized": {
-          "ms_per_token": 238.55,
-          "tokens_per_s": 4.192
+          "ms_per_token": 214.2,
+          "tokens_per_s": 4.669
         },
         "target: overlapped": {
-          "ms_per_token": 160.48,
-          "tokens_per_s": 6.231
+          "ms_per_token": 136.12,
+          "tokens_per_s": 7.346
         }
       },
       "bound_in_target": "compute"
@@ -173,10 +173,10 @@
       "tiles": 256,
       "weight_memory_GBps": 17.9,
       "memory_note": "2x DDR4 x64 @ 1600 MT/s, ~70% efficiency",
-      "clock_MHz": 71.89,
-      "est_lut4": 464548,
+      "clock_MHz": 84.75,
+      "est_lut4": 467554,
       "passes_per_token": 1820,
-      "compute_ms": 41.4,
+      "compute_ms": 35.12,
       "weight_memory_ms": 38.98,
       "host_programming_ms": {
         "before: 3 writes per entry per tile": 20135.02,
@@ -184,30 +184,30 @@
         "on-card programming engine": 7.46,
         "today: engine + layer sequencer": 0.546
       },
-      "on_card_engine_ms": 0.734,
+      "on_card_engine_ms": 0.623,
       "per_token": {
         "before: serialized, per-tile CSR": {
-          "ms_per_token": 20215.4,
+          "ms_per_token": 20209.12,
           "tokens_per_s": 0.049
         },
         "broadcast CSR, serialized": {
-          "ms_per_token": 114.05,
-          "tokens_per_s": 8.768
+          "ms_per_token": 107.77,
+          "tokens_per_s": 9.279
         },
         "engine, serialized": {
-          "ms_per_token": 88.58,
-          "tokens_per_s": 11.29
+          "ms_per_token": 82.18,
+          "tokens_per_s": 12.168
         },
         "today: engine + sequencer, serialized": {
-          "ms_per_token": 81.66,
-          "tokens_per_s": 12.246
+          "ms_per_token": 75.27,
+          "tokens_per_s": 13.286
         },
         "target: overlapped": {
-          "ms_per_token": 42.13,
-          "tokens_per_s": 23.734
+          "ms_per_token": 38.98,
+          "tokens_per_s": 25.653
         }
       },
-      "bound_in_target": "compute"
+      "bound_in_target": "weight memory"
     }
   },
   "reading": "Per token the grid does one weight per tile per cycle, so compute time falls as 1/N; streaming ~0.7 GB of 8-bit route ids per token from card memory does not, so a card becomes memory-bound -- like every LLM accelerator. Per-tile CSR programming grew with N and dominated large grids (the model found it: 20 s per token at 256 tiles); broadcast auto-increment writes made it independent of N, the on-card programming engine and layer sequencer now reduce it to six register writes per linear. What remains between 'today' and 'target' is overlapping compute with weight streaming. None of this has run on a board."

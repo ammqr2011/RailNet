@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **650 / 650 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **661 / 661 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -107,14 +107,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 ### 3. RTL Hardware Synthesis & Timing (Amaranth 0.5 + Yosys + nextpnr)
 * **Stage-A Gather uses 0 DSPs!** (Pure LUT gather + accumulation on Xilinx 7-series; 725 LUTs, 105 FFs).
 * **Full 3-lane `RailNetFullTile` consumes only 2 DSPs** (`results/rtl_synth.json`).
-* **Place & Route Timing on Lattice ECP5:**
-  - Integer Stage-A: **178.95 MHz** (5.58 ns critical path).
-  - BF16/FP32 Stage-A: **34.49 MHz** (28.99 ns on 40nm FPGA; a 400–600 MHz figure for 16nm/22nm ASIC is a *projection*, not measured).
+* **Place & Route Timing on Lattice ECP5** (post-route static timing; until 2026-09-25 these
+  figures were nextpnr's post-placement estimates, see the CHANGELOG):
+  - Integer Stage-A: **198.41 MHz** (5.04 ns critical path).
+  - BF16/FP32 Stage-A: **33.52 MHz** (29.83 ns on 40nm FPGA; a 400–600 MHz figure for 16nm/22nm ASIC is a *projection*, not measured).
     The whole float32-accumulating BF16 tile (`full_bf16_tile`, unpipelined) is slower:
-    15.39 MHz / 8,114 LUT4 (`results/rtl_timing.json`), and **11.69 MHz / 10,207 LUT4** since
-    its multiplier rounds correctly (`results/bf16w_tile_pnr.json`).
-  - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 97.63 MHz**
-    (20 MHz target; 5,421 LUT4, 2,481 FF, 8 EBR, 8 DSP — 2 per tile, none pruned) through a
+    **13.65 MHz / 10,207 LUT4** (`results/rtl_timing.json`).
+  - **Whole 4-tile INT8 grid (`RailNetTop`): places and routes on ECP5-85F at 93.01 MHz**
+    (20 MHz target; 5,280 LUT4, 2,485 FF, 8 EBR, 8 DSP — 2 per tile, none pruned) through a
     pin-light harness (`hardware/fpga/pnr_harness.py` → `results/fpga_grid_harness_pnr.json`,
     CLM-05). Small test configuration (16 rails, codebook 32, route depth 64); nextpnr static
     timing, no physical board; the AXI/PCIe wrapper is not part of this run.
@@ -130,7 +130,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Weight streaming** (CLM-25): with `RailNetTop(weight_stream=True)` route ids ride on the
   activation stream, so the tiles hold no route table and per-weight CSR programming
   disappears — on the real Gemma slice 1,762 CSR writes instead of 5,469 (a per-layer
-  constant instead of ~5.3 per weight), 3× fewer cycles, still exact; on ECP5 93.34 MHz,
+  constant instead of ~5.3 per weight), 3× fewer cycles, still exact; on ECP5 90.98 MHz,
   with the route-table block RAMs gone (the 4 EBR left hold the codebooks).
 * **Resident weights** (CLM-26, `hardware/rtl/resident.py`): a card-side weight memory and
   fetch engine build those beats on the card. Route ids are loaded once per model, and an
@@ -161,10 +161,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   worse.
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
   from cycles read off the RTL's own counter (`in_features + 81` per pass), per-tile LUT and
-  Fmax from nextpnr (~1,810 LUT4 per tile since the codebook moved to block RAM), and stated
-  assumptions, an INT8 Gemma3 1B card would do ~0.27 tok/s on an ECP5-85F with 4 tiles,
-  ~1.0 with the 38 that fit, ~3.4 with 64 tiles and ~8.8 with 256 tiles (6 / 24 tok/s once
-  codebooks are resident and costs overlap). A small board is
+  post-route Fmax from nextpnr (~1,820 LUT4 per tile; 97.9 → 84.8 MHz from 1 to 8 tiles), and
+  stated assumptions, an INT8 Gemma3 1B card would do ~0.36 tok/s on an ECP5-85F with 4 tiles,
+  ~1.2 with the 38 that fit, ~4.7 with 64 tiles and ~13 with 256 tiles (7.3 / 26 tok/s once
+  weight streaming overlaps compute). A small board is
   weight-memory-bound, a large grid compute-bound. The model's first run found per-tile
   CSR programming would cost 20 s per token at 256 tiles; broadcast + auto-increment
   programming (now in the RTL, co-simulated exact) removed that.
@@ -172,13 +172,15 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (CLM-33, CLM-34, `docs/HARDWARE.md`). On 317,952 outputs of 21 real Gemma3 1B linears, a
   card fed BF16 activations lands on different BF16 bits than the exact CPU result for
   **39.1%** of outputs whatever its accumulator — a dense BF16 matmul does the same — while
-  32-bit block-fixed-point activations with an exact integer Stage A stay at **0.018%**
-  (`results/bf16_datapath_study.json`). The rail sums equal the weights exactly for all
-  697,761,792 weights (`results/route_value_exactness.json`), so the representation adds
-  nothing. `RailNetBf16wTile` implements that datapath with the model's own BF16 rails:
-  bit-exact to its golden model in simulation, including on a real Gemma row, and
-  **32.4 MHz / 3,126 LUT4** on ECP5 (one tile; not in the grid yet). Found on the way: the RTL
-  float32 multiplier truncated instead of rounding (half of all products 1 ULP low); fixed.
+  32-bit block-fixed-point activations with exact integer arithmetic throughout stay at
+  **3 of 317,952 (0.0009%)** (`results/bf16_datapath_study.json`). The rail sums equal the
+  weights exactly for all 697,761,792 weights (`results/route_value_exactness.json`), so the
+  representation adds nothing. `RailNetBf16wTile` implements that datapath with the model's
+  own BF16 rails — an exact integer Stage B, one rounding at the end, four lanes for
+  four-term routes: bit-exact to its golden model in simulation, including every weight of a
+  real Gemma row, and **70.9 MHz / 3,632 LUT4** on ECP5 (72.0 MHz / 4,005 LUT4 with four
+  lanes; one tile, not in the grid yet). Found on the way: the RTL float32 multiplier
+  truncated instead of rounding (half of all products 1 ULP low); fixed.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
