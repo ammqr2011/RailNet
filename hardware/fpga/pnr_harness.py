@@ -118,6 +118,121 @@ class GridPnRHarness(wiring.Component):
         return m
 
 
+_CORE_DOMAIN_PORTS = ("w_req_addr", "w_req_valid", "w_req_ready", "w_resp_data", "w_resp_valid")
+
+# EHXPLLL settings from the 100 MHz board clock: f_out = 100 * CLKFB_DIV / CLKI_DIV,
+# VCO = f_out * CLKOP_DIV (must lie in 400..800 MHz), PFD = 100 / CLKI_DIV (>= 10 MHz).
+PLL_PRESETS = {
+    50.0: (2, 1, 12),
+    62.5: (8, 5, 10),
+    75.0: (4, 3, 8),
+    100.0: (1, 1, 6),
+}
+
+
+class CardPnRHarness(wiring.Component):
+    """RailNetCardTop on the device with its two real clocks.
+
+    The host (PCIe-side) domain runs off the 100 MHz board clock pin; the core
+    domain off an ECP5 PLL (EHXPLLL), so nextpnr times each domain against its own
+    frequency and reports an Fmax per clock. As in ``GridPnRHarness``, inputs come
+    from LFSRs and outputs fold into registered signatures -- one of each per clock
+    domain, so no harness path crosses between the clocks; the card's own crossings
+    are its Gray-coded FIFOs. The card's DRAM port (core domain) is stimulated like
+    any other input: this times the logic, not a memory controller.
+    """
+
+    def __init__(self, core_mhz: float = 75.0, pll: bool = True, **card_kwargs):
+        from hardware.rtl.card import RailNetCardTop
+
+        if core_mhz not in PLL_PRESETS:
+            raise ValueError(f"core_mhz must be one of {sorted(PLL_PRESETS)}")
+        self.core_mhz = core_mhz
+        self.pll = pll  # False: the core clock is an input (simulation cannot run the PLL primitive)
+        self.card = RailNetCardTop(weight_port="external", **card_kwargs)
+        ports = {"clk": In(1), "rst_n": In(1), "debug_leds": Out(4)}
+        if not pll:
+            ports["sim_core_clk"] = In(1)
+        super().__init__(ports)
+
+    def elaborate(self, platform):
+        from amaranth import ClockSignal, Instance
+
+        m = Module()
+        card = self.card
+        m.submodules.card = card
+        core_clk, locked = Signal(), Signal()
+        clki_div, clkfb_div, clkop_div = PLL_PRESETS[self.core_mhz]
+        if not self.pll:
+            m.d.comb += [core_clk.eq(self.sim_core_clk), locked.eq(1)]
+        else:
+            m.submodules.pll = Instance(
+                "EHXPLLL",
+                a_FREQUENCY_PIN_CLKI="100", a_FREQUENCY_PIN_CLKOP=str(self.core_mhz),
+                p_PLLRST_ENA="DISABLED", p_INTFB_WAKE="DISABLED", p_STDBY_ENABLE="DISABLED",
+                p_DPHASE_SOURCE="DISABLED", p_OUTDIVIDER_MUXA="DIVA", p_OUTDIVIDER_MUXB="DIVB",
+                p_OUTDIVIDER_MUXC="DIVC", p_OUTDIVIDER_MUXD="DIVD",
+                p_CLKI_DIV=clki_div, p_CLKOP_ENABLE="ENABLED", p_CLKOP_DIV=clkop_div,
+                p_CLKOP_CPHASE=clkop_div - 1, p_CLKOP_FPHASE=0, p_FEEDBK_PATH="CLKOP", p_CLKFB_DIV=clkfb_div,
+                i_RST=0, i_STDBY=0, i_CLKI=self.clk, o_CLKOP=core_clk, i_CLKFB=core_clk,
+                i_PHASESEL0=0, i_PHASESEL1=0, i_PHASEDIR=1, i_PHASESTEP=1, i_PHASELOADREG=1,
+                i_PLLWAKESYNC=0, i_ENCLKOP=0, o_LOCK=locked,
+            )
+        m.d.comb += [ClockSignal("host").eq(self.clk), ClockSignal("core").eq(core_clk)]
+        m.submodules.host_rst = ResetSynchronizer(~self.rst_n, domain="host")
+        m.submodules.core_rst = ResetSynchronizer(~self.rst_n | ~locked, domain="core")
+
+        ins = {"host": [], "core": []}
+        outs = {"host": [], "core": []}
+        for path, member, value in card.signature.flatten(card):
+            domain = "core" if path[0] in _CORE_DOMAIN_PORTS else "host"
+            (ins if member.flow == wiring.In else outs)[domain].append(value)
+        sig = {}
+        for domain in ("host", "core"):
+            lfsr = Signal(64, init=0x9E3779B97F4A7C15 if domain == "host" else 0x7F4A7C159E3779B9)
+            m.d[domain] += lfsr.eq(Cat(lfsr[63] ^ lfsr[62] ^ lfsr[60] ^ lfsr[59], lfsr[:63]))
+            width = sum(len(v) for v in ins[domain])
+            stim = Signal(max(width, 64))
+            m.d[domain] += stim.eq(Cat(lfsr, stim[: len(stim) - 64]))
+            m.d.comb += Cat(*ins[domain]).eq(stim[:width])
+            obs = Cat(*outs[domain])
+            folded, signature = Signal(32), Signal(32)
+            m.d[domain] += folded.eq(reduce(xor, [obs[i : i + 32] for i in range(0, len(obs), 32)]))
+            m.d[domain] += signature.eq(Cat(signature[31], signature[:31]) ^ folded)
+            sig[domain] = Signal(2)
+            m.d[domain] += sig[domain].eq(reduce(xor, [signature[i : i + 2] for i in range(0, 32, 2)]))
+        m.d.comb += self.debug_leds.eq(Cat(sig["host"], sig["core"]))
+        return m
+
+
+def build_card(core_mhz: float = 75.0, host_mhz: float = 100.0, num_tiles: int = 4, rails: int = 32,
+               codebook_depth: int = 256, x_depth: int = 2048, prog_words: int = 1024,
+               device: str = "85k", dry_run: bool = False, synth_opts: str = "", datapath: str = "int8",
+               lanes: int = 3, codebook_banks: int = 2, route_w: int = 16) -> dict:
+    """Place and route RailNetCardTop with a host clock and a PLL core clock."""
+    from hardware.fpga.build_fpga import synth_and_pnr_ecp5
+
+    name = f"railnet_card{num_tiles}" + ("_bf16w" if datapath == "bf16w" else "") + "_harness"
+    lpf = write_lpf(BUILD / f"{name}.lpf", host_mhz)
+    harness = CardPnRHarness(core_mhz=core_mhz, num_tiles=num_tiles, rails=rails,
+                             codebook_depth=codebook_depth, x_depth=x_depth, prog_words=prog_words,
+                             datapath=datapath, lanes=lanes, codebook_banks=codebook_banks, route_w=route_w)
+    res = synth_and_pnr_ecp5(name, harness, target_freq_mhz=core_mhz, device=device, dry_run=dry_run,
+                             lpf=lpf, synth_opts=synth_opts)
+    res["harness"] = {
+        "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+        "host_clock": f"clk pin P3, {host_mhz} MHz (LPF FREQUENCY)",
+        "core_clock": f"EHXPLLL from the 100 MHz pin, {core_mhz} MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = "
+                      f"{PLL_PRESETS[core_mhz]})",
+        "num_tiles": num_tiles, "rails": rails, "codebook_depth": codebook_depth, "x_depth": x_depth,
+        "prog_words": prog_words, "datapath": datapath, "lanes": lanes, "codebook_banks": codebook_banks,
+        "route_w": route_w,
+        "scope": ("fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
+                  "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"),
+    }
+    return res
+
+
 def write_lpf(path: Path, freq_mhz: float) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_LPF_TEMPLATE.format(freq=freq_mhz), encoding="utf-8", newline="\n")
@@ -184,11 +299,27 @@ def main() -> int:
     ap.add_argument("--codebook-banks", type=int, default=2, choices=(1, 2),
                     help="bf16w: 1 = single-banked codebooks (half the block RAM, no auto-swap)")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--out", default=str(ROOT / "results" / "fpga_grid_harness_pnr.json"))
+    ap.add_argument("--card", action="store_true",
+                    help="RailNetCardTop: host clock on the pin (--freq), core clock from a PLL (--core-freq)")
+    ap.add_argument("--core-freq", type=float, default=75.0, choices=sorted(PLL_PRESETS),
+                    help="--card: PLL core clock, MHz")
+    ap.add_argument("--route-w", type=int, default=16, help="--card: route-id bits per tile")
+    ap.add_argument("--x-depth-card", type=int, default=2048, help="--card: activation buffer depth")
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
     t0 = time.perf_counter()
-    res = build(num_tiles=args.tiles, freq_mhz=args.freq, rails=args.rails, device=args.device,
+    if args.card:
+        # the host clock is the board's 100 MHz oscillator pin (the PLL's input); --freq is not used
+        res = build_card(core_mhz=args.core_freq, host_mhz=100.0, num_tiles=args.tiles, rails=args.rails,
+                         codebook_depth=args.codebook_depth, x_depth=args.x_depth_card, device=args.device,
+                         dry_run=args.dry_run, synth_opts=args.synth_opts, datapath=args.datapath,
+                         lanes=args.lanes, codebook_banks=args.codebook_banks, route_w=args.route_w)
+        args.out = args.out or str(ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json")
+    else:
+        res = None
+    args.out = args.out or str(ROOT / "results" / "fpga_grid_harness_pnr.json")
+    res = res or build(num_tiles=args.tiles, freq_mhz=args.freq, rails=args.rails, device=args.device,
                 dry_run=args.dry_run, codebook_depth=args.codebook_depth,
                 weight_stream=args.weight_stream, resident_words=args.resident_words,
                 x_depth=args.x_depth, synth_opts=args.synth_opts, datapath=args.datapath, lanes=args.lanes,
@@ -200,7 +331,7 @@ def main() -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(res, indent=2), encoding="utf-8")
         print(f"-> {out}")
-    print(json.dumps({k: res.get(k) for k in ("status", "achieved_fmax_mhz", "timing_met",
+    print(json.dumps({k: res.get(k) for k in ("status", "achieved_fmax_mhz", "clocks", "timing_met",
                                                "resources")}, indent=2))
     return 0 if res.get("status") != "PNR_FAILED" else 1
 
