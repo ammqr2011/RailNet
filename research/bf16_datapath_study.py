@@ -18,6 +18,10 @@ the exact CPU path:
   fixN_32B    activations as N-bit block fixed point (one power-of-two scale per vector, the
               INT8 tile's integer Stage A widened), exact integer Stage A, float32 Stage B
               with the RTL multiplier -- exact BF16 weights, no float adder per input
+  fixN_exactB the same activations with an exact Stage B (hardware/rtl/bf16w_tile.py's
+              default: exact integer sum, one rounding). Computed with the float64 rail path
+              as a proxy -- within ~1e-15 relative of the exact sum, so it lands on the same
+              BF16 bits except with vanishing probability
 
 Every numpy float32 operation is one IEEE round-to-nearest-even operation, which is what the
 RTL float32 adder and multiplier implement (hardware/rtl/test_fp32.py). It also measures the
@@ -201,7 +205,7 @@ def main() -> int:
     print(f"captured {len(acts)} linear inputs over {len(ids)} tokens in {time.perf_counter() - t0:.0f}s")
 
     designs = ("bf16_in", "dense_bf16", "exactA_32B", "tile_lanes", "tile_1lane", "fp32_in", "fp32_exactA",
-               "fix16_32B", "fix24_32B", "fix32_32B")
+               "fix16_32B", "fix24_32B", "fix32_32B", "fix24_exactB", "fix32_exactB")
     bf16_designs = ("dense_bf16", "exactA_32B", "tile_lanes", "tile_1lane")
     totals = {d: [0, 0] for d in designs}  # [mismatching outputs, outputs]
     arith = {d: [0, 0] for d in bf16_designs}  # vs bf16_in: the datapath's own rounding only
@@ -242,6 +246,9 @@ def main() -> int:
             outs["fp32_exactA"] = np.stack([exact_a_fp32_b(v, c) for v in xf])
             for nb in (16, 24, 32):
                 outs[f"fix{nb}_32B"] = np.stack([fixed_a_fp32_b(v, c, nb) for v in x])
+            for nb in (24, 32):
+                deq = np.stack([np.multiply(*to_block_fixed(v, nb)) for v in x])
+                outs[f"fix{nb}_exactB"] = rail_linear_batch(deq, c, backend="auto", precision="fp64")
 
             base_bits = bf16_bits(base)
             row = {"layer": b, "role": role, "shape": list(c.shape), "tokens": int(xb.shape[0])}

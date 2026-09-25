@@ -169,8 +169,8 @@ $$Y_j = \sum_{r=0}^{N_{\text{rails}}-1} R_r \cdot \underbrace{\left(\sum_{i \in 
 ### 2.2. Yerleşim ve Zamanlama Analizi (P&R Timing Analysis)
 
 Lattice ECP5 (LFE5U-85F) FPGA hedefi üzerinde `yowasp-nextpnr-ecp5` ile yapılan fiziksel yerleşim ve zamanlama sonuçları ([`results/rtl_timing.json`](file:///D:/Projects/2026/Ongoing/RailNet/results/rtl_timing.json)):
-- **Tamsayı (Integer) Stage-A Karosu:** **178.95 MHz** ($F_{\text{max}}$), kritik yol yalnızca 5.58 ns!
-- **BF16 Kayan Nokta Stage-A Karosu:** 40nm ECP5 üzerinde 34.49 MHz (28.99 ns).
+- **Tamsayı (Integer) Stage-A Karosu:** **198.41 MHz** ($F_{\text{max}}$, routing sonrası; eski 178.95 MHz yerleştirme tahminiydi), kritik yol 5.04 ns.
+- **BF16 Kayan Nokta Stage-A Karosu:** 40nm ECP5 üzerinde 33.52 MHz (routing sonrası; eski 34.49 yerleştirme tahminiydi).
   - 8 mantık seviyeli bu kritik yol, modern 16nm/22nm ASIC standart hücre (standard-cell) kütüphanelerinde **400–600 MHz** aralığına denk gelmektedir.
 
 ### 2.3. PPA ve Filo TCO Simülatörü

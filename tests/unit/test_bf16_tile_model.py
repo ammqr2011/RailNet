@@ -69,3 +69,33 @@ def test_fixed_tile_row_sums_integers_exactly_then_rounds_once():
     x = np.array([2**30 + 1, -(2**30)], dtype=np.int64)
     got = np.array([fixed_tile_row(x, [0, 0], cb, rails)], dtype=np.uint32).view(np.float32)[0]
     assert got == 1.0
+
+
+def test_int_to_f32_bits_is_nearest_even_without_double_rounding():
+    from railnet.runtime.bf16_tile_model import int_to_f32_bits
+
+    rng = np.random.default_rng(4)
+    vals = [int(v) for v in rng.integers(-(2**53), 2**53, 5000)]
+    want = np.array(vals, dtype=np.int64).astype(np.float64).astype(np.float32).view(np.uint32)
+    assert [int_to_f32_bits(v) for v in vals] == [int(w) for w in want]
+    # Beyond float64's 53 bits: 2^100 + 2^76 is an exact tie (keeps the even 2^100); one more
+    # rounds up. Rounding through float64 first would see neither.
+    assert int_to_f32_bits(2**100 + 2**76) == 0x71800000
+    assert int_to_f32_bits(2**100 + 2**76 + 1) == 0x71800001
+    assert int_to_f32_bits(-(2**100 + 3 * 2**76)) == 0xF1800002
+
+
+def test_exact_tile_row_is_the_rational_dot_product_rounded_once():
+    from fractions import Fraction
+
+    from railnet.runtime.bf16_tile_model import bf16_bits_to_f32, exact_tile_row, int_to_f32_bits, rail_exp_base
+
+    rails = fp32_array_to_bf16_bits(np.array([0.75, -(2.0**-30), 1.5 * 2.0**-12], dtype=np.float32))
+    cb = [0 | (1 << 8), (1 | (1 << 8)) | ((2 | (1 << 7) | (1 << 8)) << 9)]  # +R0 ; +R1 - R2
+    x = np.array([2**31 - 1, -(2**30) + 7, 12345], dtype=np.int64)
+    ids = [0, 1, 1]
+    got = int(exact_tile_row(x, ids, cb, rails))
+    rq = [Fraction(float(v)) for v in bf16_bits_to_f32(rails)]
+    w = [rq[0], rq[1] - rq[2], rq[1] - rq[2]]
+    exact = sum(Fraction(int(a)) * b for a, b in zip(x, w)) * Fraction(2) ** (134 - rail_exp_base(rails))
+    assert exact.denominator == 1 and got == int_to_f32_bits(int(exact))
