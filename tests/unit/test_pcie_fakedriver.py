@@ -1,5 +1,9 @@
 """2.1 Fake-FD Unit Tests for Hardened PCIe Driver (Checklist 2.1).
 
+LEGACY CONTRACT: the XDMA path and the MockPCIeBridge behind these tests follow the
+route-table wrapper (railnet_pcie_wrapper.v), not the card; they cover retry,
+link-status and self-test logic. The card's host interface: docs/CARD_INTERFACE.md.
+
 Tests the hardened retry/backoff, link-status and self-test paths of
 railnet/runtime/pcie.py without physical hardware, using direct
 injection of fake mmap/FD objects.

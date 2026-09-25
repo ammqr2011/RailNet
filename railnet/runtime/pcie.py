@@ -7,15 +7,25 @@ Provides:
   simulation bridge on systems without physical hardware.
 - MockPCIeBridge: Cycle-accurate behavioral PCIe bridge implementing the
   hardware CSR and AXI4-Stream DMA contracts of RailNetTop (GATE 2 SIM).
-- LitePCIeBridge: Hardened open-source PCIe bridge with DMA descriptor chunking,
-  link-training probe, retry/backoff and mmap BAR0 handling (GATE 2 -> FPGA-MEASURED).
+- LitePCIeBridge: PCIe bridge with DMA chunking, link-training probe,
+  retry/backoff and mmap BAR0 handling; also a card DmaTransport (see below).
 - FtdiUsbBridge: Synchronous USB-to-FIFO bridge with pyserial/pyftdi autodetect
   and packet framing; falls back to mock regs when no FTDI device present.
 
-Gate 2 Hardening (A-phase):
-- Dual-clock CDC handled in hardware (hardware/fpga/railnet_pcie_wrapper.v -> railnet_dual_clk_top)
-- Host/link status probe, DMA chunking (4096B), timeout/retry, soft-reset recovery
-- Evidence tier: SIMULATED -> FPGA-MEASURED when /dev/litepcie* or /dev/xdma* present
+Two host contracts:
+- **The card** (RailNetCardTop, hardware/fpga/railnet_card_wrapper.v): the
+  integration target. Its bytes are fixed in railnet/runtime/card_dma.py
+  (docs/CARD_INTERFACE.md); drive it with CardDmaBridge over a DmaTransport --
+  RtlDmaTransport (the RTL simulation), or LitePCIeBridge for CSR, activations
+  and results (no model load: that path depends on the board).
+- **Legacy route-table wrapper** (hardware/fpga/railnet_pcie_wrapper.v around
+  railnet_dual_clk_top, 16-bit activations, no card memory): what
+  LitePCIeBridge.stream_activations (int16), the XDMA path of RailNetPCIeDriver
+  and MockPCIeBridge were written for. Kept for the tests that exercise the
+  retry, chunking and timeout logic; not for a card.
+
+No board has run either. The device-node layouts assumed here (/dev/litepcie*,
+/dev/xdma*) have not been checked against those kernel drivers.
 """
 
 from __future__ import annotations
@@ -236,6 +246,25 @@ class MockPCIeBridge:
 class LitePCIeBridge:
     """Hardened hardware bridge for open-source LitePCIe Linux kernel driver.
 
+    Two interfaces over the same device nodes:
+
+    * **Card contract** (``RailNetCardTop``, docs/CARD_INTERFACE.md): the
+      ``DmaTransport`` methods -- ``mmio_write``, ``mmio_read``, ``h2c(0, ...)``,
+      ``c2h(0, ...)`` -- carry raw bytes, and ``railnet.runtime.card_dma.CardDmaBridge``
+      formats them (``CardDmaBridge(LitePCIeBridge(...), hw_caps)``). A second H2C
+      channel and writes into card memory, which model load needs, have no device node
+      here: ``h2c(1, ...)`` and ``card_mem_write`` raise ``NotImplementedError`` until a
+      board's DMA engine is chosen.
+    * **Legacy route-table contract** (``railnet_pcie_wrapper.v`` around
+      ``RailNetDualClockTop``, 16-bit activations): ``stream_activations`` sends int16
+      activations, two per 32-bit beat on the card -- wrong for ``RailNetCardTop`` --
+      and ``read_results`` reads int32 results. No model load.
+
+    The device-node layout below (``/dev/litepcie0`` BAR0 mmap, separate DMA
+    writer/reader nodes read and written as byte streams) is this repository's
+    assumption; it has not been checked against the LitePCIe kernel driver or a
+    board.
+
     Handles:
     - BAR0 CSR via mmap (4096B) on /dev/litepcie0 or /dev/litepcie0_ctrl with
       retry/backoff and lseek fallback when mmap unavailable.
@@ -450,11 +479,44 @@ class LitePCIeBridge:
                     raise RuntimeError(f"LitePCIe CSR read failed @0x{offset:02x} after {retries} retries: {e}") from e
         raise RuntimeError(f"LitePCIe CSR read failed @0x{offset:02x}: {last_exc}") from last_exc  # type: ignore
 
+    # ---- card contract: railnet.runtime.card_dma.DmaTransport -----------
+
+    def mmio_write(self, offset: int, value: int) -> None:
+        self.write_csr(offset, value)
+
+    def mmio_read(self, offset: int) -> int:
+        return self.read_csr(offset)
+
+    def h2c(self, channel: int, data: bytes, timeout: float = DEFAULT_DMA_TIMEOUT_S) -> None:
+        if channel != 0:
+            raise NotImplementedError(
+                f"H2C channel {channel}: this bridge has one DMA writer node; the card's model-load "
+                "channel needs the board's DMA engine (docs/CARD_INTERFACE.md)"
+            )
+        self._dma_write(bytes(data), timeout)
+
+    def c2h(self, channel: int, nbytes: int, timeout: float = DEFAULT_DMA_TIMEOUT_S) -> bytes:
+        if channel != 0:
+            raise NotImplementedError(f"C2H channel {channel}: this bridge has one DMA reader node")
+        return self._dma_read(int(nbytes), timeout)
+
+    def card_mem_write(self, byte_addr: int, data: bytes) -> None:
+        raise NotImplementedError(
+            "writing card memory (model load) depends on the board's DMA engine and DRAM "
+            "controller, which are not chosen; see docs/CARD_INTERFACE.md section 6"
+        )
+
+    # ---- legacy route-table contract (railnet_pcie_wrapper.v) --------------
+
     def stream_activations(self, x: np.ndarray, timeout: float = DEFAULT_DMA_TIMEOUT_S) -> None:
+        """Legacy: int16 activations, as railnet_pcie_wrapper.v (ACT_W=16) takes them.
+        On RailNetCardTop use CardDmaBridge over this bridge instead."""
+        self._dma_write(np.asarray(x, dtype=np.int16).tobytes(), timeout)
+
+    def _dma_write(self, x_bytes: bytes, timeout: float) -> None:
         if not self.is_connected:
             raise RuntimeError(f"LitePCIe device '{self.ctrl_path}' not open")
         with self._lock:
-            x_bytes = np.asarray(x, dtype=np.int16).tobytes()
             total = len(x_bytes)
             # Choose DMA channel: prefer dedicated DMA writer, else control fd
             fd = self._fd_dma_w if self._fd_dma_w is not None else self._fd_ctrl
@@ -486,10 +548,14 @@ class LitePCIeBridge:
             self.dma_stats["transfers"] += 1
 
     def read_results(self, num_outputs: int, scale: float = 1.0, timeout: float = DEFAULT_DMA_TIMEOUT_S) -> np.ndarray:
+        """int32 results, 4 bytes each (the same bytes on both wrappers)."""
+        res = np.frombuffer(self._dma_read(num_outputs * 4, timeout), dtype=np.int32).astype(np.float64)
+        return res * scale
+
+    def _dma_read(self, expected_bytes: int, timeout: float) -> bytes:
         if not self.is_connected:
             raise RuntimeError(f"LitePCIe device '{self.ctrl_path}' not open")
         with self._lock:
-            expected_bytes = num_outputs * 4
             fd = self._fd_dma_r if self._fd_dma_r is not None else self._fd_ctrl
             if fd is None:
                 raise RuntimeError("No DMA reader channel available")
@@ -514,8 +580,7 @@ class LitePCIeBridge:
                     continue
                 if time.monotonic() - t0 > timeout:
                     raise TimeoutError(f"LitePCIe C2H DMA timeout after {timeout}s")
-            res = np.frombuffer(bytes(buf), dtype=np.int32).astype(np.float64)
-            return res * scale
+            return bytes(buf)
 
     def get_dma_stats(self) -> Dict[str, Any]:
         return dict(self.dma_stats)
@@ -741,6 +806,10 @@ class RailNetPCIeDriver:
     3. FTDI USB-to-FIFO (/dev/railnet_ftdi or RAILNET_FTDI=1) -> Laptop development fallback.
     4. MockPCIeBridge -> Cycle-accurate software simulation fallback.
 
+    Backends 1-4 speak the legacy route-table wrapper's contract (module docstring).
+    For the card (RailNetCardTop) pass ``bridge=CardDmaBridge(transport, hw_caps)``:
+    resident weights, the on-card engine and the layer sequencer need its model load.
+
     Hardening (A-phase):
     - Link-training probe, retry/backoff, DMA chunking, stats, self-test
     - Thread-safe RLock, timeout handling, soft-reset recovery
@@ -842,6 +911,8 @@ class RailNetPCIeDriver:
             if not connected:
                 raise RuntimeError("LitePCIe hardware device node not found or cannot be opened (link probe failed).")
         elif backend == "xdma":
+            # Legacy: CSR + activation/result streams in the route-table wrapper's
+            # format; no model load. Not the card contract (module docstring).
             user_path = self.dev_user_path if self.dev_user_path.exists() else self.xdma_user_fallback
             h2c_path = self.dev_h2c_path if self.dev_h2c_path.exists() else self.xdma_h2c_fallback
             c2h_path = self.dev_c2h_path if self.dev_c2h_path.exists() else self.xdma_c2h_fallback
@@ -1496,6 +1567,14 @@ class RailNetPCIeDriver:
                 f"layer needs {groups * in_f} weight words, {capacity - base} left of {capacity}"
             )
         next_free = base + groups * in_f
+        if not hasattr(self.bridge, "load_words"):
+            raise NotImplementedError(
+                "loading weights into card memory needs a bridge with load_words: "
+                "railnet.runtime.card_dma.CardDmaBridge over the board's DmaTransport "
+                "(docs/CARD_INTERFACE.md), or the RTL co-simulation. The XDMA path and "
+                "LitePCIeBridge's legacy methods follow the old route-table wrapper, which "
+                "has no card memory."
+            )
         words = []
         for g in range(groups):
             rows = local[g * tiles : (g + 1) * tiles]
@@ -1661,7 +1740,7 @@ class RailNetPCIeDriver:
                 raise
             return
 
-        # XDMA path: chunked bulk write via h2c char dev
+        # XDMA path (legacy route-table wrapper): chunked bulk write via h2c char dev
         x_int16 = np.asarray(x, dtype=np.int16)
         x_dma = x_int16.astype(np.uint32).tobytes()
         # Chunk into dma_chunk to avoid PCIe TLP overflow (max 4KB)

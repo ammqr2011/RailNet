@@ -75,7 +75,11 @@ Yalnızca bitstream üretmekle yetinilmeyip, açık kaynak araçlarla (`yowasp-y
 
 ---
 
-### 2.3. Sentezlenebilir PCIe Donanım Wrapper'ı (`hardware/fpga/railnet_pcie_wrapper.v`)
+### 2.3. Sentezlenebilir PCIe Donanım Wrapper'ı (`hardware/fpga/railnet_pcie_wrapper.v`) — LEGACY
+> Bu sarmalayıcı eski route-table üst modülünü sarıyor ve artık legacy olarak işaretli. Kartın
+> sarmalayıcısı `hardware/fpga/railnet_card_wrapper.v` (`RailNetCardTop`); host arayüzü
+> `docs/CARD_INTERFACE.md`.
+
 Fiziksel FPGA kartı ile ana bilgisayar (Host PC) arasındaki köprüyü kuran donanım modülü yazılmıştır:
 - LitePCIe veya XDMA IP çekirdekleri ile uyumlu AXI4-Lite CSR slave arayüzü (32-bit adres, 32-bit veri).
 - AXI4-Stream Host-to-Card (H2C) DMA giriş aktivasyon kanalı.
@@ -173,8 +177,8 @@ Temel strateji: **RailNet mimarisinin gerçekten çalışan bir hesaplama donan�
 ### Adım 2: Host Sürücüsü ve LitePCIe / XDMA Entegrasyonu
 - **Hedef:** `railnet/runtime/pcie.py` içindeki simülasyon kodunun yerini gerçek Linux aygıt sürücüsünün alması.
 - **Eylem Planı:**
-  1. `hardware/fpga/railnet_pcie_wrapper.v` modülünü PCIe IP çekirdeğine bağlamak.
-  2. Host tarafında `/dev/litepcie` veya `/dev/xdma0_c2h_0` / `/dev/xdma0_h2c_0` dosya tanımlayıcıları üzerinden bellek haritalı doğrudan DMA transferi açmak.
+  1. `hardware/fpga/railnet_card_wrapper.v` modülünü PCIe IP çekirdeğine ve DRAM denetleyicisine bağlamak (`docs/CARD_INTERFACE.md`).
+  2. Host tarafında seçilen uç noktanın sürücüsü üzerine kartın `DmaTransport`'unu (5 metot) yazmak; `CardDmaBridge` gerisini yapıyor. `LitePCIeBridge` CSR, aktivasyon ve sonuçları taşıyor; model yükleme yolları karta bağlı.
   3. `RailNetPCIeDriver.is_hardware` bayrağını `True` yapmak ve fiziksel register okuma/yazmasını gerçekleştirmek.
 
 ---

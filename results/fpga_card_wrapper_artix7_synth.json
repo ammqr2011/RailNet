@@ -1,0 +1,32 @@
+{
+  "module": "railnet_card_wrapper",
+  "platform": "Xilinx Artix-7",
+  "target_device": "xc7a35tcsg324-1",
+  "clocks_mhz": {
+    "pcie_clk": 100.0,
+    "core_clk": 75.0
+  },
+  "generated_files": [
+    "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_card_wrapper_artix7.tcl",
+    "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_card_wrapper_artix7.xdc",
+    "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_card_top.v"
+  ],
+  "vivado_found": false,
+  "status": "SYNTHESIZED",
+  "evidence_tier": "SYNTHESIZED (Xilinx 7-series tech-mapped; no timing analysis)",
+  "resources": {
+    "lut": 3330,
+    "ff": 3553,
+    "dsp48e1": 9,
+    "ramb18e1": 4,
+    "ramb36e1": 1,
+    "lutram_cells": {
+      "RAM32M": 193,
+      "RAM64M": 12
+    }
+  },
+  "achieved_fmax_mhz": null,
+  "build_wall_s": 26.11,
+  "measured": "2026-09-25",
+  "scope": "Yosys synth_xilinx technology mapping of railnet_card_wrapper around the exported RailNetCardTop (default card: INT8, 4 tiles, 32 rails, 256-entry codebook, weights and programs in card DRAM), out of context. No placement, routing or timing; no Vivado; no board."
+}

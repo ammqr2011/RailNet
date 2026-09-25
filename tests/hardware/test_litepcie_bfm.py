@@ -1,5 +1,12 @@
 """Gate 2 LitePCIe Host BFM Simulation Suite (Checklist 1.1).
 
+LEGACY CONTRACT: this BFM speaks the route-table wrapper's format
+(railnet_pcie_wrapper.v: int16 activations, no model load) against MockPCIeBridge.
+It tests LitePCIeBridge's retry, chunking and timeout logic, not the card. The card's
+bytes are railnet/runtime/card_dma.py, tested through the RTL in
+tests/hardware/test_card_dma_bytes.py; LitePCIeBridge as the card's DmaTransport is
+tests/unit/test_litepcie_card_transport.py.
+
 Simulates LitePCIe open-source PCIe endpoint without physical hardware:
 - LitePCIeHostBFM: Behavioral model of LitePCIe BAR0 + DMA writer/reader queues
 - Tests DMA descriptor chunking (4096B), CSR retry/backoff, timeout+soft-reset recovery

@@ -580,7 +580,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (driver -> bytes -> cycle-accurate RTL; no DMA engine or board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The DmaTransport for a real endpoint (LitePCIe, XDMA) is board integration and not written; the byte formats and the driver side are what this pins down."
+        "notes": "The byte formats and the driver side are what this pins down. LitePCIeBridge implements the CSR, activation and result methods of the DmaTransport on the device nodes it assumes (not checked against the LitePCIe kernel driver; tests/unit/test_litepcie_card_transport.py) and refuses model load; model load, and any XDMA transport, are board integration. The route-table wrapper and the driver paths written for it are marked legacy."
     }
 ]
 
