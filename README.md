@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **675 / 675 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **685 / 685 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -146,6 +146,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   on-chip stand-ins; the card
   DRAM controller and PCIe DMA engine are **not designed** and depend on the board
   (`docs/HARDWARE.md`).
+* **The card top-level** (CLM-38, `hardware/rtl/card.py`): the resident top in its own clock
+  domain, with CSR, activation, model-load and result streams crossing to the PCIe clock
+  through asynchronous FIFOs. The unchanged driver runs through it exactly with two unrelated
+  clocks (core slower and faster than the host, INT8 and BF16-weight). It exports to Verilog
+  with a board-facing wrapper (`hardware/fpga/railnet_card_wrapper.v`, width-checked in
+  Yosys). With both clocks on the ECP5-85F, the INT8 card routes at **89.01 MHz core and
+  139.92 MHz host**, the exact-weight card at 69.48 / 132.94 MHz
+  (`results/fpga_railnet_card4*_pnr.json`).
 * **A complete real Gemma3 1B projection on the RTL** (CLM-28, `results/rtl_full_tensor.json`):
   layer-0 `q_proj` (1024×1152, 1.18M weights), int8-compiled, through the whole card flow in
   cycle-accurate simulation — resident load once, then one inference with the on-card
