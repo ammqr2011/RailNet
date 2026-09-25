@@ -111,3 +111,12 @@ def load_route_ids(compiled_dir, entry: dict) -> np.ndarray:
     for d in shape:
         n *= int(d)
     return unpack_route_ids(packed.tobytes(), bit_width, n).reshape(shape)
+
+
+def load_tensor_route_ids(compiled_dir, name: str) -> np.ndarray:
+    """``load_route_ids`` by tensor name, reading the directory's manifest.json."""
+    import json
+    from pathlib import Path
+
+    manifest = json.loads((Path(compiled_dir) / "manifest.json").read_text(encoding="utf-8"))
+    return load_route_ids(compiled_dir, manifest["tensors"][name])

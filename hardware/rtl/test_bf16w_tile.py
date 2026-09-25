@@ -146,13 +146,14 @@ def test_bf16w_tile_float_stage_b_real_gemma_row():
     base = ROOT / "compiled" / "layers" / "layer_00"
     if not (base / "q_proj.json").exists():
         pytest.skip("Gemma layer_00 q_proj not present")
+    from railnet.artifacts.route_packing import load_tensor_route_ids
+
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
-    in_f = data["shape"][1]
-    row0 = np.asarray(np.load(base / "q_proj.routeids.npy", mmap_mode="r")[:in_f])
+    row0 = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")[0]
     rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
 
-    picked, local, codebook = [], {}, []
-    for key in row0:
+    picked, local, codebook, cols = [], {}, [], []
+    for i, key in enumerate(row0):
         terms = data["routes"][str(int(key))]
         if len(terms) > 3:
             continue
@@ -160,8 +161,10 @@ def test_bf16w_tile_float_stage_b_real_gemma_row():
             local[int(key)] = len(codebook)
             codebook.append(_word(terms))
         picked.append((local[int(key)], terms))
+        cols.append(i)
         if len(picked) == 64:
             break
+    _assert_real_weights(data, "q_proj", "self_attn", 0, cols, row0[cols])
 
     rng = np.random.default_rng(12)
     xf = rng.standard_normal(len(picked)) * 2.0 ** rng.integers(-6, 3, len(picked))
@@ -250,18 +253,27 @@ def test_bf16w_tile_exact_stage_b_flags_a_rail_out_of_range():
 
 
 def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
-    """Row 0 of layer-0 q_proj over its first 64 inputs, every weight -- four-term
-    routes included, through the 4-lane tile -- with 32-bit block-fixed activations.
+    """64 consecutive weights of a layer-0 q_proj row -- every one, a four-term
+    route included, through the 4-lane tile -- with 32-bit block-fixed activations.
     Bit-exact to the golden model, and equal to the exact rational dot product of
     the checkpoint weights with those integers, rounded once to float32."""
     base = ROOT / "compiled" / "layers" / "layer_00"
     if not (base / "q_proj.json").exists():
         pytest.skip("Gemma layer_00 q_proj not present")
+    from railnet.artifacts.route_packing import load_tensor_route_ids
+
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
-    row0 = np.asarray(np.load(base / "q_proj.routeids.npy", mmap_mode="r")[:64])
+    ids = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")
+    # The first row whose weights include a four-term route, and a 64-input window around it.
+    lens = np.array([len(data["routes"][str(k)]) for k in range(len(data["routes"]))])
+    row, col = next((j, int(np.flatnonzero(lens[ids[j]] == 4)[0])) for j in range(ids.shape[0])
+                    if (lens[ids[j]] == 4).any())
+    c0 = min(max(0, col - 32), ids.shape[1] - 64)
+    window = ids[row, c0 : c0 + 64]
+    _assert_real_weights(data, "q_proj", "self_attn", row, list(range(c0, c0 + 64)), window)
     rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
     local, codebook, route_ids, terms_of = {}, [], [], []
-    for key in row0:
+    for key in window:
         terms = data["routes"][str(int(key))]
         if int(key) not in local:
             local[int(key)] = len(codebook)
@@ -290,3 +302,44 @@ def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
     exact_int = exact * Fraction(2) ** (134 - eb)
     assert exact_int.denominator == 1
     assert y == int_to_f32_bits(int(exact_int))
+
+
+def test_bf16w_tile_exact_stage_b_beyond_128_rails():
+    """160 rails: rail indices need 8 bits, so codebook terms are 10 bits wide
+    (7 of Gemma3 1B's linears use 128-192 rails)."""
+    from railnet.runtime.bf16_tile_model import encode_terms, term_width
+
+    rng = np.random.default_rng(31)
+    rails_cnt, n_routes, n_in = 160, 20, 24
+    assert term_width(rails_cnt) == 10
+    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt)
+             * 2.0 ** rng.integers(-24, 0, rails_cnt)).astype(np.float32)
+    rails_bf16 = f32_to_bf16_bits(rails)
+    codebook = []
+    for _ in range(n_routes):
+        picked = rng.choice(rails_cnt, int(rng.integers(1, 5)), replace=False)
+        picked[0] = rng.integers(128, rails_cnt)  # at least one rail above index 127
+        codebook.append(encode_terms([(int(r), int(rng.choice([-1, 1]))) for r in picked], term_w=10))
+    x = rng.integers(-(2**31) + 1, 2**31, n_in)
+    rows = [rng.integers(0, n_routes, n_in) for _ in range(2)]
+    errors = []
+    got = _run_rows(rails_bf16, codebook, x, rows, stage_b="exact", lanes=4, exp_base=rail_exp_base(rails_bf16),
+                    errors=errors)
+    assert errors == [0, 0]
+    for route_ids, y in zip(rows, got):
+        assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=4))
+
+def _assert_real_weights(data, role, part, row, cols, ids_row):
+    """The route ids must reproduce the checkpoint's weights (when it is present):
+    a bare np.load of the bit-packed .routeids.npy once gave real routes on the wrong weights."""
+    model = ROOT / "model_data" / "model.safetensors"
+    if not model.exists():
+        return
+    from railnet.dtypes.bf16 import bf16_array_to_float32
+    from railnet.safetensors_reader import read_tensor_raw
+
+    raw, shape = read_tensor_raw(f"model.layers.0.{part}.{role}.weight", model_file=str(model))
+    w = bf16_array_to_float32(raw).reshape(shape)[row, cols].astype(np.float64)
+    rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
+    got = np.array([sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in ids_row])
+    assert np.array_equal(got, w), "route ids do not reproduce the checkpoint weights"
