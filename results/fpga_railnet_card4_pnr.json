@@ -1,0 +1,63 @@
+{
+  "module": "railnet_card4_harness",
+  "platform": "Lattice ECP5",
+  "target_device": "LFE5U-85K-8CABGA381",
+  "target_freq_mhz": 75.0,
+  "status": "PNR_COMPLETED",
+  "pnr_exit_code": 0,
+  "pnr_errors": [],
+  "pnr_log": "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_card4_harness_ecp5_pnr.log",
+  "achieved_fmax_mhz": null,
+  "fmax_post_placement_estimate_mhz": null,
+  "clocks": {
+    "$glbnet$core_clk": {
+      "post_route_mhz": 89.01,
+      "constraint_mhz": 75.0,
+      "pass": true,
+      "post_placement_mhz": 79.15
+    },
+    "$glbnet$clk$TRELLIS_IO_IN": {
+      "post_route_mhz": 139.92,
+      "constraint_mhz": 100.0,
+      "pass": true,
+      "post_placement_mhz": 142.88
+    }
+  },
+  "critical_path_ns": null,
+  "timing_met": true,
+  "routed_success": true,
+  "resources": {
+    "lut4": 8852,
+    "dff": 3604,
+    "dist_ram16": 0,
+    "ebr_bram18k": 8,
+    "dsp_mult18x18": 9
+  },
+  "synthesis_wall_s": 13.43,
+  "pnr_wall_s": 78.97,
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
+  "lpf_validation": {
+    "exists": true,
+    "has_core_clk": false,
+    "has_cdc": true,
+    "warnings": []
+  },
+  "synth_opts": "",
+  "harness": {
+    "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+    "host_clock": "clk pin P3, 100.0 MHz (LPF FREQUENCY)",
+    "core_clock": "EHXPLLL from the 100 MHz pin, 75.0 MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = (4, 3, 8))",
+    "num_tiles": 4,
+    "rails": 32,
+    "codebook_depth": 256,
+    "x_depth": 2048,
+    "prog_words": 1024,
+    "datapath": "int8",
+    "lanes": 3,
+    "codebook_banks": 2,
+    "route_w": 16,
+    "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
+  },
+  "measured": "2026-09-25",
+  "wall_s": 93.4
+}

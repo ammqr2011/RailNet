@@ -68,6 +68,9 @@ class AxisCDCFIFO(wiring.Component):
             "r_tvalid": Out(1),
             "r_tready": In(1),
             "r_tlast":  Out(1),
+            # entries written and not yet read, as the write side sees it (the read
+            # pointer crosses back with a few cycles' delay, so it errs high)
+            "w_level":  Out(range(depth + 1)),
         })
 
     def elaborate(self, platform):
@@ -86,6 +89,7 @@ class AxisCDCFIFO(wiring.Component):
             fifo.w_data.eq(Cat(self.w_tdata, self.w_tlast)),
             fifo.w_en.eq(self.w_tvalid & fifo.w_rdy),
             self.w_tready.eq(fifo.w_rdy),
+            self.w_level.eq(fifo.w_level),
         ]
 
         # Read side — unpack {tlast, tdata}

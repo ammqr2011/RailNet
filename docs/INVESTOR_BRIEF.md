@@ -37,6 +37,7 @@ real PCIe driver code:
 | 4-tile grid **placed & routed on a Lattice ECP5-85F at 93.0 MHz** (post-route); ~1,820 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
 | A card that keeps the **exact BF16 weights** (32-bit fixed-point activations, exact integer arithmetic, one rounding at the end): through the real PCIe driver, real Gemma weights land **2.1×10⁻⁸** from the float64 product of the checkpoint weights — the INT8 card lands 1.9% on the same slice. The 4-tile grid routes at 65 MHz on ECP5 (~18 tiles fit) | CLM-34, CLM-35 |
 | The **whole model** through that card's arithmetic (bit-exact emulation): greedy text identical to the exact CPU result on 3 prompts (24/24 tokens), mean KL ~4×10⁻¹⁵ — against 3.5×10⁻⁴ for the INT8 card | CLM-36 |
+| The **card top-level** a PCIe board integration instantiates: the whole accelerator in its own clock domain behind asynchronous FIFOs. The unchanged driver runs through it exactly with two unrelated clocks, and it is exported to Verilog with a board-facing wrapper. Placed & routed with both clocks on the ECP5-85F: **89 MHz core, 140 MHz PCIe side** (exact-weight card: 69 / 133 MHz) | CLM-38 |
 | Measured on real layers: with that datapath **3 of 317,952 outputs (0.0009%)** land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
 
 ## 3. Modelled — not measured
@@ -69,11 +70,13 @@ real PCIe driver code:
 
 1. **Choose an FPGA board with PCIe and DDR** (the design is board-agnostic up to here).
 2. **Integrate a PCIe endpoint + DMA** (e.g. LitePCIe) and a **DRAM controller** (e.g. LiteDRAM)
-   behind the existing AXI-Lite, activation, result and DRAM-style weight ports.
+   on the card wrapper's ports (`hardware/fpga/railnet_card_wrapper.v`): AXI-Lite, activation,
+   model-load and result streams in the PCIe clock domain, the DRAM-style weight port in the
+   core domain.
 3. **Bring-up on the board:** run the existing co-simulation tests against the board, then
    measure real Fmax, tokens/s and power.
-4. **Scale the grid** toward the FPGA's capacity, and wire the BF16-weight tile into it for
-   the exact-weight path in hardware.
+4. **Scale the grid** toward the FPGA's capacity (INT8 ~38 tiles, exact-weight ~8 on an
+   ECP5-85F; more on a larger FPGA).
 5. **ASIC:** close sky130 LVS, then evaluate a production node.
 
 ## Reproduce

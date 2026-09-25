@@ -67,6 +67,26 @@ def parse_nextpnr_fmax(log_text: str) -> tuple[float | None, float | None]:
     return (float(routed[-1]) if routed else None, float(placed[-1]) if placed else None)
 
 
+def parse_nextpnr_clocks(log_text: str) -> dict[str, dict]:
+    """Per-clock timing of a multi-clock design, from a nextpnr log.
+
+    ``{clock net: {"post_route_mhz", "post_placement_mhz", "constraint_mhz", "pass"}}``;
+    ``constraint_mhz`` / ``pass`` come from the routed report ("(PASS at 75.00 MHz)"),
+    and are None when the log has none. Cross-domain paths are not in these figures:
+    between unrelated clocks they go through the synchronizers of hardware/rtl/cdc.py.
+    """
+    pattern = r"Max frequency for clock\s+'([^']+)':\s*([\d\.]+)\s*MHz\s*\((PASS|FAIL) at\s*([\d\.]+)\s*MHz\)"
+    head, sep, tail = log_text.partition("Routing complete")
+    clocks: dict[str, dict] = {}
+    for name, mhz, _verdict, _target in re.findall(pattern, head):
+        clocks.setdefault(name, {"post_route_mhz": None, "constraint_mhz": None, "pass": None})
+        clocks[name]["post_placement_mhz"] = float(mhz)
+    for name, mhz, verdict, target in re.findall(pattern, tail) if sep else []:
+        clocks.setdefault(name, {"post_placement_mhz": None})
+        clocks[name].update(post_route_mhz=float(mhz), constraint_mhz=float(target), **{"pass": verdict == "PASS"})
+    return clocks
+
+
 def _derive_pnr_status(pnr_exit_code: int, pnr_errors: list[str], routed_success: bool) -> str:
     """Classify a P&R run.
 
@@ -322,6 +342,12 @@ def synth_and_pnr_ecp5(
 
     routed_success = "Routing complete." in pnr_text or "routing complete" in pnr_text.lower()
     timing_met = fmax is not None and fmax >= target_freq_mhz
+    clocks = parse_nextpnr_clocks(pnr_text)
+    if len(clocks) > 1:
+        # one Fmax per clock, each against its own constraint; a single number
+        # (the last clock the log happens to list) would describe neither
+        fmax = crit_delay = None
+        timing_met = routed_success and all(c.get("pass") for c in clocks.values())
     pnr_errors = [ln.strip() for ln in pnr_text.splitlines() if ln.lstrip().startswith("ERROR:")]
     pnr_status = _derive_pnr_status(pnr_exit_code, pnr_errors, routed_success)
     failed = pnr_status == "PNR_FAILED"
@@ -337,7 +363,8 @@ def synth_and_pnr_ecp5(
         "pnr_log": pnr_log.as_posix(),
         # Numbers parsed from a failed run describe nothing; do not publish them.
         "achieved_fmax_mhz": None if failed else fmax,
-        "fmax_post_placement_estimate_mhz": fmax_placed,
+        "fmax_post_placement_estimate_mhz": fmax_placed if len(clocks) <= 1 else None,
+        "clocks": None if failed or len(clocks) <= 1 else clocks,
         "critical_path_ns": None if failed else crit_delay,
         "timing_met": False if failed else timing_met,
         "routed_success": routed_success,

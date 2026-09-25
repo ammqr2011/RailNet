@@ -8,9 +8,10 @@ than the grid. These tests pin both properties in simulation.
 from __future__ import annotations
 
 from amaranth.back import rtlil
+from amaranth.lib import wiring
 from amaranth.sim import Simulator
 
-from hardware.fpga.pnr_harness import GridPnRHarness, top_ports
+from hardware.fpga.pnr_harness import CardPnRHarness, GridPnRHarness, top_ports
 
 SMALL = dict(num_tiles=2, rails=8, codebook_depth=8, route_depth=16)
 
@@ -75,3 +76,55 @@ def test_input_width_covers_the_whole_top_interface():
     names = {v.name for v in ins}
     assert {"s_axis_tdata", "s_axi_wdata", "prog_route_data", "prog_rail_data"} <= names
     assert {"m_axis_tdata", "s_axi_rdata", "irq"} <= {v.name for v in outs}
+
+
+CARD_SMALL = dict(num_tiles=2, rails=8, codebook_depth=8, x_depth=32, prog_words=32, route_w=4)
+
+
+def test_card_harness_has_three_pins_and_a_pll():
+    harness = CardPnRHarness(**CARD_SMALL)
+    assert sorted(harness.signature.members.keys()) == ["clk", "debug_leds", "rst_n"]
+    text = rtlil.convert(harness, name="h")
+    assert "EHXPLLL" in text and "\CLKOP_DIV" in text
+
+
+def test_card_harness_drives_every_input_in_both_clock_domains():
+    harness = CardPnRHarness(pll=False, **CARD_SMALL)
+    card = harness.card
+    ins = [v for _p, member, v in card.signature.flatten(card) if member.flow == wiring.In]
+    assert {"w_resp_data", "w_req_ready", "s_axis_load_tdata", "s_axi_wdata"} <= {v.name for v in ins}
+    seen = {v.name: set() for v in ins}
+    leds_seen: set = set()
+
+    async def host_clock(ctx):
+        while True:
+            ctx.set(harness.clk, 0)
+            await ctx.delay(5e-9)
+            ctx.set(harness.clk, 1)
+            await ctx.delay(5e-9)
+
+    async def core_clock(ctx):
+        while True:
+            ctx.set(harness.sim_core_clk, 0)
+            await ctx.delay(6.5e-9)
+            ctx.set(harness.sim_core_clk, 1)
+            await ctx.delay(6.5e-9)
+
+    async def bench(ctx):
+        ctx.set(harness.rst_n, 1)
+        for _ in range(400):
+            await ctx.delay(3.7e-9)
+            leds_seen.add(ctx.get(harness.debug_leds))
+            for v in ins:
+                seen[v.name].add(ctx.get(v))
+
+    sim = Simulator(harness)
+    sim.add_process(host_clock)
+    sim.add_process(core_clock)
+    sim.add_testbench(bench)
+    sim.run()
+    stuck = sorted(name for name, values in seen.items() if len(values) < 2)
+    assert not stuck, f"inputs never toggle: {stuck}"
+    # the host half of the signature moves; the core half watches the DRAM request port,
+    # which stays idle until random CSR traffic happens to arm a layer
+    assert len({v & 3 for v in leds_seen}) > 2
