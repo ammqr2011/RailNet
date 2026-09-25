@@ -156,7 +156,9 @@ linears on a card through the driver, as the runtime's `backend="card"`. A small
 model (synthetic weights) generates on the card top's RTL through the whole host stack —
 driver, the byte-level interface, weights and programs in DRAM, two clocks — with logits
 bit-identical to the CPU emulator that ran Gemma3 1B, 6 register writes and 0 reads per linear
-(`results/rtl_card_generation.json`, CLM-41).
+(`results/rtl_card_generation.json`, CLM-41). The exact card does the same with the model's
+lossless compile (`ExactCardDevice`): logits bit-identical to `Bf16wCardEmulator` and on the same
+BF16 bits as the exact CPU rail path (`results/rtl_card_generation_bf16w.json`).
 
 What a real card still needs, and none of it is designed yet because it depends on the board:
 1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)
@@ -238,8 +240,9 @@ exponent (one register, `rail_exp_base`), and `(G0 + G1 + ...) × significand <<
 into a 113-bit integer accumulator. Converting that sum to float32 (round to nearest even) is
 the tile's only rounding; the host applies the two power-of-two scales. So the tile returns the
 exact dot product of the checkpoint's BF16 weights with the fixed-point activations, rounded
-once. It covers rails within 47 binades of each other (Gemma3 1B's layers span at most 36) and
-raises `range_error` otherwise; four lanes (36-bit codebook words) take four-term routes. The
+once. It covers non-zero rails within 47 binades of each other (Gemma3 1B's layers span at most
+36; zero rails, which a compiler pads a palette with, add nothing and are ignored) and raises
+`range_error` otherwise; four lanes (36-bit codebook words) take four-term routes. The
 float32 Stage B (`stage_b="float"`) is kept for comparison.
 
 It is bit-exact to its golden models (`exact_tile_row`, `fixed_tile_row`) on random data — 3
