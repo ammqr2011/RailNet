@@ -344,7 +344,9 @@ class StageBExact(_StageBBase):
         ]
         with m.If(self._starting):
             m.d.sync += range_err.eq(0)
-        with m.Elif(s1_valid & ((k < 0) | (k > self.shift_max))):
+        # A zero rail (+0 / -0) adds nothing whatever its shift, so it is never out of range:
+        # a palette padded with zeros next to rails 2^-7..2^-3 would otherwise always flag.
+        with m.Elif(s1_valid & (s1_rail[0:15] != 0) & ((k < 0) | (k > self.shift_max))):
             m.d.sync += range_err.eq(1)
 
         s3_valid, s3_last, s3_t = Signal(), Signal(), Signal(signed(term_w))

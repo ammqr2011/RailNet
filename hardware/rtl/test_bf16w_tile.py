@@ -252,6 +252,27 @@ def test_bf16w_tile_exact_stage_b_flags_a_rail_out_of_range():
     assert errors == [1]
 
 
+def test_bf16w_tile_exact_stage_b_takes_a_palette_padded_with_zero_rails():
+    """A compiler pads a palette with +0 / -0 rails when a tensor needs fewer values. They
+    add nothing and must neither set the exponent base nor flag range_error: the non-zero
+    rails here sit 2^-7..2^-3, and a zero's shift from that base is negative. Routes that
+    name a zero rail are included; the output must equal the golden model."""
+    vals = np.array([0.0078125, 0.03125, -0.0625, 0.140625, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    rails_bf16 = f32_to_bf16_bits(vals)
+    rails_bf16[5] = 0x8000  # -0
+    codebook = [_word([(0, 1), (1, -1)]), _word([(2, 1), (4, 1)]), _word([(3, -1), (5, 1), (0, 1)]),
+                _word([(6, 1)])]
+    x = [123456, -7, 2**30, -(2**29), 55]
+    rows = [[0, 1, 2, 3, 1], [3, 3, 0, 2, 1]]
+    base = rail_exp_base(rails_bf16)
+    assert base == 120  # 2^-7: the zeros do not pull it down to 1
+    errors = []
+    got = _run_rows(rails_bf16, codebook, x, rows, stage_b="exact", lanes=3, exp_base=base, errors=errors)
+    assert errors == [0, 0]
+    for route_ids, y in zip(rows, got):
+        assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=3))
+
+
 def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
     """64 consecutive weights of a layer-0 q_proj row -- every one, a four-term
     route included, through the 4-lane tile -- with 32-bit block-fixed activations.

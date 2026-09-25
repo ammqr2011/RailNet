@@ -3,6 +3,20 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kesin kart derlenmiş modeli tüm yığın üzerinden çalıştırıyor + sıfır rail hatası (2026-09-25, kırkıncı tur)
+
+- **`ExactCardDevice(driver, model)`:** kayıpsız derlemenin kendi BF16 rail + rotalarını kesin kartın
+  belleğine yüklüyor, her linear'ı kartta çalıştırıyor.
+- **Sonuç (SİMÜLE):** küçük Gemma3 mimarili model (`compile_model` 14/14 PASS) BF16 kart top RTL'inde,
+  aynı yığın üzerinden: logit'ler `Bf16wCardEmulator` ile **bit-bit aynı**, kesin CPU rail yoluna göre
+  24 logit'in **0'ı** farklı BF16 bitinde (en büyük göreli fark 1.8×10⁻⁸), greedy token'lar üçünde aynı.
+- **Bulunan donanım hatası:** kesin kart, içinde sıfır rail olan hiçbir paleti kabul etmiyordu. Stage B
+  her rail'in kaydırmasını denetliyordu; ±0 rail'ler tabanı 1'e çekiyor ya da negatif kaydırma veriyordu
+  → her durumda `range_error`; sürücü katmanı reddediyordu, golden model negatif kaydırmada çöküyordu.
+  Derleyici palet ihtiyaçtan büyükse sıfırlarla dolduruyor (bu modelde 32 rail'in 8'i). Düzeltildi:
+  golden, RTL ve sürücü sıfır rail'leri yok sayıyor. Gemma'nın iki derlemesinde de sıfır rail yok
+  (182/182) → yayımlanmış sonuç değişmiyor. Yeni tile testi; eski denetime dönünce düşüyor.
+
 ## YENİ: Model kartta — tüm yığın üzerinden RTL'de metin üretimi (2026-09-25, otuz dokuzuncu tur)
 
 - **Eksik:** `RailNetModel.attach_card` yalnızca CPU emülatörünü çalıştırabiliyordu; gerçek bir karta
