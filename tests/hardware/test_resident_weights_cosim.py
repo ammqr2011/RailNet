@@ -56,9 +56,14 @@ def test_two_resident_layers_and_a_batch(card):
     np.testing.assert_array_equal(driver.dispatch_linear(xs[1], a), exact_product(a, xs[1]))
 
 
-def test_resident_int8_compiler_output():
-    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=256, x_depth=64)
+@pytest.mark.parametrize("route_w", [16, 8])
+def test_resident_int8_compiler_output(route_w):
+    """Also with 8-bit route ids in the weight words (INT8's 256-entry codebook needs no
+    more): half the card-memory traffic per weight."""
+    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=256, x_depth=64,
+                        route_w=route_w)
     try:
+        assert card.dut.word_w == 4 * route_w
         rng = np.random.default_rng(3)
         w = rng.normal(0, 0.02, (6, 48))
         int8_w, scale = quantize_to_int8(w)

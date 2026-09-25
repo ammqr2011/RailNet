@@ -3,6 +3,17 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Rota alanı genişliği + modeller RTL'in gerçek davranışına göre (2026-09-25, otuz dördüncü tur)
+
+- **`route_w`:** ağırlık kelimesindeki tile başına rota alanı artık codebook'un gerektirdiği kadar
+  (INT8: 8 bit, BF16: 13 bit; varsayılan 16). INT8 kartın bellek trafiği yarıya iniyor ve modelin
+  "ağırlık başına 1 bayt" varsayımı artık RTL'de gerçek. INT8 8/16 bit, BF16 6/16 bit co-sim kesin;
+  yanlış genişlikte paketleme mutasyonu yakalandı.
+- **Modeller düzeltildi:** RTL (önden getirme FIFO'su) ağırlık akışını hesapla zaten örtüştürüyor —
+  DRAM taramasında yarı bant genişliğinde 4 gruplu katman 2,163 çevrim (bellek sınırı 2,048; seri
+  olsaydı 3,470). "RTL as built" (MODELLENMİŞ): INT8 ECP5 38 tile **1.58**, 64 tile **7.3**, 256 tile
+  **25.3** tok/s; kesin kart 8 tile **0.69**, 64 **5.2**, 256 **15.7** tok/s.
+
 ## YENİ: İkinci bağımsız derleme (compiled_v2) uçtan uca doğrulandı (2026-09-25)
 
 - Yeni derleme (rail'ler sıfırdan öğrenildi; son 128 tensör ~8.5 saat, 9 işçi, C: diskinde) **182/182 PASS**.
