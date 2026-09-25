@@ -1413,15 +1413,9 @@ class RailNetPCIeDriver:
     @staticmethod
     def _block_fixed(x: np.ndarray, act_w: int) -> tuple:
         """x as act_w-bit integers times one power-of-two scale (round to nearest)."""
-        xf = np.asarray(x, dtype=np.float64)
-        if not np.all(np.isfinite(xf)):
-            raise ValueError("activations must be finite")
-        m = float(np.max(np.abs(xf), initial=0.0))
-        if m == 0.0:
-            return np.zeros(xf.shape, dtype=np.int64), 1.0
-        scale = 2.0 ** (np.floor(np.log2(m)) + 1 - (act_w - 1))
-        top = 2 ** (act_w - 1) - 1
-        return np.clip(np.rint(xf / scale), -top, top).astype(np.int64), float(scale)
+        from railnet.runtime.bf16_tile_model import block_fixed
+
+        return block_fixed(x, act_w)
 
     def _hw_linear_bf16w(self, x: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
         if int(caps.get("resident_words", 0)):

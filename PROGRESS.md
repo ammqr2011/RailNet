@@ -3,6 +3,22 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Tüm model kesin ağırlık kartından + blok RAM tasarrufu (2026-09-25, 29–30. turlar)
+
+- **`Bf16wCardEmulator`:** kartın aritmetiğini bit-bit hesaplıyor (rail toplamı = ağırlık
+  eşitliğinden: kesin Σ W·x, tek RNE). Aktivasyonlar 16 bitlik iki yarıya, ağırlıklar 16 ikili
+  basamaklık bantlara ayrılıyor; her parça float64'te kesin, Python tamsayılarıyla birleşiyor.
+  Rasyonel aritmetiğe ve gerçek Gemma ağırlıklarında rail/rota golden modeline eşit.
+- **Tüm model (3 prompt × 8 token, float64 kesin referansa karşı):** top-1 3/3, ortalama KL
+  ~4×10⁻¹⁵, greedy **24/24 aynı metin**, 786,432 logitin 39'u farklı BF16 bitinde, en büyük logit
+  farkı 3.4×10⁻⁶. INT8 kart aynı promptlarda KL 3.5×10⁻⁴.
+- **Blok RAM:** şerit akümülatörleri Stage B için ikinci okuma portu yüzünden iki kopya
+  tutuluyordu; Stage B, Stage A bitince okuduğu için port paylaşıldı. 4-tile BF16 grid:
+  72 → **40 EBR**, 64.98 MHz; ECP5-85F'e ~11 yerine **~18 tile** sığıyor.
+- **Demo:** adım 3b — aynı dilim kesin BF16 ağırlıklarla RTL kartta, 2.1×10⁻⁸ hata (28 s).
+- **D: yine koptu:** bir P&R koşusunun sonucu yazılamadı, log yarıda kaldı; bayat dosya
+  kullanılmadı, koşu yeniden yapıldı.
+
 ## YENİ: BF16 ağırlık kartı sürücüden RTL'e çalışıyor (2026-09-25, yirmi sekizinci tur)
 
 - **Entegrasyon:** grid, top, AXI, broadcaster, co-sim köprüsü ve sürücü `datapath="bf16w"`
