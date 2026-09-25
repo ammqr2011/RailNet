@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 from amaranth.sim import Simulator
 
+from hardware.rtl.bf16w_tile import term_width
 from hardware.rtl.top import RailNetTop
 
 _STOP = object()
@@ -43,7 +44,9 @@ class RtlSimBridge:
                  route_depth: int = 64, max_wait_cycles: int = 20000,
                  weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
                  prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
-                 dram_latency: int = 20, dram_interval: int = 1):
+                 dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3):
+        if datapath != "int8" and resident_words:
+            raise NotImplementedError("ResidentWeightTop has no BF16-weight datapath yet")
         if resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
@@ -56,7 +59,7 @@ class RtlSimBridge:
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,
-                                  weight_stream=weight_stream)
+                                  weight_stream=weight_stream, datapath=datapath, lanes=lanes)
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
         self.hw_caps = {
@@ -64,7 +67,11 @@ class RtlSimBridge:
             "rails": rails,
             "codebook_depth": codebook_depth,
             "route_depth": route_depth,
-            "max_terms": 3,
+            "max_terms": lanes,
+            "datapath": datapath,
+            "lanes": lanes,
+            "act_w": getattr(self.dut, "act_w", 16),
+            "term_w": term_width(rails) if datapath == "bf16w" else 9,
             "prog_block": True,  # REG_PROG_DATA_INC + broadcast are in this RTL
             "weight_stream": weight_stream and not resident_words,
             "stream_width": getattr(self.dut, "stream_w", 32),
@@ -123,7 +130,9 @@ class RtlSimBridge:
         return self._call("read", offset)
 
     def stream_activations(self, x: np.ndarray, timeout: float | None = None) -> None:
-        beats = [int(v) & 0xFFFF for v in np.asarray(x, dtype=np.int16)]
+        # Two's complement in the activation field: 16 bits (INT8 grid), 32 (BF16-weight).
+        mask = (1 << getattr(self.dut, "act_w", 16)) - 1
+        beats = [int(v) & mask for v in np.asarray(x).astype(np.int64)]
         self._call("stream", beats)
 
     def stream_words(self, words, timeout: float | None = None) -> None:

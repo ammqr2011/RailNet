@@ -41,7 +41,8 @@ no RailNet silicon or programmed FPGA exists.
 | PCIe driver hardware path ↔ RTL | exact INT8 results in co-simulation | `tests/hardware/test_driver_rtl_cosim.py` (CLM-24) |
 | sky130 1-tile with SRAM macro | routed; DRC 14 violations; **LVS not matching** | `results/sky130_signoff_1tile.json` (CLM-17) |
 | BF16 tile (float32 accumulators) | RTL simulated bit-exact to its golden model; unpipelined, 13.65 MHz / 10,207 LUT4 on ECP5; not in the grid | `hardware/rtl/bf16_tile.py`, `results/rtl_timing.json` (CLM-33) |
-| BF16-weight tile (exact BF16 rails, 32-bit fixed-point activations, exact integer Stage B, 3 or 4 lanes) | RTL simulated bit-exact to its golden model, incl. every weight of a real Gemma row; 70.9 MHz / 3,632 LUT4 / 14 EBR on ECP5 (4 lanes: 72.0 MHz / 4,005 / 18); not in the grid | `hardware/rtl/bf16w_tile.py`, `results/bf16w_tile_pnr.json` (CLM-34) |
+| BF16-weight tile (exact BF16 rails, 32-bit fixed-point activations, exact integer Stage B, 3 or 4 lanes) | RTL simulated bit-exact to its golden model, incl. 64 consecutive real Gemma weights; 70.9 MHz / 3,632 LUT4 / 14 EBR on ECP5 (4 lanes: 72.0 MHz / 4,005 / 18) | `hardware/rtl/bf16w_tile.py`, `results/bf16w_tile_pnr.json` (CLM-34) |
+| BF16-weight card: grid + top + PCIe driver (`datapath="bf16w"`) | driver → RTL → driver exact to the golden model on real Gemma weights; 2.1e-8 from the checkpoint product where INT8 is 1.9%; 4-tile grid 67.55 MHz on ECP5; resident top not yet | `tests/hardware/test_bf16w_card_cosim.py`, `results/rtl_cosim_bf16w_slice*.json` (CLM-35) |
 | PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
 | Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
 | Resident weights: card-side weight memory, fetch engine, activation record/replay | RTL simulated exact, incl. real Gemma weights; memory is an on-chip stand-in | `hardware/rtl/resident.py`, `tests/hardware/test_resident_weights_cosim.py`, `results/rtl_cosim_modes_16x128.json` (CLM-26) |
@@ -186,9 +187,10 @@ raises `range_error` otherwise; four lanes (36-bit codebook words) take four-ter
 float32 Stage B (`stage_b="float"`) is kept for comparison.
 
 It is bit-exact to its golden models (`exact_tile_row`, `fixed_tile_row`) on random data — 3
-and 4 lanes, rails over ~40 binades, subnormal rails, full 32-bit activations — and on **every
-weight of a real Gemma row** (64 inputs of layer-0 `q_proj`, a four-term route included),
-where it also equals the dot product computed with exact rationals, rounded once. Six injected
+and 4 lanes, rails over ~40 binades, subnormal rails, full 32-bit activations — and on **64
+consecutive real weights** of a layer-0 `q_proj` row (a four-term route included; the test
+first checks that the route ids reproduce the checkpoint's weights), where it also equals the
+dot product computed with exact rationals, rounded once. Six injected
 bugs (no hidden bit, a shift off by one, a dropped fourth lane, a broken leading-zero count, no
 rounding, subnormal exponents) each fail the tests. On ECP5-85F, one tile with 96 rails and a
 256-entry codebook (the module's ports as pins, as in `results/rtl_timing.json`;
@@ -204,8 +206,33 @@ rounding, subnormal exponents) each fail the tests. On ECP5-85F, one tile with 9
 
 The float32 Stage B was held back by its single-cycle float32 accumulate; the exact Stage B
 replaces it with an integer adder and pipelines the rest, and runs at ~78% of the INT8 tile's
-clock at ~2.2× its area. Not yet done: wiring the tile into the grid, top and driver (the
-activation stream widens to 32 bits, codebook words to 36, and the host needs the scales).
+clock at ~2.2× its area.
+
+**The BF16-weight card** (`RailNetTop(datapath="bf16w")`, CLM-35) wires those tiles into the
+grid, top and PCIe driver: 32-bit activation fields on the stream, codebook words above 32 bits
+through `REG_PROG_DATA_HI`, the layer's rail exponent base in `REG_RAIL_EXP_BASE`, `range_error`
+in STATUS bit 4. The driver quantizes each activation vector to 32-bit block fixed point,
+programs the BF16 rails as they are, and rescales each float32 result by two powers of two. In
+RTL simulation, through the driver's real code path, every output of a synthetic layer (both
+modes, codebook chunks accumulated in Stage A) and of 8×128 real layer-0 `q_proj` weights
+equals the golden model. On the INT8 card's comparison slice (8×128 of layer-0 `gate_proj`, a
+real token embedding; `research/rtl_cosim_bf16w_slice.py`):
+
+| Card | Error vs the float64 product of the checkpoint weights (relative L2) |
+|---|---|
+| INT8 (int8 weights, int16 activations) | 1.9% |
+| **BF16-weight** (exact BF16 rails, 32-bit activations, exact sum) | **2.1×10⁻⁸** |
+
+All 8 outputs land on the exact CPU result's BF16 bits. 7,068 simulated cycles and 2,127 CSR
+writes with route tables, 3,972 and 1,093 with weight streaming.
+
+The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
+`pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
+and routes on ECP5-85F at **67.55 MHz** post-route, 17,046 LUT4 / 6,403 FF / 72 EBR / 12 DSP.
+At ~18 EBR per tile the block RAMs, not the LUTs, bound it: about 11 tiles fit an ECP5-85F
+(against ~38 INT8 tiles). The lanes' 96-entry accumulators take EBRs they barely fill; moving
+them to distributed RAM is the obvious next saving. Not yet done: the resident top (weights in
+card memory, on-card programming engine and sequencer) for this datapath.
 
 ## Current Emulation (`railnet.hardware`)
 

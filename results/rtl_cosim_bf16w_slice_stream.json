@@ -1,0 +1,57 @@
+{
+  "description": "Real Gemma3 1B weights through the BF16-weight card: PCIe driver -> RTL (simulation) -> driver.",
+  "measured": "2026-09-25",
+  "tensor": "model.layers.0.mlp.gate_proj.weight",
+  "slice": {
+    "rows": 8,
+    "cols": 128
+  },
+  "input": "embedding row of token 9259, first 128 dims",
+  "rails": 96,
+  "four_term_routes_in_slice": 0,
+  "hardware_config": {
+    "num_tiles": 4,
+    "rails": 96,
+    "codebook_depth": 128,
+    "route_depth": 128,
+    "max_terms": 4,
+    "datapath": "bf16w",
+    "lanes": 4,
+    "act_w": 32,
+    "term_w": 9,
+    "prog_block": true,
+    "weight_stream": true,
+    "stream_width": 96,
+    "resident_words": 0,
+    "x_depth": 0,
+    "prog_engine": false,
+    "layer_sequencer": false,
+    "weight_port": null,
+    "prog_words": 0
+  },
+  "mode": "weight_stream",
+  "passes": {
+    "passes": 2,
+    "output_groups": 2,
+    "codebook": "per-chunk"
+  },
+  "simulated_cycles": 3972,
+  "csr_writes": 1093,
+  "host_beats": 256,
+  "simulation_wall_s": 11.7,
+  "bit_exact_vs_golden_model": true,
+  "relative_l2_error_vs_bf16_weight_product": 2.097673437601893e-08,
+  "max_relative_error_vs_cpu_exact": 4.454104196808592e-08,
+  "outputs_on_same_bf16_bits_as_cpu_exact": "8/8",
+  "card_outputs": [
+    0.0015966324135661125,
+    0.011118993163108826,
+    0.010267183184623718,
+    0.00028183127869851887,
+    -0.0040138098411262035,
+    -0.015831956639885902,
+    -0.008167699910700321,
+    0.006898859981447458
+  ],
+  "evidence_tier": "SIMULATED (RTL simulation; no PCIe link, DMA engine or board)"
+}

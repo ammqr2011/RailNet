@@ -3,6 +3,24 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: BF16 ağırlık kartı sürücüden RTL'e çalışıyor (2026-09-25, yirmi sekizinci tur)
+
+- **Entegrasyon:** grid, top, AXI, broadcaster, co-sim köprüsü ve sürücü `datapath="bf16w"`
+  alıyor. 32 bit aktivasyon alanı; 32 biti aşan codebook kelimeleri için `REG_PROG_DATA_HI`
+  (0x28); katmanın rail üs tabanı `REG_RAIL_EXP_BASE` (0x2C); STATUS bit 4 = `range_error`.
+  128'den fazla rail için 10 bitlik terim alanı (Gemma'nın 7 tensörü 128–192 rail kullanıyor).
+- **Sürücü:** rail'leri BF16 bitleri olarak yazıyor, aktivasyonu 32 bit blok sabit noktaya
+  çeviriyor, float32 sonucu iki üslü ölçekle geri dönüştürüyor. INT8 yolu değişmedi.
+- **Doğrulama:** sürücü → RTL → sürücü, sentetik katman (iki mod) ve gerçek q_proj dilimi golden
+  modele **bit-bit eşit**. 5 sistem düzeyi mutasyonun 5'i yakalandı.
+- **INT8 ile aynı dilimde karşılaştırma** (8×128 gate_proj, gerçek token gömmesi): INT8 kart
+  %1.9 hata, BF16 ağırlık kartı **2.1×10⁻⁸**. 8/8 çıktı CPU'nun kesin sonucuyla aynı BF16 bitinde.
+- **DÜZELTME:** "gerçek Gemma satırı" tile testleri bit-paketli `.routeids.npy`'yi düz `np.load`
+  ile okuyordu → gerçek rail ve rotalar, ama yanlış ağırlık ataması. Artık
+  `load_tensor_route_ids` + checkpoint ağırlık kontrolü var; testler gerçek ağırlıklarla da geçiyor.
+  İki eski araştırma betiği aynı hatayı taşıyor olabilir → ayrı görev açıldı.
+- **Henüz yok:** resident top (kart belleğinde ağırlık + motor + sıralayıcı) BF16 yolu için.
+
 ## YENİ: Kesin Stage B + 4. şerit; FPGA frekansları düzeltildi (2026-09-25, yirmi yedinci tur)
 
 - **Kesin Stage B (`stage_b="exact"`, artık varsayılan):** BF16 ağırlık tile'ında hiç float

@@ -35,7 +35,7 @@ real PCIe driver code:
 | Weight fetch through a DRAM-style port with prefetch: **exact at any latency tested (1–200 cycles)**; latency is paid once per layer | CLM-32 |
 | Text generation end to end through the card's INT8 arithmetic (`railnet generate --card`), with an emulator checked integer-for-integer against the RTL | CLM-31 |
 | 4-tile grid **placed & routed on a Lattice ECP5-85F at 93.0 MHz** (post-route); ~1,820 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
-| A tile that keeps the **exact BF16 weights** (32-bit fixed-point activations, exact integer arithmetic, one rounding at the end): bit-exact to its golden model, incl. every weight of a real Gemma row; one tile places at 70.9 MHz / 3,632 LUT4 on ECP5 (not in the grid yet) | CLM-34 |
+| A card that keeps the **exact BF16 weights** (32-bit fixed-point activations, exact integer arithmetic, one rounding at the end): through the real PCIe driver, real Gemma weights land **2.1×10⁻⁸** from the float64 product of the checkpoint weights — the INT8 card lands 1.9% on the same slice. One tile places at 70.9 MHz / 3,632 LUT4 on ECP5 | CLM-34, CLM-35 |
 | Measured on real layers: with that datapath **3 of 317,952 outputs (0.0009%)** land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
 
 ## 3. Modelled — not measured
@@ -51,9 +51,9 @@ real PCIe driver code:
 ## 4. Honest limits
 
 - **No physical card yet.** Every hardware result is simulation or FPGA tool output.
-- **The grid's datapath is INT8.** RailNet's *lossless* BF16 execution is proven on the CPU;
-  the tile that keeps the exact BF16 weights (section 2) is not in the grid, top or driver
-  yet.
+- **The exact-weight card is not yet on the resident top.** The BF16-weight tiles run through
+  the grid, top and driver in simulation, but the card-memory top (on-card weights, engine,
+  sequencer) that gives the 6-writes-per-layer figure is INT8 only so far.
 - **The CPU runtime is a reference, not a product.** It is ~14× slower than an ordinary dense
   BLAS matmul, and it exists to prove exactness.
 - **The ASIC flow is not clean.** sky130 DRC is down to 14 violations, but LVS still does not
