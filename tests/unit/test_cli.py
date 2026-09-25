@@ -103,9 +103,10 @@ def test_run_backend_and_precision_flags_thread_through(monkeypatch, capsys):
 
             return np.zeros(8, dtype=np.float64)
 
-    def fake_load(artifact_path, device=None, backend="auto", precision="fp64"):
+    def fake_load(artifact_path, device=None, backend="auto", precision="fp64", verify=True):
         captured["backend"] = backend
         captured["precision"] = precision
+        captured["verify"] = verify
         return FakeModel()
 
     import railnet.runtime.transformer as transformer_mod
@@ -119,6 +120,7 @@ def test_run_backend_and_precision_flags_thread_through(monkeypatch, capsys):
 
     assert captured["backend"] == "cpp"
     assert captured["precision"] == "fp64"
+    assert captured["verify"] is True  # an .rnmodel is verified unless --no-verify
 
     out = json.loads(capsys.readouterr().out)
     assert out["vocab"] == 8
@@ -131,9 +133,10 @@ def test_generate_backend_and_precision_flags_thread_through(monkeypatch, capsys
         def generate(self, prompt, max_new_tokens=32):
             return {"tokens": [1, 2, 3], "text": "ok"}
 
-    def fake_load(artifact_path, device=None, backend="auto", precision="fp64"):
+    def fake_load(artifact_path, device=None, backend="auto", precision="fp64", verify=True):
         captured["backend"] = backend
         captured["precision"] = precision
+        captured["verify"] = verify
         return FakeModel()
 
     import railnet.runtime.transformer as transformer_mod
@@ -149,9 +152,13 @@ def test_generate_backend_and_precision_flags_thread_through(monkeypatch, capsys
 
     assert captured["backend"] == "numpy"
     assert captured["precision"] == "fp64"
+    assert captured["verify"] is True
 
     out = json.loads(capsys.readouterr().out)
     assert out["text"] == "ok"
+
+    cmd_generate(_parse(["generate", "compiled", "--prompt", "hi", "--no-verify"]))
+    assert captured["verify"] is False
 
 
 @pytest.mark.parametrize(

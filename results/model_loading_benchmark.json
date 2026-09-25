@@ -1,0 +1,313 @@
+{
+  "timestamp": "2026-09-25 20:28:30",
+  "note": "wall-clock seconds on a shared desktop (other applications running); medians of --repeat isolated subprocesses, every run kept",
+  "benchmarks": [
+    {
+      "mode": "rnmodel_lazy",
+      "load_time_ms": 57.0,
+      "load_time_sec": 0.057,
+      "rss_before_mb": 29.77,
+      "rss_after_mb": 33.04,
+      "rss_delta_mb": 3.3,
+      "fully_compiled": true,
+      "layers": 26,
+      "load_time_sec_runs": [
+        0.0715,
+        0.049,
+        0.057
+      ],
+      "rss_delta_mb_runs": [
+        3.3,
+        3.27,
+        3.31
+      ],
+      "repeats": 3,
+      "path": "compiled_v2.rnmodel",
+      "description": ".rnmodel open (verify=False, lazy)"
+    },
+    {
+      "mode": "rnmodel_verified",
+      "load_time_ms": 8036.5,
+      "load_time_sec": 8.0365,
+      "rss_before_mb": 29.76,
+      "rss_after_mb": 1135.35,
+      "rss_delta_mb": 1105.57,
+      "fully_compiled": true,
+      "layers": 26,
+      "load_time_sec_runs": [
+        7.8853,
+        8.0365,
+        10.1275
+      ],
+      "rss_delta_mb_runs": [
+        1105.57,
+        1105.59,
+        1105.57
+      ],
+      "repeats": 3,
+      "path": "compiled_v2.rnmodel",
+      "description": ".rnmodel open, every section and the referenced embedding hashed (verify=True)"
+    },
+    {
+      "mode": "rnmodel_eager",
+      "load_time_ms": 10464.5,
+      "load_time_sec": 10.4645,
+      "rss_before_mb": 29.66,
+      "rss_after_mb": 3848.16,
+      "rss_delta_mb": 3818.36,
+      "fully_compiled": true,
+      "layers": 26,
+      "load_time_sec_runs": [
+        10.4645,
+        9.5065,
+        10.8915
+      ],
+      "rss_delta_mb_runs": [
+        3817.82,
+        3818.5,
+        3818.36
+      ],
+      "repeats": 3,
+      "path": "compiled_v2.rnmodel",
+      "description": ".rnmodel, every layer's route ids unpacked (verify=False)"
+    },
+    {
+      "mode": "rnmodel_lazy_first_token",
+      "load_time_ms": 57.1,
+      "load_time_sec": 0.0571,
+      "rss_before_mb": 29.69,
+      "rss_after_mb": 4424.85,
+      "rss_delta_mb": 4395.16,
+      "fully_compiled": true,
+      "layers": 26,
+      "first_forward_sec": 15.965,
+      "time_to_first_logits_sec": 16.022,
+      "load_time_sec_runs": [
+        0.0571,
+        0.0783,
+        0.0527
+      ],
+      "time_to_first_logits_sec_runs": [
+        16.022,
+        15.927,
+        18.623
+      ],
+      "first_forward_sec_runs": [
+        15.965,
+        15.849,
+        18.57
+      ],
+      "rss_delta_mb_runs": [
+        4395.52,
+        4395.16,
+        4395.16
+      ],
+      "repeats": 3,
+      "path": "compiled_v2.rnmodel",
+      "description": ".rnmodel open, then the first token's logits"
+    },
+    {
+      "mode": "compiled_dir_lazy",
+      "load_time_ms": 49.0,
+      "load_time_sec": 0.049,
+      "rss_before_mb": 29.62,
+      "rss_after_mb": 31.24,
+      "rss_delta_mb": 1.61,
+      "fully_compiled": true,
+      "layers": 26,
+      "load_time_sec_runs": [
+        0.112,
+        0.049,
+        0.0415
+      ],
+      "rss_delta_mb_runs": [
+        1.63,
+        1.61,
+        1.61
+      ],
+      "repeats": 3,
+      "path": "compiled",
+      "description": "compiled/ directory (lazy)"
+    },
+    {
+      "mode": "safetensors_dense",
+      "load_time_ms": 64.2,
+      "load_time_sec": 0.0642,
+      "rss_before_mb": 29.69,
+      "rss_after_mb": 31.16,
+      "rss_delta_mb": 1.46,
+      "fully_compiled": false,
+      "layers": 26,
+      "load_time_sec_runs": [
+        0.0809,
+        0.0567,
+        0.0642
+      ],
+      "rss_delta_mb_runs": [
+        1.46,
+        1.47,
+        1.45
+      ],
+      "repeats": 3,
+      "path": "model.safetensors",
+      "description": "dense safetensors reference"
+    }
+  ],
+  "before_this_change": {
+    "what": "the same benchmark, same host conditions, run just before on the previous code (railnet/ from git HEAD a2eecfc through PYTHONPATH): embedding copied into memory at load, the referenced embedding hashed even with verify=False, route ids unpacked bit by bit",
+    "timestamp": "2026-09-25 20:26:18",
+    "note": "wall-clock seconds on a shared desktop (other applications running); medians of --repeat isolated subprocesses, every run kept",
+    "benchmarks": [
+      {
+        "mode": "rnmodel_lazy",
+        "load_time_ms": 3545.8,
+        "load_time_sec": 3.5458,
+        "rss_before_mb": 29.45,
+        "rss_after_mb": 1184.89,
+        "rss_delta_mb": 1155.44,
+        "fully_compiled": true,
+        "layers": 26,
+        "load_time_sec_runs": [
+          4.2396,
+          3.5458,
+          2.973
+        ],
+        "rss_delta_mb_runs": [
+          1155.26,
+          1155.44,
+          1155.45
+        ],
+        "repeats": 3,
+        "path": "compiled_v2.rnmodel",
+        "description": ".rnmodel open (verify=False, lazy)"
+      },
+      {
+        "mode": "rnmodel_verified",
+        "load_time_ms": 9624.8,
+        "load_time_sec": 9.6248,
+        "rss_before_mb": 29.5,
+        "rss_after_mb": 2287.02,
+        "rss_delta_mb": 2257.52,
+        "fully_compiled": true,
+        "layers": 26,
+        "load_time_sec_runs": [
+          13.4631,
+          9.3192,
+          9.6248
+        ],
+        "rss_delta_mb_runs": [
+          2257.36,
+          2257.52,
+          2257.61
+        ],
+        "repeats": 3,
+        "path": "compiled_v2.rnmodel",
+        "description": ".rnmodel open, every section and the referenced embedding hashed (verify=True)"
+      },
+      {
+        "mode": "rnmodel_eager",
+        "load_time_ms": 86165.0,
+        "load_time_sec": 86.165,
+        "rss_before_mb": 29.57,
+        "rss_after_mb": 4199.25,
+        "rss_delta_mb": 2112.99,
+        "fully_compiled": true,
+        "layers": 26,
+        "load_time_sec_runs": [
+          114.8342,
+          74.803,
+          86.165
+        ],
+        "rss_delta_mb_runs": [
+          1737.9,
+          4169.69,
+          2112.99
+        ],
+        "repeats": 3,
+        "path": "compiled_v2.rnmodel",
+        "description": ".rnmodel, every layer's route ids unpacked (verify=False)"
+      },
+      {
+        "mode": "rnmodel_lazy_first_token",
+        "load_time_ms": 4213.2,
+        "load_time_sec": 4.2132,
+        "rss_before_mb": 29.62,
+        "rss_after_mb": 4053.11,
+        "rss_delta_mb": 4023.48,
+        "fully_compiled": true,
+        "layers": 26,
+        "first_forward_sec": 94.299,
+        "time_to_first_logits_sec": 98.513,
+        "load_time_sec_runs": [
+          4.2132,
+          5.2045,
+          3.8111
+        ],
+        "time_to_first_logits_sec_runs": [
+          98.513,
+          122.752,
+          75.471
+        ],
+        "first_forward_sec_runs": [
+          94.299,
+          117.548,
+          71.66
+        ],
+        "rss_delta_mb_runs": [
+          3142.9,
+          4023.48,
+          4251.99
+        ],
+        "repeats": 3,
+        "path": "compiled_v2.rnmodel",
+        "description": ".rnmodel open, then the first token's logits"
+      },
+      {
+        "mode": "compiled_dir_lazy",
+        "load_time_ms": 725.5,
+        "load_time_sec": 0.7255,
+        "rss_before_mb": 29.61,
+        "rss_after_mb": 1183.25,
+        "rss_delta_mb": 1153.64,
+        "fully_compiled": true,
+        "layers": 26,
+        "load_time_sec_runs": [
+          1.3458,
+          0.7255,
+          0.6037
+        ],
+        "rss_delta_mb_runs": [
+          1153.64,
+          1153.64,
+          1153.63
+        ],
+        "repeats": 3,
+        "path": "compiled",
+        "description": "compiled/ directory (lazy)"
+      },
+      {
+        "mode": "safetensors_dense",
+        "load_time_ms": 607.0,
+        "load_time_sec": 0.607,
+        "rss_before_mb": 29.64,
+        "rss_after_mb": 1183.11,
+        "rss_delta_mb": 1153.46,
+        "fully_compiled": false,
+        "layers": 26,
+        "load_time_sec_runs": [
+          0.607,
+          0.6359,
+          0.5932
+        ],
+        "rss_delta_mb_runs": [
+          1153.38,
+          1153.46,
+          1153.46
+        ],
+        "repeats": 3,
+        "path": "model.safetensors",
+        "description": "dense safetensors reference"
+      }
+    ]
+  }
+}

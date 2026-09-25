@@ -84,7 +84,8 @@ def cmd_verify(args):
 def cmd_run(args):
     from railnet.runtime.transformer import RailNetModel
 
-    model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision)
+    model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision,
+                              verify=not args.no_verify)
     logits = model.forward([int(t) for t in args.tokens.split(",")])
     import numpy as np
 
@@ -103,7 +104,8 @@ def cmd_generate(args):
         out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
         out["backend"] = "card emulator (INT8 W8A16, the card's exact integer results)"
     else:
-        model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision)
+        model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision,
+                                  verify=not args.no_verify)
         out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
@@ -248,6 +250,9 @@ def build_parser():
         "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
         "Gemma3 1B; ignored by the numpy backend, which is always float64)",
     )
+    s.add_argument("--no-verify", action="store_true",
+                   help=".rnmodel: open without hashing its sections and the referenced embedding "
+                        "(fast; run 'railnet verify' on the file once instead)")
     s.set_defaults(func=cmd_run)
     s = sub.add_parser("generate")
     s.add_argument("artifact", help="compiled dir / .rnmodel, or the source .safetensors with --card")
@@ -263,6 +268,9 @@ def build_parser():
         "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
         "Gemma3 1B; ignored by the numpy backend, which is always float64)",
     )
+    s.add_argument("--no-verify", action="store_true",
+                   help=".rnmodel: open without hashing its sections and the referenced embedding "
+                        "(fast; run 'railnet verify' on the file once instead)")
     s.set_defaults(func=cmd_generate)
     s = sub.add_parser("benchmark")
     s.add_argument("model", nargs="?")

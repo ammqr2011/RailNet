@@ -257,7 +257,7 @@ CLAIMS_DATABASE = [
         "actual_result": "CONFIRMED (narrow claim only): tritonRoute_violations = 0, short/metspc/offgrid/minhole/other = 0 -- the router itself completes global+detailed routing cleanly, which the old flip-flop route table could not do (GRT-0119). ORIGINAL RUN (2026-09-15, stock config): Magic post-layout DRC reports 708,145 violations and LVS reports 3,831 errors (\"Netlists do not match\"). Full sign-off NOT clean; 4-tile grid never attempted. Root causes identified from log forensics and the PDK's own libs.tech/netgen/sky130A_setup.tcl (see prior UPDATE notes below) but the first fix attempt (MAGIC_EXT_USE_GDS=1, switching LVS to full transistor-level extraction) hung for ~1 hour extracting the SRAM macro and was abandoned. UPDATE 2026-09-23/24 (DRC + LVS fixes applied and RUN TO COMPLETION, hardware/asic/openlane/railnet_top_1tile_sram_signoff/, run 'signoff2', flow reported [SUCCESS]: Flow complete.): DRC fix -- set MAGIC_DRC_USE_GDS=0 (confirmed from scripts/magic/drc.tcl: this makes Magic read the DEF through maglef views, so the foundry SRAM macro is an abstract black box instead of having its internal GDS geometry checked against generic digital-cell rules). LVS fix -- a project-local copy of the PDK's own netgen setup (hardware/asic/openlane/railnet_top_1tile_sram_signoff/netgen_setup_railnet.tcl) with exactly one change: the filler-cell 'ignore class' block, which the PDK gates behind MAGIC_EXT_USE_GDS, is made unconditional (diff against the stock PDK file is only that condition plus enabling the PDK's own commented-out decap-cell lines), so it applies in the LEF-extraction mode that actually completes. RESULT: Magic DRC violations 708,145 -> 14, all one rule (met3.3d, 'Metal3 > 3um spacing to unrelated m3 < 0.4um'), at 2 physical locations, unrelated to the SRAM macro. Total compared devices dropped from 149,689 to ~45,100 (confirming filler/decap/tap cells are now genuinely excluded from LVS instead of merging asymmetrically), and the device-count gap shrank from 593 to 30 (45,125 vs 45,095; net-count gap 45,099 vs 45,027) -- LVS still reports 'Netlists do not match', but on a problem roughly 95% smaller than before. The remaining ~30-device gap's cause is NOT yet identified. See results/sky130_signoff_1tile.json (research/collect_sky130_signoff.py).",
         "evidence_tier": "SYNTHESIZED/P&R (tool output, not hardware-verified; both the original run5 and the new signoff2 run completed the full flow to '[SUCCESS]: Flow complete.' without interruption)",
         "hardware_verified": False,
-        "status": "PARTIALLY_VERIFIED (routing-congestion hypothesis confirmed; DRC fixed to 14 violations of one unrelated rule via macro black-boxing; LVS device/net gap cut ~95% via a corrected filler-cell exclusion, but LVS still does NOT match -- remaining ~30-device gap unexplained)",
+        "status": "PARTIALLY_VERIFIED (routing-congestion hypothesis confirmed; DRC fixed to 14 violations of one unrelated rule via macro black-boxing; LVS device/net gap cut ~95% via a corrected filler-cell exclusion, but LVS still does NOT match -- the remaining gap is traced (2026-09-25) to 85 cells with unconnected n-wells beside the SRAM macros; the fix, PL_MACRO_HALO 10 10, is being run)",
         "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- DRC is now very close to clean (14 violations, one simple metal-spacing rule, trivially fixable) but LVS is still an open failure, and the 4-tile grid has still never been attempted. Config diff for the fix: hardware/asic/openlane/railnet_top_1tile_sram_signoff/config.json sets MAGIC_DRC_USE_GDS=0 and NETGEN_SETUP_FILE to the local netgen_setup_railnet.tcl copy; PROGRESS.md documents the reasoning. results/sky130_sram_1tile_pnr.json is kept as the ORIGINAL (unfixed) run for comparison; results/sky130_signoff_1tile.json is the new, fixed run."
     },
     {
@@ -589,18 +589,37 @@ CLAIMS_DATABASE = [
         "claimed_value": "Small Gemma3-architecture model (synthetic weights, 14 linears): INT8 card logits bit-identical to CardEmulator, tokens identical ([17, 8, 17, 8]); exact card (lossless compile) logits bit-identical to Bf16wCardEmulator, 0/24 on different BF16 bits than the exact CPU rail path; 6 register writes and 0 reads per linear",
         "source": "railnet/runtime/card_device.py; research/rtl_card_generation.py -> results/rtl_card_generation.json, results/rtl_card_generation_bf16w.json; tests/hardware/test_card_device.py",
         "reproduction_command": "pytest tests/hardware/test_card_device.py -q",
+        "reproduction_timeout_s": 900,  # three cycle-accurate model runs: ~140 s on an idle host
         "expected_result": "3 tests pass: INT8 card bit-identical to CardEmulator with 6 CSR writes and 0 reads per linear; exact card bit-identical to Bf16wCardEmulator, on the exact CPU path's BF16 bits and greedy tokens; a layer outside the image refused",
         "actual_result": "CONFIRMED 2026-09-25: 3/3 pass (~130 s). research/rtl_card_generation.py: 5-token forward = 70 vectors, 420 CSR writes, 0 reads, 2,560 bytes H2C and C2H, 31,681 host cycles; generation of 4 tokens 112 vectors. A card result off by one (mutation in the driver's integer path) fails all 24 logits. Exact card (--datapath bf16w): bit-identical to Bf16wCardEmulator, max relative difference 1.8e-8 and 0/24 logits on different BF16 bits against the exact CPU rail path, greedy tokens identical. It first failed: the card rejected the compile's zero-padded rail palettes (fixed; see CLM-34).",
         "evidence_tier": "SIMULATED (cycle-accurate RTL of the card top with two clocks and a behavioural DRAM; synthetic weights; no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The RTL simulation runs a few thousand cycles per second, so a 1B-parameter model is not simulated end to end; Gemma3 1B ran through the CPU emulator (CLM-31), whose integers equal the RTL's layer by layer. The same CardDevice runs over a board's DmaTransport."
+    },
+    {
+        "claim_id": "CLM-42",
+        "category": "Model loading time",
+        "claim": "The single-file .rnmodel opens in well under a second without verification, and gives the first token's logits about 6x sooner than before the 2026-09-25 fixes",
+        "claimed_value": "compiled_v2.rnmodel: open 0.057 s (+3 MB) without verification, 8.0 s verified; first logits 16.0 s after the open (was 98.5 s); every layer's route ids 10.5 s (was 86.2 s) -- medians of 3 isolated runs, before and after under the same host load",
+        "source": "benchmarks/benchmark_loading_times.py --repeat 3 -> results/model_loading_benchmark.json (holds both); railnet/embedding.py (zero-copy embedding), railnet/artifacts/rnmodel.py (verify covers the embedding hash), railnet/artifacts/route_packing.py (unpacker)",
+        "reproduction_command": "pytest tests/unit/test_rnmodel.py tests/unit/test_route_packing.py -q",
+        "expected_result": "all pass: verify=False hashes nothing and verify=True still refuses a changed embedding; the embedding is a view on the mapping (was a bytes copy); the fast unpacker equals the bit-by-bit reference for widths 1-25, both engines, across chunk boundaries",
+        "actual_result": "CONFIRMED 2026-09-25: tests pass; restoring the copying embedding fails the zero-copy test, an off-by-one shift in the unpacker fails 34 cases. Benchmark (python benchmarks/benchmark_loading_times.py --repeat 3, ~3 min; the previous code through PYTHONPATH for the baseline): open 3.55 -> 0.057 s and +1,155 -> +3 MB; verified open 9.62 -> 8.04 s; eager load 86.2 -> 10.5 s; first logits 98.5 -> 16.0 s; compiled directory open 0.73 -> 0.049 s. All 697,761,792 route ids unpack in 3.5 s (numba, 202 M ids/s).",
+        "evidence_tier": "MEASURED (wall clock on a shared desktop, single host)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Absolute seconds depend on host load (the same eager load measured 6.2-11.6 s across runs of the day); the before/after pairs were run back to back. First-logits time includes unpacking every layer's route ids and the first forward pass; later tokens do not repeat the unpacking."
     }
 ]
 
 
-def run_reproduction(cmd: str) -> tuple[int, str]:
-    """Execute a reproduction command and capture return code and output."""
+DEFAULT_REPRODUCTION_TIMEOUT_S = 120
+
+
+def run_reproduction(cmd: str, timeout: float = DEFAULT_REPRODUCTION_TIMEOUT_S) -> tuple[int, str]:
+    """Execute a reproduction command and capture return code and output. A claim whose
+    reproduction takes longer names its own ``reproduction_timeout_s``."""
     if not cmd or cmd.startswith("None") or cmd.startswith("cat"):
         return 0, "N/A (Command not available)"
     try:
@@ -627,11 +646,11 @@ def run_reproduction(cmd: str) -> tuple[int, str]:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            timeout=120
+            timeout=timeout
         )
         return proc.returncode, proc.stdout.strip()
     except subprocess.TimeoutExpired:
-        return -1, "TIMEOUT (Exceeded 120s)"
+        return -1, f"TIMEOUT (Exceeded {timeout:g}s)"
     except Exception as e:
         return -2, f"EXECUTION ERROR: {e}"
 
@@ -660,7 +679,7 @@ def run_full_verification_matrix():
         out = ""
         if cmd and not cmd.startswith("None") and not cmd.startswith("cat"):
             t0 = time.time()
-            rc, out = run_reproduction(cmd)
+            rc, out = run_reproduction(cmd, float(item.get("reproduction_timeout_s", DEFAULT_REPRODUCTION_TIMEOUT_S)))
             elapsed = time.time() - t0
             exec_status = "PASS" if rc == 0 else f"FAIL (code {rc})"
             print(f"  Execution:        {exec_status} ({elapsed:.2f}s)")
