@@ -139,6 +139,12 @@ exact: every layer of a 14-layer card image in both orders through a DRAM with l
 BF16-weight card, and the card top with weights and programs in DRAM on the core clock
 (`tests/hardware/test_card_image_cosim.py`, `test_card_top_cosim.py`; CLM-39).
 
+**The host interface at the byte level** (`railnet/runtime/card_dma.py`, `docs/CARD_INTERFACE.md`):
+the bytes each DMA channel and the card memory carry, and a driver bridge over any board's DMA
+engine; the driver runs exactly through those bytes into the RTL
+(`tests/hardware/test_card_dma_bytes.py`, CLM-40). `docs/CARD_INTERFACE.md` is the hand-off for a
+board integration.
+
 What a real card still needs, and none of it is designed yet because it depends on the board:
 1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)
    attached to the card top's `w_req_*` / `w_resp_*` port (weights and programs), with a second

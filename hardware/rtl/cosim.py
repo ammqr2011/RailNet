@@ -102,6 +102,9 @@ class RtlSimBridge:
             # "external": program words live in card memory with the weights
             "prog_port": prog_port if resident_words else None,
             "prog_words": prog_words if resident_words and prog_port == "onchip" else 0,
+            # card-memory word and model-load word widths (railnet/runtime/card_dma.py byte formats)
+            "word_w": getattr(self.dut, "word_w", None),
+            "load_w": getattr(self.dut, "load_w", None),
         }
         self.max_wait_cycles = max_wait_cycles
         self.is_connected = True
@@ -353,3 +356,65 @@ class RtlSimBridge:
     async def _collect(self, ctx, n: int) -> list[int]:
         await self._wait(ctx, lambda: len(self._out) >= n, f"produce {n} output beats")
         return [self._out.popleft() for _ in range(n)]
+
+
+class RtlDmaTransport:
+    """``railnet.runtime.card_dma.DmaTransport`` over the RTL simulation: the bytes a DMA
+    engine would carry, turned into the card's beats with the card's own port widths.
+
+    Activation beats are ``len(s_axis_tdata)`` bits, load words ``len(s_axis_load_tdata)``,
+    card-memory words ``word_w`` and results ``len(m_axis_tdata)`` -- read off the RTL, not
+    from the driver, so a driver that packs bytes differently from the card fails here.
+    """
+
+    def __init__(self, rtl: RtlSimBridge):
+        from railnet.runtime.card_dma import stride_bytes
+
+        self.rtl = rtl
+        dut = rtl.dut
+        self._beat = len(dut.s_axis_tdata) // 8
+        self._result = -(-len(dut.m_axis_tdata) // 8)
+        self._load_bits = len(dut.s_axis_load_tdata) if hasattr(dut, "s_axis_load_tdata") else None
+        self._word_bits = getattr(dut, "word_w", None)
+        self._stride = stride_bytes
+
+    def mmio_write(self, offset: int, value: int) -> None:
+        self.rtl.write_csr(offset, value)
+
+    def mmio_read(self, offset: int) -> int:
+        return self.rtl.read_csr(offset)
+
+    def _split(self, data: bytes, n: int, bits: int) -> list:
+        if len(data) % n:
+            raise ValueError(f"{len(data)} bytes is not a whole number of {n}-byte words")
+        return [int.from_bytes(data[i : i + n], "little") & ((1 << bits) - 1) for i in range(0, len(data), n)]
+
+    def h2c(self, channel: int, data: bytes) -> None:
+        if channel == 0:
+            self.rtl._call("stream", self._split(data, self._beat, 8 * self._beat))
+        elif channel == 1 and self._load_bits:
+            words = self._split(data, self._stride(self._load_bits), self._load_bits)
+            self.rtl._call("load", words)
+            self.rtl.words_loaded += len(words)
+        else:
+            raise ValueError(f"this card has no H2C channel {channel}")
+
+    def c2h(self, channel: int, nbytes: int) -> bytes:
+        if channel != 0 or nbytes % self._result:
+            raise ValueError(f"C2H channel {channel}, {nbytes} bytes: results are {self._result}-byte words")
+        words = self.rtl._call("results", nbytes // self._result)
+        mask = (1 << (8 * self._result)) - 1
+        return b"".join((int(w) & mask).to_bytes(self._result, "little") for w in words)
+
+    def card_mem_write(self, byte_addr: int, data: bytes) -> None:
+        if not self.rtl.external or not self._word_bits:
+            raise RuntimeError("this card has no external card memory")
+        n = self._stride(self._word_bits)
+        if byte_addr % n:
+            raise ValueError(f"card-memory write at byte {byte_addr} is not {n}-byte aligned")
+        for i, w in enumerate(self._split(data, n, self._word_bits)):
+            self.rtl.dram[byte_addr // n + i] = w
+        self.rtl.words_loaded += len(data) // n
+
+    def close(self) -> None:
+        self.rtl.close()

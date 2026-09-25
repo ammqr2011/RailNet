@@ -3,6 +3,24 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kartın host arayüzü bayt düzeyinde (2026-09-25, otuz yedinci tur)
+
+- **Bulunan eksik:** sürücünün gerçek kart yolları ne birbiriyle ne de kartla uyumluydu:
+  `LitePCIeBridge` aktivasyonları int16 gönderiyordu (32 bitlik beat başına iki aktivasyon) ve ne o
+  ne de XDMA yolu model yükleyebiliyordu (`load_words` yok). İkisi de eski route-table
+  sarmalayıcısına göre yazılmış; belgelendi.
+- **`railnet/runtime/card_dma.py`:** kartın bayt sözleşmesi tek yerde — aktivasyon başına 32 bit LE,
+  yükleme kelimeleri 2'nin kuvveti adımla, sonuç başına 32 bit, kart belleğinde kelime `a` bayt
+  `a × adım`'da. `CardDmaBridge`: sürücü herhangi bir `DmaTransport` üzerinde çalışıyor (kart
+  entegrasyonunun yazacağı 5 metot: `mmio_write/read`, `h2c`, `c2h`, `card_mem_write`).
+- **Test (baytları RTL'in kendi port genişlikleriyle çözen `RtlDmaTransport` üzerinden):** INT8 kart
+  top'u (DRAM'de ağırlık + program, iki katman ikişer kez, tam int16 aralığı, bayt sayıları birebir),
+  BF16 kart (52 bit kelime, 8 bayt adım), çip üstü program belleği (H2C kanal 1) — hepsi kesin.
+  int16 paketleme yanlış sonuç veriyor (negatif test).
+- **`docs/CARD_INTERFACE.md`:** kart entegrasyonu için devir belgesi — portlar ve saatler, register
+  haritası, kanal başına baytlar, kart bellek düzeni, katman başına 6 yazım, kartın sağlaması
+  gerekenler, neyin doğrulandığı. CLM-40.
+
 ## YENİ: Tüm modelin rail + codebook'ları kart belleğinde (2026-09-25, otuz altıncı tur)
 
 - **Sorun:** çip üstü program belleği bir model tutamıyordu. Gemma3 1B: INT8 **52,234** program
