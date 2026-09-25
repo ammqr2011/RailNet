@@ -267,6 +267,42 @@ def export_card_verilog(
     return params
 
 
+CARD_WRAPPER_V = Path(__file__).resolve().parents[1] / "fpga" / "railnet_card_wrapper.v"
+
+
+def elaborate_card_wrapper(workdir, params: dict, wrapper=CARD_WRAPPER_V) -> dict:
+    """Yosys-elaborate railnet_card_wrapper.v around ``workdir``/railnet_card_top.v
+    (from ``export_card_verilog``) with the widths in ``params``.
+
+    Every wrapper connection must name a real port at its real width: Verilog only
+    warns on a width mismatch ("Resizing cell port"), so those are collected and count
+    as a failure, as does ``check -assert`` (undriven or multiply-driven nets).
+    """
+    import shutil
+
+    from yowasp_yosys import run_yosys
+
+    workdir = Path(workdir)
+    shutil.copy(wrapper, workdir / Path(wrapper).name)
+    chparam = " ".join(f"-set {k} {params[k]}" for k in ("LOAD_W", "WORD_W", "RESULT_W"))
+    (workdir / "card_wrapper_check.ys").write_text(
+        "read_verilog railnet_card_top.v\n"
+        f"read_verilog {Path(wrapper).name}\n"
+        f"chparam {chparam} railnet_card_wrapper\n"
+        "hierarchy -check -top railnet_card_wrapper\n"
+        "proc\n"
+        "opt_clean\n"
+        "check -assert\n",
+        encoding="utf-8", newline="\n")
+    log_file = workdir / "card_wrapper_check.log"
+    log_file.unlink(missing_ok=True)
+    with contextlib.chdir(workdir):  # yowasp-yosys sees only the working directory
+        rc = run_yosys(["-q", "-l", log_file.name, "-s", "card_wrapper_check.ys"])
+    log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+    mismatches = [ln.strip() for ln in log.splitlines() if "Resizing cell port" in ln]
+    return {"rc": rc, "log": log, "width_mismatches": mismatches, "ok": rc == 0 and not mismatches}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Export RailNetTop to Verilog")
     parser.add_argument("--tiles", type=int, default=4, help="Number of compute tiles (default: 4)")

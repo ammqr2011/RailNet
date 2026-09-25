@@ -370,6 +370,11 @@ class AxiLiteCDCBridge(wiring.Component):
 class RailNetDualClockTop(wiring.Component):
     """Dual-clock RailNet AI Accelerator top-level.
 
+    **Legacy integration target** (hardware/fpga/railnet_pcie_wrapper.v): the
+    route-table ``RailNetTop`` behind the CDC bridges. The card is
+    ``hardware.rtl.card.RailNetCardTop`` -- the resident-weight accelerator
+    behind the same crossings -- wrapped by railnet_card_wrapper.v.
+
     Wraps the existing single-clock ``RailNetTop`` (unchanged) with full
     asynchronous CDC isolation:
 

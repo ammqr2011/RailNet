@@ -1,4 +1,12 @@
 // =============================================================================
+// LEGACY -- superseded by hardware/fpga/railnet_card_wrapper.v
+// -----------------------------------------------------------------------------
+// This wraps the route-table top (RailNetDualClockTop): 16-bit activations, no
+// card memory, no model load. The card -- RailNetCardTop, resident weights,
+// on-card programming engine and layer sequencer -- is wrapped by
+// railnet_card_wrapper.v, and its host interface is docs/CARD_INTERFACE.md.
+// Kept for reference and the legacy CDC tests; not an integration target.
+// =============================================================================
 // RailNet Low-Cost FPGA + PCIe End-to-End Prototype Hardware Wrapper
 // =============================================================================
 // Target Platforms:
@@ -104,7 +112,7 @@ module railnet_pcie_wrapper #(
     // Widths sized for default RailNetDualClockTop: NUM_TILES=4 => 2b, RAILS=32 => 5b,
     // route_depth=512 => 9b, codebook_depth up to 2048 => 11b (but prog port is 16b)
     // For non-default builds, regenerate railnet_dual_clk_top.v via:
-    //   python -m hardware.rtl.export --top railnet_dual_clk_top
+    //   python -m hardware.rtl.export --dual-clock
     // -------------------------------------------------------------------------
     wire [1:0]  prog_tile_idx_const  = 2'b0;   // $clog2(NUM_TILES)
     wire        prog_route_en_const  = 1'b0;
