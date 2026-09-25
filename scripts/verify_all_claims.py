@@ -581,6 +581,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The byte formats and the driver side are what this pins down. LitePCIeBridge implements the CSR, activation and result methods of the DmaTransport on the device nodes it assumes (not checked against the LitePCIe kernel driver; tests/unit/test_litepcie_card_transport.py) and refuses model load; model load, and any XDMA transport, are board integration. The route-table wrapper and the driver paths written for it are marked legacy."
+    },
+    {
+        "claim_id": "CLM-41",
+        "category": "A model on the card through the whole host stack",
+        "claim": "A transformer generates with every linear on the card top's RTL -- runtime, CardDevice, PCIe driver, the card's byte-level interface, weights and programs in card DRAM, two clocks -- with logits bit-identical to the CPU card emulator",
+        "claimed_value": "Small Gemma3-architecture model (synthetic weights, 14 linears): logits bit-identical, tokens identical ([17, 8, 17, 8]); 6 register writes and 0 reads per linear",
+        "source": "railnet/runtime/card_device.py; research/rtl_card_generation.py -> results/rtl_card_generation.json; tests/hardware/test_card_device.py",
+        "reproduction_command": "pytest tests/hardware/test_card_device.py -q",
+        "expected_result": "2 tests pass: bit-identical logits and identical generated tokens against CardEmulator with 6 CSR writes and 0 reads per linear on the card; a layer outside the image refused",
+        "actual_result": "CONFIRMED 2026-09-25: 2/2 pass (~45 s). research/rtl_card_generation.py: 5-token forward = 70 vectors, 420 CSR writes, 0 reads, 2,560 bytes H2C and C2H, 31,681 host cycles; generation of 4 tokens 112 vectors. A card result off by one (mutation in the driver's integer path) fails all 24 logits.",
+        "evidence_tier": "SIMULATED (cycle-accurate RTL of the card top with two clocks and a behavioural DRAM; synthetic weights; no board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The RTL simulation runs a few thousand cycles per second, so a 1B-parameter model is not simulated end to end; Gemma3 1B ran through the CPU emulator (CLM-31), whose integers equal the RTL's layer by layer. The same CardDevice runs over a board's DmaTransport."
     }
 ]
 

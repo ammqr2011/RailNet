@@ -402,10 +402,11 @@ class RailNetModel:
         """Run linears through a RailNet card's arithmetic (``backend="card"``).
 
         ``card`` is an INT8 card image path or CardImage (wrapped in a
-        CardEmulator), or any emulator with ``linear(name, x)`` -- e.g.
-        Bf16wCardEmulator for the BF16-weight card. The emulator returns exactly
-        what the card returns; norms, attention, embedding and LM head stay on
-        this (host) side."""
+        CardEmulator), or anything with ``linear(name, x)``: an emulator --
+        Bf16wCardEmulator for the BF16-weight card -- or ``CardDevice``, which
+        runs every linear on a card through RailNetPCIeDriver. Emulators return
+        exactly what the card returns; norms, attention, embedding and LM head
+        stay on this (host) side."""
         from railnet.runtime.card_emulator import CardEmulator
 
         self._card = card if hasattr(card, "linear") else CardEmulator(card, act_max=act_max)

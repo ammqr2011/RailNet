@@ -12,6 +12,10 @@ is read back from a results file: every number is computed now.
   3b. Exact weights    -- the same slice as the model's own BF16 rails on the
      BF16-weight card, through the driver into the RTL: its error against the
      checkpoint product next to the INT8 card's.                    [Simulated]
+  3c. A transformer on the card -- a small Gemma3-architecture model (synthetic
+     weights) generating with every linear on the card top's RTL, through the
+     driver and the card's byte-level host interface, weights and programs in
+     card DRAM, two clocks: logits bit-identical to the emulator.   [Simulated]
   4. The card path     -- text generated through the card's INT8 arithmetic
      from the card image (emulator checked against the RTL).        [Measured]
 
@@ -152,6 +156,20 @@ def rtl_slice_bf16w(model: Path) -> str:
             "against the checkpoint weights' product (the INT8 card: 1.9%)")
 
 
+@step("3c. A transformer generating on the card RTL (synthetic weights)", "Simulated")
+def rtl_card_generation() -> str:
+    sys.path.insert(0, str(ROOT / "research"))
+    from rtl_card_generation import run
+
+    r = run(tokens=3)
+    if not (r["logits_bit_identical_to_emulator"] and r["tokens_identical"]):
+        return f"MISMATCH against the emulator: {r['tokens_card_rtl']} vs {r['tokens_emulator']}"
+    f = r["forward"]
+    return (f"{r['linears_on_card']} linears on the card top (DRAM weights + programs, two clocks, byte-level "
+            f"host interface): logits bit-identical to the emulator, tokens {r['tokens_card_rtl']} identical; "
+            f"{f['csr_writes'] // f['vectors']} register writes and 0 reads per linear")
+
+
 @step("4. Text through the card's INT8 arithmetic", "Measured (emulator checked against RTL)")
 def card_generate(model: Path, card: Path, prompt: str, tokens: int) -> str:
     from railnet.runtime.transformer import RailNetModel
@@ -171,7 +189,7 @@ def main() -> int:
     ap.add_argument("--card", default=str(ROOT / "scratch" / "gemma3_1b.rncard"))
     ap.add_argument("--prompt", default="The capital of France is")
     ap.add_argument("--tokens", type=int, default=6)
-    ap.add_argument("--quick", action="store_true", help="skip the two long steps (2 and 4)")
+    ap.add_argument("--quick", action="store_true", help="skip the long steps (2, 3c and 4)")
     args = ap.parse_args()
     model, rnmodel, card = Path(args.model), Path(args.rnmodel), Path(args.card)
 
@@ -181,6 +199,7 @@ def main() -> int:
     rtl_slice(model)
     rtl_slice_bf16w(model)
     if not args.quick:
+        rtl_card_generation()
         card_generate(model, card, args.prompt, args.tokens)
 
     print("\n" + "=" * 100)

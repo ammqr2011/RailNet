@@ -36,6 +36,7 @@ import struct
 import threading
 import time
 import queue
+from types import SimpleNamespace
 from typing import Any, Optional, Dict
 
 import numpy as np
@@ -1699,19 +1700,26 @@ class RailNetPCIeDriver:
             self._card_layers[name] = layer
         return image.names
 
-    def dispatch_layer(self, name: str, x: np.ndarray) -> np.ndarray:
-        """One activation vector (or a batch) through a loaded card-image layer."""
+    def dispatch_layer(self, name: str, x: np.ndarray, dequantize: bool = True) -> np.ndarray:
+        """One activation vector (or a batch) through a loaded card-image layer.
+
+        ``dequantize=False`` returns the card's int32 results as integers, before the
+        per-row weight scale (railnet.runtime.card_device applies the scales itself)."""
         layer = self._card_layers[name]
         handle = self._resident[name]
         caps = self.hw_caps()
         x_arr = np.asarray(x)
         if x_arr.ndim == 2:
-            return np.stack([self.dispatch_layer(name, r) for r in x_arr])
+            return np.stack([self.dispatch_layer(name, r, dequantize) for r in x_arr])
         if not np.array_equal(x_arr, np.round(x_arr)) or np.abs(x_arr).max(initial=0) > 32767:
             raise ValueError("the tile grid takes int16 activations (W8A16); quantize x first")
         if handle.get("prog") is None:
             self._program_rails(np.asarray(handle["rails"]), caps)
-        return self._hw_linear_resident(x_arr.astype(np.int16), layer, caps, handle)
+        if dequantize:
+            return self._hw_linear_resident(x_arr.astype(np.int16), layer, caps, handle)
+        unscaled = SimpleNamespace(out_features=layer.out_features, in_features=layer.in_features, scale=1.0)
+        y = self._hw_linear_resident(x_arr.astype(np.int16), unscaled, caps, handle)
+        return y.astype(np.int64)
 
     def _stream_words(self, words: list) -> None:
         """Full-width weight-stream beats to the H2C stream."""
