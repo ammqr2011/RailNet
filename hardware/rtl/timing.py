@@ -18,6 +18,7 @@ from amaranth.back import rtlil
 from yowasp_nextpnr_ecp5 import run_nextpnr_ecp5
 from yowasp_yosys import run_yosys
 
+from hardware.fpga.build_fpga import parse_nextpnr_fmax
 from hardware.rtl.bf16_tile import RailNetFullTile, StageABf16Bram, StageBBf16
 from hardware.rtl.tiles import DenseInner, StageABram
 
@@ -66,19 +67,18 @@ def _pnr_ecp5(name: str, json_path: Path, target_freq_mhz: float = 100.0) -> dic
         "-q",
     ]
 
+    log_out.unlink(missing_ok=True)  # never parse an earlier run's log as this run's
     try:
         run_nextpnr_ecp5(args)
     except SystemExit:
         pass
 
+    if not log_out.exists():
+        raise RuntimeError(f"nextpnr wrote no log for {name} ({log_out})")
     log_text = log_out.read_text(encoding="utf-8", errors="replace")
 
-    # Extract Max frequency (Fmax)
-    # Example log: "Max frequency for clock '$glbnet$clk': 78.43 MHz (FAIL at 100.00 MHz)"
-    fmax = None
-    clk_match = re.search(r"Max frequency for clock\s+['\$\w]+:\s*([\d\.]+)\s*MHz", log_text)
-    if clk_match:
-        fmax = float(clk_match.group(1))
+    # Fmax of the routed design (not the post-placement estimate); see parse_nextpnr_fmax.
+    fmax, fmax_placed = parse_nextpnr_fmax(log_text)
 
     # Extract critical path delay
     crit_delay = None
@@ -100,6 +100,8 @@ def _pnr_ecp5(name: str, json_path: Path, target_freq_mhz: float = 100.0) -> dic
     return {
         "target_freq_mhz": target_freq_mhz,
         "achieved_fmax_mhz": fmax,
+        "fmax_post_placement_estimate_mhz": fmax_placed,
+        "routed": "Routing complete" in log_text,
         "critical_path_ns": crit_delay,
         "ecp5_lut": lut_count,
         "ecp5_ff": ff_count,

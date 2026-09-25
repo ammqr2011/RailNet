@@ -3,34 +3,95 @@
 The INT8 tile's structure with the rails left as the model's own BF16 values:
 
 - Stage A is the INT8 tile's integer lane (StageAInt8Bram), widened: activations
-  arrive as ``act_w``-bit (default 32) signed integers of one block-fixed-point vector (one
-  power-of-two scale per vector, applied by the host), and each rail's G is an
-  exact ``acc_w``-bit integer sum. No float adder sits in the per-input loop, and
-  integer addition is exact, so the lanes need no ordering contract.
-- Stage B walks the rails once per output: s = G0 + G1 + G2 (exact), converted to
-  float32 (round to nearest even), times the rail (the float32 multiplier), added
-  into a float32 accumulator that starts at +0.0, in rail order. The output is the
-  accumulator's float32 bits.
+  arrive as ``act_w``-bit (default 32) signed integers of one block-fixed-point
+  vector (one power-of-two scale per vector, applied by the host), and each rail's
+  G is an exact ``acc_w``-bit integer sum per lane. No float adder sits in the
+  per-input loop, and integer addition is exact, so the lanes need no ordering
+  contract. ``lanes`` is 3 or 4 (route terms per weight; codebook words are
+  9 bits per term).
+- Stage B walks the rails once per output, s = G0 + G1 + ... (exact), in one of two
+  ways (``stage_b``):
 
-``railnet/runtime/bf16_tile_model.py`` (``fixed_tile_row``) is the golden model.
-Why this datapath: research/bf16_datapath_study.py measured on Gemma3 1B (317,952
-outputs of 21 real layers) how many outputs land on different BF16 bits than the
-exact CPU result: BF16 activations 39% (any BF16-input accelerator, dense ones
-included), 24-bit block-fixed activations 0.11%, 32-bit 0.018% -- as close as
-float32 activations with a float32 Stage B (0.020%). Hence the 32-bit default.
+  ``"exact"`` (default): each BF16 rail is its signed 8-bit significand and a
+  shift from the layer's smallest rail exponent (``rail_exp_base``); s times the
+  significand, shifted, is added into a wide integer accumulator. The sum is
+  exact; converting it to float32 (round to nearest even) is the only rounding.
+  The host multiplies by 2^(rail_exp_base - 134) and the activations' scale, both
+  powers of two. ``range_error`` flags a rail more than ``shift_max`` binades
+  above the base (the compiler checks this per layer; Gemma3 1B needs at most 36).
+
+  ``"float"``: s converted to float32, times the rail with the float32
+  multiplier, added into a float32 accumulator in rail order.
+
+Golden models: ``exact_tile_row`` and ``fixed_tile_row`` in
+``railnet/runtime/bf16_tile_model.py``. Why this datapath:
+research/bf16_datapath_study.py measured on Gemma3 1B (317,952 outputs of 21
+real layers) how many outputs land on different BF16 bits than the exact CPU
+result: BF16 activations 39% (any BF16-input accelerator, dense ones included),
+24-bit block-fixed activations 0.11%, 32-bit 0.018% with a float32 Stage B.
 """
 
-from amaranth import Cat, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.fp32 import Bf16ToFp32, CombFp32Adder, Fp32Multiplier
-from hardware.rtl.int8_tile import CODEBOOK_DEPTH, RouteDecoderInt8, StageAInt8Bram
+from hardware.rtl.int8_tile import CODEBOOK_DEPTH, StageAInt8Bram
 
 RAILS_DEFAULT = 96
 ACT_W = 32
 ACC_W = 48  # 32-bit activations summed over up to 2^15 inputs, with margin
+SHIFT_MAX = 47  # rail exponent range the exact Stage B covers (Gemma3 1B: at most 36)
+
+
+def _lzc(m: Module, value, width: int):
+    """Leading-zero count of ``value`` (``width`` bits), as a log-depth tree.
+
+    Returns a signal holding ``width`` when value is zero."""
+    size = 1
+    while size < width:
+        size *= 2
+    padded = Signal(size)
+    m.d.comb += padded.eq(Cat(Const(0, size - width), value) if size > width else value)
+
+    def count(bits, n):  # -> (all_zero, leading zeros of a non-zero value) for n = 2^k bits
+        if n == 1:
+            return ~bits[0], Const(0, 1)
+        half = n // 2
+        z_hi, c_hi = count(bits[half:n], half)
+        z_lo, c_lo = count(bits[0:half], half)
+        c = Signal(range(n))
+        m.d.comb += c.eq(Mux(z_hi, half + c_lo, c_hi))
+        z = Signal()
+        m.d.comb += z.eq(z_hi & z_lo)
+        return z, c
+
+    zero, c = count(padded, size)
+    lz = Signal(range(width + 1))
+    m.d.comb += lz.eq(Mux(zero, width, c))  # the padding sits below the value: no offset
+    return lz
+
+
+def _round_to_f32(m: Module, neg, mag, lz, width: int):
+    """float32 bits of +/-mag given its leading-zero count (round to nearest even)."""
+    norm = Signal(width)  # leading one at bit width-1
+    m.d.comb += norm.eq(mag << lz)
+    if width > 24:
+        kept = norm[width - 24 : width]
+        guard = norm[width - 25]
+        sticky = norm[0 : width - 25].any() if width > 25 else 0
+    else:  # narrow inputs convert exactly
+        kept = norm if width == 24 else (norm << (24 - width))[0:24]
+        guard = 0
+        sticky = 0
+    rounded = Signal(25)
+    m.d.comb += rounded.eq(kept + (guard & (sticky | kept[0])))
+    exp = Signal(9)
+    m.d.comb += exp.eq(127 + (width - 1) - lz + rounded[24])
+    f = Signal(32)
+    m.d.comb += f.eq(Mux(lz == width, 0, Cat(Mux(rounded[24], 0, rounded[0:23]), exp[0:8], neg)))
+    return f
 
 
 class IntToFp32(wiring.Component):
@@ -38,6 +99,7 @@ class IntToFp32(wiring.Component):
 
     The magnitude is normalized with a leading-zero count and a left shift; the
     top 24 bits are kept and rounded with the next bit and the OR of the rest.
+    Inputs up to 128 bits convert without overflow (2^127 < float32 max).
     """
 
     def __init__(self, width: int):
@@ -50,74 +112,89 @@ class IntToFp32(wiring.Component):
         neg = self.i[w - 1]
         mag = Signal(w)
         m.d.comb += mag.eq(Mux(neg, -self.i, self.i))
-
-        # Leading zeros of mag (w when mag == 0): the last assignment wins, so
-        # scanning from bit 0 up leaves the count for the highest set bit.
-        lz = Signal(range(w + 1))
-        m.d.comb += lz.eq(w)
-        for b in range(w):
-            with m.If(mag[b]):
-                m.d.comb += lz.eq(w - 1 - b)
-
-        norm = Signal(w)  # leading one at bit w-1
-        m.d.comb += norm.eq(mag << lz)
-
-        if w > 24:
-            kept = norm[w - 24 : w]
-            guard = norm[w - 25]
-            sticky = norm[0 : w - 25].any() if w > 25 else 0
-        else:  # narrow inputs convert exactly
-            kept = norm if w == 24 else (norm << (24 - w))[0:24]
-            guard = 0
-            sticky = 0
-        rounded = Signal(25)
-        m.d.comb += rounded.eq(kept + (guard & (sticky | kept[0])))
-        exp = Signal(9)
-        m.d.comb += exp.eq(127 + (w - 1) - lz + rounded[24])
-
-        with m.If(mag == 0):
-            m.d.comb += self.f.eq(0)
-        with m.Else():
-            m.d.comb += self.f.eq(Cat(Mux(rounded[24], 0, rounded[0:23]), exp[0:8], neg))
+        m.d.comb += self.f.eq(_round_to_f32(m, neg, mag, _lzc(m, mag, w), w))
         return m
 
 
-class StageBBf16w(wiring.Component):
-    """Stage B for BF16 rails: acc = acc + fp32(G0 + G1 + G2) * rail, rail by rail.
+class IntToFp32Pipe(wiring.Component):
+    """IntToFp32 in three registered steps (magnitude, leading-zero count,
+    normalize + round) for wide inputs: 3 cycles from valid_in to valid_out."""
 
-    Pipeline (one rail issued per cycle):
-      T    issue rail index (G lanes and rail memory read synchronously)
-      T+1  s = G0 + G1 + G2 (exact integer), registered
-      T+2  s -> float32 (RNE), registered with the rail as float32
-      T+3  multiplier stage 1, T+4 product; accumulate on valid_out
-    """
-
-    def __init__(self, rails: int = RAILS_DEFAULT, acc_w: int = ACC_W):
-        self.rails = rails
-        self.acc_w = acc_w
-        self.ridx_w = max(1, (rails - 1).bit_length())
-        super().__init__(
-            {
-                "start": In(1),
-                "busy": Out(1),
-                "done": Out(1),
-                "g_addr": Out(self.ridx_w),
-                "g0_data": In(signed(acc_w)),
-                "g1_data": In(signed(acc_w)),
-                "g2_data": In(signed(acc_w)),
-                "rail_prog_en": In(1),
-                "rail_prog_addr": In(self.ridx_w),
-                "rail_prog_data": In(unsigned(16)),
-                "active_bank": In(1, init=0),
-                "prog_bank": In(1, init=0),
-                "y_out": Out(unsigned(32)),
-            }
-        )
+    def __init__(self, width: int):
+        self.width = width
+        super().__init__({"i": In(signed(width)), "valid_in": In(1),
+                          "f": Out(unsigned(32)), "valid_out": Out(1)})
 
     def elaborate(self, platform):
         m = Module()
-        sum_w = self.acc_w + 2
+        w = self.width
+        neg1, mag1, v1 = Signal(), Signal(w), Signal()
+        m.d.sync += [neg1.eq(self.i[w - 1]), mag1.eq(Mux(self.i[w - 1], -self.i, self.i)), v1.eq(self.valid_in)]
+        neg2, mag2, lz2, v2 = Signal(), Signal(w), Signal(range(w + 1)), Signal()
+        m.d.sync += [neg2.eq(neg1), mag2.eq(mag1), lz2.eq(_lzc(m, mag1, w)), v2.eq(v1)]
+        m.d.sync += [self.f.eq(_round_to_f32(m, neg2, mag2, lz2, w)), self.valid_out.eq(v2)]
+        return m
 
+
+class RouteDecoderN(wiring.Component):
+    """Route id -> ``lanes`` parallel (rail, sign, valid) terms; one cycle of latency.
+
+    The INT8 tile's RouteDecoderInt8 with the lane count as a parameter: codebook
+    words are 9 bits per term (rail[0:7] | negative[7] | active[8]), read through a
+    registered port so the codebook maps to block RAM. Two banks, as in the INT8 tile.
+    """
+
+    def __init__(self, rails: int, depth: int, lanes: int):
+        self.rails, self.depth, self.lanes = rails, depth, lanes
+        self.ridx_w = max(1, (rails - 1).bit_length())
+        ports = {"route_id": In(16), "valid_in": In(1), "prog_en": In(1), "prog_addr": In(16),
+                 "prog_data": In(9 * lanes), "active_bank": In(1), "prog_bank": In(1)}
+        for k in range(lanes):
+            ports |= {f"t{k}_rail": Out(self.ridx_w), f"t{k}_sign": Out(1), f"t{k}_valid": Out(1)}
+        super().__init__(ports)
+
+    def elaborate(self, platform):
+        m = Module()
+        cb_addr_w = max(1, (self.depth - 1).bit_length())
+        cb = Memory(shape=unsigned(9 * self.lanes), depth=2 * self.depth, init=[0] * (2 * self.depth))
+        m.submodules.cb = cb
+        rd = cb.read_port(domain="sync")
+        wr = cb.write_port()
+        m.d.comb += [
+            wr.en.eq(self.prog_en),
+            wr.addr.eq(Cat(self.prog_addr[:cb_addr_w], self.prog_bank)),
+            wr.data.eq(self.prog_data),
+            rd.addr.eq(Cat(self.route_id[:cb_addr_w], self.active_bank)),
+        ]
+        v_in = Signal()
+        m.d.sync += v_in.eq(self.valid_in)
+        for k in range(self.lanes):
+            m.d.comb += [
+                getattr(self, f"t{k}_rail").eq(rd.data[9 * k : 9 * k + self.ridx_w]),
+                getattr(self, f"t{k}_sign").eq(rd.data[9 * k + 7]),
+                getattr(self, f"t{k}_valid").eq(rd.data[9 * k + 8] & v_in),
+            ]
+        return m
+
+
+class _StageBBase(wiring.Component):
+    """Ports and rail memory shared by both Stage B variants."""
+
+    def __init__(self, rails: int, acc_w: int, lanes: int, extra: dict):
+        self.rails, self.acc_w, self.lanes = rails, acc_w, lanes
+        self.ridx_w = max(1, (rails - 1).bit_length())
+        ports = {
+            "start": In(1), "busy": Out(1), "done": Out(1), "g_addr": Out(self.ridx_w),
+            "rail_prog_en": In(1), "rail_prog_addr": In(self.ridx_w), "rail_prog_data": In(unsigned(16)),
+            "active_bank": In(1, init=0), "prog_bank": In(1, init=0), "y_out": Out(unsigned(32)),
+        }
+        for k in range(lanes):
+            ports[f"g{k}_data"] = In(signed(acc_w))
+        super().__init__(ports | extra)
+
+    def _issue(self, m):
+        """Rail memory + the issue counter; returns (rail data, issued_valid, issued_last),
+        the synchronous reads' results for the index issued the cycle before."""
         rail_mem = Memory(shape=unsigned(16), depth=2 * self.rails, init=[0] * (2 * self.rails))
         m.submodules.rail_mem = rail_mem
         r_rd = rail_mem.read_port(domain="sync")
@@ -127,86 +204,165 @@ class StageBBf16w(wiring.Component):
             r_wr.addr.eq(Cat(self.rail_prog_addr[: self.ridx_w], self.prog_bank)),
             r_wr.data.eq(self.rail_prog_data),
         ]
-
-        m.submodules.to_f = to_f = IntToFp32(sum_w)
-        m.submodules.rail_f = rail_f = Bf16ToFp32()
-        m.submodules.mult = mult = Fp32Multiplier()
-        m.submodules.acc_add = acc_add = CombFp32Adder()
-
         issue_idx = Signal(range(self.rails))
-        issuing = Signal()
-        # Stage 1: integer sum
-        s1_valid, s1_last = Signal(), Signal()
-        s1_sum = Signal(signed(sum_w))
-        s1_rail = Signal(16)
-        # Stage 2: float32 operands
-        s2_valid, s2_last = Signal(), Signal()
-        s2_f, s2_rail = Signal(32), Signal(32)
-        # Multiplier latency: last flag rides along
-        m_last0, m_last1 = Signal(), Signal()
-        acc = Signal(32)
-        done_sig = Signal()
-        pending = Signal()  # an issued rail has not been accumulated yet
-
+        self._issuing = issuing = Signal()
         last_issue = Signal()
         m.d.comb += [
             self.g_addr.eq(issue_idx[: self.ridx_w]),
             r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank)),
             last_issue.eq(issue_idx == self.rails - 1),
-            self.busy.eq(issuing | pending | done_sig),
-            self.done.eq(done_sig),
-            self.y_out.eq(acc),
         ]
-
-        m.d.sync += done_sig.eq(0)
-        with m.If(self.start & ~self.busy):
-            m.d.sync += [issuing.eq(1), issue_idx.eq(0), acc.eq(0), pending.eq(1)]
+        self._starting = starting = Signal()
+        m.d.comb += starting.eq(self.start & ~self.busy)
+        with m.If(starting):
+            m.d.sync += [issuing.eq(1), issue_idx.eq(0)]
         with m.Elif(issuing):
             with m.If(last_issue):
                 m.d.sync += [issuing.eq(0), issue_idx.eq(0)]
             with m.Else():
                 m.d.sync += issue_idx.eq(issue_idx + 1)
-
-        # The synchronous reads return the data for the index issued last cycle.
-        issued_valid = Signal()
-        issued_last = Signal()
+        issued_valid, issued_last = Signal(), Signal()
         m.d.sync += [issued_valid.eq(issuing), issued_last.eq(issuing & last_issue)]
+        return r_rd.data, issued_valid, issued_last
 
-        m.d.sync += [
-            s1_valid.eq(issued_valid),
-            s1_last.eq(issued_last),
-            s1_sum.eq(self.g0_data + self.g1_data + self.g2_data),
-            s1_rail.eq(r_rd.data),
-        ]
+    def _g_sum(self):
+        total = getattr(self, "g0_data")
+        for k in range(1, self.lanes):
+            total = total + getattr(self, f"g{k}_data")
+        return total
+
+
+class StageBBf16w(_StageBBase):
+    """Float Stage B: acc = acc + fp32(sum of lanes) * rail, rail by rail, in float32.
+
+      T    issue rail index (G lanes and rail memory read synchronously)
+      T+1  s = G0 + G1 + ... (exact integer), registered
+      T+2  s -> float32 (RNE), registered with the rail as float32
+      T+3  multiplier stage 1, T+4 product; accumulate on valid_out
+    """
+
+    def __init__(self, rails: int = RAILS_DEFAULT, acc_w: int = ACC_W, lanes: int = 3):
+        super().__init__(rails, acc_w, lanes, {})
+
+    def elaborate(self, platform):
+        m = Module()
+        sum_w = self.acc_w + 2
+        rail_data, issued_valid, issued_last = self._issue(m)
+        m.submodules.to_f = to_f = IntToFp32(sum_w)
+        m.submodules.rail_f = rail_f = Bf16ToFp32()
+        m.submodules.mult = mult = Fp32Multiplier()
+        m.submodules.acc_add = acc_add = CombFp32Adder()
+
+        s1_valid, s1_last, s1_sum, s1_rail = Signal(), Signal(), Signal(signed(sum_w)), Signal(16)
+        s2_valid, s2_last, s2_f, s2_rail = Signal(), Signal(), Signal(32), Signal(32)
+        m_last0, m_last1 = Signal(), Signal()
+        acc, done_sig, pending = Signal(32), Signal(), Signal()
+        m.d.comb += [self.busy.eq(self._issuing | pending | done_sig), self.done.eq(done_sig), self.y_out.eq(acc)]
+
+        m.d.sync += done_sig.eq(0)
+        with m.If(self._starting):
+            m.d.sync += [acc.eq(0), pending.eq(1)]
+        m.d.sync += [s1_valid.eq(issued_valid), s1_last.eq(issued_last), s1_sum.eq(self._g_sum()),
+                     s1_rail.eq(rail_data)]
         m.d.comb += [to_f.i.eq(s1_sum), rail_f.bf16.eq(s1_rail)]
-        m.d.sync += [
-            s2_valid.eq(s1_valid),
-            s2_last.eq(s1_valid & s1_last),
-            s2_f.eq(to_f.f),
-            s2_rail.eq(rail_f.fp32),
-        ]
+        m.d.sync += [s2_valid.eq(s1_valid), s2_last.eq(s1_valid & s1_last), s2_f.eq(to_f.f),
+                     s2_rail.eq(rail_f.fp32)]
         m.d.comb += [mult.a.eq(s2_f), mult.b.eq(s2_rail), mult.valid_in.eq(s2_valid)]
         m.d.sync += [m_last0.eq(s2_valid & s2_last), m_last1.eq(m_last0)]
-
         m.d.comb += [acc_add.a.eq(acc), acc_add.b.eq(mult.res), acc_add.sub.eq(0)]
-        with m.If(mult.valid_out & ~(self.start & ~self.busy)):
+        with m.If(mult.valid_out & ~self._starting):
             m.d.sync += acc.eq(acc_add.res)
             with m.If(m_last1):
                 m.d.sync += [done_sig.eq(1), pending.eq(0)]
         return m
 
 
+class StageBExact(_StageBBase):
+    """Exact Stage B: acc = sum_r s_r * sig_r << (e_r - rail_exp_base), in integers.
+
+      T    issue rail index
+      T+1  s = G0 + G1 + ... registered, with the rail's bits
+      T+2  p = s * (+/- significand) registered, with the shift (range-checked)
+      T+3  t = p << shift registered
+      T+4  acc += t
+      then acc -> float32 through IntToFp32Pipe (3 cycles), and done.
+    """
+
+    def __init__(self, rails: int = RAILS_DEFAULT, acc_w: int = ACC_W, lanes: int = 3,
+                 shift_max: int = SHIFT_MAX):
+        self.shift_max = shift_max
+        self.shift_w = max(1, shift_max.bit_length())
+        super().__init__(rails, acc_w, lanes, {"rail_exp_base": In(8), "range_error": Out(1)})
+
+    def elaborate(self, platform):
+        m = Module()
+        sum_w = self.acc_w + 2
+        prod_w = sum_w + 9  # times a signed 9-bit significand
+        term_w = prod_w + self.shift_max
+        wide_w = term_w + max(1, self.rails.bit_length())  # room for summing every rail
+        rail_data, issued_valid, issued_last = self._issue(m)
+        m.submodules.to_f = to_f = IntToFp32Pipe(wide_w)
+
+        s1_valid, s1_last, s1_sum, s1_rail = Signal(), Signal(), Signal(signed(sum_w)), Signal(16)
+        m.d.sync += [s1_valid.eq(issued_valid), s1_last.eq(issued_last), s1_sum.eq(self._g_sum()),
+                     s1_rail.eq(rail_data)]
+
+        e = s1_rail[7:15]
+        sig = Signal(8)
+        m.d.comb += sig.eq(Cat(s1_rail[0:7], e != 0))  # hidden bit unless subnormal
+        e_eff = Signal(8)
+        m.d.comb += e_eff.eq(Mux(e == 0, 1, e))
+        k = Signal(signed(10))
+        m.d.comb += k.eq(e_eff - self.rail_exp_base)
+        p_mag = Signal(signed(prod_w))
+        m.d.comb += p_mag.eq(s1_sum * sig)
+        s2_valid, s2_last, s2_p, s2_k = Signal(), Signal(), Signal(signed(prod_w)), Signal(self.shift_w)
+        range_err = Signal()
+        m.d.sync += [
+            s2_valid.eq(s1_valid), s2_last.eq(s1_valid & s1_last),
+            s2_p.eq(Mux(s1_rail[15], -p_mag, p_mag)),
+            s2_k.eq(k[: self.shift_w]),
+        ]
+        with m.If(self._starting):
+            m.d.sync += range_err.eq(0)
+        with m.Elif(s1_valid & ((k < 0) | (k > self.shift_max))):
+            m.d.sync += range_err.eq(1)
+
+        s3_valid, s3_last, s3_t = Signal(), Signal(), Signal(signed(term_w))
+        m.d.sync += [s3_valid.eq(s2_valid), s3_last.eq(s2_valid & s2_last), s3_t.eq(s2_p << s2_k)]
+
+        acc = Signal(signed(wide_w))
+        acc_done = Signal()  # the last term has been added: convert
+        done_sig, pending = Signal(), Signal()
+        y = Signal(32)
+        m.d.comb += [self.busy.eq(self._issuing | pending | done_sig), self.done.eq(done_sig),
+                     self.y_out.eq(y), self.range_error.eq(range_err)]
+        m.d.sync += [done_sig.eq(0), acc_done.eq(0)]
+        with m.If(self._starting):
+            m.d.sync += [acc.eq(0), pending.eq(1)]
+        with m.Elif(s3_valid):
+            m.d.sync += [acc.eq(acc + s3_t), acc_done.eq(s3_last)]
+        m.d.comb += [to_f.i.eq(acc), to_f.valid_in.eq(acc_done)]
+        with m.If(to_f.valid_out):
+            m.d.sync += [y.eq(to_f.f), done_sig.eq(1), pending.eq(0)]
+        return m
+
+
 class RailNetBf16wTile(wiring.Component):
     """BF16-weight tile with the INT8 tile's ports, widened: ``x`` is an
-    ``act_w``-bit block-fixed activation, rails are BF16 bits, ``y`` is the
-    float32 result's bits (before the host applies the vector's scale)."""
+    ``act_w``-bit block-fixed activation, rails are BF16 bits, ``y`` is float32 bits
+    (before the host applies the power-of-two scales; see the module docstring)."""
 
     def __init__(self, rails: int = RAILS_DEFAULT, codebook_depth: int = CODEBOOK_DEPTH,
-                 act_w: int = ACT_W, acc_w: int = ACC_W):
-        self.rails = rails
-        self.codebook_depth = codebook_depth
-        self.act_w = act_w
-        self.acc_w = acc_w
+                 act_w: int = ACT_W, acc_w: int = ACC_W, lanes: int = 3, stage_b: str = "exact",
+                 shift_max: int = SHIFT_MAX):
+        if stage_b not in ("exact", "float"):
+            raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
+        if lanes not in (3, 4):
+            raise ValueError("lanes must be 3 or 4")
+        self.rails, self.codebook_depth = rails, codebook_depth
+        self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
+        self.stage_b, self.shift_max = stage_b, shift_max
         super().__init__(
             {
                 "x": In(signed(act_w)),
@@ -220,10 +376,12 @@ class RailNetBf16wTile(wiring.Component):
                 "y": Out(unsigned(32)),
                 "prog_cb_en": In(1),
                 "prog_cb_addr": In(16),
-                "prog_cb_data": In(27),
+                "prog_cb_data": In(9 * lanes),
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
                 "prog_rail_data": In(unsigned(16)),
+                "rail_exp_base": In(8),  # exact Stage B only
+                "range_error": Out(1),  # exact Stage B only
                 "active_bank": In(1, init=0),
                 "prog_bank": In(1, init=0),
             }
@@ -231,7 +389,7 @@ class RailNetBf16wTile(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        dec = RouteDecoderInt8(rails=self.rails, depth=self.codebook_depth)
+        dec = RouteDecoderN(rails=self.rails, depth=self.codebook_depth, lanes=self.lanes)
         m.submodules.dec = dec
         m.d.comb += [
             dec.route_id.eq(self.route_id),
@@ -243,27 +401,27 @@ class RailNetBf16wTile(wiring.Component):
             dec.prog_bank.eq(self.prog_bank),
         ]
 
-        lanes = [StageAInt8Bram(rails=self.rails, act_w=self.act_w, acc_w=self.acc_w) for _ in range(3)]
-        for k, lane in enumerate(lanes):
-            setattr(m.submodules, f"lane{k}", lane)
-
+        lanes = [StageAInt8Bram(rails=self.rails, act_w=self.act_w, acc_w=self.acc_w) for _ in range(self.lanes)]
         # x waits one cycle for the route decoder's registered codebook read.
         x_d = Signal(signed(self.act_w))
         m.d.sync += x_d.eq(self.x)
-        terms = [(dec.t0_rail, dec.t0_sign, dec.t0_valid), (dec.t1_rail, dec.t1_sign, dec.t1_valid),
-                 (dec.t2_rail, dec.t2_sign, dec.t2_valid)]
-        for lane, (rail, sign, valid) in zip(lanes, terms):
-            m.d.comb += [lane.x.eq(x_d), lane.rail.eq(rail), lane.sign.eq(sign), lane.valid.eq(valid),
+        flushing = Const(0, 1)
+        for k, lane in enumerate(lanes):
+            setattr(m.submodules, f"lane{k}", lane)
+            m.d.comb += [lane.x.eq(x_d), lane.rail.eq(getattr(dec, f"t{k}_rail")),
+                         lane.sign.eq(getattr(dec, f"t{k}_sign")), lane.valid.eq(getattr(dec, f"t{k}_valid")),
                          lane.flush.eq(self.flush)]
-        m.d.comb += self.flushing.eq(lanes[0].flushing | lanes[1].flushing | lanes[2].flushing)
+            flushing = flushing | lane.flushing
+        m.d.comb += self.flushing.eq(flushing)
 
-        stg_b = StageBBf16w(rails=self.rails, acc_w=self.acc_w)
+        if self.stage_b == "exact":
+            stg_b = StageBExact(rails=self.rails, acc_w=self.acc_w, lanes=self.lanes, shift_max=self.shift_max)
+            m.d.comb += [stg_b.rail_exp_base.eq(self.rail_exp_base), self.range_error.eq(stg_b.range_error)]
+        else:
+            stg_b = StageBBf16w(rails=self.rails, acc_w=self.acc_w, lanes=self.lanes)
         m.submodules.stg_b = stg_b
         m.d.comb += [
             stg_b.start.eq(self.start_reduction),
-            stg_b.g0_data.eq(lanes[0].g_data),
-            stg_b.g1_data.eq(lanes[1].g_data),
-            stg_b.g2_data.eq(lanes[2].g_data),
             stg_b.rail_prog_en.eq(self.prog_rail_en),
             stg_b.rail_prog_addr.eq(self.prog_rail_addr),
             stg_b.rail_prog_data.eq(self.prog_rail_data),
@@ -273,9 +431,10 @@ class RailNetBf16wTile(wiring.Component):
             self.done.eq(stg_b.done),
             self.y.eq(stg_b.y_out),
         ]
-        for lane in lanes:
-            m.d.comb += lane.g_addr.eq(stg_b.g_addr)
+        for k, lane in enumerate(lanes):
+            m.d.comb += [lane.g_addr.eq(stg_b.g_addr), getattr(stg_b, f"g{k}_data").eq(lane.g_data)]
         return m
 
 
-__all__ = ["ACC_W", "ACT_W", "IntToFp32", "RailNetBf16wTile", "StageBBf16w"]
+__all__ = ["ACC_W", "ACT_W", "SHIFT_MAX", "IntToFp32", "IntToFp32Pipe", "RailNetBf16wTile", "RouteDecoderN",
+           "StageBBf16w", "StageBExact"]

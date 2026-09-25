@@ -34,15 +34,15 @@ real PCIe driver code:
 | Weights resident on the card, an on-card programming engine and a layer sequencer: a whole layer costs the host **6 register writes, 0 reads** (down from 10,803 for the first design) | CLM-25, CLM-26 |
 | Weight fetch through a DRAM-style port with prefetch: **exact at any latency tested (1–200 cycles)**; latency is paid once per layer | CLM-32 |
 | Text generation end to end through the card's INT8 arithmetic (`railnet generate --card`), with an emulator checked integer-for-integer against the RTL | CLM-31 |
-| 4-tile grid **placed & routed on a Lattice ECP5-85F at 97.6 MHz**; ~1,810 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
-| A tile that keeps the **exact BF16 weights** (32-bit fixed-point activations): bit-exact to its golden model, incl. a real Gemma row; one tile places at 32.4 MHz / 3,126 LUT4 on ECP5 (not in the grid yet) | CLM-34 |
-| Measured on real layers: with 32-bit fixed-point activations **0.018%** of outputs land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
+| 4-tile grid **placed & routed on a Lattice ECP5-85F at 93.0 MHz** (post-route); ~1,820 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
+| A tile that keeps the **exact BF16 weights** (32-bit fixed-point activations, exact integer arithmetic, one rounding at the end): bit-exact to its golden model, incl. every weight of a real Gemma row; one tile places at 70.9 MHz / 3,632 LUT4 on ECP5 (not in the grid yet) | CLM-34 |
+| Measured on real layers: with that datapath **3 of 317,952 outputs (0.0009%)** land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
 
 ## 3. Modelled — not measured
 
 - **Throughput** (CLM-27): built from measured RTL cycles and FPGA resources plus assumed tile
-  counts and memory bandwidth. INT8 Gemma3 1B at **~1 token/s** on an ECP5-85F dev board
-  (memory-bound), **~4 tokens/s** with 64 tiles and **~12 tokens/s** with 256 tiles on larger
+  counts and memory bandwidth. INT8 Gemma3 1B at **~1.2 tokens/s** on an ECP5-85F dev board
+  (memory-bound), **~4.7 tokens/s** with 64 tiles and **~13 tokens/s** with 256 tiles on larger
   FPGAs. Overlapping weight streaming with compute would raise these by ~1.4–1.9×.
 - **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density
   inputs come from the literature, and two of them were downgraded after review (CLM-01, CLM-04).
@@ -53,7 +53,7 @@ real PCIe driver code:
 - **No physical card yet.** Every hardware result is simulation or FPGA tool output.
 - **The grid's datapath is INT8.** RailNet's *lossless* BF16 execution is proven on the CPU;
   the tile that keeps the exact BF16 weights (section 2) is not in the grid, top or driver
-  yet, and decodes three route terms where 0.17% of Gemma weights need four.
+  yet.
 - **The CPU runtime is a reference, not a product.** It is ~14× slower than an ordinary dense
   BLAS matmul, and it exists to prove exactness.
 - **The ASIC flow is not clean.** sky130 DRC is down to 14 violations, but LVS still does not
@@ -68,8 +68,8 @@ real PCIe driver code:
    behind the existing AXI-Lite, activation, result and DRAM-style weight ports.
 3. **Bring-up on the board:** run the existing co-simulation tests against the board, then
    measure real Fmax, tokens/s and power.
-4. **Scale the grid** toward the FPGA's capacity, and wire the BF16-weight tile into it (a
-   fourth lane and a faster Stage B first) for the exact-weight path in hardware.
+4. **Scale the grid** toward the FPGA's capacity, and wire the BF16-weight tile into it for
+   the exact-weight path in hardware.
 5. **ASIC:** close sky130 LVS, then evaluate a production node.
 
 ## Reproduce

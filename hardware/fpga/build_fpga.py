@@ -51,6 +51,22 @@ PLL_ECP5_V = Path(__file__).resolve().parent / "pll_ecp5.v"
 CLK_WIZ_ARTIX7_V = Path(__file__).resolve().parent / "clk_wiz_artix7.v"
 
 
+def parse_nextpnr_fmax(log_text: str) -> tuple[float | None, float | None]:
+    """(post-route Fmax, post-placement estimate) in MHz from a nextpnr log.
+
+    nextpnr reports timing twice: an estimate after placement, and the analysis
+    of the routed design after "Routing complete". Only the second describes the
+    design; the first can be off either way (measured here: 71.89 vs 88.44 MHz on
+    the 8-tile grid). Until 2026-09-25 both parsers took the first report. The
+    post-route value is None when the log has no routed report.
+    """
+    pattern = r"Max frequency for clock\s+['\$\w]+:\s*([\d\.]+)\s*MHz"
+    head, sep, tail = log_text.partition("Routing complete")
+    placed = re.findall(pattern, head)
+    routed = re.findall(pattern, tail) if sep else []
+    return (float(routed[-1]) if routed else None, float(placed[-1]) if placed else None)
+
+
 def _derive_pnr_status(pnr_exit_code: int, pnr_errors: list[str], routed_success: bool) -> str:
     """Classify a P&R run.
 
@@ -266,6 +282,9 @@ def synth_and_pnr_ecp5(
     # an unroutable design look like a clean run: any Fmax or utilisation parsed
     # from the log afterwards describes a P&R that never completed.
     pnr_exit_code = 0
+    # A log left by an earlier run must not be read as this run's result (a run
+    # that could not write its log -- the D: drive dropping out -- once did that).
+    pnr_log.unlink(missing_ok=True)
     try:
         run_nextpnr_ecp5(pnr_args)
     except SystemExit as exc:
@@ -277,11 +296,8 @@ def synth_and_pnr_ecp5(
 
     pnr_text = pnr_log.read_text(encoding="utf-8", errors="replace")
 
-    # Parse achieved Fmax
-    fmax = None
-    clk_match = re.search(r"Max frequency for clock\s+['\$\w]+:\s*([\d\.]+)\s*MHz", pnr_text)
-    if clk_match:
-        fmax = float(clk_match.group(1))
+    # Achieved Fmax: the routed design's, not the post-placement estimate
+    fmax, fmax_placed = parse_nextpnr_fmax(pnr_text)
 
     # Parse critical path delay
     crit_delay = None
@@ -321,6 +337,7 @@ def synth_and_pnr_ecp5(
         "pnr_log": pnr_log.as_posix(),
         # Numbers parsed from a failed run describe nothing; do not publish them.
         "achieved_fmax_mhz": None if failed else fmax,
+        "fmax_post_placement_estimate_mhz": fmax_placed,
         "critical_path_ns": None if failed else crit_delay,
         "timing_met": False if failed else timing_met,
         "routed_success": routed_success,

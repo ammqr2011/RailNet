@@ -43,8 +43,8 @@
 * **3-Şeritli Hızlandırıcı Karosu ([`hardware/rtl/bf16_tile.py`](hardware/rtl/bf16_tile.py)):** `RouteDecoder`, sıfır duraklamalı bypass ağlı `StageABf16Bram` ve FP32 akümülatörlü `StageBBf16`.
 * **Xilinx Sentez Kanıtı (Yosys):** Stage-A gather mantığı **0 DSP** (725 LUT, 105 FF); 3-şeritli tam karo **yalnızca 2 DSP** tüketti (`results/rtl_synth.json`).
 * **ECP5 Fiziksel Yerleşim ve Zamanlama (P&R):**
-  - Tamsayı Stage-A: **178.95 MHz** (5.58 ns).
-  - BF16 Stage-A: **34.49 MHz** (40nm FPGA üzerinde; 16nm/22nm ASIC'te **400–600 MHz** projeksiyonu).
+  - Tamsayı Stage-A: **198.41 MHz** (5.04 ns, routing sonrası; eski 178.95 yerleştirme tahminiydi).
+  - BF16 Stage-A: **33.52 MHz** (40nm FPGA, routing sonrası; 16nm/22nm ASIC'te **400–600 MHz** projeksiyonu).
 
 ### Faz 6: ASIC PPA ve Taalas TCO Analizi (ASIC Feasibility) ✅
 * [`hardware/research/ppa_model.py`](hardware/research/ppa_model.py) geliştirildi.
