@@ -240,12 +240,26 @@ distinct routes (median 3,700; 12–13-bit route ids), against at most 256 for I
 4,096-entry codebook — enough for the median layer, not the largest — the 4-tile grid routes at
 66.76 MHz with **100 EBR** (25 per tile: 16 codebook, 8 lanes, 1 rails;
 `results/fpga_grid4_bf16w_cb4096_harness_pnr.json`), so about 8 such tiles fit an ECP5-85F, and
-every layer would need 8,192 entries. Two ways down, neither built yet: the codebook's second
-bank exists to program the next layer while one runs, but on 8 tiles loading every layer's
-routes costs ~0.8% of a token's compute cycles (~10% on the smallest layers), so a single bank
-would do and halve that;
-and a true-dual-port block RAM can serve two tiles' codebook reads per cycle. A larger FPGA
-(UltraRAM / M20K-rich) has room for it as is.
+every layer would need 8,192 entries. The codebook's second bank exists to program the next
+layer while one runs, but on 8 tiles loading every layer's routes costs ~0.8% of a token's
+compute cycles (~10% on the smallest layers), so `codebook_banks=1` drops it: an 8,192-entry
+single-banked codebook, enough for every layer, routes at **68.89 MHz with the same 100 EBR**
+(`results/fpga_grid4_bf16w_cb8192_1bank_harness_pnr.json`) — about 8 tiles on an ECP5-85F. A
+true-dual-port block RAM serving two tiles' codebook reads per cycle would halve it again (not
+built); a larger FPGA (UltraRAM / M20K-rich) has room for it as is.
+
+**Throughput of the exact-weight card** (`research/card_throughput_model_bf16w.py`, MODELLED):
+a pass costs in_features + 216 cycles by the RTL's counter (96 rails; INT8: + 81), a weight
+costs 16 bits of card-memory traffic (INT8: 8), and the engine loads each layer's real route
+set:
+
+| Setup | Exact-weight card, tok/s (serialized / overlapped) | INT8 card, same setup |
+|---|---|---|
+| ECP5-85F (exact: 8 tiles; INT8: 38) | 0.37 / 0.69 | 1.16 / 1.58 |
+| 64 tiles, larger FPGA | 2.9 / 5.2 | 4.7 / 7.3 |
+| 256 tiles, larger FPGA | 7.4 / 12.8 | 13.3 / 25.7 |
+
+About half the INT8 card's rate at the same tile count, for output on the exact result.
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places

@@ -3,6 +3,16 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Tek bankalı codebook + kesin kartın throughput modeli (2026-09-25, otuz ikinci tur)
+
+- **`codebook_banks=1`:** ikinci codebook bankası kaldırılabiliyor (yarı blok RAM; pas sürerken
+  programlama her zaman engelli, auto-swap yok). 8,192'lik tek bankalı codebook tüm Gemma
+  katmanlarını tutuyor ve iki bankalı 4,096'lıkla aynı maliyette: 4-tile grid **68.89 MHz,
+  100 EBR** → ECP5-85F'e ~8 tile. Resident co-sim iki modda da kesin.
+- **Geçiş çevrimi (RTL sayacı):** kesin grid'de tam olarak in_features + **216** (INT8: + 81).
+- **Throughput (MODELLENMİŞ, CLM-37):** ECP5 8 tile 0.37 tok/s (örtüşmeli 0.69); 64 tile 2.9 (5.2);
+  256 tile 7.4 (12.8). Aynı tile sayısında INT8 kartın ~yarısı — karşılığında kesin sonuç.
+
 ## YENİ: Kesin ağırlık kartı kalıcı ağırlık top'unda (2026-09-25, otuz birinci tur)
 
 - **`ResidentWeightTop(datapath="bf16w")`:** ağırlıklar kart belleğinde, rail+codebook kart

@@ -1,0 +1,34 @@
+{
+  "description": "Cycles per pass of the BF16-weight grid, read from the RTL's own counter.",
+  "measured": "2026-09-25",
+  "design": {
+    "top": "RailNetTop(datapath='bf16w', weight_stream=True)",
+    "tiles": 4,
+    "rails": 96,
+    "lanes": 4
+  },
+  "counter": "REG_CYCLE_COUNT (start to done; CSR programming excluded)",
+  "passes": [
+    {
+      "in_features": 32,
+      "pass_cycles": 248
+    },
+    {
+      "in_features": 128,
+      "pass_cycles": 344
+    },
+    {
+      "in_features": 512,
+      "pass_cycles": 728
+    },
+    {
+      "in_features": 1024,
+      "pass_cycles": 1240
+    }
+  ],
+  "fit": {
+    "cycles_per_input": 1.0,
+    "fixed_cycles": 216.0
+  },
+  "evidence_tier": "SIMULATED (cycle-accurate RTL simulation)"
+}
