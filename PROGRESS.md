@@ -3,6 +3,16 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: İkinci bağımsız derleme (compiled_v2) uçtan uca doğrulandı (2026-09-25)
+
+- Yeni derleme (rail'ler sıfırdan öğrenildi; son 128 tensör ~8.5 saat, 9 işçi, C: diskinde) **182/182 PASS**.
+- `verify-source`: 697,761,792 ağırlığın **0'ı** checkpoint'ten farklı.
+- `compiled_v2.rnmodel` (1,156,333,112 bayt): 1,250 bölüm karması doğru; rota toplamları
+  birebir; rail ileri geçişi **0 / 262,144 logit biti**, 26/26 katman (46 s).
+- İlk artifact'a göre: aynı 687,013 rota; 7 tensörde farklı rail kümesi; 96'dan fazla rail
+  isteyen tensör 7 → 2 (en fazla 128 → BF16 kartın 9 bitlik terimleri tüm katmanlara yetiyor).
+- D:'ye kopyalandı (karmalar aynı). C: kopyası (`RailNetWork`) kullanıcı onayıyla silinebilir.
+
 ## YENİ: Tek bankalı codebook + kesin kartın throughput modeli (2026-09-25, otuz ikinci tur)
 
 - **`codebook_banks=1`:** ikinci codebook bankası kaldırılabiliyor (yarı blok RAM; pas sürerken
