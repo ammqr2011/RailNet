@@ -54,4 +54,41 @@ class CardDevice:
         return dequantize(acc, xs, self._scale[name])
 
 
-__all__ = ["CardDevice"]
+class ExactCardDevice:
+    """``linear(name, x)`` on the BF16-weight (exact) card, for ``RailNetModel.attach_card``.
+
+    Loads every linear of a compiled RailNet model -- its own BF16 rails and routes, the
+    lossless compile -- into card memory (``RailNetPCIeDriver.load_resident``; with
+    ``prog_port="external"`` the codebooks go to card DRAM too), then runs each linear there
+    with ``dispatch_linear``: per-vector 32-bit block-fixed activations, the exact integer sum
+    of the checkpoint's BF16 weights times them, rounded once to float32 on the card, and two
+    powers of two on the host. That is what ``Bf16wCardEmulator`` computes from the weight
+    bits, so the two agree bit for bit.
+    """
+
+    def __init__(self, driver, model):
+        from railnet.runtime.transformer import _weight_name
+
+        if driver.hw_caps().get("datapath") != "bf16w":
+            raise ValueError("ExactCardDevice needs a BF16-weight card (datapath='bf16w')")
+        self.driver = driver
+        self._tensors = {}
+        for b in range(model.n_layers):
+            for role, compiled in model._linears[b].items():
+                driver.load_resident(compiled)
+                self._tensors[_weight_name(b, role)] = compiled
+        self.names = list(self._tensors)
+        self.calls = 0
+        self.vectors = 0
+
+    def linear(self, name: str, x: np.ndarray) -> np.ndarray:
+        if name not in self._tensors:
+            raise KeyError(f"{name} is not loaded on the card")
+        x2 = np.atleast_2d(np.asarray(x, dtype=np.float64))
+        y = self.driver.dispatch_linear(x2, self._tensors[name])
+        self.calls += 1
+        self.vectors += int(x2.shape[0])
+        return y
+
+
+__all__ = ["CardDevice", "ExactCardDevice"]

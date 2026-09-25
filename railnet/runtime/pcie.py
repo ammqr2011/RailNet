@@ -1476,8 +1476,9 @@ class RailNetPCIeDriver:
         if rails_f.size > caps["rails"] or rails_f.size > 1 << (int(caps["term_w"]) - 2):
             raise ValueError(f"{name}: {rails_f.size} rails, the tiles hold {caps['rails']}")
         base = rail_exp_base(bits)
-        e = np.maximum((bits.astype(np.int64) >> 7) & 0xFF, 1)
-        if rails_f.size and int(e.max()) - base > BF16W_SHIFT_MAX:
+        live = (bits.astype(np.int64) & 0x7FFF) != 0  # zero rails add nothing and set no range
+        e = np.maximum((bits.astype(np.int64)[live] >> 7) & 0xFF, 1)
+        if e.size and int(e.max()) - base > BF16W_SHIFT_MAX:
             raise ValueError(
                 f"{name}: rails span {int(e.max()) - base} binades; the exact Stage B covers {BF16W_SHIFT_MAX}"
             )

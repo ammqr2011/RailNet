@@ -1,5 +1,6 @@
 {
   "description": "A transformer generating with every linear on the card RTL, through the whole host stack.",
+  "datapath": "int8",
   "evidence_tier": "SIMULATED (cycle-accurate RTL of the card top, two clocks, behavioural DRAM; synthetic weights; no board)",
   "measured": "2026-09-25",
   "model": {
@@ -34,7 +35,7 @@
     5
   ],
   "load": {
-    "s": 0.17,
+    "s": 0.18,
     "card_memory_bytes": 5344,
     "csr_writes": 28
   },
@@ -45,7 +46,7 @@
     "host_cycles": 31681,
     "h2c_bytes": 2560,
     "c2h_bytes": 2560,
-    "s": 21.43
+    "s": 21.96
   },
   "logits_bit_identical_to_emulator": true,
   "max_abs_logit_diff": 0.0,
@@ -64,7 +65,7 @@
   "tokens_identical": true,
   "generate": {
     "vectors": 112,
-    "s": 35.72
+    "s": 35.54
   },
   "emulator_s": 0.01
 }

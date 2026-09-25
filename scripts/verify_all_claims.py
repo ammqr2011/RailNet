@@ -496,7 +496,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL vs golden model) + PLACED & ROUTED (nextpnr static timing, ports as pins, no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The tile alone; CLM-35 wires it into the grid, top and driver. Rails must lie within 47 binades of each other (Gemma3 1B layers: at most 36); the tile flags range_error otherwise."
+        "notes": "The tile alone; CLM-35 wires it into the grid, top and driver. Non-zero rails must lie within 47 binades of each other (Gemma3 1B layers: at most 36; zero rails are ignored since 2026-09-25 -- before, any +0/-0 rail in a palette raised range_error; no Gemma compile has one); the tile flags range_error otherwise."
     },
     {
         "claim_id": "CLM-35",
@@ -585,12 +585,12 @@ CLAIMS_DATABASE = [
     {
         "claim_id": "CLM-41",
         "category": "A model on the card through the whole host stack",
-        "claim": "A transformer generates with every linear on the card top's RTL -- runtime, CardDevice, PCIe driver, the card's byte-level interface, weights and programs in card DRAM, two clocks -- with logits bit-identical to the CPU card emulator",
-        "claimed_value": "Small Gemma3-architecture model (synthetic weights, 14 linears): logits bit-identical, tokens identical ([17, 8, 17, 8]); 6 register writes and 0 reads per linear",
-        "source": "railnet/runtime/card_device.py; research/rtl_card_generation.py -> results/rtl_card_generation.json; tests/hardware/test_card_device.py",
+        "claim": "A transformer generates with every linear on the card top's RTL -- runtime, CardDevice / ExactCardDevice, PCIe driver, the card's byte-level interface, weights and programs in card DRAM, two clocks -- with logits bit-identical to the CPU card emulator; on the exact card, on the same BF16 bits as the exact CPU rail path",
+        "claimed_value": "Small Gemma3-architecture model (synthetic weights, 14 linears): INT8 card logits bit-identical to CardEmulator, tokens identical ([17, 8, 17, 8]); exact card (lossless compile) logits bit-identical to Bf16wCardEmulator, 0/24 on different BF16 bits than the exact CPU rail path; 6 register writes and 0 reads per linear",
+        "source": "railnet/runtime/card_device.py; research/rtl_card_generation.py -> results/rtl_card_generation.json, results/rtl_card_generation_bf16w.json; tests/hardware/test_card_device.py",
         "reproduction_command": "pytest tests/hardware/test_card_device.py -q",
-        "expected_result": "2 tests pass: bit-identical logits and identical generated tokens against CardEmulator with 6 CSR writes and 0 reads per linear on the card; a layer outside the image refused",
-        "actual_result": "CONFIRMED 2026-09-25: 2/2 pass (~45 s). research/rtl_card_generation.py: 5-token forward = 70 vectors, 420 CSR writes, 0 reads, 2,560 bytes H2C and C2H, 31,681 host cycles; generation of 4 tokens 112 vectors. A card result off by one (mutation in the driver's integer path) fails all 24 logits.",
+        "expected_result": "3 tests pass: INT8 card bit-identical to CardEmulator with 6 CSR writes and 0 reads per linear; exact card bit-identical to Bf16wCardEmulator, on the exact CPU path's BF16 bits and greedy tokens; a layer outside the image refused",
+        "actual_result": "CONFIRMED 2026-09-25: 3/3 pass (~130 s). research/rtl_card_generation.py: 5-token forward = 70 vectors, 420 CSR writes, 0 reads, 2,560 bytes H2C and C2H, 31,681 host cycles; generation of 4 tokens 112 vectors. A card result off by one (mutation in the driver's integer path) fails all 24 logits. Exact card (--datapath bf16w): bit-identical to Bf16wCardEmulator, max relative difference 1.8e-8 and 0/24 logits on different BF16 bits against the exact CPU rail path, greedy tokens identical. It first failed: the card rejected the compile's zero-padded rail palettes (fixed; see CLM-34).",
         "evidence_tier": "SIMULATED (cycle-accurate RTL of the card top with two clocks and a behavioural DRAM; synthetic weights; no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
