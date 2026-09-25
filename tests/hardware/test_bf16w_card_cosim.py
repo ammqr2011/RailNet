@@ -177,6 +177,21 @@ def test_bf16w_resident_card_runs_a_layer_from_card_memory(banks, route_w):
     assert writes == 6 and reads == 0, (writes, reads)
 
 
+def test_bf16w_resident_card_reads_its_program_from_card_memory():
+    """prog_port="external": the 36-bit codebook words and BF16 rails come from card DRAM
+    through the weight port (9-bit route ids x 4 tiles = 36-bit words), not an on-chip
+    program memory -- still exact, still six writes."""
+    rng = np.random.default_rng(11)
+    ct = bf16_tensor(rng, 10, 24)
+    x = rng.standard_normal(24) * 2.0 ** rng.integers(-8, 4, 24)
+    y, info, writes, reads = _run_resident(ct, x, num_tiles=4, rails=16, codebook_depth=64,
+                                           resident_words=1024, x_depth=64, codebook_banks=1, route_w=9,
+                                           weight_port="external", prog_port="external", dram_latency=17)
+    assert info["sequencer"]
+    np.testing.assert_array_equal(y, golden(ct, x))
+    assert writes == 6 and reads == 0, (writes, reads)
+
+
 def test_bf16w_resident_card_real_gemma_slice():
     """8 x 128 of layer-0 gate_proj -- real weights (checked against the checkpoint) as BF16
     rails and routes -- resident on the card: exact against the golden model."""

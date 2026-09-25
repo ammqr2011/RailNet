@@ -46,20 +46,21 @@ class RtlSimBridge:
                  prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
                  dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3,
                  codebook_banks: int = 2, route_w: int = 16, card_top: bool = False,
-                 core_period: float = 1.3e-8):
+                 core_period: float = 1.3e-8, prog_port: str = "onchip"):
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
         self.domain = "host" if card_top else "sync"
         self.core_period = core_period
         if card_top:
-            if not resident_words or weight_port != "onchip":
-                raise NotImplementedError("the card-top co-simulation covers resident, on-chip weights")
+            if not resident_words:
+                raise NotImplementedError("the card top is the resident-weight accelerator")
             from hardware.rtl.card import RailNetCardTop
 
             self.dut = RailNetCardTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
                                       weight_words=resident_words, x_depth=x_depth, prog_words=prog_words,
                                       weight_port=weight_port, fifo_depth=fifo_depth, datapath=datapath,
-                                      lanes=lanes, codebook_banks=codebook_banks, route_w=route_w)
+                                      lanes=lanes, codebook_banks=codebook_banks, route_w=route_w,
+                                      prog_port=prog_port)
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
@@ -69,7 +70,8 @@ class RtlSimBridge:
                                          weight_words=resident_words, x_depth=x_depth,
                                          prog_words=prog_words, weight_port=weight_port,
                                          fifo_depth=fifo_depth, datapath=datapath, lanes=lanes,
-                                         codebook_banks=codebook_banks, route_w=route_w)
+                                         codebook_banks=codebook_banks, route_w=route_w,
+                                         prog_port=prog_port)
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,
@@ -97,7 +99,9 @@ class RtlSimBridge:
             "prog_engine": bool(resident_words),
             "layer_sequencer": bool(resident_words),
             "weight_port": weight_port if resident_words else None,
-            "prog_words": prog_words if resident_words else 0,
+            # "external": program words live in card memory with the weights
+            "prog_port": prog_port if resident_words else None,
+            "prog_words": prog_words if resident_words and prog_port == "onchip" else 0,
         }
         self.max_wait_cycles = max_wait_cycles
         self.is_connected = True
@@ -132,6 +136,9 @@ class RtlSimBridge:
         else:
             sim.add_clock(1e-8)
         sim.add_testbench(self._bench)
+        if card_top and self.external:
+            # the card DRAM sits on the core side: answer its port on the core clock
+            sim.add_testbench(self._dram_core, background=True)
         self._thread = threading.Thread(target=self._run, args=(sim,), daemon=True)
         self._thread.start()
 
@@ -211,26 +218,39 @@ class RtlSimBridge:
         if ctx.get(self.dut.m_axis_tvalid):
             self._out.append(ctx.get(self.dut.m_axis_tdata))
             self.beats_out += 1
-        popped = False
-        if self.external:
-            dut = self.dut
-            ready = self.cycles - self._dram_last_accept >= self.dram_interval
-            ctx.set(dut.w_req_ready, int(ready))
-            if ready and ctx.get(dut.w_req_valid):
-                addr = int(ctx.get(dut.w_req_addr))
-                self._dram_q.append((self.cycles + self.dram_latency, self.dram.get(addr, 0)))
-                self._dram_last_accept = self.cycles
-                self.dram_reads += 1
-            if self._dram_q and self._dram_q[0][0] <= self.cycles:
-                ctx.set(dut.w_resp_valid, 1)
-                ctx.set(dut.w_resp_data, self._dram_q[0][1])
-                popped = True
-            else:
-                ctx.set(dut.w_resp_valid, 0)
+        popped = self._dram_edge(ctx, self.cycles) if self.external and self.domain == "sync" else False
         await ctx.tick(self.domain)
         if popped:
             self._dram_q.popleft()
         self.cycles += 1
+
+    def _dram_edge(self, ctx, now: int) -> bool:
+        """Drive the DRAM side of the weight port for the coming clock edge;
+        True if a response transfers at it."""
+        dut = self.dut
+        ready = now - self._dram_last_accept >= self.dram_interval
+        ctx.set(dut.w_req_ready, int(ready))
+        if ready and ctx.get(dut.w_req_valid):
+            addr = int(ctx.get(dut.w_req_addr))
+            self._dram_q.append((now + self.dram_latency, self.dram.get(addr, 0)))
+            self._dram_last_accept = now
+            self.dram_reads += 1
+        if self._dram_q and self._dram_q[0][0] <= now:
+            ctx.set(dut.w_resp_valid, 1)
+            ctx.set(dut.w_resp_data, self._dram_q[0][1])
+            return True
+        ctx.set(dut.w_resp_valid, 0)
+        return False
+
+    async def _dram_core(self, ctx) -> None:
+        """The DRAM model on the card top's core clock (latency in core cycles)."""
+        now = 0
+        while True:
+            popped = self._dram_edge(ctx, now)
+            await ctx.tick("core")
+            if popped:
+                self._dram_q.popleft()
+            now += 1
 
     async def _bench(self, ctx) -> None:
         dut = self.dut
