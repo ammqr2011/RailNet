@@ -290,6 +290,12 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   dense reference, 26 / 26 layers exact, greedy tokens identical — CLM-23. Scope: one host,
   one 2-token prompt; exactness across other CPUs/compilers is by construction (fixed
   order, no FMA), not re-measured.
+* **No card has run anything.** The INT8 and BF16-weight (exact) cards are RTL simulated
+  through the real driver and placed & routed by nextpnr (static timing, no board). The
+  whole-model results through each card's arithmetic (CLM-29, CLM-36) come from bit-exact
+  CPU emulators checked against the RTL's golden models, not from the RTL running the whole
+  model; every tokens-per-second figure is modelled (CLM-27, CLM-37). The exact-weight card
+  needs per-tile codebooks of up to 4,780 routes, so only ~8 of its tiles fit an ECP5-85F.
 * sky130 P&R sign-off is **NOT clean** for the 1-tile SRAM-macro design: DRC is down to 14
   violations of one unrelated metal-spacing rule, but **LVS still reports "netlists do not
   match"** (a ~30-device gap, down from 593), and a 4-tile grid has never been attempted
