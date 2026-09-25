@@ -159,14 +159,17 @@ def _run_resident(ct, x, **bridge_kw):
         bridge.close()
 
 
-def test_bf16w_resident_card_runs_a_layer_from_card_memory():
+@pytest.mark.parametrize("banks", [2, 1])
+def test_bf16w_resident_card_runs_a_layer_from_card_memory(banks):
     """Weights in card memory, rails + codebook from the on-card engine, every output group
-    from the layer sequencer: exact, with the rail exponent base carried by REG_PLAYER_GO."""
+    from the layer sequencer: exact, with the rail exponent base carried by REG_PLAYER_GO;
+    also with single-banked codebooks (half the block RAM)."""
     rng = np.random.default_rng(11)
     ct = bf16_tensor(rng, 10, 24)
     x = rng.standard_normal(24) * 2.0 ** rng.integers(-8, 4, 24)
     y, info, writes, reads = _run_resident(ct, x, num_tiles=4, rails=16, codebook_depth=64,
-                                           resident_words=1024, x_depth=64, prog_words=256)
+                                           resident_words=1024, x_depth=64, prog_words=256,
+                                           codebook_banks=banks)
     assert info["sequencer"] and info["output_groups"] == 3
     np.testing.assert_array_equal(y, golden(ct, x))
     # six writes and no reads per layer, as on the INT8 card: the rail exponent range is

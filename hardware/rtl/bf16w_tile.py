@@ -153,8 +153,10 @@ class RouteDecoderN(wiring.Component):
     the codebook maps to block RAM. Two banks, as in the INT8 tile.
     """
 
-    def __init__(self, rails: int, depth: int, lanes: int):
-        self.rails, self.depth, self.lanes = rails, depth, lanes
+    def __init__(self, rails: int, depth: int, lanes: int, banks: int = 2):
+        if banks not in (1, 2):
+            raise ValueError("banks must be 1 or 2")
+        self.rails, self.depth, self.lanes, self.banks = rails, depth, lanes, banks
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
         ports = {"route_id": In(16), "valid_in": In(1), "prog_en": In(1), "prog_addr": In(16),
@@ -168,15 +170,20 @@ class RouteDecoderN(wiring.Component):
         cb_addr_w = max(1, (self.depth - 1).bit_length())
         tw = self.term_w
         # Bank bit above the address bits: a power-of-two depth per bank (see RouteDecoderInt8).
-        cb = Memory(shape=unsigned(tw * self.lanes), depth=2 << cb_addr_w, init=[0] * (2 << cb_addr_w))
+        # banks=1 drops the second bank (and the bank bit): half the block RAM, but the next
+        # layer can no longer be programmed while one runs -- no auto-swap.
+        cb_depth = self.banks << cb_addr_w
+        cb = Memory(shape=unsigned(tw * self.lanes), depth=cb_depth, init=[0] * cb_depth)
         m.submodules.cb = cb
         rd = cb.read_port(domain="sync")
         wr = cb.write_port()
         m.d.comb += [
             wr.en.eq(self.prog_en),
-            wr.addr.eq(Cat(self.prog_addr[:cb_addr_w], self.prog_bank)),
+            wr.addr.eq(Cat(self.prog_addr[:cb_addr_w], self.prog_bank) if self.banks == 2
+                       else self.prog_addr[:cb_addr_w]),
             wr.data.eq(self.prog_data),
-            rd.addr.eq(Cat(self.route_id[:cb_addr_w], self.active_bank)),
+            rd.addr.eq(Cat(self.route_id[:cb_addr_w], self.active_bank) if self.banks == 2
+                       else self.route_id[:cb_addr_w]),
         ]
         v_in = Signal()
         m.d.sync += v_in.eq(self.valid_in)
@@ -367,7 +374,7 @@ class RailNetBf16wTile(wiring.Component):
 
     def __init__(self, rails: int = RAILS_DEFAULT, codebook_depth: int = CODEBOOK_DEPTH,
                  act_w: int = ACT_W, acc_w: int = ACC_W, lanes: int = 3, stage_b: str = "exact",
-                 shift_max: int = SHIFT_MAX):
+                 shift_max: int = SHIFT_MAX, codebook_banks: int = 2):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
         if lanes not in (3, 4):
@@ -375,6 +382,7 @@ class RailNetBf16wTile(wiring.Component):
         self.rails, self.codebook_depth = rails, codebook_depth
         self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
         self.stage_b, self.shift_max = stage_b, shift_max
+        self.codebook_banks = codebook_banks
         super().__init__(
             {
                 "x": In(signed(act_w)),
@@ -401,7 +409,8 @@ class RailNetBf16wTile(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        dec = RouteDecoderN(rails=self.rails, depth=self.codebook_depth, lanes=self.lanes)
+        dec = RouteDecoderN(rails=self.rails, depth=self.codebook_depth, lanes=self.lanes,
+                            banks=self.codebook_banks)
         m.submodules.dec = dec
         m.d.comb += [
             dec.route_id.eq(self.route_id),

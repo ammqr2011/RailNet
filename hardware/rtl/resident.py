@@ -87,7 +87,7 @@ class ResidentWeightTop(wiring.Component):
     def __init__(self, num_tiles: int = 4, rails: int = 32, codebook_depth: int = 64,
                  weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024,
                  weight_port: str = "onchip", fifo_depth: int = 16, datapath: str = "int8",
-                 lanes: int = 3):
+                 lanes: int = 3, codebook_banks: int = 2):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
         self.weight_port = weight_port
@@ -99,7 +99,8 @@ class ResidentWeightTop(wiring.Component):
         self.word_w = STREAM_FIELD_W * num_tiles
         self.datapath = datapath
         self.core = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
-                               route_depth=16, weight_stream=True, datapath=datapath, lanes=lanes)
+                               route_depth=16, weight_stream=True, datapath=datapath, lanes=lanes,
+                               codebook_banks=codebook_banks)
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)

@@ -44,7 +44,8 @@ class RtlSimBridge:
                  route_depth: int = 64, max_wait_cycles: int = 20000,
                  weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
                  prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
-                 dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3):
+                 dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3,
+                 codebook_banks: int = 2):
         if resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
@@ -53,11 +54,13 @@ class RtlSimBridge:
                                          codebook_depth=codebook_depth,
                                          weight_words=resident_words, x_depth=x_depth,
                                          prog_words=prog_words, weight_port=weight_port,
-                                         fifo_depth=fifo_depth, datapath=datapath, lanes=lanes)
+                                         fifo_depth=fifo_depth, datapath=datapath, lanes=lanes,
+                                         codebook_banks=codebook_banks)
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,
-                                  weight_stream=weight_stream, datapath=datapath, lanes=lanes)
+                                  weight_stream=weight_stream, datapath=datapath, lanes=lanes,
+                                  codebook_banks=codebook_banks)
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
         self.hw_caps = {
