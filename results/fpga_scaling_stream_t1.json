@@ -7,19 +7,20 @@
   "pnr_exit_code": 0,
   "pnr_errors": [],
   "pnr_log": "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_grid1_stream_harness_ecp5_pnr.log",
-  "achieved_fmax_mhz": 102.13,
-  "critical_path_ns": 9.791,
+  "achieved_fmax_mhz": 97.89,
+  "fmax_post_placement_estimate_mhz": 99.52,
+  "critical_path_ns": 10.216,
   "timing_met": true,
   "routed_success": true,
   "resources": {
-    "lut4": 2561,
-    "dff": 1089,
+    "lut4": 2544,
+    "dff": 1093,
     "dist_ram16": 0,
     "ebr_bram18k": 1,
     "dsp_mult18x18": 2
   },
-  "synthesis_wall_s": 13.17,
-  "pnr_wall_s": 82.68,
+  "synthesis_wall_s": 13.55,
+  "pnr_wall_s": 79.11,
   "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
   "lpf_validation": {
     "exists": true,
@@ -36,7 +37,7 @@
     "weight_stream": true,
     "resident_words": 0,
     "x_depth": null,
-    "top_input_bits_driven_by_lfsr": 182,
+    "top_input_bits_driven_by_lfsr": 186,
     "pins": [
       "clk (P3, LVDS)",
       "rst_n (T1)",
@@ -44,6 +45,6 @@
     ],
     "scope": "fit, placement, routing and static timing of the whole grid on the device; NOT the AXI/PCIe path, a physical board, or functional correctness"
   },
-  "measured": "2026-09-24",
-  "wall_s": 97.4
+  "measured": "2026-09-25",
+  "wall_s": 94.2
 }

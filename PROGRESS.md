@@ -3,6 +3,28 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kesin Stage B + 4. şerit; FPGA frekansları düzeltildi (2026-09-25, yirmi yedinci tur)
+
+- **Kesin Stage B (`stage_b="exact"`, artık varsayılan):** BF16 ağırlık tile'ında hiç float
+  toplayıcı kalmadı. Rail = işaretli 8 bit anlamlı kısım + katmanın en küçük üssünden kaydırma
+  (`rail_exp_base`). Terimler 113 bitlik tamsayı akümülatörde kesin toplanıyor; sonda tek RNE.
+  Kart, kesin nokta çarpımını tek yuvarlamayla döndürüyor. Rail'ler 47 ikili basamaktan fazla
+  yayılırsa `range_error` (Gemma3 1B: en fazla 36).
+- **4. şerit:** 36 bitlik codebook kelimesi (`RouteDecoderN`), 4 terimli rotalar çalışıyor.
+- **Doğrulama:** 11 RTL testi. Gerçek bir Gemma satırının **tüm ağırlıkları** (4 terimli rota dahil)
+  kesin rasyonel nokta çarpımının tek yuvarlamasına bit-bit eşit. 6 mutasyonun 6'sı yakalandı.
+- **Hassasiyet:** 32 bit aktivasyon + kesin Stage B → 317,952 çıktının **3'ü** (%0.0009) farklı.
+- **ECP5 (routing sonrası):** 70.9 MHz / 3,632 LUT4 (4 şerit: 72.0 / 4,005). Float Stage B 35.9 MHz idi.
+- **DÜZELTME — FPGA frekansları:** iki ayrıştırıcı da nextpnr log'undaki ilk "Max frequency"
+  satırını, yani routing ÖNCESİ yerleştirme tahminini alıyordu. Artık routing sonrası rapor
+  okunuyor (`parse_nextpnr_fmax`, test edildi). Hepsi yeniden koşuldu (eski → yeni):
+  4-tile grid 97.63 → **93.01**; akış 93.34 → **90.98**; kalıcı 97.27 → **93.34**;
+  1/4/8 tile 102.1/91.5/71.9 → **97.9/89.8/84.8** MHz. Throughput modeli (modellenmiş):
+  4/38/64/256 tile → 0.36 / 1.2 / 4.7 / 13.3 tok/s.
+- **DÜZELTME — bayat log:** "BF16 tile 11.69 MHz / 10,207 LUT4" bir ölçüm değildi. O günkü
+  koşu log yazamadı (D: kopması), ayrıştırıcı 09-08'den kalma yarım bir log'u okudu. Artık eski
+  log önce siliniyor. Taze ve tamamlanmış koşu: 13.65 MHz, 10,207 LUT4.
+
 ## YENİ: BF16 ağırlık tile'ı — kesin BF16 rail, sabit nokta aktivasyon (2026-09-25, yirmi altıncı tur)
 
 - **`hardware/rtl/bf16w_tile.py` (`RailNetBf16wTile`):** INT8 tile'ın yapısı, ama rail'ler
@@ -14,7 +36,7 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   Gemma satırı. 4 mutasyonun 4'ü yakalandı.
 - **Neden 32 bit:** çalışma, 32 bit sabit noktanın float32 aktivasyon kadar iyi olduğunu gösterdi
   (%0.018 vs %0.020).
-- **Henüz yok:** grid'e/top'a/sürücüye bağlanmadı; 4. şerit yok (ağırlıkların %0.17'si 4 terim ister).
+- **Henüz yok:** grid'e/top'a/sürücüye bağlanmadı (4. şerit 27. turda eklendi).
 
 ## YENİ: BF16 kartın hassasiyeti ölçüldü + çarpıcı hatası düzeltildi (2026-09-25, yirmi beşinci tur)
 
@@ -28,7 +50,7 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   subnormal girişler 2'nin kuvveti çıkıyordu. İkisi düzeltildi, bit-bit testler eklendi.
 - **BF16 tile artık golden modele bit-bit eşit** (`railnet/runtime/bf16_tile_model.py`); eski tek
   testi `atol=0.05` idi. Eski "gerçek tensör" testi 4 terimli bir rotayı 3'e kesiyordu; düzeltildi.
-- **Düzeltme:** brief ve HARDWARE.md "BF16 tile 34 MHz" diyordu; bu yalnızca Stage A. Tüm tile 15.39 MHz.
+- **Düzeltme:** brief ve HARDWARE.md "BF16 tile 34 MHz" diyordu; bu yalnızca Stage A. Tüm tile 13.65 MHz (routing sonrası).
 - **Not:** `railnet.dtypes` BF16 dönüştürücüsü keser (yalnızca karşılaştırmada kullanılıyor).
 
 ## YENİ: Yatırımcı brief'i + canlı demo (2026-09-25, yirmi dördüncü tur)

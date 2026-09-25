@@ -69,10 +69,53 @@ def mul_f32(a, b) -> np.ndarray:
     return p.astype(np.float32)
 
 
-def decode_terms(words) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """27-bit codebook words -> (rail, negative, active), each shaped (n, 3)."""
-    w = np.asarray(words, dtype=np.int64)[:, None] >> (9 * np.arange(LANES))
+def decode_terms(words, lanes: int = LANES) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Codebook words (9 bits per term: rail[0:7] | negative[7] | active[8]) ->
+    (rail, negative, active), each shaped (n, lanes)."""
+    w = np.asarray(words, dtype=np.int64)[:, None] >> (9 * np.arange(lanes))
     return (w & 0x7F).astype(np.int64), ((w >> 7) & 1).astype(bool), ((w >> 8) & 1).astype(bool)
+
+
+def int_to_f32_bits(n: int) -> int:
+    """Exact Python integer -> float32 bits, round to nearest even (no double rounding)."""
+    if n == 0:
+        return 0
+    sign = 0x80000000 if n < 0 else 0
+    m = -n if n < 0 else n
+    e = m.bit_length() - 1  # value = m, leading one at bit e
+    if e > 23:
+        shift = e - 23
+        kept = m >> shift
+        rem = m - (kept << shift)
+        half = 1 << (shift - 1)
+        if rem > half or (rem == half and kept & 1):
+            kept += 1
+            if kept == 1 << 24:
+                kept >>= 1
+                e += 1
+    else:
+        kept = m << (23 - e)
+    if e + 127 >= 255:
+        return sign | 0x7F800000
+    return sign | ((e + 127) << 23) | (kept & 0x7FFFFF)
+
+
+def rail_parts(rails_bf16, exp_base: int) -> list[tuple[int, int]]:
+    """Each BF16 rail as (signed significand, shift): rail = sig * 2^(shift + exp_base - 134).
+
+    A subnormal rail (exponent field 0) has no hidden bit and the exponent of 1, as in IEEE."""
+    parts = []
+    for b in np.asarray(rails_bf16, dtype=np.int64).tolist():
+        e = (b >> 7) & 0xFF
+        sig = (b & 0x7F) | (0x80 if e else 0)
+        parts.append((-sig if b & 0x8000 else sig, max(e, 1) - exp_base))
+    return parts
+
+
+def rail_exp_base(rails_bf16) -> int:
+    """The smallest rail exponent (the per-layer base the exact Stage B shifts from)."""
+    e = (np.asarray(rails_bf16, dtype=np.int64) >> 7) & 0xFF
+    return int(np.maximum(e, 1).min())
 
 
 def tile_row(x_bf16, route_ids, codebook_words, rails_bf16) -> np.uint32:
@@ -99,7 +142,7 @@ def tile_row(x_bf16, route_ids, codebook_words, rails_bf16) -> np.uint32:
     return np.float32(acc).view(np.uint32)
 
 
-def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16) -> np.uint32:
+def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16, lanes: int = LANES) -> np.uint32:
     """One output of the BF16-weight tile (hardware/rtl/bf16w_tile.py): float32 bits.
 
     x_int: (n,) block-fixed activations as integers (the host applies the scale).
@@ -108,9 +151,9 @@ def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16) -> np.uint32:
     multiplier, added into +0.0 in rail order.
     """
     x = np.asarray(x_int, dtype=np.int64)
-    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)])
+    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)], lanes)
     G = np.zeros(len(rails_bf16), dtype=np.int64)
-    for t in range(LANES):
+    for t in range(lanes):
         sel = active[:, t]
         np.add.at(G, rail[sel, t], np.where(neg[sel, t], -x[sel], x[sel]))
     s = G.astype(np.float64).astype(np.float32)  # exact int64 -> float64, then one RNE rounding
@@ -121,11 +164,29 @@ def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16) -> np.uint32:
     return np.float32(acc).view(np.uint32)
 
 
+def exact_tile_row(x_int, route_ids, codebook_words, rails_bf16, exp_base: int | None = None,
+                   lanes: int = LANES) -> np.uint32:
+    """One output of the BF16-weight tile with the exact Stage B: float32 bits of
+    round_to_nearest_even(sum_r G_r * sig_r * 2^shift_r), an exact integer sum.
+
+    The true output is that value times 2^(exp_base - 134) times the activations'
+    scale, both powers of two applied by the host."""
+    x = np.asarray(x_int, dtype=np.int64)
+    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)], lanes)
+    G = [0] * len(rails_bf16)
+    for t in range(lanes):
+        for i in np.nonzero(active[:, t])[0]:
+            G[rail[i, t]] += -int(x[i]) if neg[i, t] else int(x[i])
+    base = rail_exp_base(rails_bf16) if exp_base is None else exp_base
+    acc = sum(g * sig << k for g, (sig, k) in zip(G, rail_parts(rails_bf16, base)))
+    return np.uint32(int_to_f32_bits(acc))
+
+
 def tile_rows(x_bf16, route_ids_2d, codebook_words, rails_bf16) -> np.ndarray:
     """Every row of a weight block: (rows, n) route ids -> (rows,) float32 bits."""
     return np.array([tile_row(x_bf16, r, codebook_words, rails_bf16) for r in np.asarray(route_ids_2d)],
                     dtype=np.uint32)
 
 
-__all__ = ["LANES", "bf16_bits_to_f32", "decode_terms", "f32_to_bf16_bits", "fixed_tile_row", "mul_f32",
-           "tile_row", "tile_rows"]
+__all__ = ["LANES", "bf16_bits_to_f32", "decode_terms", "exact_tile_row", "f32_to_bf16_bits", "fixed_tile_row",
+           "int_to_f32_bits", "mul_f32", "rail_exp_base", "rail_parts", "tile_row", "tile_rows"]
