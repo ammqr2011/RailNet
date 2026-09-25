@@ -1,0 +1,52 @@
+{
+  "module": "railnet_grid4_stream_bf16w_harness",
+  "platform": "Lattice ECP5",
+  "target_device": "LFE5U-85K-8CABGA381",
+  "target_freq_mhz": 20.0,
+  "status": "PNR_COMPLETED",
+  "pnr_exit_code": 0,
+  "pnr_errors": [],
+  "pnr_log": "D:/Projects/2026/Ongoing/RailNet/hardware/fpga/build/railnet_grid4_stream_bf16w_harness_ecp5_pnr.log",
+  "achieved_fmax_mhz": 67.55,
+  "fmax_post_placement_estimate_mhz": 62.78,
+  "critical_path_ns": 14.804,
+  "timing_met": true,
+  "routed_success": true,
+  "resources": {
+    "lut4": 17046,
+    "dff": 6403,
+    "dist_ram16": 0,
+    "ebr_bram18k": 72,
+    "dsp_mult18x18": 12
+  },
+  "synthesis_wall_s": 77.29,
+  "pnr_wall_s": 959.51,
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
+  "lpf_validation": {
+    "exists": true,
+    "has_core_clk": false,
+    "has_cdc": true,
+    "warnings": []
+  },
+  "synth_opts": "-noabc9",
+  "harness": {
+    "num_tiles": 4,
+    "rails": 96,
+    "codebook_depth": 256,
+    "route_depth": 64,
+    "weight_stream": true,
+    "resident_words": 0,
+    "x_depth": null,
+    "datapath": "bf16w",
+    "lanes": 4,
+    "top_input_bits_driven_by_lfsr": 273,
+    "pins": [
+      "clk (P3, LVDS)",
+      "rst_n (T1)",
+      "debug_leds[3:0] (E16, D17, D18, E18)"
+    ],
+    "scope": "fit, placement, routing and static timing of the whole grid on the device; NOT the AXI/PCIe path, a physical board, or functional correctness"
+  },
+  "measured": "2026-09-25",
+  "wall_s": 1043.7
+}

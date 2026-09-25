@@ -14,11 +14,14 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.axi import AxiLiteCsr
+from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
+from hardware.rtl.bf16w_tile import term_width
 from hardware.rtl.grid import RailNetGrid
 from hardware.rtl.int8_tile import ACC_W, ACT_W, RAILS_DEFAULT
 from hardware.rtl.noc import PipelinedBroadcaster, ResultGatherConcentrator
 
-# Width of each field of a weight-stream beat (activation, then one route id per tile).
+# Width of each route-id field of a weight-stream beat. The activation field in
+# front of them is the datapath's activation width (16 for INT8, 32 for BF16-weight).
 STREAM_FIELD_W = 16
 
 
@@ -37,6 +40,8 @@ class RailNetTop(wiring.Component):
         route_depth: int = 512,
         sram_macro: bool = False,
         weight_stream: bool = False,
+        datapath: str = "int8",
+        lanes: int = 3,
     ):
         self.num_tiles = num_tiles
         self.rails = rails
@@ -49,8 +54,17 @@ class RailNetTop(wiring.Component):
         # table (RailNetGrid route_source="stream"), and the host or an on-card
         # DMA engine streams the weights instead of programming them over CSR.
         self.weight_stream = weight_stream
-        self.stream_w = STREAM_FIELD_W * (num_tiles + 1) if weight_stream else 32
+        # datapath="bf16w": BF16-weight tiles (exact BF16 rails, 32-bit block-fixed
+        # activations, float32 results before the host's power-of-two scales).
+        # Codebook words are wider than 32 bits for 4 lanes or > 128 rails; the
+        # in-band path takes the bits above 32 from REG_PROG_DATA_HI.
+        self.datapath = datapath
+        self.lanes = lanes
+        self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
+        self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
+        self.stream_w = self.act_w + STREAM_FIELD_W * num_tiles if weight_stream else max(32, self.act_w)
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
+        rail_shape = signed(8) if datapath == "int8" else unsigned(16)
 
         super().__init__(
             {
@@ -98,10 +112,10 @@ class RailNetTop(wiring.Component):
                 "prog_route_data": In(16),
                 "prog_cb_en": In(1),
                 "prog_cb_addr": In(16),
-                "prog_cb_data": In(27),
+                "prog_cb_data": In(self.cb_w),
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
-                "prog_rail_data": In(signed(8)),
+                "prog_rail_data": In(rail_shape),
                 # Direct-pin writes go to every tile (used by an on-card
                 # programming engine; in-band writes use REG_PROG_ADDR bit 11).
                 "prog_broadcast": In(1),
@@ -128,10 +142,12 @@ class RailNetTop(wiring.Component):
             route_depth=self.route_depth,
             sram_macro=self.sram_macro,
             route_source="stream" if self.weight_stream else "bram",
+            datapath=self.datapath,
+            lanes=self.lanes,
         )
         m.submodules.grid = grid
 
-        broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles)
+        broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.act_w)
         m.submodules.broadcaster = broadcaster
 
         gather = ResultGatherConcentrator(num_tiles=self.num_tiles)
@@ -176,10 +192,15 @@ class RailNetTop(wiring.Component):
             grid.prog_route_data.eq(Mux(in_band_prog & is_route, csr.prog_data[0:16], self.prog_route_data)),
             grid.prog_cb_en.eq(self.prog_cb_en | (in_band_prog & is_cb)),
             grid.prog_cb_addr.eq(Mux(in_band_prog & is_cb, csr.prog_addr, self.prog_cb_addr)),
-            grid.prog_cb_data.eq(Mux(in_band_prog & is_cb, csr.prog_data[0:27], self.prog_cb_data)),
+            grid.prog_cb_data.eq(Mux(in_band_prog & is_cb, Cat(csr.prog_data, csr.prog_data_hi)[0:self.cb_w],
+                                     self.prog_cb_data)),
             grid.prog_rail_en.eq(self.prog_rail_en | (in_band_prog & is_rail)),
             grid.prog_rail_addr.eq(Mux(in_band_prog & is_rail, csr.prog_addr[0:rail_addr_w], self.prog_rail_addr)),
-            grid.prog_rail_data.eq(Mux(in_band_prog & is_rail, csr.prog_data[0:8].as_signed(), self.prog_rail_data)),
+            grid.prog_rail_data.eq(Mux(in_band_prog & is_rail,
+                                       csr.prog_data[0:8].as_signed() if self.datapath == "int8" else csr.prog_data[0:16],
+                                       self.prog_rail_data)),
+            grid.rail_exp_base.eq(csr.rail_exp_base),
+            csr.status_range_error.eq(grid.range_error),
             grid.active_bank.eq(csr.active_bank),
             grid.prog_bank.eq(csr.prog_bank),
         ]
@@ -193,7 +214,7 @@ class RailNetTop(wiring.Component):
             if self.weight_stream:
                 # One register, like the broadcaster's, so each tile's route id
                 # reaches the grid in the same cycle as the activation it goes with.
-                lo = STREAM_FIELD_W * (i + 1)
+                lo = self.act_w + STREAM_FIELD_W * i
                 route_pipe = Signal(STREAM_FIELD_W, name=f"route_pipe_{i}")
                 m.d.sync += route_pipe.eq(self.s_axis_tdata[lo : lo + STREAM_FIELD_W])
                 m.d.comb += getattr(grid, f"in_route_{i}").eq(route_pipe)
@@ -265,7 +286,7 @@ class RailNetTop(wiring.Component):
             broadcaster.in_valid.eq(0),
             broadcaster.in_flush.eq(0),
             broadcaster.in_start_reduction.eq(0),
-            broadcaster.in_x.eq(self.s_axis_tdata[0:ACT_W].as_signed()),
+            broadcaster.in_x.eq(self.s_axis_tdata[0:self.act_w].as_signed()),
             gather.start_gather.eq(0),
             self.s_axis_tready.eq(0),
             csr.hw_bank_swap.eq(0),
@@ -338,7 +359,7 @@ class RailNetTop(wiring.Component):
                         # Broadcast activation token element to all tiles
                         m.d.comb += [
                             broadcaster.in_valid.eq(1),
-                            broadcaster.in_x.eq(self.s_axis_tdata[0:ACT_W].as_signed()),
+                            broadcaster.in_x.eq(self.s_axis_tdata[0:self.act_w].as_signed()),
                         ]
                         m.d.sync += input_counter.eq(input_counter + 1)
 

@@ -1,0 +1,147 @@
+"""BF16-weight card: the PCIe driver runs a layer on RailNetTop(datapath="bf16w") in RTL simulation.
+
+The tiles hold the tensor's own BF16 rails and return the exact dot product of the
+weights with the driver's block-fixed-point activations, rounded once to float32
+(hardware/rtl/bf16w_tile.py). Every output must equal the golden model
+(railnet/runtime/bf16_tile_model.py:exact_tile_row) exactly, through the driver's
+real programming, streaming and decoding path.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from hardware.rtl.cosim import RtlSimBridge
+from railnet.kernel import CompiledTensor, rail_linear
+from railnet.runtime.bf16_tile_model import encode_terms, exact_tile_row, f32_to_bf16_bits, term_width
+from railnet.runtime.pcie import RailNetPCIeDriver
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def bf16_tensor(rng, out_f, in_f, rails=16, routes=30, max_terms=4, spread=20):
+    lens = rng.integers(1, max_terms + 1, routes)
+    route_rail = np.concatenate([rng.choice(rails, n, replace=False) for n in lens])
+    vals = (rng.choice([-1, 1], rails) * rng.uniform(1, 2, rails)
+            * 2.0 ** rng.integers(-spread, 0, rails)).astype(np.float32)
+    return CompiledTensor.from_parts(
+        name="cosim_bf16w", dtype="bf16", rail_count=rails, max_terms=max_terms,
+        rails=f32_to_bf16_bits(vals), route_keys=np.arange(routes), route_len=lens,
+        route_rail=route_rail.astype(np.uint8), route_neg=rng.random(int(lens.sum())) < 0.5,
+        route_ids=rng.integers(0, routes, (out_f, in_f)), shape=(out_f, in_f),
+    )
+
+
+def golden(ct, x, lanes=4):
+    """What the card returns, from the golden model: per row, the exact sum rounded once."""
+    q, scale = RailNetPCIeDriver._block_fixed(x, 32)
+    bits = f32_to_bf16_bits(np.asarray(ct.rails_f64, dtype=np.float32))
+    tw = term_width(ct.rail_count)
+    words = []
+    for g in range(ct.term_rail.shape[0]):
+        terms = [(int(ct.term_rail[g, t]), int(ct.term_sign[g, t])) for t in np.flatnonzero(ct.term_active[g])]
+        words.append(encode_terms(terms, tw))
+    base = int(np.maximum((bits.astype(np.int64) >> 7) & 0xFF, 1).min())
+    rows = np.asarray(ct.route_ids)
+    f32 = np.array([exact_tile_row(q, rows[j], words, bits, lanes=lanes) for j in range(ct.out_features)],
+                   dtype=np.uint32).view(np.float32).astype(np.float64)
+    return f32 * 2.0 ** (base - 134) * scale
+
+
+def run(ct, x, **bridge_kw):
+    bridge = RtlSimBridge(datapath="bf16w", lanes=4, **bridge_kw)
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        y = drv.dispatch_linear(x, ct)
+        return y, dict(drv.last_dispatch), bridge.csr_writes
+    finally:
+        bridge.close()
+
+
+@pytest.mark.parametrize("weight_stream", [False, True])
+def test_bf16w_layer_matches_golden_model_exactly(weight_stream):
+    """6 x 40 layer, 16 BF16 rails over 20 binades, 1-4 term routes: two output
+    groups, and (route table) several codebook chunks accumulated in Stage A."""
+    rng = np.random.default_rng(3 + weight_stream)
+    ct = bf16_tensor(rng, 6, 40)
+    x = rng.standard_normal(40) * 2.0 ** rng.integers(-8, 4, 40)
+    y, info, _ = run(ct, x, num_tiles=4, rails=16, codebook_depth=8, route_depth=16,
+                     weight_stream=weight_stream)
+    assert info["output_groups"] == 2
+    if not weight_stream:
+        assert info["passes"] > info["output_groups"], "the codebook should force several chunks"
+    np.testing.assert_array_equal(y, golden(ct, x))
+    # ...and it is the product with the real weights, up to the 32-bit activations' rounding.
+    ref = rail_linear(x, ct)
+    assert np.max(np.abs(y - ref) / (np.abs(ref) + 1e-30)) < 1e-6
+
+
+def test_bf16w_refuses_rails_the_stage_b_cannot_cover():
+    rng = np.random.default_rng(5)
+    ct = bf16_tensor(rng, 2, 8, rails=4, routes=4, spread=2)
+    ct.rails_f64 = ct.rails_f64.copy()
+    ct.rails_f64[0] = 2.0**-80  # 80 binades below the others
+    bridge = RtlSimBridge(num_tiles=2, rails=16, codebook_depth=8, route_depth=16, datapath="bf16w", lanes=4)
+    try:
+        with pytest.raises(ValueError, match="binades"):
+            RailNetPCIeDriver(bridge=bridge).dispatch_linear(np.ones(8), ct)
+    finally:
+        bridge.close()
+
+
+def _gemma_slice(rows, cols):
+    """``rows`` x ``cols`` of layer-0 q_proj: the first rows, and the first column window
+    in which one of their weights needs a four-term route. The ids go through
+    load_tensor_route_ids -- the .routeids.npy file is bit-packed."""
+    from railnet.artifacts.route_packing import load_tensor_route_ids
+
+    base = ROOT / "compiled" / "layers" / "layer_00"
+    if not (base / "q_proj.json").exists():
+        pytest.skip("Gemma layer_00 q_proj not present")
+    data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
+    full = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")[:rows]
+    lens = np.array([len(data["routes"][str(k)]) for k in range(len(data["routes"]))])
+    col = int(np.flatnonzero((lens[full] == 4).any(axis=0))[0])
+    c0 = min(max(0, col - cols // 2), full.shape[1] - cols)
+    ids = full[:, c0 : c0 + cols]
+    model = ROOT / "model_data" / "model.safetensors"
+    if model.exists():  # the ids must reproduce the checkpoint's weights
+        from railnet.dtypes.bf16 import bf16_array_to_float32
+        from railnet.safetensors_reader import read_tensor_raw
+
+        raw, shape = read_tensor_raw("model.layers.0.self_attn.q_proj.weight", model_file=str(model))
+        w = bf16_array_to_float32(raw).reshape(shape)[:rows, c0 : c0 + cols].astype(np.float64)
+        rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
+        rec = np.array([[sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in row] for row in ids])
+        assert np.array_equal(rec, w)
+    keys = sorted(int(k) for k in np.unique(ids))
+    remap = {k: i for i, k in enumerate(keys)}
+    terms = [data["routes"][str(k)] for k in keys]
+    return CompiledTensor.from_parts(
+        name="gemma_q_proj_slice", dtype="bf16", rail_count=data["rail_count"], max_terms=4,
+        rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
+        route_len=np.array([len(t) for t in terms]),
+        route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
+        route_neg=np.array([s < 0 for t in terms for _, s in t]),
+        route_ids=np.vectorize(remap.get)(ids), shape=(rows, cols),
+    )
+
+
+def test_bf16w_real_gemma_slice_every_weight():
+    """8 x 128 of layer-0 q_proj -- its real weights as BF16 rails and routes, a
+    four-term route included: exact against the golden model, and within the 32-bit
+    activation rounding of the CPU's exact float64 product with those weights."""
+    ct = _gemma_slice(8, 128)
+    assert int(ct.term_active.sum(axis=1).max()) == 4
+    rng = np.random.default_rng(17)
+    x = rng.standard_normal(128) * 2.0 ** rng.integers(-6, 3, 128)
+    y, info, writes = run(ct, x, num_tiles=4, rails=96, codebook_depth=128, route_depth=128)
+    assert info == {"passes": 2, "output_groups": 2}
+    np.testing.assert_array_equal(y, golden(ct, x))
+    ref = rail_linear(x, ct)
+    rel = np.abs(y - ref) / np.abs(ref)
+    assert rel.max() < 1e-6, rel.max()

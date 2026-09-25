@@ -127,15 +127,17 @@ def write_lpf(path: Path, freq_mhz: float) -> Path:
 def build(num_tiles: int = 4, freq_mhz: float = 20.0, rails: int = 16, codebook_depth: int = 32,
           route_depth: int = 64, device: str = "85k", dry_run: bool = False,
           weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
-          synth_opts: str = "") -> dict:
+          synth_opts: str = "", datapath: str = "int8", lanes: int = 3) -> dict:
     from hardware.fpga.build_fpga import synth_and_pnr_ecp5
 
     variant = "_resident" if resident_words else "_stream" if weight_stream else ""
+    variant += "_bf16w" if datapath == "bf16w" else ""
     name = f"railnet_grid{num_tiles}{variant}_harness"
+    top_extra = {} if datapath == "int8" else {"datapath": datapath, "lanes": lanes}
     lpf = write_lpf(BUILD / f"{name}.lpf", freq_mhz)
     harness = GridPnRHarness(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
                              route_depth=route_depth, weight_stream=weight_stream,
-                             resident_words=resident_words, x_depth=x_depth)
+                             resident_words=resident_words, x_depth=x_depth, **top_extra)
     res = synth_and_pnr_ecp5(name, harness, target_freq_mhz=freq_mhz, device=device,
                              dry_run=dry_run, lpf=lpf, synth_opts=synth_opts)
     res["harness"] = {
@@ -146,6 +148,8 @@ def build(num_tiles: int = 4, freq_mhz: float = 20.0, rails: int = 16, codebook_
         "weight_stream": weight_stream,
         "resident_words": resident_words,
         "x_depth": x_depth if resident_words else None,
+        "datapath": datapath,
+        "lanes": lanes,
         "top_input_bits_driven_by_lfsr": sum(len(v) for v in top_ports(harness.top)[0]),
         "pins": ["clk (P3, LVDS)", "rst_n (T1)", "debug_leds[3:0] (E16, D17, D18, E18)"],
         "scope": (
@@ -170,6 +174,9 @@ def main() -> int:
     ap.add_argument("--x-depth", type=int, default=2048)
     ap.add_argument("--synth-opts", default="",
                     help="extra synth_ecp5 options, e.g. -noabc9 (ABC9 stalls on the 8-tile EBR grid)")
+    ap.add_argument("--datapath", choices=("int8", "bf16w"), default="int8",
+                    help="bf16w: BF16-weight tiles (exact BF16 rails, 32-bit activations)")
+    ap.add_argument("--lanes", type=int, default=3, help="route terms per weight (bf16w: 3 or 4)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--out", default=str(ROOT / "results" / "fpga_grid_harness_pnr.json"))
     args = ap.parse_args()
@@ -178,7 +185,7 @@ def main() -> int:
     res = build(num_tiles=args.tiles, freq_mhz=args.freq, rails=args.rails, device=args.device,
                 dry_run=args.dry_run, codebook_depth=args.codebook_depth,
                 weight_stream=args.weight_stream, resident_words=args.resident_words,
-                x_depth=args.x_depth, synth_opts=args.synth_opts)
+                x_depth=args.x_depth, synth_opts=args.synth_opts, datapath=args.datapath, lanes=args.lanes)
     res["measured"] = time.strftime("%Y-%m-%d")
     res["wall_s"] = round(time.perf_counter() - t0, 1)
     if not args.dry_run:

@@ -21,17 +21,18 @@ class PipelinedBroadcaster(wiring.Component):
     ports without long unbuffered combinatorial paths.
     """
 
-    def __init__(self, num_tiles: int = 4):
+    def __init__(self, num_tiles: int = 4, act_w: int = ACT_W):
         self.num_tiles = num_tiles
+        self.act_w = act_w
 
         ports = {
-            "in_x": In(signed(ACT_W)),
+            "in_x": In(signed(act_w)),
             "in_valid": In(1),
             "in_flush": In(1),
             "in_start_reduction": In(1),
         }
         for i in range(num_tiles):
-            ports[f"out_x_{i}"] = Out(signed(ACT_W))
+            ports[f"out_x_{i}"] = Out(signed(act_w))
             ports[f"out_valid_{i}"] = Out(1)
             ports[f"out_flush_{i}"] = Out(1)
             ports[f"out_start_reduction_{i}"] = Out(1)
@@ -42,7 +43,7 @@ class PipelinedBroadcaster(wiring.Component):
         m = Module()
 
         # Pipeline register stage for broadcast
-        pipe_x = Signal(signed(ACT_W), reset=0)
+        pipe_x = Signal(signed(self.act_w), reset=0)
         pipe_valid = Signal(1, reset=0)
         pipe_flush = Signal(1, reset=0)
         pipe_start_red = Signal(1, reset=0)

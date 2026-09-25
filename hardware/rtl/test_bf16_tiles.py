@@ -487,9 +487,10 @@ def test_full_tile_real_gemma_row_bit_exact():
     base = ROOT / "compiled" / "layers" / "layer_00"
     if not (base / "q_proj.json").exists():
         pytest.skip("Gemma layer_00 q_proj not present")
+    from railnet.artifacts.route_packing import load_tensor_route_ids
+
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
-    in_f = data["shape"][1]
-    row0 = np.asarray(np.load(base / "q_proj.routeids.npy", mmap_mode="r")[:in_f])
+    row0 = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")[0]
     rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
 
     picked, local, codebook = [], {}, []
@@ -507,6 +508,8 @@ def test_full_tile_real_gemma_row_bit_exact():
     x_bf16 = f32_to_bf16_bits(rng.standard_normal(len(picked)).astype(np.float32))
     route_ids = np.array([loc for _, loc, _ in picked])
 
+    _assert_real_weights(data, "q_proj", "self_attn", 0, [i for i, _, _ in picked], row0[[i for i, _, _ in picked]])
+
     (acc_bits, y_bits), = _run_full_tile_rows(rails_bf16, codebook, x_bf16, [route_ids])
     want = int(tile_row(x_bf16, route_ids, codebook, rails_bf16))
     assert acc_bits == want, f"float32 {hex(acc_bits)} != golden {hex(want)}"
@@ -516,3 +519,18 @@ def test_full_tile_real_gemma_row_bit_exact():
     exact = float(np.dot(w, bf16_bits_to_f32(x_bf16).astype(np.float64)))
     got = float(np.array([acc_bits], dtype=np.uint32).view(np.float32)[0])
     assert abs(got - exact) <= 1e-5 * float(np.sum(np.abs(w * bf16_bits_to_f32(x_bf16)))), (got, exact)
+
+def _assert_real_weights(data, role, part, row, cols, ids_row):
+    """The route ids must reproduce the checkpoint's weights (when it is present):
+    a bare np.load of the bit-packed .routeids.npy once gave real routes on the wrong weights."""
+    model = ROOT / "model_data" / "model.safetensors"
+    if not model.exists():
+        return
+    from railnet.dtypes.bf16 import bf16_array_to_float32
+    from railnet.safetensors_reader import read_tensor_raw
+
+    raw, shape = read_tensor_raw(f"model.layers.0.{part}.{role}.weight", model_file=str(model))
+    w = bf16_array_to_float32(raw).reshape(shape)[row, cols].astype(np.float64)
+    rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
+    got = np.array([sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in ids_row])
+    assert np.array_equal(got, w), "route ids do not reproduce the checkpoint weights"

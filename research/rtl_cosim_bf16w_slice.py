@@ -1,0 +1,118 @@
+"""Real Gemma3 1B weights through the BF16-weight card: PCIe driver -> RTL (simulation) -> driver.
+
+The same slice and input as research/rtl_cosim_real_slice.py (the INT8 card): the first
+8 rows x 128 inputs of layer-0 gate_proj and the embedding of one token. Here the tiles
+hold the tensor's own BF16 rails and routes from the lossless compile (compiled/), and
+the driver sends the activations as 32-bit block fixed point. The card's outputs are
+compared with the golden model (bit for bit) and with the float64 product of the
+checkpoint's BF16 weights -- the INT8 card lands 1.9% (relative L2) from that product
+on this slice.
+
+    python research/rtl_cosim_bf16w_slice.py [--weight-stream]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
+    ap.add_argument("--rows", type=int, default=8)
+    ap.add_argument("--cols", type=int, default=128)
+    ap.add_argument("--token", type=int, default=9259, help="token id whose embedding is the input")
+    ap.add_argument("--weight-stream", action="store_true")
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+    args.out = args.out or str(ROOT / "results" / f"rtl_cosim_bf16w_slice{'_stream' if args.weight_stream else ''}.json")
+
+    from hardware.rtl.cosim import RtlSimBridge
+    from railnet.artifacts.route_packing import load_tensor_route_ids
+    from railnet.dtypes.bf16 import bf16_array_to_float32, fp32_array_to_bf16_bits
+    from railnet.embedding import MmapRowLookup
+    from railnet.kernel import CompiledTensor, rail_linear
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from railnet.safetensors_reader import read_tensor_raw
+    from tests.hardware.test_bf16w_card_cosim import golden
+
+    base = ROOT / "compiled" / "layers" / "layer_00"
+    data = json.loads((base / "gate_proj.json").read_text(encoding="utf-8"))
+    ids = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.mlp.gate_proj.weight")
+    ids = ids[: args.rows, : args.cols]
+    keys = sorted(int(k) for k in np.unique(ids))
+    remap = {k: i for i, k in enumerate(keys)}
+    terms = [data["routes"][str(k)] for k in keys]
+    ct = CompiledTensor.from_parts(
+        name="model.layers.0.mlp.gate_proj.weight[slice]", dtype="bf16", rail_count=data["rail_count"],
+        max_terms=4, rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
+        route_len=np.array([len(t) for t in terms]),
+        route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
+        route_neg=np.array([s < 0 for t in terms for _, s in t]),
+        route_ids=np.vectorize(remap.get)(ids), shape=(args.rows, args.cols),
+    )
+
+    raw, shape = read_tensor_raw("model.layers.0.mlp.gate_proj.weight", model_file=args.model)
+    w = bf16_array_to_float32(raw).reshape(shape)[: args.rows, : args.cols].astype(np.float64)
+    rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
+    rec = np.array([[sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in row] for row in ids])
+    if not np.array_equal(rec, w):
+        raise SystemExit("the slice's route ids do not reproduce the checkpoint weights")
+    x = MmapRowLookup(model_file=args.model).rows_f64([args.token])[0][: args.cols]
+
+    bridge = RtlSimBridge(num_tiles=4, rails=int(data["rail_count"]), codebook_depth=128, route_depth=128,
+                          weight_stream=args.weight_stream, datapath="bf16w", lanes=4)
+    t0 = time.perf_counter()
+    try:
+        driver = RailNetPCIeDriver(bridge=bridge)
+        y = driver.dispatch_linear(x, ct)
+        cycles, csr_writes, beats, caps = bridge.cycles, bridge.csr_writes, bridge.beats_in, bridge.hw_caps
+        passes = dict(driver.last_dispatch)
+    finally:
+        bridge.close()
+    sim_s = time.perf_counter() - t0
+
+    y_gold = golden(ct, x)
+    ref = w @ x  # float64 product of the checkpoint's BF16 weights
+    ref_rail = rail_linear(x, ct)  # the CPU runtime's exact path
+    rel_l2 = float(np.linalg.norm(y - ref) / np.linalg.norm(ref))
+    bf16_same = int(np.count_nonzero(fp32_array_to_bf16_bits(y.astype(np.float32))
+                                     == fp32_array_to_bf16_bits(ref_rail.astype(np.float32))))
+    report = {
+        "description": __doc__.split("\n\n")[0],
+        "measured": time.strftime("%Y-%m-%d"),
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "slice": {"rows": args.rows, "cols": args.cols},
+        "input": f"embedding row of token {args.token}, first {args.cols} dims",
+        "rails": int(data["rail_count"]),
+        "four_term_routes_in_slice": int(sum(len(t) == 4 for t in terms)),
+        "hardware_config": caps,
+        "mode": "weight_stream" if args.weight_stream else "route_table",
+        "passes": passes,
+        "simulated_cycles": cycles,
+        "csr_writes": csr_writes,
+        "host_beats": beats,
+        "simulation_wall_s": round(sim_s, 1),
+        "bit_exact_vs_golden_model": bool(np.array_equal(y, y_gold)),
+        "relative_l2_error_vs_bf16_weight_product": rel_l2,
+        "max_relative_error_vs_cpu_exact": float(np.max(np.abs(y - ref_rail) / np.abs(ref_rail))),
+        "outputs_on_same_bf16_bits_as_cpu_exact": f"{bf16_same}/{args.rows}",
+        "card_outputs": [float(v) for v in y],
+        "evidence_tier": "SIMULATED (RTL simulation; no PCIe link, DMA engine or board)",
+    }
+    Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({k: v for k, v in report.items() if k not in ("card_outputs", "hardware_config")}, indent=2))
+    return 0 if report["bit_exact_vs_golden_model"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
