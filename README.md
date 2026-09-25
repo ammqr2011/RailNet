@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **661 / 661 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **666 / 666 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -177,10 +177,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   weights exactly for all 697,761,792 weights (`results/route_value_exactness.json`), so the
   representation adds nothing. `RailNetBf16wTile` implements that datapath with the model's
   own BF16 rails — an exact integer Stage B, one rounding at the end, four lanes for
-  four-term routes: bit-exact to its golden model in simulation, including every weight of a
-  real Gemma row, and **70.9 MHz / 3,632 LUT4** on ECP5 (72.0 MHz / 4,005 LUT4 with four
-  lanes; one tile, not in the grid yet). Found on the way: the RTL float32 multiplier
-  truncated instead of rounding (half of all products 1 ULP low); fixed.
+  four-term routes: bit-exact to its golden model in simulation, including on real Gemma
+  weights, and **70.9 MHz / 3,632 LUT4** on ECP5 (72.0 MHz / 4,005 LUT4 with four
+  lanes). **Wired into the grid, top and PCIe driver** (`RailNetTop(datapath="bf16w")`,
+  CLM-35): on the INT8 card's comparison slice of real Gemma weights, driver → RTL → driver
+  lands **2.1×10⁻⁸** from the float64 product of the checkpoint weights where the INT8 card
+  lands 1.9%, bit-exact to the golden model (`results/rtl_cosim_bf16w_slice.json`). Found on
+  the way: the RTL float32 multiplier truncated instead of rounding (half of all products
+  1 ULP low); fixed.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

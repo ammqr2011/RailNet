@@ -1,8 +1,10 @@
 """Multi-Tile Compute Grid for RailNet Accelerator.
 
 Provides:
-- RailNetGrid: Parametric 2D array of RailNetInt8Tile instances with local
-  Weight-in-Silicon route BRAMs per tile for parallel GEMM execution.
+- RailNetGrid: Parametric 2D array of tiles with local Weight-in-Silicon route
+  BRAMs per tile for parallel GEMM execution. ``datapath="int8"`` (default) uses
+  RailNetInt8Tile; ``datapath="bf16w"`` uses RailNetBf16wTile -- the model's exact
+  BF16 rails, 32-bit block-fixed activations, exact integer Stage B.
 """
 
 from amaranth import Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
@@ -18,6 +20,9 @@ from hardware.rtl.int8_tile import (
     RAILS_DEFAULT,
     RailNetInt8Tile,
 )
+from hardware.rtl.bf16w_tile import ACC_W as BF16W_ACC_W
+from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
+from hardware.rtl.bf16w_tile import RailNetBf16wTile, term_width
 
 ROUTE_DEPTH_DEFAULT = 512
 
@@ -37,9 +42,21 @@ class RailNetGrid(wiring.Component):
         route_depth: int = ROUTE_DEPTH_DEFAULT,
         sram_macro: bool = False,
         route_source: str = "bram",
+        datapath: str = "int8",
+        lanes: int = 3,
     ):
         if route_source not in ("bram", "stream"):
             raise ValueError(f"route_source must be 'bram' or 'stream', not {route_source!r}")
+        if datapath not in ("int8", "bf16w"):
+            raise ValueError(f"datapath must be 'int8' or 'bf16w', not {datapath!r}")
+        if datapath == "int8" and lanes != 3:
+            raise ValueError("the INT8 tile has three lanes")
+        self.datapath = datapath
+        self.lanes = lanes
+        # Activation width into each tile, codebook word width, rail word width.
+        self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
+        self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
+        rail_shape = signed(RAIL_W) if datapath == "int8" else unsigned(16)
         self.num_tiles = num_tiles
         self.rails = rails
         self.codebook_depth = codebook_depth
@@ -74,16 +91,20 @@ class RailNetGrid(wiring.Component):
             # 2) Program Codebook
             "prog_cb_en": In(1),
             "prog_cb_addr": In(16),
-            "prog_cb_data": In(27),
+            "prog_cb_data": In(self.cb_w),
             # 3) Program Rails
             "prog_rail_en": In(1),
             "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
-            "prog_rail_data": In(signed(RAIL_W)),
+            "prog_rail_data": In(rail_shape),
+            # BF16-weight grids: the layer's smallest rail exponent (exact Stage B
+            # base) and the OR of every tile's range_error. Unused by INT8 tiles.
+            "rail_exp_base": In(8),
+            "range_error": Out(1),
         }
 
         # Per-tile inputs/outputs
         for i in range(num_tiles):
-            ports[f"in_x_{i}"] = In(signed(ACT_W))
+            ports[f"in_x_{i}"] = In(signed(self.act_w))
             ports[f"in_valid_{i}"] = In(1)
             if route_source == "stream":
                 ports[f"in_route_{i}"] = In(16)
@@ -97,6 +118,7 @@ class RailNetGrid(wiring.Component):
         m = Module()
 
         done_signals = []
+        range_errors = []
         r_addr_w = max(1, (self.route_depth - 1).bit_length())
 
         for i in range(self.num_tiles):
@@ -161,7 +183,7 @@ class RailNetGrid(wiring.Component):
             in_x = getattr(self, f"in_x_{i}")
 
             # Synchronous pipeline register to align input activation with 1-cycle SRAM read latency
-            x_q = Signal(signed(ACT_W), reset=0)
+            x_q = Signal(signed(self.act_w), reset=0)
             valid_q = Signal(1, reset=0)
             # Streamed route id, registered with x so it lines up the same way.
             route_q = Signal(16, reset=0)
@@ -196,7 +218,13 @@ class RailNetGrid(wiring.Component):
             ]
 
             # 2. Instantiate Tile
-            tile = RailNetInt8Tile(rails=self.rails, codebook_depth=self.codebook_depth)
+            if self.datapath == "int8":
+                tile = RailNetInt8Tile(rails=self.rails, codebook_depth=self.codebook_depth)
+            else:
+                tile = RailNetBf16wTile(rails=self.rails, codebook_depth=self.codebook_depth, act_w=self.act_w,
+                                        acc_w=BF16W_ACC_W, lanes=self.lanes, stage_b="exact")
+                m.d.comb += tile.rail_exp_base.eq(self.rail_exp_base)
+                range_errors.append(tile.range_error)
             setattr(m.submodules, f"tile_{i}", tile)
 
             # Connect tile inputs
@@ -226,5 +254,6 @@ class RailNetGrid(wiring.Component):
         all_d = Signal(1)
         m.d.comb += all_d.eq(Cat(*done_signals).all())
         m.d.comb += self.all_done.eq(all_d)
+        m.d.comb += self.range_error.eq(Cat(*range_errors).any() if range_errors else 0)
 
         return m

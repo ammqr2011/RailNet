@@ -8,7 +8,7 @@ The INT8 tile's structure with the rails left as the model's own BF16 values:
   G is an exact ``acc_w``-bit integer sum per lane. No float adder sits in the
   per-input loop, and integer addition is exact, so the lanes need no ordering
   contract. ``lanes`` is 3 or 4 (route terms per weight; codebook words are
-  9 bits per term).
+  ``term_width(rails)`` bits per term: 9 up to 128 rails, 10 up to 256).
 - Stage B walks the rails once per output, s = G0 + G1 + ... (exact), in one of two
   ways (``stage_b``):
 
@@ -43,6 +43,14 @@ RAILS_DEFAULT = 96
 ACT_W = 32
 ACC_W = 48  # 32-bit activations summed over up to 2^15 inputs, with margin
 SHIFT_MAX = 47  # rail exponent range the exact Stage B covers (Gemma3 1B: at most 36)
+
+
+def term_width(rails: int) -> int:
+    """Bits per route term in a codebook word: rail index, sign, active.
+
+    9 (the INT8 tile's layout: rail[0:7] | negative[7] | active[8]) up to 128
+    rails; wider rail fields beyond -- 7 of Gemma3 1B's 182 linears use 128-192."""
+    return max(9, max(1, (rails - 1).bit_length()) + 2)
 
 
 def _lzc(m: Module, value, width: int):
@@ -139,16 +147,18 @@ class IntToFp32Pipe(wiring.Component):
 class RouteDecoderN(wiring.Component):
     """Route id -> ``lanes`` parallel (rail, sign, valid) terms; one cycle of latency.
 
-    The INT8 tile's RouteDecoderInt8 with the lane count as a parameter: codebook
-    words are 9 bits per term (rail[0:7] | negative[7] | active[8]), read through a
-    registered port so the codebook maps to block RAM. Two banks, as in the INT8 tile.
+    The INT8 tile's RouteDecoderInt8 with the lane count and term width as
+    parameters: codebook words are ``term_width(rails)`` bits per term (rail |
+    negative | active, from the low bits up), read through a registered port so
+    the codebook maps to block RAM. Two banks, as in the INT8 tile.
     """
 
     def __init__(self, rails: int, depth: int, lanes: int):
         self.rails, self.depth, self.lanes = rails, depth, lanes
         self.ridx_w = max(1, (rails - 1).bit_length())
+        self.term_w = term_width(rails)
         ports = {"route_id": In(16), "valid_in": In(1), "prog_en": In(1), "prog_addr": In(16),
-                 "prog_data": In(9 * lanes), "active_bank": In(1), "prog_bank": In(1)}
+                 "prog_data": In(self.term_w * lanes), "active_bank": In(1), "prog_bank": In(1)}
         for k in range(lanes):
             ports |= {f"t{k}_rail": Out(self.ridx_w), f"t{k}_sign": Out(1), f"t{k}_valid": Out(1)}
         super().__init__(ports)
@@ -156,7 +166,8 @@ class RouteDecoderN(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         cb_addr_w = max(1, (self.depth - 1).bit_length())
-        cb = Memory(shape=unsigned(9 * self.lanes), depth=2 * self.depth, init=[0] * (2 * self.depth))
+        tw = self.term_w
+        cb = Memory(shape=unsigned(tw * self.lanes), depth=2 * self.depth, init=[0] * (2 * self.depth))
         m.submodules.cb = cb
         rd = cb.read_port(domain="sync")
         wr = cb.write_port()
@@ -170,9 +181,9 @@ class RouteDecoderN(wiring.Component):
         m.d.sync += v_in.eq(self.valid_in)
         for k in range(self.lanes):
             m.d.comb += [
-                getattr(self, f"t{k}_rail").eq(rd.data[9 * k : 9 * k + self.ridx_w]),
-                getattr(self, f"t{k}_sign").eq(rd.data[9 * k + 7]),
-                getattr(self, f"t{k}_valid").eq(rd.data[9 * k + 8] & v_in),
+                getattr(self, f"t{k}_rail").eq(rd.data[tw * k : tw * k + self.ridx_w]),
+                getattr(self, f"t{k}_sign").eq(rd.data[tw * k + tw - 2]),
+                getattr(self, f"t{k}_valid").eq(rd.data[tw * k + tw - 1] & v_in),
             ]
         return m
 
@@ -376,7 +387,7 @@ class RailNetBf16wTile(wiring.Component):
                 "y": Out(unsigned(32)),
                 "prog_cb_en": In(1),
                 "prog_cb_addr": In(16),
-                "prog_cb_data": In(9 * lanes),
+                "prog_cb_data": In(term_width(rails) * lanes),
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
                 "prog_rail_data": In(unsigned(16)),
@@ -437,4 +448,4 @@ class RailNetBf16wTile(wiring.Component):
 
 
 __all__ = ["ACC_W", "ACT_W", "SHIFT_MAX", "IntToFp32", "IntToFp32Pipe", "RailNetBf16wTile", "RouteDecoderN",
-           "StageBBf16w", "StageBExact"]
+           "StageBBf16w", "StageBExact", "term_width"]

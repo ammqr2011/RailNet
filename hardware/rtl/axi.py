@@ -29,6 +29,13 @@ REG_PROG_DATA_INC = 0x24
 # REG_PROG_ADDR bit 11: the entry goes to every tile (rails, and a codebook
 # shared by all tiles, are the same everywhere).
 PROG_BROADCAST_BIT = 11
+# BF16-weight grids (RailNetTop(datapath="bf16w")): codebook words are wider than
+# 32 bits (9 or 10 bits per term, up to 4 terms), so REG_PROG_DATA_HI holds bits
+# [32:40) of the next programmed entry; REG_RAIL_EXP_BASE is the layer's smallest
+# rail exponent, the base of the exact Stage B's shifts. STATUS bit 4 reports a
+# rail outside that range (range_error).
+REG_PROG_DATA_HI = 0x28
+REG_RAIL_EXP_BASE = 0x2C
 
 
 class AxiLiteCsr(wiring.Component):
@@ -108,6 +115,9 @@ class AxiLiteCsr(wiring.Component):
                 "prog_data": Out(32),
                 "prog_strobe": Out(1),
                 "prog_broadcast": Out(1),
+                "prog_data_hi": Out(8),
+                "rail_exp_base": Out(8),
+                "status_range_error": In(1),
             }
         )
 
@@ -137,6 +147,8 @@ class AxiLiteCsr(wiring.Component):
         reg_prog_strobe = Signal(1, reset=0)
         reg_prog_broadcast = Signal(1, reset=0)
         reg_prog_auto_inc = Signal(1, reset=0)
+        reg_prog_data_hi = Signal(8, reset=0)
+        reg_rail_exp_base = Signal(8, reset=0)
 
         # Drive outputs to core
         m.d.comb += [
@@ -159,6 +171,8 @@ class AxiLiteCsr(wiring.Component):
             self.prog_data.eq(reg_prog_data),
             self.prog_strobe.eq(reg_prog_strobe),
             self.prog_broadcast.eq(reg_prog_broadcast),
+            self.prog_data_hi.eq(reg_prog_data_hi),
+            self.rail_exp_base.eq(reg_rail_exp_base),
         ]
 
         # Auto-clear pulses in next cycle if set
@@ -245,6 +259,10 @@ class AxiLiteCsr(wiring.Component):
                         reg_prog_strobe.eq(1),
                         reg_prog_auto_inc.eq(1),
                     ]
+                with m.Case(REG_PROG_DATA_HI):
+                    m.d.sync += reg_prog_data_hi.eq(write_data[0:8])
+                with m.Case(REG_RAIL_EXP_BASE):
+                    m.d.sync += reg_rail_exp_base.eq(write_data[0:8])
 
         with m.Elif(self.bvalid & self.bready):
             m.d.sync += [
@@ -289,7 +307,8 @@ class AxiLiteCsr(wiring.Component):
                             self.status_done,
                             reg_active_bank,
                             reg_bank_ready,
-                            Const(0, 4),
+                            self.status_range_error,
+                            Const(0, 3),
                             Const(self.num_tiles, 8),
                             Const(0, 16),
                         )
@@ -316,6 +335,10 @@ class AxiLiteCsr(wiring.Component):
                     m.d.sync += self.rdata.eq(reg_prog_data)
                 with m.Case(REG_PROG_CTRL):
                     m.d.sync += self.rdata.eq(reg_prog_strobe)
+                with m.Case(REG_PROG_DATA_HI):
+                    m.d.sync += self.rdata.eq(reg_prog_data_hi)
+                with m.Case(REG_RAIL_EXP_BASE):
+                    m.d.sync += self.rdata.eq(reg_rail_exp_base)
                 with m.Default():
                     m.d.sync += self.rdata.eq(0)
 

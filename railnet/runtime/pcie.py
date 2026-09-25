@@ -42,6 +42,11 @@ REG_PROG_DATA = 0x1C
 REG_PROG_CTRL = 0x20
 REG_PROG_DATA_INC = 0x24  # program at the current address, then advance it
 PROG_BROADCAST_BIT = 11   # REG_PROG_ADDR: write every tile at once
+# BF16-weight grids (RailNetTop(datapath="bf16w"), hardware/rtl/axi.py): bits
+# [32:40) of the next codebook entry, and the layer's smallest rail exponent.
+REG_PROG_DATA_HI = 0x28
+REG_RAIL_EXP_BASE = 0x2C
+BF16W_SHIFT_MAX = 47      # rail exponent range of the exact Stage B (bf16w_tile.SHIFT_MAX)
 
 # Hardware parameters the driver cannot read back: REG_STATUS reports only the
 # tile count. These are RailNetTop's defaults (hardware/rtl/top.py); a bridge may
@@ -1153,7 +1158,9 @@ class RailNetPCIeDriver:
 
     def _write_prog(self, tile: int, mem_type: int, addr: int, data: int) -> None:
         self.write_csr(REG_PROG_ADDR, (tile & 0xFF) | (mem_type << 8) | ((addr & 0xFFFF) << 16))
-        self.write_csr(REG_PROG_DATA, data)
+        if data >> 32:
+            self.write_csr(REG_PROG_DATA_HI, data >> 32)
+        self.write_csr(REG_PROG_DATA, data & 0xFFFFFFFF)
         self.write_csr(REG_PROG_CTRL, 1)
 
     def _write_prog_block(self, tile: Optional[int], mem_type: int, start: int, values,
@@ -1166,8 +1173,14 @@ class RailNetPCIeDriver:
             bcast = (1 << PROG_BROADCAST_BIT) if tile is None else 0
             self.write_csr(REG_PROG_ADDR,
                            ((tile or 0) & 0xFF) | (mem_type << 8) | bcast | ((start & 0xFFFF) << 16))
+            wide = caps.get("datapath", "int8") == "bf16w" and mem_type == 1
+            hi = None  # REG_PROG_DATA_HI as last written in this block
             for v in values:
-                self.write_csr(REG_PROG_DATA_INC, int(v))
+                v = int(v)
+                if wide and (v >> 32) != hi:
+                    hi = v >> 32
+                    self.write_csr(REG_PROG_DATA_HI, hi)
+                self.write_csr(REG_PROG_DATA_INC, v & 0xFFFFFFFF)
             return
         for t in (range(caps["num_tiles"]) if tile is None else [tile]):
             for i, v in enumerate(values):
@@ -1175,6 +1188,26 @@ class RailNetPCIeDriver:
 
     def _program_rails(self, rails: np.ndarray, caps: Dict[str, int]) -> None:
         self._write_prog_block(None, 2, 0, [int(r) & 0xFF for r in rails], caps)
+
+    def _cb_entry(self, compiled: Any, route: int, caps: Dict[str, int]) -> int:
+        """Codebook word for this hardware's datapath."""
+        if caps.get("datapath", "int8") == "bf16w":
+            return self._codebook_entry_bf16w(compiled, route, int(caps["lanes"]), int(caps["term_w"]))
+        return self._codebook_entry(compiled, route, caps["max_terms"])
+
+    @staticmethod
+    def _codebook_entry_bf16w(compiled: Any, route: int, lanes: int, term_w: int) -> int:
+        """BF16-weight codebook word (hardware/rtl/bf16w_tile.py RouteDecoderN):
+        ``lanes`` fields of ``term_w`` bits, rail | negative | active from the low bits."""
+        active = np.flatnonzero(np.asarray(compiled.term_active[route]))
+        if active.size > lanes:
+            raise ValueError(f"route {route} has {active.size} active terms; the tiles have {lanes} lanes")
+        word = 0
+        for slot, t in enumerate(active):
+            rail = int(compiled.term_rail[route, t])
+            neg = 1 if compiled.term_sign[route, t] < 0 else 0
+            word |= (rail | (neg << (term_w - 2)) | (1 << (term_w - 1))) << (term_w * slot)
+        return word
 
     @staticmethod
     def _codebook_entry(compiled: Any, route: int, max_terms: int) -> int:
@@ -1207,7 +1240,7 @@ class RailNetPCIeDriver:
                     f"codebook holds {caps['codebook_depth']} -- use a smaller route_depth chunk "
                     "or a larger codebook"
                 )
-            entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used]
+            entries = [self._cb_entry(compiled, int(r), caps) for r in used]
             self._write_prog_block(t, 1, 0, entries, caps)
             self._write_prog_block(t, 0, 0, [int(c) for c in local], caps)
 
@@ -1236,6 +1269,8 @@ class RailNetPCIeDriver:
     def _hw_linear(self, x: np.ndarray, compiled: Any) -> np.ndarray:
         """One activation vector through the tile grid: every row and input."""
         caps = self.hw_caps()
+        if caps.get("datapath", "int8") == "bf16w":
+            return self._hw_linear_bf16w(x, compiled, caps)
         x_arr = np.asarray(x)
         if not np.array_equal(x_arr, np.round(x_arr)) or np.abs(x_arr).max(initial=0) > 32767:
             raise ValueError(
@@ -1252,7 +1287,11 @@ class RailNetPCIeDriver:
             return self._hw_linear_resident(x16, compiled, caps, resident)
         if caps.get("weight_stream"):
             return self._hw_linear_streamed(x16, compiled, caps)
+        return self._hw_linear_table(x16, compiled, caps) * float(getattr(compiled, "scale", 1.0))
 
+    def _hw_linear_table(self, xq: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+        """Route-table hardware: per pass, each tile's codebook and route table
+        over CSR, then the activations. Returns the raw per-row results."""
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         y = np.empty(out_f, dtype=np.float64)
@@ -1269,15 +1308,16 @@ class RailNetPCIeDriver:
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
                 # The first chunk flushes Stage-A; later ones accumulate into it.
                 self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
-                self.stream_activations(x16[k0:k1])
+                self.stream_activations(xq[k0:k1])
                 # Every pass streams its rows out; only the last holds the full
                 # sum -- earlier ones are drained so the C2H queue stays empty.
                 part = self.read_results(n, scale=1.0)
             y[g0 : g0 + n] = part
         self.last_dispatch = {"passes": passes, "output_groups": -(-out_f // caps["num_tiles"])}
-        return y * float(getattr(compiled, "scale", 1.0))
+        return y
 
-    def _hw_linear_streamed(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+    def _hw_linear_streamed(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int],
+                            apply_scale: bool = True) -> np.ndarray:
         """Weight-stream hardware (RailNetTop(weight_stream=True)): each s_axis
         beat carries the activation and one route id per tile, so nothing per
         weight goes over CSR -- the weights are a DMA stream, as they would be
@@ -1293,7 +1333,7 @@ class RailNetPCIeDriver:
         used = np.unique(route_ids)
         global_cb = used.size <= caps["codebook_depth"]
         if global_cb:
-            entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used]
+            entries = [self._cb_entry(compiled, int(r), caps) for r in used]
             self._write_prog_block(None, 1, 0, entries, caps)
             local_ids = np.searchsorted(used, route_ids)
         no_route_table = dict(caps, route_depth=0xFFFF)
@@ -1317,17 +1357,18 @@ class RailNetPCIeDriver:
                     ids = np.empty((n, k1 - k0), dtype=np.int64)
                     for t, j in enumerate(rows):
                         u, ids[t] = np.unique(route_ids[j, k0:k1], return_inverse=True)
-                        entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in u]
+                        entries = [self._cb_entry(compiled, int(r), caps) for r in u]
                         self._write_prog_block(t, 1, 0, entries, caps)
                 self.write_csr(REG_IN_FEATURES, k1 - k0)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
                 self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
+                xw = int(caps.get("act_w", 16))  # activation field, then 16 bits per tile
                 beats = []
                 for k in range(k1 - k0):
-                    word = int(x16[k0 + k]) & 0xFFFF
+                    word = int(x16[k0 + k]) & ((1 << xw) - 1)
                     for t in range(n):
-                        word |= (int(ids[t, k]) & 0xFFFF) << (16 * (t + 1))
+                        word |= (int(ids[t, k]) & 0xFFFF) << (xw + 16 * t)
                     beats.append(word)
                 self._stream_words(beats)
                 part = self.read_results(n, scale=1.0)
@@ -1337,7 +1378,67 @@ class RailNetPCIeDriver:
             "output_groups": -(-out_f // tiles),
             "codebook": "global" if global_cb else "per-chunk",
         }
-        return y * float(getattr(compiled, "scale", 1.0))
+        return y * (float(getattr(compiled, "scale", 1.0)) if apply_scale else 1.0)
+
+    # ---- BF16-weight hardware (RailNetTop(datapath="bf16w")) ------------------
+    #
+    # The tiles hold the tensor's own BF16 rails and compute the exact dot
+    # product of the weights with block-fixed-point activations, rounded once to
+    # float32 (hardware/rtl/bf16w_tile.py). The driver quantizes each activation
+    # vector to act_w-bit integers with one power-of-two scale, programs the
+    # rails as BF16 bits plus the layer's smallest rail exponent, and turns each
+    # float32 result back into the output with two powers of two.
+
+    @staticmethod
+    def _hw_rails_bf16w(compiled: Any, caps: Dict[str, int]) -> tuple:
+        """(BF16 bits of the rails, smallest rail exponent), or a clear error."""
+        from railnet.runtime.bf16_tile_model import f32_to_bf16_bits, rail_exp_base
+
+        name = getattr(compiled, "tensor_name", getattr(compiled, "name", "tensor"))
+        rails_f = np.asarray(compiled.rails_f64, dtype=np.float64)
+        bits = f32_to_bf16_bits(rails_f.astype(np.float32))
+        back = ((bits.astype(np.uint32) << 16).view(np.float32)).astype(np.float64)
+        if not np.all(np.isfinite(rails_f)) or not np.array_equal(back, rails_f):
+            raise ValueError(f"{name}: rails are not BF16 values; they would be rounded on the card")
+        if rails_f.size > caps["rails"] or rails_f.size > 1 << (int(caps["term_w"]) - 2):
+            raise ValueError(f"{name}: {rails_f.size} rails, the tiles hold {caps['rails']}")
+        base = rail_exp_base(bits)
+        e = np.maximum((bits.astype(np.int64) >> 7) & 0xFF, 1)
+        if rails_f.size and int(e.max()) - base > BF16W_SHIFT_MAX:
+            raise ValueError(
+                f"{name}: rails span {int(e.max()) - base} binades; the exact Stage B covers {BF16W_SHIFT_MAX}"
+            )
+        return bits, base
+
+    @staticmethod
+    def _block_fixed(x: np.ndarray, act_w: int) -> tuple:
+        """x as act_w-bit integers times one power-of-two scale (round to nearest)."""
+        xf = np.asarray(x, dtype=np.float64)
+        if not np.all(np.isfinite(xf)):
+            raise ValueError("activations must be finite")
+        m = float(np.max(np.abs(xf), initial=0.0))
+        if m == 0.0:
+            return np.zeros(xf.shape, dtype=np.int64), 1.0
+        scale = 2.0 ** (np.floor(np.log2(m)) + 1 - (act_w - 1))
+        top = 2 ** (act_w - 1) - 1
+        return np.clip(np.rint(xf / scale), -top, top).astype(np.int64), float(scale)
+
+    def _hw_linear_bf16w(self, x: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+        if int(caps.get("resident_words", 0)):
+            raise NotImplementedError("resident weights are not wired to the BF16-weight tiles yet")
+        bits, base = self._hw_rails_bf16w(compiled, caps)
+        self._write_prog_block(None, 2, 0, [int(b) for b in bits], caps)
+        self.write_csr(REG_RAIL_EXP_BASE, base)
+        xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
+        if caps.get("weight_stream"):
+            raw = self._hw_linear_streamed(xq, compiled, caps, apply_scale=False)
+        else:
+            raw = self._hw_linear_table(xq, compiled, caps)
+        if self.read_csr(REG_STATUS) & 0x10:
+            raise RuntimeError("the card flagged a rail outside its exponent range (range_error)")
+        # Results arrive as 32-bit words holding float32 bits.
+        f32 = (raw.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32).view(np.float32).astype(np.float64)
+        return f32 * 2.0 ** (base - 134) * x_scale * float(getattr(compiled, "scale", 1.0))
 
     def load_resident(self, compiled: Any) -> Dict[str, Any]:
         """Put a layer's route ids into card memory, once per model load.

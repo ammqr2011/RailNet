@@ -69,11 +69,25 @@ def mul_f32(a, b) -> np.ndarray:
     return p.astype(np.float32)
 
 
-def decode_terms(words, lanes: int = LANES) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Codebook words (9 bits per term: rail[0:7] | negative[7] | active[8]) ->
-    (rail, negative, active), each shaped (n, lanes)."""
-    w = np.asarray(words, dtype=np.int64)[:, None] >> (9 * np.arange(lanes))
-    return (w & 0x7F).astype(np.int64), ((w >> 7) & 1).astype(bool), ((w >> 8) & 1).astype(bool)
+def term_width(rails: int) -> int:
+    """Bits per route term (hardware/rtl/bf16w_tile.py): 9 up to 128 rails, then wider."""
+    return max(9, max(1, (rails - 1).bit_length()) + 2)
+
+
+def decode_terms(words, lanes: int = LANES, term_w: int = 9) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Codebook words (``term_w`` bits per term: rail | negative | active, low bits first;
+    9 bits = rail[0:7] | negative[7] | active[8]) -> (rail, negative, active), each (n, lanes)."""
+    w = np.asarray(words, dtype=np.int64)[:, None] >> (term_w * np.arange(lanes))
+    return ((w & ((1 << (term_w - 2)) - 1)).astype(np.int64), ((w >> (term_w - 2)) & 1).astype(bool),
+            ((w >> (term_w - 1)) & 1).astype(bool))
+
+
+def encode_terms(terms, term_w: int = 9) -> int:
+    """[(rail, +1/-1), ...] -> one codebook word (the inverse of decode_terms)."""
+    word = 0
+    for k, (rail, sgn) in enumerate(terms):
+        word |= (int(rail) | ((1 if sgn < 0 else 0) << (term_w - 2)) | (1 << (term_w - 1))) << (term_w * k)
+    return word
 
 
 def int_to_f32_bits(n: int) -> int:
@@ -172,7 +186,8 @@ def exact_tile_row(x_int, route_ids, codebook_words, rails_bf16, exp_base: int |
     The true output is that value times 2^(exp_base - 134) times the activations'
     scale, both powers of two applied by the host."""
     x = np.asarray(x_int, dtype=np.int64)
-    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)], lanes)
+    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)], lanes,
+                                     term_width(len(rails_bf16)))
     G = [0] * len(rails_bf16)
     for t in range(lanes):
         for i in np.nonzero(active[:, t])[0]:
@@ -188,5 +203,6 @@ def tile_rows(x_bf16, route_ids_2d, codebook_words, rails_bf16) -> np.ndarray:
                     dtype=np.uint32)
 
 
-__all__ = ["LANES", "bf16_bits_to_f32", "decode_terms", "exact_tile_row", "f32_to_bf16_bits", "fixed_tile_row",
-           "int_to_f32_bits", "mul_f32", "rail_exp_base", "rail_parts", "tile_row", "tile_rows"]
+__all__ = ["LANES", "bf16_bits_to_f32", "decode_terms", "encode_terms", "exact_tile_row", "f32_to_bf16_bits",
+           "fixed_tile_row", "int_to_f32_bits", "mul_f32", "rail_exp_base", "rail_parts", "term_width", "tile_row",
+           "tile_rows"]
