@@ -2,7 +2,7 @@
 
 > **RailNet is an open-source research project for lossless topology-driven neural-network execution and a future PCIe-attached AI accelerator.**
 >
-> **Start here:** [`docs/INVESTOR_BRIEF.md`](docs/INVESTOR_BRIEF.md) — one-page status with every result tagged Measured / Simulated / Placed & routed / Modelled, and what still needs real hardware. Live demo on the real model: `python demo/run_demo.py` (`--quick` in ~30 s).
+> **Start here:** [`docs/INVESTOR_BRIEF.md`](docs/INVESTOR_BRIEF.md) — one-page status with every result tagged Measured / Simulated / Placed & routed / Modelled, and what still needs real hardware. Live demo on the real model: `python demo/run_demo.py` (`--quick` in ~1 min).
 >
 > 📌 **Detaylı proje eylem planı, Taalas karşılaştırması ve 4 aşamalı yol haritası için [MASTER_ACTION_PLAN.md](MASTER_ACTION_PLAN.md) belgesini inceleyin.**
 
@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **666 / 666 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **669 / 669 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -182,9 +182,12 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   lanes). **Wired into the grid, top and PCIe driver** (`RailNetTop(datapath="bf16w")`,
   CLM-35): on the INT8 card's comparison slice of real Gemma weights, driver → RTL → driver
   lands **2.1×10⁻⁸** from the float64 product of the checkpoint weights where the INT8 card
-  lands 1.9%, bit-exact to the golden model (`results/rtl_cosim_bf16w_slice.json`). Found on
-  the way: the RTL float32 multiplier truncated instead of rounding (half of all products
-  1 ULP low); fixed.
+  lands 1.9%, bit-exact to the golden model (`results/rtl_cosim_bf16w_slice.json`). The
+  **whole model through the card's arithmetic** (bit-exact emulator, CLM-36): greedy text
+  identical on 3 prompts (24/24 tokens), mean KL ~4×10⁻¹⁵, 39 of 786,432 logits on different
+  BF16 bits (`results/bf16w_card_quality.json`). The 4-tile grid routes at 64.98 MHz / 40 EBR on
+  ECP5 (~18 tiles fit). Found on the way: the RTL float32 multiplier truncated instead of
+  rounding (half of all products 1 ULP low); fixed.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

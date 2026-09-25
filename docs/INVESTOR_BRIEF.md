@@ -35,7 +35,8 @@ real PCIe driver code:
 | Weight fetch through a DRAM-style port with prefetch: **exact at any latency tested (1–200 cycles)**; latency is paid once per layer | CLM-32 |
 | Text generation end to end through the card's INT8 arithmetic (`railnet generate --card`), with an emulator checked integer-for-integer against the RTL | CLM-31 |
 | 4-tile grid **placed & routed on a Lattice ECP5-85F at 93.0 MHz** (post-route); ~1,820 LUT4 per tile, so ~38 tiles fit | CLM-05, CLM-27 |
-| A card that keeps the **exact BF16 weights** (32-bit fixed-point activations, exact integer arithmetic, one rounding at the end): through the real PCIe driver, real Gemma weights land **2.1×10⁻⁸** from the float64 product of the checkpoint weights — the INT8 card lands 1.9% on the same slice. One tile places at 70.9 MHz / 3,632 LUT4 on ECP5 | CLM-34, CLM-35 |
+| A card that keeps the **exact BF16 weights** (32-bit fixed-point activations, exact integer arithmetic, one rounding at the end): through the real PCIe driver, real Gemma weights land **2.1×10⁻⁸** from the float64 product of the checkpoint weights — the INT8 card lands 1.9% on the same slice. The 4-tile grid routes at 65 MHz on ECP5 (~18 tiles fit) | CLM-34, CLM-35 |
+| The **whole model** through that card's arithmetic (bit-exact emulation): greedy text identical to the exact CPU result on 3 prompts (24/24 tokens), mean KL ~4×10⁻¹⁵ — against 3.5×10⁻⁴ for the INT8 card | CLM-36 |
 | Measured on real layers: with that datapath **3 of 317,952 outputs (0.0009%)** land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
 
 ## 3. Modelled — not measured
