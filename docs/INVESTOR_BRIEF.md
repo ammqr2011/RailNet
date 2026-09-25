@@ -17,7 +17,7 @@ tiers: **Measured** (run on real data, on a CPU), **Simulated** (cycle-accurate 
 | All **697,761,792** compiled weights decode to the checkpoint's exact BF16 bits — 0 mismatches; reproduced by a second, independent compile (0 mismatches, 0 / 262,144 logit bits) | CLM-19, `results/compact_migration_verification.json`, `results/compiled_v2_verification.json` |
 | Stronger: every weight's rail sum **equals** the weight in real arithmetic, not just after rounding — 0 of 697,761,792 differ, so the rail-factored product is the dense product | `results/route_value_exactness.json` |
 | RailNet forward pass vs a dense reference of the same graph: **0 / 262,144 logit bits differ**, all 26 layers exact, identical greedy text — with both the numpy reference and the default C++ backend | CLM-23, `results/gemma_repro_auto.json` |
-| Single-file model `.rnmodel`: linears at **0.80×** dense BF16 bytes, every section SHA-256 checked | CLM-22 |
+| Single-file model `.rnmodel`: linears at **0.80×** dense BF16 bytes, every section SHA-256 checked; opens in **0.06 s** (8 s with every hash checked), first token's logits **16 s** after the open (was 98.5 s before three loading fixes) | CLM-22, CLM-42 |
 | INT8 card image: whole model in **0.70 GB** (0.50× dense BF16), every weight verified | CLM-30 |
 | INT8 card arithmetic across the whole model (per-row int8 weights, int16 activations): greedy output **identical to BF16** on the prompts tried (small sample, not a benchmark) | CLM-29 |
 
