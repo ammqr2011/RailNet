@@ -1363,12 +1363,13 @@ class RailNetPCIeDriver:
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
                 self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
-                xw = int(caps.get("act_w", 16))  # activation field, then 16 bits per tile
+                xw = int(caps.get("act_w", 16))  # activation field, then route_w bits per tile
+                rw = int(caps.get("route_w", 16))
                 beats = []
                 for k in range(k1 - k0):
                     word = int(x16[k0 + k]) & ((1 << xw) - 1)
                     for t in range(n):
-                        word |= (int(ids[t, k]) & 0xFFFF) << (xw + 16 * t)
+                        word |= (int(ids[t, k]) & ((1 << rw) - 1)) << (xw + rw * t)
                     beats.append(word)
                 self._stream_words(beats)
                 part = self.read_results(n, scale=1.0)
@@ -1483,6 +1484,9 @@ class RailNetPCIeDriver:
             raise ValueError(f"{in_f} inputs exceed the {caps.get('x_depth')}-entry activation buffer")
         local = np.asarray(local, dtype=np.int64).reshape(out_f, in_f)
         tiles = caps["num_tiles"]
+        rw = int(caps.get("route_w", 16))  # bits per route id in a weight word
+        if len(entries) > 1 << rw:
+            raise ValueError(f"{len(entries)} codebook entries need more than {rw}-bit route ids")
         groups = -(-out_f // tiles)
         if not hasattr(self, "_resident"):
             self._resident, self._resident_next = {}, 0
@@ -1497,7 +1501,7 @@ class RailNetPCIeDriver:
             for k in range(in_f):
                 word = 0
                 for t in range(rows.shape[0]):
-                    word |= int(rows[t, k]) << (16 * t)
+                    word |= int(rows[t, k]) << (rw * t)
                 words.append(word)
         self.write_csr(REG_LOAD_ADDR, base)
         self.bridge.load_words(words, timeout=self.timeout)

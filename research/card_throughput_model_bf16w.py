@@ -9,9 +9,12 @@ group from six register writes. Inputs:
   in_features + 216 at 96 rails), Fmax and block RAM / LUTs of the 4-tile grid with
   whole-layer codebooks (results/fpga_grid4_bf16w_cb8192_1bank_harness_pnr.json), and each
   linear's real rail and distinct-route counts from the compiled Gemma3 1B;
-* assumed -- tile counts, card memory bandwidth (as in the INT8 model), 16 bits of route id
-  per weight fetched (the resident word holds 16 bits per tile), 0.5 us per register write,
-  and the 4-tile clock for larger grids.
+* assumed -- tile counts, card memory bandwidth (as in the INT8 model), 13 bits of route id
+  per weight fetched (ResidentWeightTop(route_w=13) addresses the 8,192-entry codebook),
+  0.5 us per register write, and the 4-tile clock for larger grids.
+
+"RTL as built" overlaps weight streaming with compute, as the resident top's prefetch FIFO
+does (results/dram_latency_sweep.json); the serialized sum is a conservative bound.
 
 The INT8 model's numbers for the same tile counts are shown alongside. Nothing here has
 run on a board: MODELLED.
@@ -29,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MMIO_WRITE_US = 0.5
 WRITES_PER_LINEAR = 6
-ROUTE_ID_BYTES = 2.0
+ROUTE_ID_BYTES = 13 / 8  # route_w=13: an 8,192-entry codebook address
 ECP5_85F = {"lut4": 83640, "ebr": 208}
 SCENARIOS = {
     # name: (tiles or None for "as many as fit an ECP5-85F", GB/s)
@@ -72,6 +75,7 @@ def main() -> int:
         host_s = len(layers) * WRITES_PER_LINEAR * MMIO_WRITE_US * 1e-6
         today = compute_s + memory_s + engine_s + host_s
         target = max(compute_s + engine_s, memory_s, host_s)
+        as_built = max(compute_s + engine_s, memory_s) + host_s
         int8_row = next((v for k, v in int8.items() if v["tiles"] == n or (tiles is None and "max tiles" in k)), None)
         rows[name] = {
             "tiles": n,
@@ -83,11 +87,13 @@ def main() -> int:
             "host_writes_ms": round(host_s * 1e3, 3),
             "today_serialized_tok_s": round(1 / today, 3),
             "target_overlapped_tok_s": round(1 / target, 3),
+            "rtl_as_built_tok_s": round(1 / as_built, 3),
             "bound": max(("compute", compute_s + engine_s), ("weight memory", memory_s), key=lambda kv: kv[1])[0],
             "int8_card_same_setup": None if int8_row is None else {
                 "tiles": int8_row["tiles"],
                 "today_tok_s": int8_row["per_token"]["today: engine + sequencer, serialized"]["tokens_per_s"],
                 "target_tok_s": int8_row["per_token"]["target: overlapped"]["tokens_per_s"],
+                "rtl_as_built_tok_s": int8_row["per_token"]["rtl as built: overlapped streaming"]["tokens_per_s"],
             },
         }
         print(name, json.dumps(rows[name]), flush=True)
