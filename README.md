@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **704 / 704 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **706 / 706 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -157,7 +157,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   DRAM next to its weights (CLM-39) — an on-chip program memory could not hold a model
   (Gemma3 1B BF16: 704,773 entries, ~7× the FPGA's block RAM). The host interface is fixed at
   the byte level and the driver runs through those bytes into the RTL
-  (`docs/CARD_INTERFACE.md`, CLM-40): the hand-off for a board integration.
+  (`docs/CARD_INTERFACE.md`, CLM-40): the hand-off for a board integration. A small
+  Gemma3-architecture model (synthetic weights) generates with every linear on the card top's
+  RTL through that whole stack, logits bit-identical to the CPU emulator (`CardDevice`,
+  `results/rtl_card_generation.json`, CLM-41).
 * **A complete real Gemma3 1B projection on the RTL** (CLM-28, `results/rtl_full_tensor.json`):
   layer-0 `q_proj` (1024×1152, 1.18M weights), int8-compiled, through the whole card flow in
   cycle-accurate simulation — resident load once, then one inference with the on-card
