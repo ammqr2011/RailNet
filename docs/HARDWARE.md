@@ -151,6 +151,13 @@ card wrapper; tech-mapped for Artix-7 by Yosys (no timing), the default INT8 car
 logic LUTs + 205 LUT-RAM cells, 3,553 FF, 9 DSP48E1, 4 RAMB18 + 1 RAMB36
 (`results/fpga_card_wrapper_artix7_synth.json`).
 
+**A model on the card** (`railnet/runtime/card_device.py`): `CardDevice` runs a card image's
+linears on a card through the driver, as the runtime's `backend="card"`. A small Gemma3-architecture
+model (synthetic weights) generates on the card top's RTL through the whole host stack —
+driver, the byte-level interface, weights and programs in DRAM, two clocks — with logits
+bit-identical to the CPU emulator that ran Gemma3 1B, 6 register writes and 0 reads per linear
+(`results/rtl_card_generation.json`, CLM-41).
+
 What a real card still needs, and none of it is designed yet because it depends on the board:
 1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)
    attached to the card top's `w_req_*` / `w_resp_*` port (weights and programs), with a second
