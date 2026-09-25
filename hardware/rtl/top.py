@@ -42,6 +42,7 @@ class RailNetTop(wiring.Component):
         weight_stream: bool = False,
         datapath: str = "int8",
         lanes: int = 3,
+        codebook_banks: int = 2,
     ):
         self.num_tiles = num_tiles
         self.rails = rails
@@ -60,6 +61,7 @@ class RailNetTop(wiring.Component):
         # in-band path takes the bits above 32 from REG_PROG_DATA_HI.
         self.datapath = datapath
         self.lanes = lanes
+        self.codebook_banks = codebook_banks
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
         self.stream_w = self.act_w + STREAM_FIELD_W * num_tiles if weight_stream else max(32, self.act_w)
@@ -148,6 +150,7 @@ class RailNetTop(wiring.Component):
             route_source="stream" if self.weight_stream else "bram",
             datapath=self.datapath,
             lanes=self.lanes,
+            codebook_banks=self.codebook_banks,
         )
         m.submodules.grid = grid
 
@@ -276,7 +279,9 @@ class RailNetTop(wiring.Component):
         # model here, so its same-address read/write collision behavior is
         # otherwise unverified until real silicon. Auto-swap mode is
         # unaffected since prog_bank is then always the opposite bank.
-        with m.If(busy_sig & (csr.prog_bank == csr.active_bank)):
+        # A single-banked codebook (codebook_banks=1) has no other bank to program into.
+        same_bank = (csr.prog_bank == csr.active_bank) | (1 if self.codebook_banks == 1 else 0)
+        with m.If(busy_sig & same_bank):
             m.d.comb += [
                 grid.prog_route_en.eq(0),
                 grid.prog_cb_en.eq(0),
