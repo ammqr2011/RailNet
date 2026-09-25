@@ -1418,12 +1418,21 @@ class RailNetPCIeDriver:
         return block_fixed(x, act_w)
 
     def _hw_linear_bf16w(self, x: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+        xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
+        resident = getattr(self, "_resident", {}).get(id(compiled))
+        if resident is not None:
+            base = int(resident["rail_exp_base"])
+            if resident.get("prog") is None:
+                self._write_prog_block(None, 2, 0, resident["rails"], caps)
+                self.write_csr(REG_RAIL_EXP_BASE, base)
+            raw = self._hw_linear_resident(xq, compiled, caps, resident)
+            f32 = (raw.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32).view(np.float32).astype(np.float64)
+            return f32 * 2.0 ** (base - 134) * x_scale
         if int(caps.get("resident_words", 0)):
-            raise NotImplementedError("resident weights are not wired to the BF16-weight tiles yet")
+            raise RuntimeError("load_resident(compiled) first: this card fetches weights from its own memory")
         bits, base = self._hw_rails_bf16w(compiled, caps)
         self._write_prog_block(None, 2, 0, [int(b) for b in bits], caps)
         self.write_csr(REG_RAIL_EXP_BASE, base)
-        xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
         if caps.get("weight_stream"):
             raw = self._hw_linear_streamed(xq, compiled, caps, apply_scale=False)
         else:
@@ -1445,13 +1454,20 @@ class RailNetPCIeDriver:
         caps = self.hw_caps()
         if not int(caps.get("resident_words", 0)):
             raise RuntimeError("this hardware has no resident weight memory")
-        rails = self._hw_rails(compiled, caps)
+        bf16w = caps.get("datapath", "int8") == "bf16w"
+        if bf16w:
+            rails, exp_base = self._hw_rails_bf16w(compiled, caps)
+        else:
+            rails = self._hw_rails(compiled, caps)
         out_f = int(compiled.out_features)
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         used = np.unique(route_ids)
-        entries = [self._codebook_entry(compiled, int(r), caps["max_terms"]) for r in used]
-        return self._load_resident_parts(id(compiled), out_f, int(compiled.in_features),
-                                         np.searchsorted(used, route_ids), rails, entries, caps)
+        entries = [self._cb_entry(compiled, int(r), caps) for r in used]
+        handle = self._load_resident_parts(id(compiled), out_f, int(compiled.in_features),
+                                           np.searchsorted(used, route_ids), rails, entries, caps)
+        if bf16w:
+            handle["rail_exp_base"] = int(exp_base)
+        return handle
 
     def _load_resident_parts(self, key: Any, out_f: int, in_f: int, local: np.ndarray,
                              rails: np.ndarray, entries: list, caps: Dict[str, int]) -> Dict[str, Any]:
@@ -1490,7 +1506,8 @@ class RailNetPCIeDriver:
         if caps.get("prog_engine"):
             # The layer's rails, then its codebook, in card program memory: at
             # inference the on-card engine programs the tiles from here.
-            image = [int(r) & 0xFF for r in rails] + [int(e) for e in entries]
+            rail_mask = 0xFFFF if caps.get("datapath", "int8") == "bf16w" else 0xFF
+            image = [int(r) & rail_mask for r in rails] + [int(e) for e in entries]
             if not hasattr(self, "_prog_next"):
                 self._prog_next = 0
             pbase = self._prog_next
@@ -1521,7 +1538,9 @@ class RailNetPCIeDriver:
             # Two writes: the on-card engine copies rails + codebook into every
             # tile and holds off further writes until it is done.
             self.write_csr(REG_PLAYER_BASE, prog["base"])
-            self.write_csr(REG_PLAYER_GO, (prog["rails"] & 0xFF) | (prog["codebook"] << 8))
+            # bits [24:32]: the BF16-weight grid's rail exponent base (ignored by INT8 tiles)
+            self.write_csr(REG_PLAYER_GO, (prog["rails"] & 0xFF) | ((prog["codebook"] & 0xFFFF) << 8)
+                           | ((int(handle.get("rail_exp_base", 0)) & 0xFF) << 24))
         else:
             self._write_prog_block(None, 1, 0, handle["entries"], caps)
         groups = -(-out_f // tiles)

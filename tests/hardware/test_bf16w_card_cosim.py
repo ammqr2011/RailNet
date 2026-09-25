@@ -145,3 +145,43 @@ def test_bf16w_real_gemma_slice_every_weight():
     ref = rail_linear(x, ct)
     rel = np.abs(y - ref) / np.abs(ref)
     assert rel.max() < 1e-6, rel.max()
+
+
+def _run_resident(ct, x, **bridge_kw):
+    bridge = RtlSimBridge(datapath="bf16w", lanes=4, **bridge_kw)
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        drv.load_resident(ct)
+        w0, r0 = bridge.csr_writes, bridge.csr_reads
+        y = drv.dispatch_linear(x, ct)
+        return y, dict(drv.last_dispatch), bridge.csr_writes - w0, bridge.csr_reads - r0
+    finally:
+        bridge.close()
+
+
+def test_bf16w_resident_card_runs_a_layer_from_card_memory():
+    """Weights in card memory, rails + codebook from the on-card engine, every output group
+    from the layer sequencer: exact, with the rail exponent base carried by REG_PLAYER_GO."""
+    rng = np.random.default_rng(11)
+    ct = bf16_tensor(rng, 10, 24)
+    x = rng.standard_normal(24) * 2.0 ** rng.integers(-8, 4, 24)
+    y, info, writes, reads = _run_resident(ct, x, num_tiles=4, rails=16, codebook_depth=64,
+                                           resident_words=1024, x_depth=64, prog_words=256)
+    assert info["sequencer"] and info["output_groups"] == 3
+    np.testing.assert_array_equal(y, golden(ct, x))
+    # six writes and no reads per layer, as on the INT8 card: the rail exponent range is
+    # checked when the layer is loaded, so there is no range_error to poll for
+    assert writes == 6 and reads == 0, (writes, reads)
+
+
+def test_bf16w_resident_card_real_gemma_slice():
+    """8 x 128 of layer-0 gate_proj -- real weights (checked against the checkpoint) as BF16
+    rails and routes -- resident on the card: exact against the golden model."""
+    ct = _gemma_slice(8, 128)
+    used = int(np.unique(np.asarray(ct.route_ids)).size)
+    x = np.random.default_rng(19).standard_normal(128)
+    y, info, writes, _ = _run_resident(ct, x, num_tiles=4, rails=96, codebook_depth=1024,
+                                       resident_words=1024, x_depth=128, prog_words=2048)
+    assert used <= 1024 and info["sequencer"]
+    np.testing.assert_array_equal(y, golden(ct, x))
+    assert writes == 6
