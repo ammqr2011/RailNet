@@ -55,10 +55,13 @@ def get_process_memory_mb() -> float:
 
 def _worker_run(mode: str, path: str, extra: str | None = None) -> None:
     """Worker function executed inside an isolated subprocess."""
+    from railnet.runtime.transformer import RailNetModel  # imports are not load time
+
     mem_before = get_process_memory_mb()
     t0 = time.perf_counter()
-
-    from railnet.runtime.transformer import RailNetModel
+    first_token = mode.endswith("_first_token")
+    if first_token:
+        mode = mode[: -len("_first_token")]
 
     if mode == "rnmodel_lazy":
         model = RailNetModel.load(path, verify=False, lazy=True)
@@ -78,6 +81,14 @@ def _worker_run(mode: str, path: str, extra: str | None = None) -> None:
         raise ValueError(f"Unknown mode: {mode}")
 
     load_time_sec = time.perf_counter() - t0
+    extra_fields = {}
+    if first_token:
+        # time to the first token's logits: a lazy model loads every layer on the way
+        t1 = time.perf_counter()
+        model.forward([2])
+        extra_fields["first_forward_sec"] = round(time.perf_counter() - t1, 3)
+        extra_fields["time_to_first_logits_sec"] = round(time.perf_counter() - t0, 3)
+        mode += "_first_token"
     mem_after = get_process_memory_mb()
 
     result = {
@@ -89,6 +100,7 @@ def _worker_run(mode: str, path: str, extra: str | None = None) -> None:
         "rss_delta_mb": round(max(0.0, mem_after - mem_before), 2),
         "fully_compiled": getattr(model, "is_fully_compiled", False),
         "layers": getattr(model, "n_layers", 0),
+        **extra_fields,
     }
     print("__RESULT__" + json.dumps(result))
 
@@ -127,6 +139,8 @@ def main() -> int:
     parser.add_argument("--path", type=str, help="Target file or directory path")
     parser.add_argument("--extra", type=str, default=None, help="Extra path argument")
     parser.add_argument("--out", type=str, default=str(ROOT / "results/model_loading_benchmark.json"))
+    parser.add_argument("--repeat", type=int, default=1,
+                        help="isolated runs per mode; the median is reported, every run is kept")
     args = parser.parse_args()
 
     if args.worker:
@@ -137,40 +151,53 @@ def main() -> int:
     print("  RailNet Model Loading Benchmark (Isolated Subprocesses)")
     print("=" * 80)
 
-    rnmodel_path = ROOT / "compiled.rnmodel"
+    rnmodel_path = next((p for p in (ROOT / "compiled_v2.rnmodel", ROOT / "compiled.rnmodel") if p.exists()), None)
     compiled_dir = ROOT / "compiled"
     safetensors_path = ROOT / "model_data/model.safetensors"
     model_data_dir = ROOT / "model_data"
 
-    benchmarks = []
-
-    if rnmodel_path.exists():
-        print("[1/5] Measuring .rnmodel (lazy mmap, verify=False, lazy=True) ...", flush=True)
-        res_lazy = measure_in_subprocess("rnmodel_lazy", str(rnmodel_path))
-        print(f"      -> {res_lazy['load_time_ms']} ms ({res_lazy['load_time_sec']}s) | RAM: +{res_lazy['rss_delta_mb']} MB")
-        benchmarks.append(res_lazy)
-
-        print("[2/5] Measuring .rnmodel (verified SHA-256 sections, verify=True, lazy=True) ...", flush=True)
-        res_ver = measure_in_subprocess("rnmodel_verified", str(rnmodel_path))
-        print(f"      -> {res_ver['load_time_ms']} ms ({res_ver['load_time_sec']}s) | RAM: +{res_ver['rss_delta_mb']} MB")
-        benchmarks.append(res_ver)
-
+    runs = []
+    if rnmodel_path is not None:
+        runs += [
+            ("rnmodel_lazy", rnmodel_path, None, ".rnmodel open (verify=False, lazy)"),
+            ("rnmodel_verified", rnmodel_path, None,
+             ".rnmodel open, every section and the referenced embedding hashed (verify=True)"),
+            ("rnmodel_eager", rnmodel_path, None, ".rnmodel, every layer's route ids unpacked (verify=False)"),
+            ("rnmodel_lazy_first_token", rnmodel_path, None, ".rnmodel open, then the first token's logits"),
+        ]
     if compiled_dir.exists():
-        print("[3/5] Measuring compiled/ directory format (lazy=True) ...", flush=True)
-        res_dir = measure_in_subprocess("compiled_dir_lazy", str(compiled_dir))
-        print(f"      -> {res_dir['load_time_ms']} ms ({res_dir['load_time_sec']}s) | RAM: +{res_dir['rss_delta_mb']} MB")
-        benchmarks.append(res_dir)
-
+        runs += [("compiled_dir_lazy", compiled_dir, None, "compiled/ directory (lazy)")]
     if safetensors_path.exists():
-        print("[4/5] Measuring model.safetensors (dense reference from safetensors) ...", flush=True)
-        res_dense = measure_in_subprocess("safetensors_dense", str(safetensors_path), str(model_data_dir))
-        print(f"      -> {res_dense['load_time_ms']} ms ({res_dense['load_time_sec']}s) | RAM: +{res_dense['rss_delta_mb']} MB")
-        benchmarks.append(res_dense)
-    else:
-        print(f"Skipping safetensors ({safetensors_path} not found)")
+        runs += [("safetensors_dense", safetensors_path, model_data_dir, "dense safetensors reference")]
+
+    import statistics
+
+    benchmarks = []
+    for i, (mode, path, extra, label) in enumerate(runs, 1):
+        print(f"[{i}/{len(runs)}] {label} ...", flush=True)
+        reps = [measure_in_subprocess(mode, str(path), str(extra) if extra else None)
+                for _ in range(max(1, args.repeat))]
+        res = dict(reps[len(reps) // 2])
+        for key in ("load_time_sec", "time_to_first_logits_sec", "first_forward_sec", "rss_delta_mb"):
+            if key in res:
+                vals = [r[key] for r in reps]
+                res[key] = round(statistics.median(vals), 4)
+                if len(vals) > 1:
+                    res[key + "_runs"] = vals
+        res["load_time_ms"] = round(res["load_time_sec"] * 1000.0, 2)
+        res["repeats"] = len(reps)
+        res["path"] = Path(path).name
+        res["description"] = label
+        line = f"      -> {res['load_time_sec']} s | RAM +{res['rss_delta_mb']} MB"
+        if "time_to_first_logits_sec" in res:
+            line += f" | first logits after {res['time_to_first_logits_sec']} s"
+        print(line, flush=True)
+        benchmarks.append(res)
 
     report = {
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "note": ("wall-clock seconds on a shared desktop (other applications running); medians of "
+                 "--repeat isolated subprocesses, every run kept"),
         "benchmarks": benchmarks,
     }
 

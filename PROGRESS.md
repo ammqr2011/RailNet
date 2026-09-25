@@ -3,6 +3,29 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: .rnmodel yükleme süresi 6× + sky130 kök nedenleri (2026-09-25, kırk birinci tur)
+
+- **Yükleme (aynı koşullarda önce/sonra, 3 tekrarın medyanı, `compiled_v2.rnmodel`):** açılış
+  3.55 s → **0.057 s** (+1,155 MB → +3 MB); tüm rota kimlikleri 86.2 s → **10.5 s**; açılış + ilk
+  token 98.5 s → **16.0 s**; doğrulamalı açılış 9.6 → 8.0 s.
+- **Üç neden:** (1) `MmapRowLookup` mmap'i dilimleyip 604 MB gömmeyi her yüklemede belleğe
+  kopyalıyordu (dizin ve dense yolu dahil) → artık görünüm. (2) `verify=False` gömmenin SHA-256'sını
+  yine de hesaplıyordu (~2.5 s) → `verify` tüm özetleri kapsıyor; varsayılan `verify=True` farklı
+  gömmeyi hâlâ reddediyor. (3) Rota kimliği açıcı kimlik başına ~100 bayt geçici bellek harcıyordu →
+  numba döngüsü (202 M kimlik/s; 697,761,792 kimlik 3.5 s), numba yoksa numpy satır yöntemi.
+  Eski açıcı referans olarak duruyor; 1–25 bit, iki motor, parça sınırları testte birebir.
+  CLI'ya `--no-verify`.
+- **Auto backend:** kodda zaten kesin (fp64, CLM-23); README'deki eski "auto hızlı ama kesin değil"
+  ifadesi ve ".rnmodel binary yazıcısı henüz yok" sınırlaması düzeltildi.
+- **Yeniden derleme:** `compiled_v2` (bugün, bağımsız ikinci derleme, 182/182, doğrulanmış) bu işi
+  gördü; yeni bir tam derleme (~1 gün) yeni bilgi getirmez.
+- **sky130 (Docker'sız günlük analizi, `research/sky130_signoff_root_cause.py`):** LVS'de kalan fark
+  (30 cihaz, 72 ağ) = **85 hücrenin n-well'i (VPB) hiçbir yere bağlı değil** (22 anten diyotu +
+  tamponlar); `FP_TAP_*_HALO=10` makro çevresinde 10 µm tap koymuyor, `PL_MACRO_HALO` ise `0 0`.
+  14 DRC ihlali alttaki SRAM makrosunun sol/sağ kenarının 0.22 µm içinde (README "makroyla ilgisiz"
+  diyordu — düzeltildi). `config.signoff3.json` (`PL_MACRO_HALO 10 10`) hazırlandı; Docker açıldı,
+  koşu C: üzerinde başladı (~6.5 saat).
+
 ## YENİ: Kesin kart derlenmiş modeli tüm yığın üzerinden çalıştırıyor + sıfır rail hatası (2026-09-25, kırkıncı tur)
 
 - **`ExactCardDevice(driver, model)`:** kayıpsız derlemenin kendi BF16 rail + rotalarını kesin kartın

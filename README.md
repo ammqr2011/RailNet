@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **708 / 708 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **735 / 735 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -92,6 +92,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   2026-09-25): 182 / 182 linears, 0 of 697,761,792 weights off the checkpoint's bits, every
   rail sum exact, and its rail forward pass 0 / 262,144 logit bits from the dense reference,
   26 / 26 layers exact (`results/compiled_v2_verification.json`).
+* **Loading:** `compiled_v2.rnmodel` (1.16 GB) opens in **0.06 s** without verification (8 s
+  with every section and the embedding hashed), and gives the first token's logits **16 s**
+  after the open, all 182 linears' route ids unpacked on the way (98.5 s before 2026-09-25;
+  `results/model_loading_benchmark.json`, `docs/ARTIFACT.md`).
 * **Every backend is exact at the default precision (fp64).** `railnet/kernel.py` defines one
   accumulation order — element-major Stage A, sequential Stage B, no fused multiply-add — and
   the numpy reference, its prepared fast path, the C++ SIMD kernel and the numba kernel all
@@ -236,11 +240,16 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   a vendor-verified hard macro. A project-local copy of the PDK's netgen setup applies its
   filler-cell exclusion unconditionally, without needing `MAGIC_EXT_USE_GDS=1`. Result:
   **Magic DRC 708,145 → 14 violations**, all one rule (`met3.3d`, a metal-3 spacing rule)
-  at 2 locations, unrelated to the macro. **LVS device-count gap 593 → 30** (compared
+  at 2 places, both 0.22 µm inside the lower SRAM macro's left and right edges (this line
+  used to say "unrelated to the macro"; the coordinates say otherwise —
+  `results/sky130_signoff_root_cause.json`). **LVS device-count gap 593 → 30** (compared
   devices 149,689 → ~45,100, confirming filler cells are now genuinely excluded rather
   than merging asymmetrically) — **LVS still reports "netlists do not match"**, on a
-  problem roughly 95% smaller than before; the remaining ~30-device gap is not yet
-  explained.
+  problem roughly 95% smaller than before. **The remaining gap is now explained** from the
+  run's netgen log: 85 cells (antenna diodes, buffers) have an n-well tied to nothing,
+  placed in the 10 µm band around the macros where no well taps are inserted
+  (`PL_MACRO_HALO` was `0 0`). The fix, `config.signoff3.json` (`PL_MACRO_HALO 10 10`),
+  is being run.
 * **Still not a manufacturable chip**: LVS does not pass, and the 4-tile grid has never
   been attempted. See `results/sky130_signoff_1tile.json` (new, fixed run),
   `results/sky130_sram_1tile_pnr.json` (original run, kept for comparison), and `CLM-17`
@@ -348,9 +357,10 @@ railnet verify-source compiled --source model_data/model.safetensors
 railnet migrate compiled --source model_data/model.safetensors
 railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] + tokenizer.json
 
-# exactness-sensitive runs: pick the kernel explicitly instead of the fast "auto" default
-railnet generate compiled --prompt "Hello" --backend numpy                  # bit-for-bit reference (slow)
-railnet generate compiled --prompt "Hello" --backend cpp --precision fp64   # ~1 ULP of float64, still fast
+# the default -- --backend auto --precision fp64 -- is exact: every kernel follows one
+# accumulation order and returns bit-identical float64 (CLM-23)
+railnet generate compiled --prompt "Hello" --backend numpy                  # the reference kernel (slow)
+railnet generate compiled --prompt "Hello" --precision fp32                 # fast SIMD, NOT exact (~3e-5)
 ```
 
 `compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
@@ -429,11 +439,12 @@ See `ARCHITECTURE.md` and `SPEC.md`.
   `railnet/artifacts/route_packing.py`) but not the end of the story — entropy coding could
   reach a theoretical ~0.65× (not implemented, poor fit for parallel hardware decode; see
   `docs/research/ENGINEERING_RESEARCH_2026-09-15.md` §1 and §6).
-* Compiled artifacts store each tensor's rails + routing table as `indent=2` JSON, which is
-  **51× larger than the same table packed binary** (89.8 MB vs 1.76 MB across the model) and
-  is why the on-disk directory measures 0.866× dense rather than 0.803×. Fine for a
-  debuggable development format, wrong for a shipping one — the `.rnmodel` binary writer
-  (`railnet/artifacts/writer.py`) is where this should land.
+* The compiler's working directory (`compiled/`, what `--resume` continues) still stores each
+  tensor's rails + routing table as `indent=2` JSON — **51× larger than the same table packed
+  binary** (89.8 MB vs 1.76 MB across the model), which is why the directory measures 0.866×
+  dense. The distribution artifact, the single-file `.rnmodel` (`railnet pack`,
+  `railnet/artifacts/rnmodel.py`), stores them binary: 0.804× dense for the compiled linears,
+  every section SHA-256-checked (`docs/ARTIFACT.md`).
 * Embedding compression not claimed.
 * Hardware is research / not yet built.
 * Multi-chip scaling not yet implemented.

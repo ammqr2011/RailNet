@@ -1,0 +1,261 @@
+{
+  "description": "Why the 1-tile sky130 sign-off still fails LVS and Magic DRC: read from its own logs.",
+  "evidence_tier": "ANALYSIS of recorded tool output (netgen log, Magic DRC report); no tool re-run",
+  "measured": "2026-09-25",
+  "run": "hardware\\asic\\openlane\\railnet_top_1tile_sram_signoff\\runs\\signoff2",
+  "lvs": {
+    "summary": {
+      "merged_parallel_devices": {
+        "layout": 1446,
+        "schematic": 1476
+      },
+      "devices": {
+        "layout": 45125,
+        "schematic": 45095
+      },
+      "nets": {
+        "layout": 45099,
+        "schematic": 45027
+      }
+    },
+    "power_net_fanout": {
+      "VGND": {
+        "layout": [
+          90248
+        ],
+        "schematic": [
+          90188
+        ]
+      },
+      "VNB": {
+        "layout": [
+          90248
+        ],
+        "schematic": [
+          90188
+        ]
+      },
+      "VPB": {
+        "layout": [
+          90128
+        ],
+        "schematic": [
+          90188
+        ]
+      },
+      "VPWR": {
+        "layout": [
+          90128
+        ],
+        "schematic": [
+          90188
+        ]
+      }
+    },
+    "layout_instances_with_an_isolated_power_or_body_pin": 85,
+    "by_cell": {
+      "sky130_fd_sc_hd__diode_2": 22,
+      "sky130_fd_sc_hd__buf_1": 15,
+      "sky130_fd_sc_hd__clkbuf_1": 15,
+      "sky130_fd_sc_hd__clkbuf_4": 11,
+      "sky130_fd_sc_hd__buf_4": 7,
+      "sky130_fd_sc_hd__clkbuf_2": 3,
+      "sky130_fd_sc_hd__buf_6": 3,
+      "sky130_fd_sc_hd__clkbuf_8": 2,
+      "sky130_fd_sc_hd__mux2_1": 2,
+      "sky130_fd_sc_hd__a21o_4": 1,
+      "sky130_fd_sc_hd__mux2_2": 1,
+      "sky130_fd_sc_hd__inv_2": 1,
+      "sky130_fd_sc_hd__buf_8": 1,
+      "sky130_fd_sc_hd__buf_2": 1
+    },
+    "by_pin": {
+      "VPB": 85
+    }
+  },
+  "drc": {
+    "rule": "Metal3 > 3um spacing to unrelated m3 < 0.4um (met3.3d)",
+    "violations": 14,
+    "macro_size_um": [
+      455.3,
+      446.46
+    ],
+    "macros": [
+      {
+        "name": "grid.route_sram_0_lo",
+        "x": 50.0,
+        "y": 60.0
+      },
+      {
+        "name": "grid.route_sram_0_hi",
+        "x": 50.0,
+        "y": 580.0
+      }
+    ],
+    "locations": [
+      {
+        "box_um": [
+          50.22,
+          115.4,
+          50.29,
+          115.41
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          115.12,
+          50.29,
+          115.4
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          115.11,
+          50.29,
+          115.12
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          111.58,
+          50.29,
+          115.11
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          111.58,
+          50.29,
+          111.98
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          110.4,
+          50.29,
+          110.8
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          103.42,
+          50.29,
+          110.8
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          103.42,
+          50.29,
+          103.82
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          100.88,
+          50.29,
+          101.28
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          97.05,
+          50.29,
+          101.28
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          50.22,
+          96.75,
+          50.29,
+          97.05
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          504.99,
+          130.76,
+          505.08,
+          131.02
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          504.99,
+          131.04,
+          505.08,
+          131.05
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      },
+      {
+        "box_um": [
+          504.99,
+          130.76,
+          505.08,
+          131.04
+        ],
+        "macro": "grid.route_sram_0_lo",
+        "inside_footprint": true,
+        "distance_to_nearest_vertical_edge_um": 0.22
+      }
+    ]
+  },
+  "run_settings": {
+    "FP_TAPCELL_DIST": "13",
+    "FP_TAP_HORIZONTAL_HALO": "10",
+    "FP_TAP_VERTICAL_HALO": "10",
+    "GRT_REPAIR_ANTENNAS": "1",
+    "MAGIC_DRC_USE_GDS": "0",
+    "PL_MACRO_CHANNEL": "0 0",
+    "PL_MACRO_HALO": "0 0"
+  }
+}
