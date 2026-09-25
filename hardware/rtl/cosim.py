@@ -45,7 +45,7 @@ class RtlSimBridge:
                  weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
                  prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
                  dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3,
-                 codebook_banks: int = 2):
+                 codebook_banks: int = 2, route_w: int = 16):
         if resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
@@ -55,12 +55,12 @@ class RtlSimBridge:
                                          weight_words=resident_words, x_depth=x_depth,
                                          prog_words=prog_words, weight_port=weight_port,
                                          fifo_depth=fifo_depth, datapath=datapath, lanes=lanes,
-                                         codebook_banks=codebook_banks)
+                                         codebook_banks=codebook_banks, route_w=route_w)
         else:
             self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
                                   codebook_depth=codebook_depth, route_depth=route_depth,
                                   weight_stream=weight_stream, datapath=datapath, lanes=lanes,
-                                  codebook_banks=codebook_banks)
+                                  codebook_banks=codebook_banks, route_w=route_w)
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
         self.hw_caps = {
@@ -73,6 +73,7 @@ class RtlSimBridge:
             "lanes": lanes,
             "act_w": getattr(self.dut, "act_w", 16),
             "term_w": term_width(rails) if datapath == "bf16w" else 9,
+            "route_w": route_w,  # bits per route id on a weight word / stream beat
             "prog_block": True,  # REG_PROG_DATA_INC + broadcast are in this RTL
             "weight_stream": weight_stream and not resident_words,
             "stream_width": getattr(self.dut, "stream_w", 32),

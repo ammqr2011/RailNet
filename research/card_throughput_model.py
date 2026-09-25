@@ -13,7 +13,8 @@ For an INT8 (W8A16) Gemma3 1B token with resident weights, three costs:
 
 * compute: sum over linears of ceil(out/N) passes x (in + fixed) cycles;
 * weight memory: one 8-bit route id per weight streamed from card memory
-  (an INT8 layer has <= 256 routes, so 8 bits address them all);
+  (an INT8 layer has <= 256 routes, so 8 bits address them all; the resident top
+  packs them at ResidentWeightTop(route_w=8), co-simulated exact);
 * host programming: rails + codebook per linear -- as the driver first did it
   (three writes per entry, every tile separately), with one broadcast
   REG_PROG_DATA_INC per entry (independent of N), and as it does now: the
@@ -22,8 +23,12 @@ For an INT8 (W8A16) Gemma3 1B token with resident weights, three costs:
   and an on-card layer sequencer runs every output group of the linear from four
   more (no per-pass control writes, no status reads).
 
-Today's driver runs these one after another; a finished design would overlap
-them, so both the sum and the max are reported.
+The resident top already overlaps weight streaming with compute: its prefetch FIFO
+fills while a pass runs, and results/dram_latency_sweep.json shows a 4-group layer at
+half memory bandwidth taking 2,163 cycles against a 2,048-cycle memory bound (+5.6%),
+not the 3,470 a serialized fetch would need. So "RTL as built" is the max of compute
+(plus the on-card engine) and weight memory, plus the host's six writes per linear;
+the serialized sum is kept as a conservative bound.
 
 This is the INT8 path the tile grid implements, not RailNet's lossless BF16 CPU
 path. Run: python research/card_throughput_model.py
@@ -130,6 +135,9 @@ def main() -> int:
                 "engine, serialized": tok([compute_s, memory_s, csr_engine + engine_s], False),
                 "today: engine + sequencer, serialized": tok([compute_s, memory_s, csr_seq + engine_s], False),
                 "target: overlapped": tok([compute_s + engine_s, memory_s, csr_seq], True),
+                # what the RTL does (dram_latency_sweep): streaming overlaps compute, the
+                # host's writes do not
+                "rtl as built: overlapped streaming": tok([max(compute_s + engine_s, memory_s) + csr_seq], False),
             },
             "bound_in_target": max(
                 ("compute", compute_s), ("weight memory", memory_s), ("host programming", csr_seq),
@@ -142,7 +150,8 @@ def main() -> int:
               f"today {rows[name]['host_programming_ms']['today: engine + layer sequencer']} ms -> "
               f"before {t['before: serialized, per-tile CSR']['tokens_per_s']} tok/s, "
               f"broadcast {t['broadcast CSR, serialized']['tokens_per_s']} tok/s, "
-              f"today {t['today: engine + sequencer, serialized']['tokens_per_s']} tok/s, "
+              f"serialized {t['today: engine + sequencer, serialized']['tokens_per_s']} tok/s, "
+              f"RTL as built {t['rtl as built: overlapped streaming']['tokens_per_s']} tok/s, "
               f"target {t['target: overlapped']['tokens_per_s']} tok/s "
               f"({rows[name]['bound_in_target']}-bound)", flush=True)
 

@@ -122,8 +122,14 @@ cycle plus 81 cycles per pass (measured with the RTL's counter), and ~1,820 LUT4
 256-entry codebook, 97.9→84.8 MHz from 1 to 8 tiles (nextpnr post-route, `-noabc9`). The codebook used to
 be read combinationally and built from LUTs (~3,660 LUT4 per tile). A registered read, one
 cycle of decoder latency, now maps it to block RAM. For INT8 Gemma3 1B the model predicts
-~0.36 tok/s (4 tiles, ECP5-85F), ~1.2 (38 tiles, the most that fit), ~4.7 (64 tiles) and
-~13 (256 tiles), rising to 7.3 / 26 once weight streaming overlaps compute. The weight and
+~0.46 tok/s (4 tiles, ECP5-85F), ~1.6 (38 tiles, the most that fit), ~7.3 (64 tiles) and
+~25 (256 tiles). Weight streaming overlaps compute in the RTL as built: the prefetch FIFO fills
+while a pass runs, and `results/dram_latency_sweep.json` has a 4-group layer at half memory
+bandwidth taking 2,163 cycles against a 2,048-cycle memory bound (+5.6%), not the 3,470 a
+serialized fetch would take — so the model's headline is the max of compute and memory
+(1.2 / 4.7 / 13 tok/s if they were serialized). With `ResidentWeightTop(route_w=8)` the weight
+words carry 8-bit route ids (all INT8 needs; co-simulated exact), which is the model's one byte
+per weight — the default 16-bit field would double the card-memory traffic. The weight and
 activation memories here are on-chip `Memory` blocks standing in for card DRAM. A real card
 needs a DRAM controller (e.g. LiteDRAM on an FPGA board) behind the same load/fetch
 interface, sized for ~0.7 GB of 8-bit route ids for an INT8 Gemma3 1B.
@@ -250,14 +256,14 @@ built); a larger FPGA (UltraRAM / M20K-rich) has room for it as is.
 
 **Throughput of the exact-weight card** (`research/card_throughput_model_bf16w.py`, MODELLED):
 a pass costs in_features + 216 cycles by the RTL's counter (96 rails; INT8: + 81), a weight
-costs 16 bits of card-memory traffic (INT8: 8), and the engine loads each layer's real route
-set:
+costs 13 bits of card-memory traffic (`route_w=13` addresses the 8,192-entry codebook; INT8: 8),
+and the engine loads each layer's real route set. Streaming overlaps compute, as built:
 
-| Setup | Exact-weight card, tok/s (serialized / overlapped) | INT8 card, same setup |
+| Setup | Exact-weight card, tok/s | INT8 card, same setup |
 |---|---|---|
-| ECP5-85F (exact: 8 tiles; INT8: 38) | 0.37 / 0.69 | 1.16 / 1.58 |
-| 64 tiles, larger FPGA | 2.9 / 5.2 | 4.7 / 7.3 |
-| 256 tiles, larger FPGA | 7.4 / 12.8 | 13.3 / 25.7 |
+| ECP5-85F (exact: 8 tiles; INT8: 38) | 0.69 | 1.58 |
+| 64 tiles, larger FPGA | 5.2 | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 25.3 |
 
 About half the INT8 card's rate at the same tile count, for output on the exact result.
 

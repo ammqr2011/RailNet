@@ -43,6 +43,7 @@ class RailNetTop(wiring.Component):
         datapath: str = "int8",
         lanes: int = 3,
         codebook_banks: int = 2,
+        route_w: int = STREAM_FIELD_W,
     ):
         self.num_tiles = num_tiles
         self.rails = rails
@@ -64,7 +65,14 @@ class RailNetTop(wiring.Component):
         self.codebook_banks = codebook_banks
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
-        self.stream_w = self.act_w + STREAM_FIELD_W * num_tiles if weight_stream else max(32, self.act_w)
+        # route_w: bits per route id on a weight-stream beat. 16 by default; the codebook
+        # address needs only ceil(log2(codebook_depth)) bits (8 for INT8's 256 entries), and
+        # every bit here is card-memory traffic per weight.
+        cb_bits = max(1, (codebook_depth - 1).bit_length())
+        if weight_stream and not cb_bits <= route_w <= 16:
+            raise ValueError(f"route_w must hold a {codebook_depth}-entry codebook address (>= {cb_bits}) and be <= 16")
+        self.route_w = route_w
+        self.stream_w = self.act_w + route_w * num_tiles if weight_stream else max(32, self.act_w)
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
         rail_shape = signed(8) if datapath == "int8" else unsigned(16)
 
@@ -221,9 +229,9 @@ class RailNetTop(wiring.Component):
             if self.weight_stream:
                 # One register, like the broadcaster's, so each tile's route id
                 # reaches the grid in the same cycle as the activation it goes with.
-                lo = self.act_w + STREAM_FIELD_W * i
-                route_pipe = Signal(STREAM_FIELD_W, name=f"route_pipe_{i}")
-                m.d.sync += route_pipe.eq(self.s_axis_tdata[lo : lo + STREAM_FIELD_W])
+                lo = self.act_w + self.route_w * i
+                route_pipe = Signal(self.route_w, name=f"route_pipe_{i}")
+                m.d.sync += route_pipe.eq(self.s_axis_tdata[lo : lo + self.route_w])
                 m.d.comb += getattr(grid, f"in_route_{i}").eq(route_pipe)
 
         # 5. Connect Grid outputs to Gather inputs
