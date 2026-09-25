@@ -567,6 +567,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
         "notes": "The engine only reads while the weight fetch is idle, which the driver's order guarantees (results are read before the next layer's PLAYER_GO); a real card's DRAM controller must also accept the host's DMA writes (a second port), which is board integration."
+    },
+    {
+        "claim_id": "CLM-40",
+        "category": "Host interface at the byte level",
+        "claim": "The card's DMA byte formats are fixed in one module, and the unchanged driver runs exactly through those bytes into the RTL, decoded with the card's own port widths",
+        "claimed_value": "INT8 card top (weights + programs in card DRAM, two clocks) and BF16-weight card (52-bit card-memory words) exact over CardDmaBridge -> bytes -> RtlDmaTransport; 4 bytes per activation and result; int16-packed activations fail",
+        "source": "railnet/runtime/card_dma.py; hardware/rtl/cosim.py (RtlDmaTransport); tests/hardware/test_card_dma_bytes.py; docs/CARD_INTERFACE.md",
+        "reproduction_command": "pytest tests/hardware/test_card_dma_bytes.py -q",
+        "expected_result": "5 tests pass: byte formats, INT8 card top over bytes with programs in card DRAM, BF16-weight card over bytes, on-chip program memory over H2C channel 1, int16-packed activations giving wrong results",
+        "actual_result": "CONFIRMED 2026-09-25: 5/5 pass. Byte counts equal the format exactly (card memory 4 bytes per 32-bit word, 8 per 52-bit word; H2C 4 bytes per activation; C2H 4 per result). The negative case returns wrong outputs (e.g. 18,037 for 306,217). Found on the way: LitePCIeBridge sent int16 activations and neither it nor the XDMA path could load a model; both predate the card top and follow the old route-table wrapper.",
+        "evidence_tier": "SIMULATED (driver -> bytes -> cycle-accurate RTL; no DMA engine or board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "The DmaTransport for a real endpoint (LitePCIe, XDMA) is board integration and not written; the byte formats and the driver side are what this pins down."
     }
 ]
 
