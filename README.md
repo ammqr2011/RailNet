@@ -88,6 +88,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   `results/compact_migration_verification.json`, `CLM-19`). Routes are in fact exact in
   float64, not merely after BF16 rounding: every rail sum equals its weight, 0 of 697,761,792
   differ (`results/route_value_exactness.json`, `docs/EXACTNESS.md`).
+* **Reproduced by a second, independent compile** (`compiled_v2`, rails learned afresh,
+  2026-09-25): 182 / 182 linears, 0 of 697,761,792 weights off the checkpoint's bits, every
+  rail sum exact, and its rail forward pass 0 / 262,144 logit bits from the dense reference,
+  26 / 26 layers exact (`results/compiled_v2_verification.json`).
 * **Every backend is exact at the default precision (fp64).** `railnet/kernel.py` defines one
   accumulation order — element-major Stage A, sequential Stage B, no fused multiply-add — and
   the numpy reference, its prepared fast path, the C++ SIMD kernel and the numba kernel all
