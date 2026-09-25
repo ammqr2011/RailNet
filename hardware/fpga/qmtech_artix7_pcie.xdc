@@ -2,6 +2,13 @@
 # RailNet FPGA Constraints for QMTech Xilinx Artix-7 XC7A35T/100T PCIe Board
 # Target Package: FGG484 (-1 speed grade)
 # PCIe Specification: Gen2 x1 Endpoint with LitePCIe / XDMA
+#
+# For a BOARD TOP that is not written yet: it instantiates the PCIe hard IP +
+# DMA, a clock wizard for core_clk, and hardware/fpga/railnet_card_wrapper.v.
+# pcie_clk, core_clk, pcie_rst_n and debug_leds are card-wrapper ports; sys_clk,
+# pcie_refclk_* and pcie_rx/tx_* are board-top pins. The pin sites have NOT been
+# checked against the board schematic, and no bitstream has been built with this
+# file. (build_fpga.py synthesizes the card wrapper out of context, without it.)
 # =============================================================================
 
 # -----------------------------------------------------------------------------

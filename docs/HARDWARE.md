@@ -143,7 +143,13 @@ BF16-weight card, and the card top with weights and programs in DRAM on the core
 the bytes each DMA channel and the card memory carry, and a driver bridge over any board's DMA
 engine; the driver runs exactly through those bytes into the RTL
 (`tests/hardware/test_card_dma_bytes.py`, CLM-40). `docs/CARD_INTERFACE.md` is the hand-off for a
-board integration.
+board integration. The route-table wrapper (`railnet_pcie_wrapper.v` around
+`RailNetDualClockTop`) and the driver paths written for it — `LitePCIeBridge`'s int16
+activations, the XDMA path — are marked legacy; `LitePCIeBridge` also serves as the card's
+`DmaTransport` for CSR, activations and results. `build_fpga.py --with-wrapper` now targets the
+card wrapper; tech-mapped for Artix-7 by Yosys (no timing), the default INT8 card is 3,330
+logic LUTs + 205 LUT-RAM cells, 3,553 FF, 9 DSP48E1, 4 RAMB18 + 1 RAMB36
+(`results/fpga_card_wrapper_artix7_synth.json`).
 
 What a real card still needs, and none of it is designed yet because it depends on the board:
 1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)

@@ -3,6 +3,27 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Eski PCIe yolları kart sözleşmesine taşındı ya da legacy işaretlendi (2026-09-25)
+
+- **LitePCIeBridge → taşındı:** aynı cihaz düğümleri üzerinde `DmaTransport` metotları
+  (`mmio_write/read`, `h2c(0)`, `c2h(0)`); `CardDmaBridge(LitePCIeBridge(...))` kartın baytlarını
+  gönderiyor (sahte BAR0 + OS pipe'larıyla test edildi). Model yükleme yolları (H2C kanal 1, kart
+  belleği) için düğüm yok → açık `NotImplementedError`. Sürücü de artık model yükleyemeyen bir
+  köprüde nedenini söylüyor (eskiden eksik öznitelik hatası). Düğüm düzeni hâlâ doğrulanmamış varsayım.
+- **Legacy işaretlenenler:** int16 `stream_activations`, sürücünün XDMA yolu, `MockPCIeBridge`,
+  `railnet_pcie_wrapper.v`, `RailNetDualClockTop`, iki eski test modülü (yeniden deneme / parçalama /
+  zaman aşımı testleri olarak kalıyor).
+- **FPGA akışı:** `--with-wrapper` artık kart sarmalayıcısını hedefliyor: kart Verilog'u dışa aktarılıyor,
+  Yosys port genişliği denetimi, Artix-7 için bağlam dışı Vivado TCL (kartın genişlikleri generic
+  olarak, iki asenkron saat) ya da Vivado'suz `synth_xilinx`. Varsayılan INT8 kart: 3,330 mantık LUT +
+  205 LUT-RAM hücresi, 3,553 FF, 9 DSP48E1, 5 blok RAM (zamanlama yok). Kısıt dosyaları "henüz
+  yazılmamış kart top'u için, pin yerleri doğrulanmamış" olarak etiketlendi; kısıtladıkları her port
+  ya kart sarmalayıcı portu ya da adı verilmiş kart pini (test). CI yeni denetimi çağırıyor.
+- **Düzeltilen dürüstlük hatası:** Artix-7 akışı Vivado'suz sentezde hedef saati "ulaşılan Fmax" ve
+  `timing_met: true` yazıyordu; Vivado statik zamanlamasını "FPGA-MEASURED" diye etiketliyordu. Artık
+  sentezde Fmax yok, Vivado için "PLACED & ROUTED … fiziksel kart yok". Yayımlanmış hiçbir sonuç
+  etkilenmedi. Testler 704/704; iddia denetimi 39 PASS / 1 SKIPPED.
+
 ## YENİ: Kartın host arayüzü bayt düzeyinde (2026-09-25, otuz yedinci tur)
 
 - **Bulunan eksik:** sürücünün gerçek kart yolları ne birbiriyle ne de kartla uyumluydu:

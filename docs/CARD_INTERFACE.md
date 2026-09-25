@@ -55,10 +55,21 @@ ECP5-85F with both clocks: INT8 card 89.79 MHz core / 135.78 MHz host, exact-wei
 | card memory | word `a` of `WORD_W` bits at byte `a * stride_bytes(WORD_W)`, little endian |
 
 `stride_bytes(bits)` is the next power of two bytes, at least 4 (27–32 bits → 4, 33–64 → 8).
-The old route-table wrapper (`railnet_pcie_wrapper.v`) took 16-bit activations; the card does
-not — packing two int16 activations per beat gives wrong results (tested). The driver's
-`LitePCIeBridge` (int16 activations, no model load) and its XDMA path predate the card and follow
-the old wrapper; on a card, use `CardDmaBridge` over a `DmaTransport` for the board.
+The old route-table wrapper (`railnet_pcie_wrapper.v`, now marked legacy) took 16-bit
+activations; the card does not — packing two int16 activations per beat gives wrong results
+(tested).
+
+Which driver paths speak which contract:
+
+| Path | Contract |
+|---|---|
+| `CardDmaBridge` over `RtlDmaTransport` (RTL simulation) | the card — all of it, tested through the RTL |
+| `CardDmaBridge` over `LitePCIeBridge` | the card for CSR, activations and results. Model load raises `NotImplementedError`: the bridge has no node for H2C channel 1 or card memory (`tests/unit/test_litepcie_card_transport.py`) |
+| `LitePCIeBridge.stream_activations`, the driver's XDMA path, `MockPCIeBridge` | legacy route-table wrapper (int16 / no model load); kept for their retry, chunking and timeout tests |
+
+The LitePCIe device-node layout the bridge assumes (BAR0 mmap on `/dev/litepcie0`, one DMA
+writer and one reader node read and written as byte streams) has not been checked against the
+LitePCIe kernel driver or a board.
 
 ## 4. Card memory layout
 
@@ -101,8 +112,15 @@ The driver reads a layer's results before starting the next layer.
    FIFO as deep as the latency hides it) and a write path for the host's model load.
 3. A `DmaTransport` for the driver — `mmio_write`, `mmio_read`, `h2c`, `c2h`,
    `card_mem_write` — over the endpoint's host driver (e.g. LitePCIe, XDMA). `CardDmaBridge`
-   does the rest.
+   does the rest. `LitePCIeBridge` covers the first four on its assumed nodes; the model-load
+   paths are the board's.
 4. Clocks (a PLL for `core_clk`), pin constraints, and the vendor or open-source build flow.
+   `python hardware/fpga/build_fpga.py --target artix7 --with-wrapper` elaborates the wrapper
+   around the exported card (port widths checked) and writes an out-of-context Vivado script;
+   the board pin files (`qmtech_artix7_pcie.xdc`, `ecp5_versa.lpf`) are for the board top, not
+   written yet, and their pin sites are unchecked. Without Vivado it tech-maps the card with
+   Yosys (`results/fpga_card_wrapper_artix7_synth.json`: 3,330 logic LUTs + 205 LUT-RAM cells,
+   3,553 FF, 9 DSP48E1, 5 block RAMs; no timing).
 
 ## 7. What has been verified, and how
 
