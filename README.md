@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **690 / 690 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **695 / 695 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -155,7 +155,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   135.78 MHz host**, the exact-weight card at 70.69 / 134.93 MHz
   (`results/fpga_railnet_card4*_pnr.json`). Every layer's rails and codebook live in card
   DRAM next to its weights (CLM-39) — an on-chip program memory could not hold a model
-  (Gemma3 1B BF16: 704,773 entries, ~7× the FPGA's block RAM).
+  (Gemma3 1B BF16: 704,773 entries, ~7× the FPGA's block RAM). The host interface is fixed at
+  the byte level and the driver runs through those bytes into the RTL
+  (`docs/CARD_INTERFACE.md`, CLM-40): the hand-off for a board integration.
 * **A complete real Gemma3 1B projection on the RTL** (CLM-28, `results/rtl_full_tensor.json`):
   layer-0 `q_proj` (1024×1152, 1.18M weights), int8-compiled, through the whole card flow in
   cycle-accurate simulation — resident load once, then one inference with the on-card
