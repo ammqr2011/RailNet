@@ -42,7 +42,7 @@ no RailNet silicon or programmed FPGA exists.
 | sky130 1-tile with SRAM macro | routed; DRC 14 violations; **LVS not matching** | `results/sky130_signoff_1tile.json` (CLM-17) |
 | BF16 tile (float32 accumulators) | RTL simulated bit-exact to its golden model; unpipelined, 13.65 MHz / 10,207 LUT4 on ECP5; not in the grid | `hardware/rtl/bf16_tile.py`, `results/rtl_timing.json` (CLM-33) |
 | BF16-weight tile (exact BF16 rails, 32-bit fixed-point activations, exact integer Stage B, 3 or 4 lanes) | RTL simulated bit-exact to its golden model, incl. 64 consecutive real Gemma weights; 70.9 MHz / 3,632 LUT4 / 14 EBR on ECP5 (4 lanes: 72.0 MHz / 4,005 / 18) | `hardware/rtl/bf16w_tile.py`, `results/bf16w_tile_pnr.json` (CLM-34) |
-| BF16-weight card: grid + top + PCIe driver (`datapath="bf16w"`) | driver → RTL → driver exact to the golden model on real Gemma weights; 2.1e-8 from the checkpoint product where INT8 is 1.9%; 4-tile grid 64.98 MHz / 40 EBR on ECP5 (~18 tiles fit); resident top not yet | `tests/hardware/test_bf16w_card_cosim.py`, `results/rtl_cosim_bf16w_slice*.json` (CLM-35) |
+| BF16-weight card: grid + top + PCIe driver (`datapath="bf16w"`) | driver → RTL → driver exact to the golden model on real Gemma weights, also resident (6 writes, 0 reads per layer); 2.1e-8 from the checkpoint product where INT8 is 1.9%; 4-tile grid 64.98 MHz / 40 EBR on ECP5 (256-entry codebook), 100 EBR with a 4,096-entry codebook for resident layers | `tests/hardware/test_bf16w_card_cosim.py`, `results/rtl_cosim_bf16w_slice*.json` (CLM-35) |
 | PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
 | Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
 | Resident weights: card-side weight memory, fetch engine, activation record/replay | RTL simulated exact, incl. real Gemma weights; memory is an on-chip stand-in | `hardware/rtl/resident.py`, `tests/hardware/test_resident_weights_cosim.py`, `results/rtl_cosim_modes_16x128.json` (CLM-26) |
@@ -233,6 +233,20 @@ on 3 prompts × 8 greedy tokens — top-1 3/3, mean KL ~4×10⁻¹⁵, greedy 24
 786,432 prompt-end logits on different BF16 bits, largest logit difference 3.4×10⁻⁶. The INT8
 card on the same prompts: KL 3.5×10⁻⁴.
 
+**Resident mode and the codebook.** On the resident top (`ResidentWeightTop(datapath="bf16w")`,
+weights in card memory, on-card engine and sequencer, six writes per layer) every tile's
+codebook must hold the layer's whole route set. A BF16 Gemma3 1B linear uses 2,676–4,780
+distinct routes (median 3,700; 12–13-bit route ids), against at most 256 for INT8. With a
+4,096-entry codebook — enough for the median layer, not the largest — the 4-tile grid routes at
+66.76 MHz with **100 EBR** (25 per tile: 16 codebook, 8 lanes, 1 rails;
+`results/fpga_grid4_bf16w_cb4096_harness_pnr.json`), so about 8 such tiles fit an ECP5-85F, and
+every layer would need 8,192 entries. Two ways down, neither built yet: the codebook's second
+bank exists to program the next layer while one runs, but on 8 tiles loading every layer's
+routes costs ~0.8% of a token's compute cycles (~10% on the smallest layers), so a single bank
+would do and halve that;
+and a true-dual-port block RAM can serve two tiles' codebook reads per cycle. A larger FPGA
+(UltraRAM / M20K-rich) has room for it as is.
+
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
 and routes on ECP5-85F at **64.98 MHz** post-route, 16,001 LUT4 / 6,403 FF / **40 EBR** / 12 DSP.
@@ -241,7 +255,8 @@ had a second read port for Stage B, and a memory with two read ports is built as
 Stage B only reads after Stage A has drained, so the lanes now share one port
 (`StageAInt8Bram(shared_read_port=True)`; removing the port switch breaks the tests): 10 EBR per
 tile, and about **18 tiles** fit an ECP5-85F, bound by LUTs now (~3,820 per tile) — against ~38
-INT8 tiles. Not yet done: the resident top (weights in
+INT8 tiles — with a 256-entry codebook, i.e. per-chunk codebooks from the host; see above for
+whole layers resident on the card. Not yet done: the resident top (weights in
 card memory, on-card programming engine and sequencer) for this datapath.
 
 ## Current Emulation (`railnet.hardware`)

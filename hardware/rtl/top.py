@@ -125,6 +125,10 @@ class RailNetTop(wiring.Component):
                 "seq_mask_en": In(1),
                 "seq_tile_mask": In(num_tiles),
                 "pass_done": Out(1),  # the pass has streamed all its results
+                # BF16-weight grids: the rail exponent base from an on-card engine
+                # (ResidentWeightTop) instead of REG_RAIL_EXP_BASE.
+                "ext_rail_exp_base_en": In(1),
+                "ext_rail_exp_base": In(8),
             }
         )
 
@@ -199,7 +203,7 @@ class RailNetTop(wiring.Component):
             grid.prog_rail_data.eq(Mux(in_band_prog & is_rail,
                                        csr.prog_data[0:8].as_signed() if self.datapath == "int8" else csr.prog_data[0:16],
                                        self.prog_rail_data)),
-            grid.rail_exp_base.eq(csr.rail_exp_base),
+            grid.rail_exp_base.eq(Mux(self.ext_rail_exp_base_en, self.ext_rail_exp_base, csr.rail_exp_base)),
             csr.status_range_error.eq(grid.range_error),
             grid.active_bank.eq(csr.active_bank),
             grid.prog_bank.eq(csr.prog_bank),

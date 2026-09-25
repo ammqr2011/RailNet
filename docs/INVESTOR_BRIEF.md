@@ -52,9 +52,10 @@ real PCIe driver code:
 ## 4. Honest limits
 
 - **No physical card yet.** Every hardware result is simulation or FPGA tool output.
-- **The exact-weight card is not yet on the resident top.** The BF16-weight tiles run through
-  the grid, top and driver in simulation, but the card-memory top (on-card weights, engine,
-  sequencer) that gives the 6-writes-per-layer figure is INT8 only so far.
+- **The exact-weight card needs big per-tile codebooks.** It runs from card memory at six
+  writes per layer in simulation, but each tile must hold a layer's 2,700–4,800 distinct
+  routes (INT8: 256): about 8 such tiles fit an ECP5-85F (block-RAM-bound), against ~38 INT8
+  tiles. A larger FPGA, or single-banked / shared codebooks, relieves it.
 - **The CPU runtime is a reference, not a product.** It is ~14× slower than an ordinary dense
   BLAS matmul, and it exists to prove exactness.
 - **The ASIC flow is not clean.** sky130 DRC is down to 14 violations, but LVS still does not
