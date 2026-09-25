@@ -42,11 +42,11 @@ real PCIe driver code:
 ## 3. Modelled — not measured
 
 - **Throughput** (CLM-27): built from measured RTL cycles and FPGA resources plus assumed tile
-  counts and memory bandwidth. INT8 Gemma3 1B at **~1.2 tokens/s** on an ECP5-85F dev board
-  (memory-bound), **~4.7 tokens/s** with 64 tiles and **~13 tokens/s** with 256 tiles on larger
-  FPGAs. Overlapping weight streaming with compute would raise these by ~1.4–1.9×. The
-  exact-weight card, on the same inputs: ~0.37 (8 tiles on the ECP5-85F), ~2.9 (64) and
-  ~7.4 (256) tokens/s — about half, for output that matches the exact result (CLM-37).
+  counts and memory bandwidth. INT8 Gemma3 1B at **~1.6 tokens/s** on an ECP5-85F dev board
+  (memory-bound), **~7.3 tokens/s** with 64 tiles and **~25 tokens/s** with 256 tiles on larger
+  FPGAs, with weight streaming overlapping compute as the RTL's prefetch does in simulation.
+  The exact-weight card, on the same inputs: ~0.7 (8 tiles on the ECP5-85F), ~5.2 (64) and
+  ~16 (256) tokens/s, for output that matches the exact result (CLM-37).
 - **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density
   inputs come from the literature, and two of them were downgraded after review (CLM-01, CLM-04).
   Treat it as a model, not as evidence.

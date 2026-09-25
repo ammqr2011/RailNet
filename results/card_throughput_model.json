@@ -85,6 +85,10 @@
         "target: overlapped": {
           "ms_per_token": 2168.65,
           "tokens_per_s": 0.461
+        },
+        "rtl as built: overlapped streaming": {
+          "ms_per_token": 2169.2,
+          "tokens_per_s": 0.461
         }
       },
       "bound_in_target": "compute"
@@ -125,6 +129,10 @@
         "target: overlapped": {
           "ms_per_token": 634.33,
           "tokens_per_s": 1.576
+        },
+        "rtl as built: overlapped streaming": {
+          "ms_per_token": 634.87,
+          "tokens_per_s": 1.575
         }
       },
       "bound_in_target": "weight memory"
@@ -165,6 +173,10 @@
         "target: overlapped": {
           "ms_per_token": 136.12,
           "tokens_per_s": 7.346
+        },
+        "rtl as built: overlapped streaming": {
+          "ms_per_token": 136.67,
+          "tokens_per_s": 7.317
         }
       },
       "bound_in_target": "compute"
@@ -205,6 +217,10 @@
         "target: overlapped": {
           "ms_per_token": 38.98,
           "tokens_per_s": 25.653
+        },
+        "rtl as built: overlapped streaming": {
+          "ms_per_token": 39.53,
+          "tokens_per_s": 25.299
         }
       },
       "bound_in_target": "weight memory"

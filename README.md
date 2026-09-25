@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **673 / 673 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **675 / 675 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
@@ -166,9 +166,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
   from cycles read off the RTL's own counter (`in_features + 81` per pass), per-tile LUT and
   post-route Fmax from nextpnr (~1,820 LUT4 per tile; 97.9 → 84.8 MHz from 1 to 8 tiles), and
-  stated assumptions, an INT8 Gemma3 1B card would do ~0.36 tok/s on an ECP5-85F with 4 tiles,
-  ~1.2 with the 38 that fit, ~4.7 with 64 tiles and ~13 with 256 tiles (7.3 / 26 tok/s once
-  weight streaming overlaps compute). A small board is
+  stated assumptions, an INT8 Gemma3 1B card would do ~0.46 tok/s on an ECP5-85F with 4 tiles,
+  ~1.6 with the 38 that fit, ~7.3 with 64 tiles and ~25 with 256 tiles, with weight streaming
+  overlapping compute as the resident top's prefetch FIFO does in simulation (1.2 / 4.7 / 13
+  if they ran one after the other). A small board is
   weight-memory-bound, a large grid compute-bound. The model's first run found per-tile
   CSR programming would cost 20 s per token at 256 tiles; broadcast + auto-increment
   programming (now in the RTL, co-simulated exact) removed that.
