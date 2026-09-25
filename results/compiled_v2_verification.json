@@ -1,0 +1,28 @@
+{
+  "description": "A second, independent compile of Gemma3 1B, checked end to end.",
+  "measured": "2026-09-25",
+  "rnmodel_bytes": 1156333112,
+  "sections_verified": 1250,
+  "section_check_s": 3.0,
+  "route_sums": {
+    "weights": 697761792,
+    "route_sum_differs_from_weight": 0,
+    "exact_in_real_arithmetic": true
+  },
+  "forward": {
+    "vocab": 262144,
+    "logit_bf16_mismatch": 0,
+    "logits_exact": true,
+    "all_layers_exact": true,
+    "verdict": "PASS",
+    "prompt": "The capital of France is",
+    "seconds": 46.4
+  },
+  "verify_source": {
+    "tensors_checked": 182,
+    "tensors_failed": 0,
+    "weights_checked": 697761792,
+    "bf16_bit_mismatches": 0
+  },
+  "verdict": "PASS"
+}
