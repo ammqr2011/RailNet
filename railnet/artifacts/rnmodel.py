@@ -381,6 +381,9 @@ class RnModelFile:
         if self._data_start + int(header["data_length"]) > size:
             raise ValueError(f"{self.path}: truncated ({size} bytes)")
         self._mm = np.memmap(self.path, dtype=np.uint8, mode="r")
+        # verify=False opens without hashing anything: neither the sections nor, later,
+        # a referenced embedding (row_lookup) -- ~2.5 s of a 3 s open on Gemma3 1B.
+        self.verified = bool(verify)
         if verify:
             self.verify()
 
@@ -443,9 +446,8 @@ class RnModelFile:
         n = int(np.prod(t["shape"]))
         if t["route_bit_width"] is None:
             return np.array(packed).reshape(t["shape"])
-        return unpack_route_ids(packed.tobytes(), int(t["route_bit_width"]), n).reshape(
-            t["shape"]
-        )
+        # int32, the dtype CompiledTensor keeps: no int64 intermediate to convert
+        return unpack_route_ids(packed, int(t["route_bit_width"]), n, dtype=np.int32).reshape(t["shape"])
 
     def compiled_tensor(self, name: str):
         from railnet.kernel import CompiledTensor
@@ -468,9 +470,12 @@ class RnModelFile:
             scale=t["scale"],
         )
 
-    def row_lookup(self, name: str, source_model: Path | None = None, check_hash: bool = True):
+    def row_lookup(self, name: str, source_model: Path | None = None, check_hash: bool | None = None):
         """Embedding-style (vocab, hidden) row lookup: from the file, or from the
-        external safetensors after checking it against the recorded SHA-256."""
+        external safetensors after checking it against the recorded SHA-256
+        (``check_hash`` defaults to whether the file was opened with ``verify``)."""
+        if check_hash is None:
+            check_hash = self.verified
         from railnet.embedding import MmapRowLookup
 
         rec = self.header["lookups"][name]

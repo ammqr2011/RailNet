@@ -75,8 +75,84 @@ def pack_route_ids(compact_ids: np.ndarray, bit_width: int | None = None) -> tup
     return packed.tobytes(), bit_width, n
 
 
-def unpack_route_ids(packed: bytes, bit_width: int, count: int) -> np.ndarray:
-    """Inverse of pack_route_ids -- returns the exact original compact-index array."""
+_UNPACK_CHUNK = 1 << 20  # rows of 8 ids per step: bounds the numpy path's temporaries
+
+_NUMBA_UNPACK: list = []  # [kernel or None], filled on first use
+
+
+def _numba_unpacker():
+    """The compiled unpack loop, or None without numba. Imported on first use, not at
+    module import: opening an .rnmodel stays ~0.04 s (numba's import is ~0.5 s)."""
+    if not _NUMBA_UNPACK:
+        try:  # numba is optional (the "numba" kernel backend uses it too)
+            from numba import njit
+        except ImportError:  # pragma: no cover - exercised on hosts without numba
+            _NUMBA_UNPACK.append(None)
+        else:
+
+            @njit(cache=True, nogil=True)
+            def unpack(padded, w, count, out):
+                mask = (1 << w) - 1
+                bit = 0
+                for i in range(count):
+                    b = bit >> 3
+                    word = ((padded[b] << 24) | (padded[b + 1] << 16) | (padded[b + 2] << 8)
+                            | padded[b + 3])
+                    out[i] = (word >> (32 - w - (bit & 7))) & mask
+                    bit += w
+
+            _NUMBA_UNPACK.append(unpack)
+    return _NUMBA_UNPACK[0]
+
+
+def unpack_route_ids(packed: bytes, bit_width: int, count: int, dtype=np.int64,
+                     engine: str = "auto") -> np.ndarray:
+    """Inverse of pack_route_ids -- returns the exact original compact-index array.
+
+    Each id is read from the four bytes it starts in (MSB first) with one shift and one
+    mask: a compiled loop when numba is present (``engine="numba"``), else numpy over
+    rows of eight ids (eight ``bit_width``-bit ids fill exactly ``bit_width`` bytes, so id
+    ``j`` of every row sits at the same byte and bit offset). The previous version expanded
+    every id into ``bit_width`` separate bytes and then into int64 (~100 bytes of
+    temporaries per id): ~27 s of Gemma3 1B's 39 s eager load
+    (results/model_loading_benchmark.json). ``_unpack_route_ids_bitwise`` keeps it as the
+    reference the tests compare against."""
+    if count == 0:
+        return np.zeros(0, dtype=dtype)
+    if not 0 < bit_width <= 25:  # 25 bits + a 7-bit offset still fit the 32-bit window
+        return _unpack_route_ids_bitwise(packed, bit_width, count).astype(dtype, copy=False)
+    w = int(bit_width)
+    need = (count * w + 7) // 8
+    buf = np.frombuffer(packed, dtype=np.uint8)
+    if buf.size < need:
+        raise ValueError(f"{buf.size} bytes cannot hold {count} ids of {w} bits")
+    rows = -(-count // 8)
+    padded = np.zeros(rows * w + 4, dtype=np.uint8)
+    padded[:need] = buf[:need]
+    if engine in ("auto", "numba"):
+        kernel = _numba_unpacker()
+        if kernel is None and engine == "numba":
+            raise RuntimeError("numba is not installed")
+        if kernel is not None:
+            out = np.empty(count, dtype=dtype)
+            kernel(padded, w, count, out)
+            return out
+    # numpy: row r = the w bytes of ids 8r..8r+7, plus 4 bytes of the next row (overlapping view)
+    view = np.lib.stride_tricks.as_strided(padded, shape=(rows, w + 4), strides=(w, 1), writeable=False)
+    out = np.empty((rows, 8), dtype=dtype)
+    mask = np.uint32((1 << w) - 1)
+    for lo in range(0, rows, _UNPACK_CHUNK):
+        blk = view[lo : lo + _UNPACK_CHUNK]
+        for j in range(8):
+            k, bit = (j * w) >> 3, (j * w) & 7
+            word = (blk[:, k].astype(np.uint32) << 24) | (blk[:, k + 1].astype(np.uint32) << 16) \
+                | (blk[:, k + 2].astype(np.uint32) << 8) | blk[:, k + 3].astype(np.uint32)
+            out[lo : lo + _UNPACK_CHUNK, j] = (word >> np.uint32(32 - w - bit)) & mask
+    return out.reshape(-1)[:count]
+
+
+def _unpack_route_ids_bitwise(packed: bytes, bit_width: int, count: int) -> np.ndarray:
+    """The original bit-by-bit unpacker (np.unpackbits): slow, memory-hungry, obviously right."""
     if count == 0:
         return np.zeros(0, dtype=np.int64)
     buf = np.frombuffer(packed, dtype=np.uint8)
