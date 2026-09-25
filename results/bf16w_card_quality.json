@@ -1,0 +1,51 @@
+{
+  "description": "The whole Gemma3 1B model through the BF16-weight card's arithmetic, against the exact CPU result.",
+  "measured": "2026-09-25",
+  "model": "Gemma3 1B",
+  "emulation": "every linear: exact BF16 weights x 32-bit block-fixed activations, exact sum rounded once to float32 (Bf16wCardEmulator, bit-exact to the RTL's golden model); the rest float64",
+  "reference": "dense float64 forward pass (matches the exact rail path at BF16 bits, CLM-23)",
+  "prompts": 3,
+  "greedy_steps": 8,
+  "summary": {
+    "top1_match": "3/3",
+    "mean_kl": 3.6238498168379315e-15,
+    "greedy_tokens_matching": "24/24",
+    "logits_on_different_bf16_bits": "39/786432",
+    "max_abs_logit_difference": 3.446283976415998e-06
+  },
+  "per_prompt": [
+    {
+      "prompt": "The capital of France is",
+      "reference_text": " Paris.\n\nThe largest city in France",
+      "card_text": " Paris.\n\nThe largest city in France",
+      "logits_on_different_bf16_bits": "5/262144",
+      "max_abs_logit_difference": 1.1976189000506565e-06,
+      "top1_match": true,
+      "kl": 2.304130205348699e-15,
+      "greedy_tokens_matching": "8/8"
+    },
+    {
+      "prompt": "Water boils at a temperature of",
+      "reference_text": " 100 degrees Celsius.\n\n",
+      "card_text": " 100 degrees Celsius.\n\n",
+      "logits_on_different_bf16_bits": "12/262144",
+      "max_abs_logit_difference": 2.309362586494501e-06,
+      "top1_match": true,
+      "kl": 8.713257492802855e-15,
+      "greedy_tokens_matching": "8/8"
+    },
+    {
+      "prompt": "def fibonacci(n):",
+      "reference_text": "\n    \"\"\"\n    This function calculates",
+      "card_text": "\n    \"\"\"\n    This function calculates",
+      "logits_on_different_bf16_bits": "22/262144",
+      "max_abs_logit_difference": 3.446283976415998e-06,
+      "top1_match": true,
+      "kl": -1.458382476377603e-16,
+      "greedy_tokens_matching": "8/8"
+    }
+  ],
+  "wall_s": 3426.1,
+  "evidence_tier": "MEASURED on CPU (bit-exact emulation of the card's arithmetic)",
+  "notes": "Few prompts: an indication, not a benchmark score. Compare results/int8_quality.json for the INT8 card on the same prompts."
+}

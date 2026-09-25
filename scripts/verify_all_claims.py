@@ -510,7 +510,21 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL simulation through the real driver code path; no PCIe link, DMA engine or board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "Route-table and weight-stream tops only: ResidentWeightTop (weights in card memory, on-card engine and sequencer) has no BF16-weight datapath yet. The float32 results carry one rounding; the host applies the power-of-two scales. FPGA: the 4-tile BF16-weight grid (96 rails, 256-entry codebook, 4 lanes, weight stream) places and routes on ECP5-85F at 67.55 MHz post-route, 17,046 LUT4 / 72 EBR / 12 DSP (results/fpga_grid4_bf16w_stream_harness_pnr.json); ~18 EBR per tile bounds it to about 11 tiles."
+        "notes": "Route-table and weight-stream tops only: ResidentWeightTop (weights in card memory, on-card engine and sequencer) has no BF16-weight datapath yet. The float32 results carry one rounding; the host applies the power-of-two scales. FPGA: the 4-tile BF16-weight grid (96 rails, 256-entry codebook, 4 lanes, weight stream) places and routes on ECP5-85F at 67.55 MHz post-route, 17,046 LUT4 / 72 EBR / 12 DSP (results/fpga_grid4_bf16w_stream_harness_pnr.json); ~18 EBR per tile bounded it to about 11 tiles. UPDATE 2026-09-25: with the lanes' accumulators sharing one read port, 64.98 MHz, 16,001 LUT4 / 40 EBR; about 18 tiles fit, LUT-bound."
+    },
+    {
+        "claim_id": "CLM-36",
+        "category": "BF16-weight card, whole model",
+        "claim": "Run through the BF16-weight card's arithmetic, the whole Gemma3 1B model matches the exact CPU result: the same greedy text, and logits within float32 rounding",
+        "claimed_value": "3 prompts x 8 greedy tokens against the dense float64 forward pass: top-1 3/3, mean KL ~4e-15, greedy 24/24, 39 of 786,432 prompt-end logits on different BF16 bits, largest logit difference 3.4e-6",
+        "source": "railnet/runtime/bf16w_card_emulator.py; research/bf16w_card_quality.py -> results/bf16w_card_quality.json; tests/unit/test_bf16w_card_emulator.py",
+        "reproduction_command": "pytest tests/unit/test_bf16w_card_emulator.py -q",
+        "expected_result": "3 tests pass: the emulator equals rational arithmetic (weights over 60 binades, subnormals), and equals the card's golden model built from rails and routes on synthetic and real Gemma weights",
+        "actual_result": "CONFIRMED 2026-09-25: 3/3 pass. The whole-model run (python research/bf16w_card_quality.py, ~25 min) gave top-1 3/3, mean KL 3.6e-15, greedy 24/24, 39/786,432 logits on different BF16 bits. For comparison, the INT8 card on the same prompts: KL 3.5e-4, greedy 24/24 with per-row weights (CLM-29).",
+        "evidence_tier": "MEASURED on CPU (bit-exact emulation of the card's arithmetic; the emulator is checked against the golden model the RTL matches)",
+        "hardware_verified": False,
+        "status": "VERIFIED_ON_SMALL_SAMPLE",
+        "notes": "Three prompts: an indication, not a benchmark. The emulator computes from the checkpoint's BF16 weights, which the card's rails and routes reproduce exactly (0 of 697,761,792 differ); norms, attention, embedding and LM head run in float64 on the host, as with a card."
     }
 ]
 
