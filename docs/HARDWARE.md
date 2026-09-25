@@ -43,6 +43,7 @@ no RailNet silicon or programmed FPGA exists.
 | BF16 tile (float32 accumulators) | RTL simulated bit-exact to its golden model; unpipelined, 13.65 MHz / 10,207 LUT4 on ECP5; not in the grid | `hardware/rtl/bf16_tile.py`, `results/rtl_timing.json` (CLM-33) |
 | BF16-weight tile (exact BF16 rails, 32-bit fixed-point activations, exact integer Stage B, 3 or 4 lanes) | RTL simulated bit-exact to its golden model, incl. 64 consecutive real Gemma weights; 70.9 MHz / 3,632 LUT4 / 14 EBR on ECP5 (4 lanes: 72.0 MHz / 4,005 / 18) | `hardware/rtl/bf16w_tile.py`, `results/bf16w_tile_pnr.json` (CLM-34) |
 | BF16-weight card: grid + top + PCIe driver (`datapath="bf16w"`) | driver → RTL → driver exact to the golden model on real Gemma weights, also resident (6 writes, 0 reads per layer); 2.1e-8 from the checkpoint product where INT8 is 1.9%; 4-tile grid 64.98 MHz / 40 EBR on ECP5 (256-entry codebook), 100 EBR with a 4,096-entry codebook for resident layers | `tests/hardware/test_bf16w_card_cosim.py`, `results/rtl_cosim_bf16w_slice*.json` (CLM-35) |
+| Card top-level (`RailNetCardTop`): resident top in its own clock domain behind async FIFOs for CSR, activations, model load and results; DRAM port in the core domain | driver → RTL → driver exact with two unrelated clocks (core slower and faster than the host), INT8 and BF16-weight; exported to Verilog with a board-facing wrapper; placed & routed with both clocks: INT8 core 89.01 / host 139.92 MHz, exact-weight core 69.48 / host 132.94 MHz | `tests/hardware/test_card_top_cosim.py`, `tests/hardware/test_card_wrapper_verilog.py`, `results/fpga_railnet_card4*_pnr.json` (CLM-38) |
 | PCIe link, DMA engine, board bring-up | **not done — needs a physical card** | CLM-08 |
 | Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
 | Resident weights: card-side weight memory, fetch engine, activation record/replay | RTL simulated exact, incl. real Gemma weights; memory is an on-chip stand-in | `hardware/rtl/resident.py`, `tests/hardware/test_resident_weights_cosim.py`, `results/rtl_cosim_modes_16x128.json` (CLM-26) |
@@ -109,13 +110,31 @@ deliver one word (N × 16 bits for N tiles) per cycle. With cross-group prefetch
 sequencer streams a whole layer's weights as one run, so the latency is paid once per layer:
 latency 200 with a 256-entry FIFO costs +11.7% (down from +47%).
 
+**The card top-level** (`hardware/rtl/card.py`, `RailNetCardTop`) is what a board
+integration instantiates: the resident top in a core clock domain, and every host-facing
+interface — AXI-Lite CSR, activation stream, model-load stream, result stream, IRQ — in the
+PCIe clock domain, crossed through Gray-coded asynchronous FIFOs. The weight port stays in
+the core domain, toward the DRAM controller. The unchanged PCIe driver runs against it in
+co-simulation with a 100 MHz host clock and a core clock of 77 or 143 MHz, INT8 and
+BF16-weight, all exact (`tests/hardware/test_card_top_cosim.py`). One ordering rule came out
+of it: a model load and the register writes after it travel through different FIFOs, so the
+card holds off AXI-Lite writes until the load FIFO has drained — without that, a slow core
+put the last program words into the wrong memory. `python -m hardware.rtl.export --card`
+writes it as Verilog (`railnet_card_top.v`), and `hardware/fpga/railnet_card_wrapper.v` is
+the board-facing wrapper (reset synchronizers, two H2C channels, C2H, IRQ, DRAM port). Placed
+and routed with its two clocks on an ECP5-85F (host on the 100 MHz pin, core from a PLL,
+`pnr_harness.py --card`), the INT8 card closes at **89.01 MHz core / 139.92 MHz host**
+post-route, 8,852 LUT4 / 8 EBR (`results/fpga_railnet_card4_pnr.json`); the exact-weight card
+(96 rails, single-banked 8,192-entry codebook, 4 lanes) at **69.48 MHz core / 132.94 MHz host**,
+18,630 LUT4 / 106 EBR (`results/fpga_railnet_card4_bf16w_pnr.json`).
+
 What a real card still needs, and none of it is designed yet because it depends on the board:
 1. **Card DRAM and its controller** (e.g. LiteDRAM, or an AXI4 bridge to a vendor controller)
-   attached to the external weight port; the program memory is still on-chip.
-2. **A PCIe endpoint and DMA engine** (e.g. LitePCIe) carrying AXI-Lite, the activation
-   stream, the result stream and the model-load stream.
-3. **Overlap** of weight fetch with compute, so a large grid runs at its compute bound
-   (the model's "target").
+   attached to the card top's `w_req_*` / `w_resp_*` port; the program memory is still on-chip.
+2. **A PCIe endpoint and DMA engine** (e.g. LitePCIe) attached to the card wrapper's AXI-Lite,
+   activation, model-load and result ports, in the PCIe clock domain.
+3. **A board build**: pin constraints, the PLL for the core clock, and the vendor flow
+   (or nextpnr/openXC7) for the chosen FPGA.
 
 **Throughput model** (`research/card_throughput_model.py`, MODELLED): one weight per tile per
 cycle plus 81 cycles per pass (measured with the RTL's counter), and ~1,820 LUT4 per tile with a

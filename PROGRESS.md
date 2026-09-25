@@ -3,6 +3,33 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kart üst modülü — iki saat alanı, Verilog sarmalayıcı, iki saatli P&R (2026-09-25, otuz beşinci tur)
+
+- **`RailNetCardTop` (`hardware/rtl/card.py`):** resident top kendi çekirdek saatinde; AXI-Lite,
+  aktivasyon, model yükleme ve sonuç akışları Gray kodlu asenkron FIFO'larla PCIe saatine
+  geçiyor; DRAM portu çekirdek alanında. Eski `RailNetDualClockTop`'un (route-table top) yerini
+  alan entegrasyon hedefi bu.
+- **Co-sim (değişmemiş PCIe sürücüsüyle):** 100 MHz host, çekirdek 77 MHz (daha yavaş) ve 143 MHz
+  (daha hızlı); INT8 resident katman iki kez arka arkaya (her biri 6 yazım / 0 okuma) ve BF16
+  kesin katman — hepsi kesin.
+- **Bulunan hata:** çekirdek yavaşken model yüklemesinin son kelimeleri hâlâ yükleme FIFO'sundayken
+  sürücünün sonraki yazımı (`REG_LOAD_TARGET`) karşıya geçiyordu → kelimeler yanlış belleğe →
+  tüm çıktılar yanlış. Kart artık yükleme FIFO'su boşalana kadar AXI-Lite yazımlarını bekletiyor
+  (`AxisCDCFIFO.w_level`). Kapıyı kaldırınca iki yavaş-çekirdek testi yine düşüyor (mutasyon).
+- **Verilog:** `python -m hardware.rtl.export --card` → `railnet_card_top.v` + sarmalayıcı için
+  genişlikler (JSON). `hardware/fpga/railnet_card_wrapper.v`: sıfırlama senkronizörleri, iki H2C
+  kanalı, C2H, IRQ, DRAM portu. Yosys ikisini birlikte elaborate ediyor; port genişliği uyuşmazlığında
+  test düşüyor (yanlış genişlik testi bunu kanıtlıyor).
+- **İki saatli P&R (`pnr_harness.py --card`):** host 100 MHz pinden, çekirdek ECP5 PLL'inden (75 MHz).
+  `parse_nextpnr_clocks` her saat için ayrı Fmax okuyor (çok saatli tasarımda son saatin Fmax'ı artık
+  tasarımın Fmax'ı gibi raporlanmıyor). INT8 kart (4 tile, 32 rail, 256'lık codebook, DRAM portu),
+  post-route: **çekirdek 89.01 MHz, host 139.92 MHz**, 8,852 LUT4 / 8 EBR / 9 DSP (~95 s). Kesin ağırlık
+  kartı (96 rail, tek bankalı 8,192'lik codebook, 4 şerit, 13 bit rota): **çekirdek 69.48 MHz (hedef 62.5),
+  host 132.94 MHz**, 18,630 LUT4 / 106 EBR — CDC + resident + sıralayıcı grid'e ~2,100 LUT4 ve 6 EBR ekliyor.
+  Talep denetimi: 37 PASS, 1 SKIPPED (CLM-04). Testler: 685/685. CLM-38.
+- **Gerçek donanım gerektiren (hâlâ):** PCIe hard IP + DMA motoru, DRAM denetleyicisi, kart pin
+  kısıtları ve kart üzerinde çalıştırma.
+
 ## YENİ: Rota alanı genişliği + modeller RTL'in gerçek davranışına göre (2026-09-25, otuz dördüncü tur)
 
 - **`route_w`:** ağırlık kelimesindeki tile başına rota alanı artık codebook'un gerektirdiği kadar

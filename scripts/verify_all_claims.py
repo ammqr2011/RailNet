@@ -539,6 +539,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
         "notes": "Linears only (no LM head or attention). The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap."
+    },
+    {
+        "claim_id": "CLM-38",
+        "category": "Card top-level (two clock domains)",
+        "claim": "The whole accelerator runs behind a PCIe-clock boundary: the unchanged PCIe driver gets exact results through RailNetCardTop with two unrelated clocks, the exported Verilog matches the board-facing wrapper, and the card places and routes with both clocks",
+        "claimed_value": "INT8 and BF16-weight layers exact with the core clock slower (77 MHz) and faster (143 MHz) than a 100 MHz host clock; on ECP5-85F post-route, INT8 card core 89.01 / host 139.92 MHz, exact-weight card core 69.48 / host 132.94 MHz",
+        "source": "hardware/rtl/card.py; hardware/fpga/railnet_card_wrapper.v; tests/hardware/test_card_top_cosim.py; tests/hardware/test_card_wrapper_verilog.py; python -m hardware.fpga.pnr_harness --card -> results/fpga_railnet_card4_pnr.json, results/fpga_railnet_card4_bf16w_pnr.json",
+        "reproduction_command": "pytest tests/hardware/test_card_top_cosim.py tests/hardware/test_card_wrapper_verilog.py -q",
+        "expected_result": "6 tests pass: 3 dual-clock co-simulations through the PCIe driver (INT8 at two clock ratios, BF16-weight), 2 wrapper/Verilog elaborations with no port-width mismatch, 1 deliberately wrong width that is caught",
+        "actual_result": "CONFIRMED 2026-09-25: 6/6 pass. The first version failed with the core slower than the host: a model load's last words were still in the load FIFO when REG_LOAD_TARGET crossed, and landed in the wrong memory. The card now holds AXI-Lite writes until the load FIFO drains; removing the gate fails both slow-core tests. P&R (pnr_harness.py --card, 4 tiles, 32 rails, 256-entry codebook, DRAM port; host on the 100 MHz pin, core from an EHXPLLL at 75 MHz): PNR_COMPLETED, core 89.01 MHz (post-placement 79.15), host 139.92 MHz, 8,852 LUT4 / 3,604 FF / 8 EBR / 9 DSP, ~95 s; the worst cross-domain paths end in reset synchronizers of the CDC FIFOs. Exact-weight card (--datapath bf16w, 96 rails, single-banked 8,192-entry codebook, 4 lanes, route_w 13, PLL at 62.5 MHz, -noabc9): core 69.48 MHz (post-placement 64.44), host 132.94 MHz, 18,630 LUT4 / 7,659 FF / 106 EBR / 13 DSP -- its grid alone was 68.89 MHz / 16,530 LUT4 / 100 EBR (CLM-37).",
+        "evidence_tier": "SIMULATED (Amaranth co-simulation with two clocks) + PLACED & ROUTED (nextpnr-ecp5 per-clock static timing; no physical board)",
+        "hardware_verified": False,
+        "status": "VERIFIED_IN_SIMULATION",
+        "notes": "No PCIe hard IP, DMA engine or DRAM controller is included (board-dependent), and no board has been programmed. The P&R harness drives the card's ports from LFSRs: it times the logic, not the protocol."
     }
 ]
 

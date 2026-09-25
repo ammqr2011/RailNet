@@ -45,8 +45,22 @@ class RtlSimBridge:
                  weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
                  prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
                  dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3,
-                 codebook_banks: int = 2, route_w: int = 16):
-        if resident_words:
+                 codebook_banks: int = 2, route_w: int = 16, card_top: bool = False,
+                 core_period: float = 1.3e-8):
+        # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
+        # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
+        self.domain = "host" if card_top else "sync"
+        self.core_period = core_period
+        if card_top:
+            if not resident_words or weight_port != "onchip":
+                raise NotImplementedError("the card-top co-simulation covers resident, on-chip weights")
+            from hardware.rtl.card import RailNetCardTop
+
+            self.dut = RailNetCardTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
+                                      weight_words=resident_words, x_depth=x_depth, prog_words=prog_words,
+                                      weight_port=weight_port, fifo_depth=fifo_depth, datapath=datapath,
+                                      lanes=lanes, codebook_banks=codebook_banks, route_w=route_w)
+        elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
             # Card-side weight memory + fetch engine in front of a streaming core.
@@ -112,7 +126,11 @@ class RtlSimBridge:
         self._error: BaseException | None = None
 
         sim = Simulator(self.dut)
-        sim.add_clock(1e-8)
+        if card_top:
+            sim.add_clock(1e-8, domain="host")          # 100 MHz PCIe-side clock
+            sim.add_clock(core_period, domain="core")    # a different, unrelated core clock
+        else:
+            sim.add_clock(1e-8)
         sim.add_testbench(self._bench)
         self._thread = threading.Thread(target=self._run, args=(sim,), daemon=True)
         self._thread.start()
@@ -209,7 +227,7 @@ class RtlSimBridge:
                 popped = True
             else:
                 ctx.set(dut.w_resp_valid, 0)
-        await ctx.tick()
+        await ctx.tick(self.domain)
         if popped:
             self._dram_q.popleft()
         self.cycles += 1
@@ -299,10 +317,17 @@ class RtlSimBridge:
 
     async def _load(self, ctx, words: list[int]) -> None:
         dut = self.dut
-        for w in words:  # s_axis_load_tready is always high
+        for i, w in enumerate(words):
             ctx.set(dut.s_axis_load_tdata, w)
             ctx.set(dut.s_axis_load_tvalid, 1)
-            await self._tick(ctx)
+            # always ready on the resident top; a card top's CDC FIFO can fill
+            for _ in range(self.max_wait_cycles):
+                ready = ctx.get(dut.s_axis_load_tready)
+                await self._tick(ctx)
+                if ready:
+                    break
+            else:
+                raise TimeoutError(f"s_axis_load stalled at word {i}/{len(words)}")
         ctx.set(dut.s_axis_load_tvalid, 0)
 
     async def _collect(self, ctx, n: int) -> list[int]:
