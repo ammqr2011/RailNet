@@ -72,7 +72,8 @@ real PCIe driver code:
 2. **Integrate a PCIe endpoint + DMA** (e.g. LitePCIe) and a **DRAM controller** (e.g. LiteDRAM)
    on the card wrapper's ports (`hardware/fpga/railnet_card_wrapper.v`): AXI-Lite, activation,
    model-load and result streams in the PCIe clock domain, the DRAM-style weight port in the
-   core domain.
+   core domain. The interface is specified down to the bytes, and the driver already runs
+   through those bytes into the RTL (`docs/CARD_INTERFACE.md`, CLM-40).
 3. **Bring-up on the board:** run the existing co-simulation tests against the board, then
    measure real Fmax, tokens/s and power.
 4. **Scale the grid** toward the FPGA's capacity (INT8 ~38 tiles, exact-weight ~8 on an
