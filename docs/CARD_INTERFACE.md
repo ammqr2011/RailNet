@@ -127,6 +127,7 @@ The driver reads a layer's results before starting the next layer.
 | Claim | Evidence (all simulated or tool output; no board) |
 |---|---|
 | Driver → bytes → RTL exact, INT8 and BF16-weight, programs in card memory, two clocks | `tests/hardware/test_card_dma_bytes.py` |
+| A transformer generates through this interface with every linear on the card RTL, bit-identical to the emulator | `tests/hardware/test_card_device.py`, `results/rtl_card_generation.json` (CLM-41) |
 | Whole card image resident; 6 writes, 0 reads per layer | `tests/hardware/test_card_image_cosim.py` (CLM-39) |
 | Card top across two unrelated clocks | `tests/hardware/test_card_top_cosim.py` (CLM-38) |
 | Exported Verilog matches the wrapper's ports and widths | `tests/hardware/test_card_wrapper_verilog.py` |

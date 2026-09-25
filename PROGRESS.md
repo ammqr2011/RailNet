@@ -3,6 +3,20 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Model kartta — tüm yığın üzerinden RTL'de metin üretimi (2026-09-25, otuz dokuzuncu tur)
+
+- **Eksik:** `RailNetModel.attach_card` yalnızca CPU emülatörünü çalıştırabiliyordu; gerçek bir karta
+  giden runtime arka ucu yoktu.
+- **`CardDevice(driver, kart_görüntüsü)`:** kart görüntüsünü kart belleğine yüklüyor (ağırlıklar +
+  her katmanın rail/codebook'u), her linear'ı `dispatch_layer` ile kartta çalıştırıyor
+  (`dequantize=False` kartın tamsayılarını döndürüyor). Host tarafı (int16 nicemleme, geri ölçekleme)
+  emülatörle ortak → kart aynı tamsayıları döndürdüğü sürece çıktı bit-bit aynı.
+- **Sonuç (SİMÜLE):** küçük Gemma3 mimarili model (sentetik ağırlıklar, 14 linear) iki saatli kart
+  top RTL'inde, bayt düzeyi arayüz üzerinden, DRAM'de ağırlık + programla metin üretiyor: logit'ler
+  emülatörle **bit-bit aynı**, token'lar aynı ([17, 8, 17, 8]); 5 token'lık ileri geçiş 70 vektör,
+  420 yazım (linear başına 6), 0 okuma. Tek sonuç biti bozulunca tüm logit'ler tutmuyor (mutasyon).
+- Demo'ya 3c adımı eklendi (~55 s). CLM-41.
+
 ## YENİ: Eski PCIe yolları kart sözleşmesine taşındı ya da legacy işaretlendi (2026-09-25)
 
 - **LitePCIeBridge → taşındı:** aynı cihaz düğümleri üzerinde `DmaTransport` metotları
