@@ -117,9 +117,13 @@ def int_to_f32_bits(n: int) -> int:
 def rail_parts(rails_bf16, exp_base: int) -> list[tuple[int, int]]:
     """Each BF16 rail as (signed significand, shift): rail = sig * 2^(shift + exp_base - 134).
 
-    A subnormal rail (exponent field 0) has no hidden bit and the exponent of 1, as in IEEE."""
+    A subnormal rail (exponent field 0) has no hidden bit and the exponent of 1, as in IEEE.
+    A zero rail (+0 or -0) is (0, 0): it adds nothing, whatever its shift would be."""
     parts = []
     for b in np.asarray(rails_bf16, dtype=np.int64).tolist():
+        if not b & 0x7FFF:
+            parts.append((0, 0))
+            continue
         e = (b >> 7) & 0xFF
         sig = (b & 0x7F) | (0x80 if e else 0)
         parts.append((-sig if b & 0x8000 else sig, max(e, 1) - exp_base))
@@ -127,9 +131,14 @@ def rail_parts(rails_bf16, exp_base: int) -> list[tuple[int, int]]:
 
 
 def rail_exp_base(rails_bf16) -> int:
-    """The smallest rail exponent (the per-layer base the exact Stage B shifts from)."""
-    e = (np.asarray(rails_bf16, dtype=np.int64) >> 7) & 0xFF
-    return int(np.maximum(e, 1).min())
+    """The smallest exponent among the non-zero rails (the per-layer base the exact Stage B
+    shifts from). Zero rails -- a compiler pads a palette with them when a tensor needs
+    fewer values -- add nothing and do not count; with no non-zero rail it is 1."""
+    b = np.asarray(rails_bf16, dtype=np.int64)
+    live = (b & 0x7FFF) != 0
+    if not live.any():
+        return 1
+    return int(np.maximum((b[live] >> 7) & 0xFF, 1).min())
 
 
 def tile_row(x_bf16, route_ids, codebook_words, rails_bf16) -> np.uint32:
