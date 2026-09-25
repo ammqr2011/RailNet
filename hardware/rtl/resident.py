@@ -45,9 +45,17 @@ registers are taken from the AXI-Lite writes it sees (the core ignores those
 addresses): ``REG_WEIGHT_BASE``, ``REG_LOAD_ADDR``, ``REG_X_MODE``; replay
 length comes from the core's own ``REG_IN_FEATURES``.
 
-Both memories are on-chip ``Memory`` here, standing in for card DRAM and its
-controller, which are not designed (docs/HARDWARE.md). Evidence tier:
-SIMULATED.
+With ``prog_port="external"`` (needs ``weight_port="external"``) there is no
+program memory on chip: a layer's rails and codebook sit in card memory next to
+its weights, loaded the same way, and the engine reads them through the weight
+port while the fetch is idle. A whole model's programs then fit -- Gemma3 1B
+needs 52,234 program words for INT8 and 704,773 for BF16 weights (25 Mbit at 36
+bits, about 7x an ECP5-85F's block RAM) -- and they cost the engine one card
+memory read per entry.
+
+With ``weight_port="onchip"`` the memories are on-chip ``Memory`` blocks,
+standing in for card DRAM and its controller, which are board-dependent and not
+designed (docs/HARDWARE.md). Evidence tier: SIMULATED.
 """
 
 from __future__ import annotations
@@ -87,10 +95,16 @@ class ResidentWeightTop(wiring.Component):
     def __init__(self, num_tiles: int = 4, rails: int = 32, codebook_depth: int = 64,
                  weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024,
                  weight_port: str = "onchip", fifo_depth: int = 16, datapath: str = "int8",
-                 lanes: int = 3, codebook_banks: int = 2, route_w: int = STREAM_FIELD_W):
+                 lanes: int = 3, codebook_banks: int = 2, route_w: int = STREAM_FIELD_W,
+                 prog_port: str = "onchip"):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
+        if prog_port not in ("onchip", "external"):
+            raise ValueError("prog_port must be 'onchip' or 'external'")
+        if prog_port == "external" and weight_port != "external":
+            raise ValueError("prog_port='external' reads program words through the external weight port")
         self.weight_port = weight_port
+        self.prog_port = prog_port
         self.fifo_depth = fifo_depth
         self.num_tiles = num_tiles
         self.prog_words = prog_words
@@ -106,6 +120,11 @@ class ResidentWeightTop(wiring.Component):
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
         self.load_w = max(self.word_w, self.prog_w)
+        if prog_port == "external" and self.prog_w > self.word_w:
+            raise ValueError(
+                f"program words ({self.prog_w} bits) must fit a card-memory word ({self.word_w} bits: "
+                f"route_w={route_w} x {num_tiles} tiles) to be read through the weight port"
+            )
         ports = dict(_AXI_LITE)
         ports.update({
             "s_axis_tdata": In(32), "s_axis_tvalid": In(1), "s_axis_tready": Out(1),
@@ -165,6 +184,13 @@ class ResidentWeightTop(wiring.Component):
         k = Signal(16)  # index of the next beat within the pass
         replaying = Signal()
 
+        # the programming engine's side of the card-memory port (prog_port="external")
+        p_req_valid = Signal()
+        p_req_ready = Signal()
+        p_req_addr = Signal(32)
+        p_resp_valid = Signal()
+        p_owns_resp = Signal()
+
         # ---- weight fetch: request/response port + prefetch FIFO ----
         fifo = SyncFIFOBuffered(width=self.word_w, depth=self.fifo_depth)
         m.submodules.wfifo = fifo
@@ -219,47 +245,82 @@ class ResidentWeightTop(wiring.Component):
                 resp_data.eq(w_rd.data),
             ]
         else:
+            # The programming engine may share the port (prog_port="external"): it
+            # only issues while the fetch is disarmed with nothing outstanding, and
+            # responses are in order, so every response that arrives while the
+            # engine has requests outstanding is the engine's.
             m.d.comb += [
-                self.w_req_addr.eq(stream_base + req_idx),
-                self.w_req_valid.eq(req_valid),
-                req_ready.eq(self.w_req_ready),
-                resp_valid.eq(self.w_resp_valid),
+                self.w_req_addr.eq(Mux(p_req_valid, p_req_addr, stream_base + req_idx)),
+                self.w_req_valid.eq(req_valid | p_req_valid),
+                req_ready.eq(self.w_req_ready & ~p_req_valid),
+                p_req_ready.eq(self.w_req_ready),
+                p_resp_valid.eq(self.w_resp_valid & p_owns_resp),
+                resp_valid.eq(self.w_resp_valid & ~p_owns_resp),
                 resp_data.eq(self.w_resp_data),
             ]
 
         # ---- program memory + programming engine ----
+        # Each entry the engine reads (q_valid, q_idx, q_data) is broadcast to
+        # every tile in the same cycle. The entries come from an on-chip program
+        # memory, or (prog_port="external") from card memory through the weight
+        # port, at whatever latency and rate it answers -- so the program store
+        # is as large as card memory and a whole model's layers stay resident.
         p_addr_w = max(1, (self.prog_words - 1).bit_length())
-        pmem = Memory(shape=unsigned(self.prog_w), depth=self.prog_words, init=[])
-        m.submodules.pmem = pmem
-        p_wr = pmem.write_port()
-        p_rd = pmem.read_port(domain="sync")
-        m.d.comb += [
-            p_wr.en.eq(self.s_axis_load_tvalid & load_target),
-            p_wr.addr.eq(load_ptr),
-            p_wr.data.eq(self.s_axis_load_tdata[: self.prog_w]),
-        ]
-        player_base = Signal(p_addr_w)
+        prog_ext = self.prog_port == "external"
+        player_base = Signal(32 if prog_ext else p_addr_w)
         eng_idx = Signal(16)       # next entry to read
         eng_total = Signal(16)
         eng_rails = Signal(8)
-        q_valid = Signal()         # an entry read last cycle is on p_rd.data
+        q_valid = Signal()         # an entry for the tiles this cycle
         q_idx = Signal(16)
-        m.d.comb += [p_rd.en.eq(1), p_rd.addr.eq(player_base + eng_idx)]
-        issuing = eng_busy & (eng_idx < eng_total)
-        m.d.sync += [q_valid.eq(issuing), q_idx.eq(eng_idx)]
-        with m.If(issuing):
-            m.d.sync += eng_idx.eq(eng_idx + 1)
-        with m.If(eng_busy & ~issuing & ~q_valid):
-            m.d.sync += eng_busy.eq(0)
+        q_data = Signal(self.prog_w)
+        if not prog_ext:
+            pmem = Memory(shape=unsigned(self.prog_w), depth=self.prog_words, init=[])
+            m.submodules.pmem = pmem
+            p_wr = pmem.write_port()
+            p_rd = pmem.read_port(domain="sync")
+            m.d.comb += [
+                p_wr.en.eq(self.s_axis_load_tvalid & load_target),
+                p_wr.addr.eq(load_ptr),
+                p_wr.data.eq(self.s_axis_load_tdata[: self.prog_w]),
+            ]
+            m.d.comb += [p_rd.en.eq(1), p_rd.addr.eq(player_base + eng_idx), q_data.eq(p_rd.data)]
+            issuing = eng_busy & (eng_idx < eng_total)
+            m.d.sync += [q_valid.eq(issuing), q_idx.eq(eng_idx)]
+            with m.If(issuing):
+                m.d.sync += eng_idx.eq(eng_idx + 1)
+            with m.If(eng_busy & ~issuing & ~q_valid):
+                m.d.sync += eng_busy.eq(0)
+        else:
+            p_outstanding = Signal(16)
+            m.d.comb += [
+                # the fetch must be idle: disarmed, with no response still owed to it
+                p_req_valid.eq(eng_busy & (eng_idx < eng_total) & ~armed & (outstanding == 0)),
+                p_req_addr.eq(player_base + eng_idx),
+                p_owns_resp.eq(p_outstanding != 0),
+                q_valid.eq(p_resp_valid),
+                q_data.eq(self.w_resp_data[: self.prog_w]),
+            ]
+            p_req_fire = p_req_valid & p_req_ready
+            with m.If(p_req_fire):
+                m.d.sync += eng_idx.eq(eng_idx + 1)
+            with m.If(p_req_fire & ~p_resp_valid):
+                m.d.sync += p_outstanding.eq(p_outstanding + 1)
+            with m.Elif(p_resp_valid & ~p_req_fire):
+                m.d.sync += p_outstanding.eq(p_outstanding - 1)
+            with m.If(p_resp_valid):
+                m.d.sync += q_idx.eq(q_idx + 1)
+            with m.If(eng_busy & (eng_idx >= eng_total) & (p_outstanding == 0)):
+                m.d.sync += eng_busy.eq(0)
         is_rail = q_idx < eng_rails
         m.d.comb += [
             core.prog_broadcast.eq(q_valid),
             core.prog_rail_en.eq(q_valid & is_rail),
             core.prog_rail_addr.eq(q_idx),
-            core.prog_rail_data.eq(p_rd.data[: 16 if self.datapath == "bf16w" else 8]),
+            core.prog_rail_data.eq(q_data[: 16 if self.datapath == "bf16w" else 8]),
             core.prog_cb_en.eq(q_valid & ~is_rail),
             core.prog_cb_addr.eq(q_idx - eng_rails),
-            core.prog_cb_data.eq(p_rd.data[: self.core.cb_w]),
+            core.prog_cb_data.eq(q_data[: self.core.cb_w]),
         ]
         exp_base = Signal(8)  # BF16-weight grids: the layer's rail exponent base
         m.d.comb += [
@@ -395,6 +456,8 @@ class ResidentWeightTop(wiring.Component):
                         eng_idx.eq(0),
                         eng_busy.eq(1),
                     ]
+                    if prog_ext:
+                        m.d.sync += q_idx.eq(0)  # counts responses: the entry each one fills
                 with m.Case(REG_X_MODE):
                     m.d.sync += [
                         x_mode.eq(snoop_data[0:2]),

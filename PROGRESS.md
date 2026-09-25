@@ -3,6 +3,28 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Tüm modelin rail + codebook'ları kart belleğinde (2026-09-25, otuz altıncı tur)
+
+- **Sorun:** çip üstü program belleği bir model tutamıyordu. Gemma3 1B: INT8 **52,234** program
+  kelimesi (ECP5-85F blok RAM'inin yarısı), BF16 kesin kart **704,773** (25 Mbit ≈ cihazın tüm
+  blok RAM'inin 7 katı). Sürücü birkaç katmandan sonra `MemoryError` veriyordu.
+- **`ResidentWeightTop(prog_port="external")`:** programlama motoru rail ve codebook'u kart
+  DRAM'inden, ağırlık portu üzerinden okuyor (ağırlık getirme boştayken; sıralı yanıtlar sayesinde
+  etiket gerekmiyor). Sürücü programı katmanın ağırlıklarının hemen arkasına, aynı yolla (host DMA)
+  yüklüyor; `REG_LOAD_TARGET` yazımı yok. 4 tile'lı kartta DRAM'de ağırlıkların %0.03'ü (INT8) /
+  %0.4'ü (BF16) kadar yer. Motor yine çevrim başına bir giriş yayınlıyor; DRAM katman başına bir
+  bellek gecikmesi ekliyor.
+- **Co-sim (hepsi kesin):** sentetik kart görüntüsünün 14 katmanı iki sırayla, 23 çevrim gecikmeli
+  yarı hızlı DRAM üzerinden; katman başına 6 yazım / 0 okuma ve tam olarak ağırlık + program kadar
+  DRAM okuması. Aynı kart 256 kelimelik çip üstü program belleğiyle yer bulamıyor. BF16 kesin kart
+  (36 bit codebook kelimeleri, 9 bit × 4 tile). Kart top'u: ağırlıklar + programlar DRAM'de, DRAM
+  modeli artık çekirdek saatinde; çekirdek yavaş ve hızlı.
+- **Mutasyonlar (3/3 yakalandı):** tüm yanıtları getirmeye yönlendirmek, katman başına giriş sayacını
+  sıfırlamamak, programı katmanın ağırlıklarının üstüne koymak.
+- **P&R (varsayılan artık DRAM'de program):** INT8 kart **çekirdek 89.79 / host 135.78 MHz, 6 EBR**
+  (çip üstü programla 8); kesin ağırlık kartı **70.69 / 134.93 MHz, 104 EBR** (106). Önceki koşular
+  `*_onchip_prog_pnr.json` adıyla saklandı. Testler 690/690. CLM-39.
+
 ## YENİ: Kart üst modülü — iki saat alanı, Verilog sarmalayıcı, iki saatli P&R (2026-09-25, otuz beşinci tur)
 
 - **`RailNetCardTop` (`hardware/rtl/card.py`):** resident top kendi çekirdek saatinde; AXI-Lite,

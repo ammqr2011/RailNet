@@ -205,12 +205,15 @@ def export_card_verilog(
     codebook_banks: int = 2,
     route_w: int = 16,
     fifo_depth: int = 32,
+    prog_port: str = "external",
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
     This is the module ``hardware/fpga/railnet_card_wrapper.v`` instantiates. The
     widths that depend on the configuration are returned (and written next to the
-    Verilog as JSON) so the wrapper's parameters can be set to match.
+    Verilog as JSON) so the wrapper's parameters can be set to match. By default
+    each layer's rails and codebook are read from card DRAM too (``prog_port``), so
+    the program store is as large as card memory.
     """
     import json
 
@@ -226,7 +229,7 @@ def export_card_verilog(
     dut = RailNetCardTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
                          weight_words=weight_words, x_depth=x_depth, prog_words=prog_words,
                          weight_port="external", fifo_depth=fifo_depth, datapath=datapath, lanes=lanes,
-                         codebook_banks=codebook_banks, route_w=route_w)
+                         codebook_banks=codebook_banks, route_w=route_w, prog_port=prog_port)
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
 
@@ -255,7 +258,7 @@ def export_card_verilog(
         "config": {"num_tiles": num_tiles, "rails": rails, "codebook_depth": codebook_depth,
                    "weight_words": weight_words, "x_depth": x_depth, "prog_words": prog_words,
                    "datapath": datapath, "lanes": lanes, "codebook_banks": codebook_banks,
-                   "route_w": route_w, "fifo_depth": fifo_depth},
+                   "route_w": route_w, "fifo_depth": fifo_depth, "prog_port": prog_port},
     }
     out_file.with_suffix(".json").write_text(json.dumps(params, indent=2), encoding="utf-8")
     v_code = out_file.read_text(encoding="utf-8")
