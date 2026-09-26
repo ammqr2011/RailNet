@@ -44,7 +44,12 @@ def _step_logits(model, h, caches, pos_offset, backend):
 
 
 def generate(
-    model, prompt, max_new_tokens: int = 32, tokenizer=None, backend: str = "rail"
+    model,
+    prompt,
+    max_new_tokens: int = 32,
+    tokenizer=None,
+    backend: str = "rail",
+    plans_ahead: bool = True,
 ) -> dict:
     """Greedy decode.  ``prompt`` may be text or a list of token ids.
 
@@ -52,8 +57,14 @@ def generate(
     tokenizer is available).
 
     With the rail backend, every lazily-loaded layer is loaded (and the kernel
-    warmed) before the prefill step; see ``_warmup_kernel``.
+    warmed) before the prefill step; see ``_warmup_kernel``. ``plans_ahead`` builds the
+    exact kernel's v3 plans in a background thread meanwhile
+    (``RailNetModel.build_plans_ahead``): the first tokens run the v2 kernel where a plan
+    is not ready yet -- the same bits -- instead of waiting for every plan.
     """
+    if backend == "rail" and plans_ahead:
+        # the v3 plans build in the background; until each is ready, v2 (same bits)
+        model.build_plans_ahead()
     _warmup_kernel(model, backend)
 
     ids, tok = _encode(model, prompt, tokenizer)

@@ -19,8 +19,11 @@ Precision:
       built on first use and kept on the tensor (see ``v3_plan``); without a
       plan it runs the branch-free v2 kernel, else v1. All three give the same
       bits.
-    - "fp32": the fast SIMD path (FMA, 8-wide lanes). Not exact: ~3e-5 max
-      absolute logit error on Gemma3 1B. Opt-in only.
+    - "fp32": the 8-wide FMA SIMD path. Not exact: ~3e-5 max absolute logit
+      error on Gemma3 1B. Opt-in only -- and not faster: it gathers rails with
+      AVX2 gathers, which are slow on current Xeons (measured 2026-09-26 on a
+      4-vCPU cloud Xeon: ~4.1 s per decode token against ~0.4 s exact, and an
+      AVX-512 gather 2.5x slower than scalar loads, research/v3_step_microbench.cpp).
 """
 
 from __future__ import annotations

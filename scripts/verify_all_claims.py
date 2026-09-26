@@ -667,7 +667,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL of the tile and of the card top with two clocks and a behavioural DRAM; synthetic weights; no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "fp16_rails defaults to False and the default build's RTL is unchanged, so the published P&R (CLM-34/37) describes the BF16-only card. UPDATE 2026-09-26: the FP16-capable tile placed and routed beside the BF16-only one in one session (research/bf16w_tile_pnr.py -> results/bf16w_tile_pnr_fp16.json, ECP5-85F speed 8, one seed each): 3 lanes 71.27 MHz / 3,557 LUT4 / 1,395 FF vs 70.97 / 3,535 / 1,380; 4 lanes 70.96 / 3,874 / 1,592 vs 73.63 / 3,854 / 1,577; DSP 3 and block RAM equal -- ~20 LUT4 and 15 FF for FP16, Fmax within one-seed noise. The whole FP16-capable card has not been placed and routed. No real FP16 checkpoint has run on it.",
+        "notes": "fp16_rails defaults to False and the default build's RTL is unchanged, so the published P&R (CLM-34/37) describes the BF16-only card. UPDATE 2026-09-26: the FP16-capable tile placed and routed beside the BF16-only one in one session (research/bf16w_tile_pnr.py -> results/bf16w_tile_pnr_fp16.json, ECP5-85F speed 8, one seed each): 3 lanes 71.27 MHz / 3,557 LUT4 / 1,395 FF vs 70.97 / 3,535 / 1,380; 4 lanes 70.96 / 3,874 / 1,592 vs 73.63 / 3,854 / 1,577; DSP 3 and block RAM equal -- ~20 LUT4 and 15 FF for FP16, Fmax within one-seed noise. UPDATE 2026-09-26 (later): the whole card placed and routed both ways in one session (python -m hardware.fpga.pnr_harness --card --datapath bf16w --lanes 4 --codebook-banks 1 --codebook-depth 8192 --rails 96 --route-w 13 --core-freq 62.5 [--fp16-rails]; results/fpga_railnet_card4_bf16w_pnr_session2.json, results/fpga_railnet_card4_bf16w_fp16_pnr.json): BF16-only 17,537 LUT4 / 7,544 FF / 104 EBR / 13 DSP, core 64.07 MHz, host 140.3 MHz; FP16-capable 17,635 (+98, +0.6%) / 7,605 / 104 / 13, core 65.99 MHz, host 144.3 MHz -- both meet 62.5 / 100 MHz. (The published BF16-only run on the author's toolchain: 18,568 LUT4, core 70.69 MHz.) No real FP16 checkpoint has run on it.",
     },
     {
         "claim_id": "CLM-47",
@@ -726,6 +726,20 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "The environment variable only takes effect if libgomp is not loaded yet when the library loads (it reads the environment once); a numpy built against libgomp would have loaded it first. The schedule change moves rows between threads, never the arithmetic: every row is computed by one thread in the same order. Under load the decode is still ~1.3x the idle time -- one core of four is gone.",
+    },
+    {
+        "claim_id": "CLM-51",
+        "category": "Time to first token: v3 plans built ahead",
+        "claim": "Building the exact kernel's v3 plans in a background thread while the first tokens run on v2 (the same bits) cuts the time to the first exact Gemma3 1B token by ~37%, with identical tokens",
+        "claimed_value": "benchmarks/benchmark_first_token.py (fresh processes, modes alternated, 2 runs each): first token 18.39 -> 11.58 s median; first token + 8 decode steps 21.8 -> 18.2 s; the first ~4 decode steps take 1.1-1.6 s (v2 while the plans build), then ~0.4 s; the same 9 tokens in every run",
+        "source": "railnet/runtime/transformer.py (RailNetModel.build_plans_ahead, plans_pending, the lazy layer list's lock); railnet/runtime/generation.py (generate(plans_ahead=True)); benchmarks/benchmark_first_token.py -> results/first_token_benchmark.json; tests/unit/test_plans_ahead.py",
+        "reproduction_command": "pytest tests/unit/test_plans_ahead.py -q",
+        "expected_result": "5 pass: with the builder held, the whole forward runs, builds no plan, and equals the eager forward bit for bit, then every plan is built and v3 gives the same bits; generation identical with and without plans ahead; no builder for lean, numpy or fp32; a failing builder is reported and the forward builds plans as before; eight threads loading three layers load each once",
+        "actual_result": "CONFIRMED 2026-09-26: 5 pass; benchmark as claimed (4-vCPU cloud Xeon, nothing else running).",
+        "evidence_tier": "MEASURED (wall clock, one VM, 2 runs per mode) + unit tests",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "generate() builds plans ahead by default (plans_ahead=False restores building on first use); RailNetModel.forward does not start the builder by itself. The build runs concurrently with the forward on the same cores, which is why the first decode steps are slower; total time over a short generation still falls. The first token also includes loading every layer's routes (~3-4 s) and CompiledTensor construction (~2 s).",
     },
 ]
 

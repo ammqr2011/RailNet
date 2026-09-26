@@ -21,7 +21,13 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   karar verisi hazır. İlk koşu, zamanlamaları eşzamanlı yük altında alındığı için atıldı.
 - **Küçükler:** `CompiledTensor` terim tabloları vektörel (gerçek artefaktlarda döngüyle aynı diziler);
   artımlı onarım izi yönlendiriciyi yeniden üretemezse uyarı verip tam yeniden yönlendirmeye düşüyor.
-- Tam paket 1163 geçti, 10 atlandı.
+- Tam paket 1163 geçti, 10 atlandı. `main` 0b382f9'a ileri sarıldı (CI yeşil).
+- **İlk token 18.4 → 11.6 s (CLM-51):** `build_plans_ahead()` v3 planlarını arka planda katman katman
+  kuruyor; planı hazır olmayan doğrusal katman v2 çalıştırıyor (aynı bitler). `generate()` varsayılan
+  olarak yapıyor. İlk ~4 decode adımı 1.1–1.6 s (planlar kurulurken), sonra ~0.4 s; ilk token + 8
+  adım 21.8 → 18.2 s; tokenler aynı. Tembel katman listesine kilit (her katman bir kez yükleniyor).
+- **FP16'lı kartın tamamı P&R (CLM-46):** 17,635 vs 17,537 LUT4 (+%0.6), aynı EBR/DSP, iki saat de
+  karşılanıyor (çekirdek 66.0 / 64.1 MHz). fp32 yolunun bu Xeon'da yavaş olduğu belgelendi.
 
 ## YENİ: Derleyici ~3× hızlı (artımlı onarım denemeleri) + FP16 kiremidi P&R (2026-09-26, kırk dokuzuncu tur)
 

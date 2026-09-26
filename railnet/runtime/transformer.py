@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import threading
+
 import numpy as np
 
 from railnet.embedding import MmapRowLookup, _bits_to_f64
@@ -44,6 +46,8 @@ class _LazyLinearsList(list):
         super().__init__([None] * n_layers)
         self._loader = loader
         self._n_layers = n_layers
+        # a background plan builder (RailNetModel.build_plans_ahead) loads layers too
+        self._lock = threading.Lock()
 
     def __getitem__(self, index):
         if isinstance(index, slice):
@@ -54,8 +58,11 @@ class _LazyLinearsList(list):
             raise IndexError(f"layer index {index} out of range (0..{self._n_layers - 1})")
         val = super().__getitem__(index)
         if val is None:
-            val = self._loader(index)
-            super().__setitem__(index, val)
+            with self._lock:
+                val = super().__getitem__(index)
+                if val is None:
+                    val = self._loader(index)
+                    super().__setitem__(index, val)
         return val
 
     def __iter__(self):
@@ -140,6 +147,8 @@ class RailNetModel:
         # memory-tight full-model runs: stream reference weights, and use the
         # non-prepared rail kernel (no ~12 GB of cached gather indices).
         self.lean = False
+        self._plan_thread: threading.Thread | None = None
+        self.plan_error: BaseException | None = None
 
     # ---- construction helpers ----------------------------------------
 
@@ -369,12 +378,60 @@ class RailNetModel:
 
             from railnet.runtime.linear import rail_linear_batch
 
-            # lean: no v3 plans (~6.5 bytes per weight); the v2 kernel gives the same bits
+            # lean: no v3 plans (~5.5 bytes per weight). While build_plans_ahead's thread
+            # runs, a linear whose plan is not built yet does not build it here either.
+            # Either way the v2 kernel runs instead: the same bits.
             return rail_linear_batch(
-                x, c, backend=self.backend, precision=self.precision, plan=not self.lean
+                x,
+                c,
+                backend=self.backend,
+                precision=self.precision,
+                plan=not self.lean and not self.plans_pending,
             )
 
         return lin
+
+    # ---- v3 plans built ahead ---------------------------------------
+
+    @property
+    def plans_pending(self) -> bool:
+        """Whether build_plans_ahead's thread is still building."""
+        return self._plan_thread is not None and self._plan_thread.is_alive()
+
+    def build_plans_ahead(self) -> threading.Thread | None:
+        """Build every linear's v3 plan in a background thread, layer by layer.
+
+        The exact C++ kernel's rail-major plans (~8 s for Gemma3 1B on 4 vCPUs) are
+        otherwise built on first use, inside the first token. Built here, the forward
+        runs meanwhile: a linear whose plan is not ready yet runs the v2 kernel, whose
+        results are the same bits, and switches to v3 once its plan is there. The
+        native calls release the GIL, so the build really overlaps. Returns the thread
+        (None when no plan would be used: lean, a card attached, not the exact C++ path).
+        A failure is kept in ``plan_error``; the forward then builds plans as before.
+        """
+        from railnet.runtime.linear import _resolve_backend, v3_plan
+
+        if self._plan_thread is not None:
+            return self._plan_thread
+        if (
+            self.lean
+            or self.device is not None
+            or self.precision != "fp64"
+            or _resolve_backend(self.backend, self.precision) not in ("cpp", "c++", "simd")
+        ):
+            return None
+
+        def build() -> None:
+            try:
+                for b in range(self.n_layers):
+                    for c in self._linears[b].values():
+                        v3_plan(c, build=True)
+            except BaseException as exc:  # noqa: BLE001 - reported, then the forward builds
+                self.plan_error = exc
+
+        self._plan_thread = threading.Thread(target=build, name="railnet-v3-plans", daemon=True)
+        self._plan_thread.start()
+        return self._plan_thread
 
     def _dense_weight(self, layer: int, role: str) -> np.ndarray:
         """Reference only — the original weight (BF16 or FP16) streamed from the safetensors.

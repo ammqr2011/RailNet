@@ -293,7 +293,10 @@ ECP5-85F, one seed each): 3 lanes 71.3 MHz / 3,557 LUT4 against 71.0 MHz / 3,535
 71.0 MHz / 3,874 against 73.6 MHz / 3,854 -- about 20 LUT4 and 15 FF, the same DSP and block
 RAM; the Fmax differences are within one-seed noise. (This session's toolchain gives the
 BF16-only exact tile 3,535 LUT4 / 8 EBR where the published run above gave 3,632 / 14.) The
-whole FP16-capable card has not been placed and routed. In RTL simulation: tile outputs equal the golden model
+whole card too, both ways in one session (`python -m hardware.fpga.pnr_harness --card --datapath
+bf16w ... [--fp16-rails]`, 4 tiles, 96 rails, 8,192-entry codebooks): 17,635 against 17,537 LUT4
+(+0.6%), 7,605 against 7,544 FF, the same 104 EBR and 13 DSP, both meeting the 62.5 MHz core /
+100 MHz host clocks (core 66.0 / 64.1 MHz post-route). In RTL simulation: tile outputs equal the golden model
 with FP16 rails over the whole fp16 range (subnormals, ±max); times their scale they equal the
 float32 rounding of the exact rational sum; one tile switches BF16 → FP16 → BF16 layers; and a
 compiled FP16 model runs on the card top (card DRAM, two clocks, byte-level interface) with

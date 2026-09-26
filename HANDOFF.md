@@ -42,7 +42,8 @@
    29.7 → 9.5 s, çıktı aynı. **FP16 kiremidi P&R** (CLM-46): +~20 LUT4, Fmax aynı (gürültü içinde).
 9. **Bu tur:** tam model yeni derleyiciyle 1,141 s, bayt bayt aynı; CPU yükü altında decode 1,445 →
    525 ms/token (GOMP_SPINCOUNT + guided, CLM-50); rail sayısı ödünleşimi ölçüldü (CLM-49).
-10. Testler: 1163 geçti, 10 atlandı (numba kurulu değil).
+10. Sonra: ilk token 18.4 → 11.6 s (planlar arka planda, CLM-51); FP16'lı kartın tamamı P&R (+%0.6 LUT).
+    Testler: 1170 geçti, 10 atlandı (numba kurulu değil).
 11. **Ölçüm disiplini:** zamanlama ölçerken başka hiçbir şey koşturmayın (tek meşgul çekirdek bile
     OpenMP çağrılarını 20–80× yavaşlatabiliyordu; şimdi ~1.3×).
 
@@ -50,7 +51,7 @@
 
 Token başına ~355 ms: v3 doğrusallar ~270 ms (komut sınırlı: soğuk 271 / sıcak 221 ms, iş
 parçacığıyla ölçekleniyor — plan bant genişliği sınırlı DEĞİL), LM head ~33 ms, gelu ~25 ms, geri
-kalan ~25 ms. TTFT 18 s (31 s idi): plan kurma ~8–10 s, rota yükleme ~3–4 s, CompiledTensor ~3 s.
+kalan ~25 ms. İlk token 11.6 s (`generate()` planları arka planda kuruyor; 31 s idi): rota yükleme ~3–4 s, CompiledTensor ~2 s, v2 ile prefill.
 Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sıkıştırması takılıyor).
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
@@ -64,7 +65,7 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    yeni sayıyla yinelenmeli.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
-6. sky130 signoff4 (CLM-17) ve FP16'lı kartın P&R'ı: Docker'lı ortamda.
+6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).
 7. `C:\Users\Mohamed NEGM\RailNetWork`: kullanıcının Windows makinesinde; bu bulut konteynerinden erişilemez (silme orada yapılmalı).
 
 ## 5. Kullanıcının beklentisi (döngü talimatının özü)

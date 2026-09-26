@@ -106,8 +106,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   library reports that order, so a stale build falls back instead of quietly using another one.
   Re-measured on the full model with `--backend auto` (C++ fp64, batched prefill): **0 / 262,144
   logit bits differ, 26 / 26 layers exact** (`results/gemma_repro_auto.json`, CLM-23).
-  **`--precision fp32` is still not exact** (~3e-5 max absolute logit error): it is the fast
-  SIMD path, opt-in only.
+  **`--precision fp32` is still not exact** (~3e-5 max absolute logit error), opt-in only --
+  and on current Xeons **not faster either**: its AVX2 gathers are slow there (4.1 s per decode
+  token against ~0.4 s for the exact kernel on a 4-vCPU cloud Xeon, 2026-09-26).
 * Embedding: exact mmap row lookup (NOT compressed).
 * Runtime dense linear weight arrays: **ABSENT**.
 * Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric).
@@ -318,6 +319,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   used dgemv and differ in low-order bits (<1e-15 relative).
   With another process keeping one core busy the same token takes ~0.53 s (it took ~1.4 s
   before the library bounded OpenMP's spin-wait, CLM-50).
+  The first token comes after ~11.6 s (`generate()` builds the v3 plans in the background; CLM-51).
   The CPU path is the exactness reference and a software model of the rail datapath. An
   earlier "2.4× faster than dense" figure compared against the `dense` *verification*
   backend, which re-decodes every weight on every call, and is withdrawn.
@@ -387,7 +389,7 @@ railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] +
 # the default -- --backend auto --precision fp64 -- is exact: every kernel follows one
 # accumulation order and returns bit-identical float64 (CLM-23)
 railnet generate compiled --prompt "Hello" --backend numpy                  # the reference kernel (slow)
-railnet generate compiled --prompt "Hello" --precision fp32                 # fast SIMD, NOT exact (~3e-5)
+railnet generate compiled --prompt "Hello" --precision fp32                 # SIMD, NOT exact (~3e-5); slower than exact on current Xeons
 ```
 
 `compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
