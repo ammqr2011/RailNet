@@ -3,8 +3,8 @@
 The embedding matrix is NOT loaded densely and NOT compressed. It is mmap'd
 from the safetensors file as a ``(vocab, hidden)`` uint16 view; rows are read
 by fancy-indexing and the OS pages in only what is touched. The tied LM head
-streams the same view in row chunks (never a full float materialization); the
-lookup keeps one chunk's float64 buffer (~300 MB for Gemma3 1B) across tokens.
+reads the same view as stored, summing each logit in a defined order
+(``LM_HEAD_ORDER_VERSION``; never a float materialization of the table).
 Compression: NOT CLAIMED (spec 50).
 """
 
@@ -91,60 +91,121 @@ def _bits_to_f64(bits: np.ndarray, fmt: str = "bf16") -> np.ndarray:
     return out
 
 
-# Rows per LM-head chunk. Part of the numeric definition, not just a memory knob:
-# BLAS dgemv's per-row result depends on how many rows it is given (blocking and
-# threading), so a different chunk size changes low-order logit bits. 32768 is
-# the value every recorded result was produced with.
-LOGITS_CHUNK_ROWS = 32768
+# LM head order version 1: the order in which every backend sums a logit.
+#   p_k (k = 0..7) starts at +0.0 and adds fl(E[v, i] * h[i]) for i = k, k + 8, ...
+#   in increasing i (the product rounded, then the sum; no FMA);
+#   logit[v] = ((p_0 + p_1) + (p_2 + p_3)) + ((p_4 + p_5) + (p_6 + p_7)).
+# Rows are independent, so the logits depend on nothing else: not the chunking, the
+# thread count, the BLAS build or the machine. (Before 2026-09-26 they were BLAS
+# dgemv's over 32,768-row chunks, whose low-order bits depended on all of those.)
+LM_HEAD_ORDER_VERSION = 1
+_LMH_LANES = 8
+
+# Rows per chunk of the numpy reference: a memory knob only (~20 MB of float64 per
+# chunk at Gemma3 1B's width); it does not change the logits.
+LOGITS_CHUNK_ROWS = 1024
 
 
-def tied_logits(
-    rows: np.ndarray,
-    h_last,
-    chunk_rows: int = LOGITS_CHUNK_ROWS,
-    fmt: str = "bf16",
-    buffer: np.ndarray | None = None,
+def lm_head_reference(
+    rows: np.ndarray, h_last, fmt: str = "bf16", chunk_rows: int = LOGITS_CHUNK_ROWS
 ) -> np.ndarray:
-    """``logits = E @ h`` for a ``(vocab, hidden)`` uint16 view of BF16 (or, with
-    ``fmt="fp16"``, FP16) patterns, in row chunks.
-
-    Each chunk is decoded into one float64 buffer -- ``buffer`` when it is a
-    ``(min(chunk_rows, vocab), hidden)`` float64 array, so a caller can keep it across
-    tokens instead of faulting in ~300 MB each time -- then BLAS ``dgemv``. The decode
-    is the native table decode on every core when the library has it (in numpy it was
-    ~90% of the LM head), else numpy through a reused uint32 buffer. Bit-identical to
-    ``_bits_to_f64(chunk, fmt) @ h`` at the same chunk size: dgemv gets the same doubles.
-    """
+    """The LM head's definition in numpy (see ``LM_HEAD_ORDER_VERSION``): every
+    operation is an elementwise IEEE multiply or add, so this is the order, exactly.
+    The native kernel (``railnet_lm_head_fp64``) must equal it bit for bit (a NaN
+    result may carry another sign or payload: IEEE 754 leaves those to the hardware).
+    It is also the LM head when the native library is missing (~2.4 s for Gemma3 1B's
+    262,144 rows, against ~30 ms native)."""
     if fmt not in ("bf16", "fp16"):
         raise ValueError(f"unknown 16-bit float format {fmt!r}")
     h = np.asarray(h_last, dtype=np.float64)
     vocab, hidden = rows.shape
+    groups = -(-hidden // _LMH_LANES)
+    # +0.0 pads the last group of h and E: a padded product is +0.0, and a lane is never
+    # -0.0 (it starts at +0.0, and a round-to-nearest sum is -0.0 only when both addends
+    # are), so adding it leaves the lane unchanged, Inf and NaN included.
+    h_pad = np.zeros(groups * _LMH_LANES)
+    h_pad[:hidden] = h
+    h_groups = h_pad.reshape(groups, 1, _LMH_LANES)
+    chunk = max(1, min(chunk_rows, vocab))
+    e = np.zeros((chunk, groups * _LMH_LANES))
     out = np.empty(vocab, dtype=np.float64)
-    n = min(chunk_rows, vocab)
-    if (
-        buffer is not None
-        and buffer.shape == (n, hidden)
-        and buffer.dtype == np.float64
-        and buffer.flags.c_contiguous
-        and buffer.flags.writeable
-    ):
-        f64 = buffer
-    else:
-        f64 = np.empty((n, hidden), dtype=np.float64)
-    native = n * hidden >= _NATIVE_MIN_VALUES and _native_lut_decoder() is not None
-    bits32 = np.empty((n, hidden), dtype=np.uint32) if not native and fmt == "bf16" else None
-    for start in range(0, vocab, chunk_rows):
-        stop = min(start + chunk_rows, vocab)
-        k = stop - start
-        if native:
-            decode_into(np.ascontiguousarray(rows[start:stop]), f64[:k], fmt)
-        elif bits32 is not None:
-            # dtype= forces the 32-bit shift loop; a uint16 loop would shift the bits out.
-            np.left_shift(rows[start:stop], 16, out=bits32[:k], dtype=np.uint32)
-            np.copyto(f64[:k], bits32[:k].view(np.float32))
-        else:
-            np.copyto(f64[:k], rows[start:stop].view(np.float16))  # exact widening
-        np.dot(f64[:k], h, out=out[start:stop])
+    with np.errstate(invalid="ignore", over="ignore"):
+        for start in range(0, vocab, chunk):
+            k = min(chunk, vocab - start)
+            e[:k, :hidden] = _bits_to_f64_numpy(rows[start : start + k], fmt)
+            # (groups, k, 8): group g of every row, contiguous
+            prod = np.ascontiguousarray(e[:k].reshape(k, groups, _LMH_LANES).transpose(1, 0, 2))
+            np.multiply(prod, h_groups, out=prod)
+            p = np.zeros((k, _LMH_LANES))
+            for g in range(groups):  # each lane: its products in increasing i
+                p += prod[g]
+            out[start : start + k] = ((p[:, 0] + p[:, 1]) + (p[:, 2] + p[:, 3])) + (
+                (p[:, 4] + p[:, 5]) + (p[:, 6] + p[:, 7])
+            )
+    return out
+
+
+_lmh_fn = _NATIVE_UNSET
+
+
+def _native_lm_head():
+    """``railnet_lm_head_fp64`` from the native library, if it implements this order."""
+    global _lmh_fn
+    if _lmh_fn is _NATIVE_UNSET:
+        fn = None
+        try:
+            from railnet.runtime.linear import _load_cpp_module
+
+            dll = _load_cpp_module()
+            if (
+                dll is not None
+                and hasattr(dll, "railnet_lm_head_fp64")
+                and dll.railnet_lm_head_order_version() == LM_HEAD_ORDER_VERSION
+            ):
+                fn = dll.railnet_lm_head_fp64
+        except Exception:
+            fn = None
+        _lmh_fn = fn
+    return _lmh_fn
+
+
+def tied_logits(
+    rows: np.ndarray, h_last, chunk_rows: int = LOGITS_CHUNK_ROWS, fmt: str = "bf16"
+) -> np.ndarray:
+    """``logits = E @ h`` for a ``(vocab, hidden)`` uint16 view of BF16 (or, with
+    ``fmt="fp16"``, FP16) patterns, summed in the LM head order (version 1).
+
+    The native kernel reads the 16-bit table as stored, on every core; without the
+    library, ``lm_head_reference`` computes the same bits in numpy (``chunk_rows`` is
+    its memory knob). Either way the result depends on nothing but E and h.
+    """
+    if fmt not in ("bf16", "fp16"):
+        raise ValueError(f"unknown 16-bit float format {fmt!r}")
+    h = np.ascontiguousarray(h_last, dtype=np.float64)
+    vocab, hidden = rows.shape
+    if h.shape != (hidden,):
+        raise ValueError(f"h has shape {h.shape}, the table's rows have {hidden} values")
+    fn = _native_lm_head()
+    if fn is None or rows.dtype != np.uint16:
+        return lm_head_reference(rows, h, fmt, chunk_rows)
+    out = np.empty(vocab, dtype=np.float64)
+    table = _decode_table(fmt)
+    code = 0 if fmt == "bf16" else 1
+    step = vocab if rows.flags.c_contiguous else max(1, chunk_rows)
+    for start in range(0, vocab, step):
+        chunk = np.ascontiguousarray(rows[start : start + step])
+        status = fn(
+            chunk.ctypes.data,
+            chunk.shape[0],
+            hidden,
+            code,
+            table.ctypes.data,
+            h.ctypes.data,
+            out[start:].ctypes.data,
+            0,
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_lm_head_fp64 returned error code {status}")
     return out
 
 
@@ -173,7 +234,6 @@ class MmapRowLookup:
 
     def close(self):
         self._rows = None
-        self._logits_buffer = None
         self._mm.close()
         self._f.close()
 
@@ -185,10 +245,6 @@ class MmapRowLookup:
         return _bits_to_f64(self._rows[ids], self.fmt)
 
     def logits_chunked(self, h_last, chunk_rows=LOGITS_CHUNK_ROWS) -> np.ndarray:
-        """Tied LM head: ``logits = E @ h`` in row chunks so the embedding is
-        never fully materialized as float. Returns ``(vocab,)`` float64."""
-        n = min(chunk_rows, self.vocab)
-        buf = getattr(self, "_logits_buffer", None)
-        if buf is None or buf.shape[0] != n:
-            buf = self._logits_buffer = np.empty((n, self.hidden), dtype=np.float64)
-        return tied_logits(self._rows, h_last, chunk_rows, self.fmt, buffer=buf)
+        """Tied LM head: ``logits = E @ h`` in the LM head order, the embedding read as
+        stored (never materialized as float). Returns ``(vocab,)`` float64."""
+        return tied_logits(self._rows, h_last, chunk_rows, self.fmt)

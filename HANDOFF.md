@@ -1,4 +1,4 @@
-# Devir notu — RailNet (2026-09-26, ~07:15 UTC, bulut oturumu)
+# Devir notu — RailNet (2026-09-26, ~08:00 UTC, bulut oturumu)
 
 > İşi devralacak ajan içindir. Bu dosya git'te tutulur (kullanıcı kararı, 2026-09-26). Gizli bilgi
 > (anahtar, token) yazmayın. Kalıcı proje bilgisi `PROGRESS.md`'ye, ölçüm sonuçları `results/`'a
@@ -35,27 +35,23 @@
 6. **Tam model derlemesi (182/182 PASS) + v3 uçtan uca** (`1d17f1f`): 0 / 262,144 logit biti, 26/26
    katman, v3 ve v2 float64 logitleri bit-bit aynı (`results/gemma_repro_v3.json`,
    `results/v3_full_model_identity.json`). `compiled/` git dışında, bu konteynerde duruyor.
-7. **LM head yerel çözme** (`1d17f1f`, CLM-47): kesin decode 1,539 → 706 ms/token; şerit
-   zamanlamasıyla 678 ms/token (1.47 tok/s). Logitler bit-bit aynı.
-8. Testler: 1032 geçti, 10 atlandı (numba kurulu değil). CI: `85ce0dd`, `1d17f1f` yeşil; `9413a4d`
-   koşuyordu.
+7. **LM head** (`1d17f1f` yerel çözme; bu turda **tanımlı toplama sırası**, CLM-47): LM head
+   302.8 → 33.2 ms; kesin decode 1,539 → 706 → 678 → **355 ms/token (2.82 tok/s)**. SAYISAL
+   DEĞİŞİKLİK: logitlerin son bitleri artık makineden bağımsız; önceki kayıtlar dgemv ile.
+8. Testler: 1048 geçti, 10 atlandı (numba kurulu değil).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
-Token başına ~678 ms: doğrusallar ~310–380 ms (182 planın tamamı soğuk; token başına 3.8 GB plan
-akıyor — katman 0'ı tekrarlayan ölçümde 208 ms), LM head ~260 ms (262,144 × 1,152 tabloyu float64'e
-çözüp 2.4 GB yazıp okuyor; OpenMP ↔ OpenBLAS iş parçacıkları 4 vCPU için yarışıyor), geri kalan ~40 ms.
+Token başına ~355 ms: v3 doğrusallar ~270 ms (komut sınırlı: soğuk 271 / sıcak 221 ms, iş
+parçacığıyla ölçekleniyor — plan bant genişliği sınırlı DEĞİL), LM head ~33 ms, gelu ~25 ms, geri
+kalan ~25 ms. TTFT ~30 s: 182 v3 planını kurmak + tüm katmanların rotalarını yüklemek.
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
-1. **Plan baytı = doğrusal hızı** (artık bellek sınırlı): girişler 16 bit; 9 × 14 bit = 126 bit
-   (tüm Gemma tensörleri 2n+1 < 16384) ile adım 18 → 16 bayt ve 3 → 2 yükleme; ya da şerit içi
-   delta kodlama (8 bit; atlama girişi için xx'e sıfır bölgesi). Önce simülasyon/ölçüm.
-2. **LM head için tanımlı toplama sırası**: bugün logitler BLAS dgemv'in bloklamasına ve iş parçacığı
-   sayısına bağlı (makineye bağımlı). BF16'yı doğrudan okuyan, sırası belgelenmiş (ör. 8 şeritli
-   kısmi toplam + sabit ağaç, FMA yok) bir C++ çekirdek hem ~3× hız hem makineden bağımsız logit
-   verir; ama tüm backend'lerin LM head sayısal tanımını değiştirir → kayıtlı sonuçlar yeniden
-   üretilmeli, dürüstçe belgelenmeli.
+1. **TTFT / plan kurulumu** (~30 s ilk token): planları paralel ve tembel değil önden kurmak, ya da
+   `.rnmodel`'e isteğe bağlı plan önbelleği (dosya büyür — ölç, karar ver).
+2. **v3 adım başına komut sayısı:** 9 giriş için 3 yükleme + 16 çıkarma işlemi + 9 yükleme + 9 toplama;
+   14-bit paketleme (9 × 14 = 126 bit → 2 yükleme) ya da çıkarmasız düzen; önce mikro ölçüm.
 3. Açgözlü yönlendirici hâlâ derleme süresinin ~%60'ı; algoritmik adım.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.

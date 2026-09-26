@@ -1,37 +1,51 @@
 {
-  "description": "The tied LM head on the real Gemma3 1B embedding: native table decode vs numpy.",
+  "description": "The tied LM head on the real Gemma3 1B embedding: the defined-order kernel vs dgemv.",
   "measured": "2026-09-26",
   "table": {
     "vocab": 262144,
     "hidden": 1152,
     "format": "bf16"
   },
-  "chunk_rows": 32768,
-  "logits_bit_identical": true,
-  "method": "emb.logits_chunked(h) on the mmap'd table, one warm-up then 5 timed calls per decoder (each checked equal to the first); numpy decoder first",
+  "lm_head_order_version": 1,
+  "kernel_equals_reference_bit_for_bit": true,
+  "vs_dgemv": {
+    "max_abs_difference_over_max_abs_logit": 9.476479821465953e-16,
+    "logits_differing": 238967,
+    "same_argmax": true
+  },
+  "method": "one warm-up then 11 timed calls each (every call checked equal to the first), the defined-order kernel first; dgemv path = native table decode into a reused float64 chunk buffer + np.dot per 32768-row chunk (the runtime's LM head of commit 1d17f1f)",
   "lm_head_ms": {
-    "numpy_decode_median": 2115.5,
-    "native_decode_median": 322.5,
-    "numpy_decode_all": [
-      2066.8,
-      2115.5,
-      2695.6,
-      1459.7,
-      2148.3
+    "dgemv_median": 302.8,
+    "defined_order_kernel_median": 33.2,
+    "numpy_reference_once": 4051.6,
+    "dgemv_all": [
+      303.9,
+      302.8,
+      340.0,
+      286.7,
+      282.0,
+      311.3,
+      302.8,
+      328.9,
+      301.3,
+      331.4,
+      298.8
     ],
-    "native_decode_all": [
-      331.8,
-      315.3,
-      337.4,
-      308.1,
-      322.5
+    "defined_order_kernel_all": [
+      33.5,
+      38.0,
+      33.2,
+      67.8,
+      34.5,
+      31.2,
+      31.6,
+      44.6,
+      31.4,
+      30.8,
+      31.5
     ]
   },
-  "speedup": 6.56,
-  "one_chunk_ms": {
-    "native_decode": 46.7,
-    "dgemv": 10.3
-  },
+  "speedup": 9.13,
   "machine": {
     "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
     "cpu_count": 4,

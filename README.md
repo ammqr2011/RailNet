@@ -311,10 +311,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   ~5.5 bytes per weight in RAM (3.8 GB for all linears; a `lean` model skips it and runs v2).
   On the whole model (a fresh compile of all 182 tensors, same VM) every linear runs v3 and the
   float64 logits equal v2's bit for bit (`research/v3_full_model_identity.py`); an exact decode
-  token takes **~0.68 s** (1.47 tok/s: linears ~0.31–0.38 s with every plan cold, tied LM head
-  ~0.26 s; it was 1.54 s before the LM head's BF16 decode went native and the plans were
-  lane-scheduled, with the same logits — CLM-43, CLM-47, `benchmarks/benchmark_inference_speed.py`,
-  `benchmarks/benchmark_lm_head.py`).
+  token takes **~0.36 s** (2.82 tok/s: linears ~0.27 s, LM head ~0.03 s; it was 1.54 s at the
+  start of 2026-09-26 — CLM-43, CLM-47, `benchmarks/benchmark_inference_speed.py`). The LM head
+  sums every logit in a defined order (LM head order version 1, `railnet/embedding.py`), so the
+  logits no longer depend on the BLAS build or thread count; logits recorded before that date
+  used dgemv and differ in low-order bits (<1e-15 relative).
   The CPU path is the exactness reference and a software model of the rail datapath. An
   earlier "2.4× faster than dense" figure compared against the `dense` *verification*
   backend, which re-decodes every weight on every call, and is withdrawn.

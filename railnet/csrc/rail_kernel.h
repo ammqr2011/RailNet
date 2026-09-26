@@ -265,6 +265,27 @@ RAILNET_API int railnet_u16_to_f64_lut(
 );
 
 /**
+ * LM head in a defined order (version 1): out[v] = sum_i E[v, i] * h[i] for a
+ * (vocab, hidden) row-major table of 16-bit float patterns, as eight partial sums
+ * over i mod 8 (each from +0.0, in increasing i, product and sum rounded
+ * separately) combined as ((p0 + p1) + (p2 + p3)) + ((p4 + p5) + (p6 + p7)).
+ * fmt 0 = BF16 (decoded inline), 1 = through `table` (65,536 doubles). The result
+ * does not depend on the thread count. Returns -1 for a null pointer, -2 for
+ * arguments out of range.
+ */
+RAILNET_API int railnet_lm_head_order_version(void);
+RAILNET_API int railnet_lm_head_fp64(
+    const uint16_t* rows,
+    int64_t vocab,
+    int64_t hidden,
+    int32_t fmt,
+    const double* table,
+    const double* h,
+    double* out,
+    int32_t num_threads
+);
+
+/**
  * RailNet INT8 inference with float activations (W8A_Float).
  * Dequantizes on-the-fly via scale factor: y = scale * sum(G[r] * rails[r]).
  */

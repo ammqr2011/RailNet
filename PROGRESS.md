@@ -3,6 +3,29 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: LM head tanımlı sırayla — 9× hızlı, makineden bağımsız logit; kesin decode 355 ms/token (2026-09-26, kırk sekizinci tur)
+
+- **Ölçüm önce:** 182 doğrusal model sırasıyla (tüm planlar soğuk) 271 ms/token, sıcak 221 ms; 1/2/4
+  iş parçacığında 815/435/271 ms → çekirdek komut sınırlı, plan bant genişliği sınırlı DEĞİL (önceki
+  turun notu düzeltildi). Python yükü ~10 ms. En büyük kalem LM head'di (~270 ms): her token 2.4 GB
+  float64 yazıp okuyan dgemv, üstelik sırası tanımsız (BLAS derlemesine, bloklamasına, iş
+  parçacığı sayısına bağlı → logitlerin son bitleri makineye bağlıydı).
+- **Çözüm:** LM head sıra sürümü 1 — p_k (k=0..7) +0.0'dan başlar, i ≡ k (mod 8) için artan i ile
+  fl(E·h) ekler (çarpım ve toplam ayrı yuvarlanır, FMA yok); logit = ((p0+p1)+(p2+p3))+((p4+p5)+(p6+p7)).
+  `railnet_lm_head_fp64` BF16 tabloyu olduğu gibi okur (4 satır birden, AVX2); `lm_head_reference`
+  aynı tanım numpy'de (kütüphane yoksa da LM head bu, ~2.4–4 s).
+- **Doğrulama:** referans = düz Python float'larıyla yazılmış tanım (her parçalamada); çekirdek =
+  referans (NaN olmayan her logit bit-bit, NaN'lar aynı yerde — NaN işaret/yükü IEEE 754'te donanıma
+  bırakılmış) BF16 ve FP16'da, 8'in katı olmayan genişlikler, özel değerler, 0 × Inf; iş parçacığı
+  sayısı ve parçalama hiçbir şeyi değiştirmiyor. Gerçek tabloda çekirdek = referans bit-bit; dgemv'e
+  göre en büyük fark en büyük logitin 9.5e-16'sı, açgözlü token aynı.
+- **Ölçüm:** LM head 302.8 → **33.2 ms** (9.1×); kesin decode 678 → **354.9 ms/token (2.82 tok/s)**
+  — günün başındaki 1,539 ms'ye göre 4.3×. Tüm model yine: 0 / 262,144 logit biti (ray vs yoğun),
+  26/26 katman, aynı 8 token; v3 = v2 bit-bit. Tam paket 1048 geçti, 10 atlandı.
+- **Dürüst not:** SAYISAL DEĞİŞİKLİK — bugünden önce kaydedilen tüm logitler dgemv ile üretildi; son
+  bitleri bugünkülerden farklı (<1e-15 bağıl). Ray-yoğun eşitliği etkilenmez (tüm backend'ler aynı
+  LM head'i kullanıyor).
+
 ## YENİ: v3 planı şerit-zamanlamalı — %16 daha az bellek, doğrusallar ~1.3× hızlı, bitler aynı (2026-09-26, kırk yedinci tur)
 
 - **Sorun:** v3 planı sabit 8'li gruplar (grup en uzun rail'ine dolduruluyordu) + satır boyu bir
@@ -19,8 +42,9 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   65,535 adımdan uzun bir liste (eskiden v2'ye düşüyordu) artık gruplara yayılıyor.
 - **Doğrulama:** v1 ile bit-bit (saldırgan terim tabloları, tek sayıda satır, 32,766 rail = en büyük
   16-bit yuva, tekli ve toplu çekirdek); tüm model float64 logitleri v2 ile aynı, yoğun referansa
-  karşı 0 / 262,144. Uçtan uca decode 705 → 678 ms/token: tüm planlar soğukken doğrusallar token
-  başına akıttıkları 3.8 GB ile sınırlı — sıradaki kaldıraç plan baytı.
+  karşı 0 / 262,144. Uçtan uca decode 705 → 678 ms/token. (DÜZELTME, kırk sekizinci tur: "doğrusallar
+  plan baytıyla sınırlı" yanlıştı — kontrollü ölçümde soğuk 271 ms, sıcak 221 ms ve iş parçacığıyla
+  ölçekleniyor: komut sınırlı.)
 
 ## YENİ: v3 tüm modelde uçtan uca + kesin decode 2.2× hızlı (LM head yerel) (2026-09-26, kırk altıncı tur)
 

@@ -424,6 +424,22 @@ def get_native_kernel(force_rebuild: bool = False):
             ]
             dll.railnet_u16_to_f64_lut.restype = ctypes.c_int
 
+        # the LM head in a defined order (absent from older libraries)
+        if hasattr(dll, "railnet_lm_head_fp64"):
+            dll.railnet_lm_head_order_version.argtypes = []
+            dll.railnet_lm_head_order_version.restype = ctypes.c_int
+            dll.railnet_lm_head_fp64.argtypes = [
+                ctypes.c_void_p,  # const uint16_t* rows [vocab, hidden]
+                ctypes.c_int64,  # vocab
+                ctypes.c_int64,  # hidden
+                ctypes.c_int32,  # fmt: 0 bf16, 1 table
+                ctypes.c_void_p,  # const double* table [65536] (fmt 1)
+                ctypes.c_void_p,  # const double* h [hidden]
+                ctypes.c_void_p,  # double* out [vocab]
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_lm_head_fp64.restype = ctypes.c_int
+
         # railnet_linear_int8_w8a_float
         dll.railnet_linear_int8_w8a_float.argtypes = [
             ctypes.c_void_p,  # const float* x

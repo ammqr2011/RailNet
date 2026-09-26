@@ -1959,6 +1959,127 @@ RAILNET_API int railnet_u16_to_f64_lut(
     return 0;
 }
 
+// ---------------------------------------------------------------------------
+// LM head in a defined order (LM head order version 1)
+//
+// logits[v] = sum_i E[v, i] * h[i] for a (vocab, hidden) table of 16-bit float
+// patterns, in this order, whatever the thread count or the machine:
+//   p_k (k = 0..7) starts at +0.0 and adds fl(E[v, i] * h[i]) for i = k, k + 8,
+//   k + 16, ... in increasing i -- a product rounded, then a sum rounded, no FMA;
+//   logits[v] = ((p_0 + p_1) + (p_2 + p_3)) + ((p_4 + p_5) + (p_6 + p_7)).
+// railnet/embedding.py: lm_head_reference is the same definition in numpy.
+// Before it, the logits were BLAS dgemv's over 32,768-row chunks: an order that
+// depends on the BLAS build, its blocking and its thread count.
+//
+// E is decoded exactly: BF16 (fmt 0) by a 16-bit shift to float32, then widened;
+// any other format (fmt 1) through a 65,536-entry table the caller builds with its
+// reference decoder. Rows are independent, so they run in parallel, four at a time
+// (eight independent add chains) to cover the add latency; E is read once, as
+// stored, instead of being widened to a float64 copy first.
+// ---------------------------------------------------------------------------
+
+#define RN_LMH_LANES 8
+
+static inline double rn_lmh_combine(const double* p) {
+    return ((p[0] + p[1]) + (p[2] + p[3])) + ((p[4] + p[5]) + (p[6] + p[7]));
+}
+
+// One row, scalar: the definition as written (also the tail of the vector path).
+static inline void rn_lmh_row_scalar(const uint16_t* e, int64_t i0, int64_t hidden, const double* h,
+                                     int32_t fmt, const double* table, double* p) {
+    for (int64_t i = i0; i < hidden; ++i) {
+        const double w = fmt == 0 ? rn_bf16_value(e[i]) : table[e[i]];
+        volatile double prod = w * h[i];  // keep mul and add separate
+        p[i & (RN_LMH_LANES - 1)] += prod;
+    }
+}
+
+RAILNET_API int railnet_lm_head_order_version(void) {
+    return 1;
+}
+
+RAILNET_API int railnet_lm_head_fp64(
+    const uint16_t* rows,
+    int64_t vocab,
+    int64_t hidden,
+    int32_t fmt,
+    const double* table,
+    const double* h,
+    double* out,
+    int32_t num_threads
+) {
+    if (vocab < 0 || hidden <= 0 || (fmt != 0 && fmt != 1)) {
+        return -2;
+    }
+    if (vocab == 0) {
+        return 0;
+    }
+    if (!rows || !h || !out || (fmt == 1 && !table)) {
+        return -1;
+    }
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+    const int64_t n_quads = (vocab + 3) / 4;
+    const int64_t body = hidden - hidden % RN_LMH_LANES;  // whole groups of eight
+    #pragma omp parallel for schedule(static)
+    for (int64_t qd = 0; qd < n_quads; ++qd) {
+        const int64_t v0 = qd * 4;
+        const int nr = (int)(vocab - v0 < 4 ? vocab - v0 : 4);
+        double p[4][RN_LMH_LANES];
+        int64_t i0 = 0;
+#if defined(__AVX2__)
+        if (nr == 4 && fmt == 0) {
+            __m256d a[4][2];
+            for (int r = 0; r < 4; ++r) {
+                a[r][0] = _mm256_setzero_pd();
+                a[r][1] = _mm256_setzero_pd();
+            }
+            for (int64_t i = 0; i < body; i += RN_LMH_LANES) {
+                const __m256d h0 = _mm256_loadu_pd(h + i);
+                const __m256d h1 = _mm256_loadu_pd(h + i + 4);
+                for (int r = 0; r < 4; ++r) {
+                    const __m128i raw =
+                        _mm_loadu_si128((const __m128i*)(rows + (v0 + r) * hidden + i));
+                    const __m256 f =
+                        _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(raw), 16));
+                    const __m256d e0 = _mm256_cvtps_pd(_mm256_castps256_ps128(f));
+                    const __m256d e1 = _mm256_cvtps_pd(_mm256_extractf128_ps(f, 1));
+                    // a separate multiply and add (the library is built without contraction)
+                    a[r][0] = _mm256_add_pd(a[r][0], _mm256_mul_pd(e0, h0));
+                    a[r][1] = _mm256_add_pd(a[r][1], _mm256_mul_pd(e1, h1));
+                }
+            }
+            for (int r = 0; r < 4; ++r) {
+                _mm256_storeu_pd(p[r], a[r][0]);
+                _mm256_storeu_pd(p[r] + 4, a[r][1]);
+            }
+            i0 = body;
+        }
+#endif
+        for (int r = 0; r < nr; ++r) {
+            if (i0 == 0) {
+                for (int k = 0; k < RN_LMH_LANES; ++k) {
+                    p[r][k] = 0.0;
+                }
+            }
+            rn_lmh_row_scalar(rows + (v0 + r) * hidden, i0, hidden, h, fmt, table, p[r]);
+            out[v0 + r] = rn_lmh_combine(p[r]);
+        }
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+    return 0;
+}
+
 RAILNET_API int railnet_linear_int8_w8a_float(
     const float* x,
     const int32_t* route_ids,
