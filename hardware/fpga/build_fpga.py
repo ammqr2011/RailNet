@@ -53,12 +53,13 @@ try:
     HAVE_NEXTPNR_ECP5 = True
 except ImportError:
     HAVE_NEXTPNR_ECP5 = False
-HAVE_YOWASP = HAVE_YOSYS and HAVE_NEXTPNR_ECP5  # the full ECP5 flow
 
 from hardware.rtl.cdc import RailNetDualClockTop
 from hardware.rtl.int8_tile import RailNetInt8Tile, StageBInt8
 from hardware.rtl.tiles import StageABram
 from hardware.rtl.top import RailNetTop
+
+HAVE_YOWASP = HAVE_YOSYS and HAVE_NEXTPNR_ECP5  # the full ECP5 flow
 
 BUILD = Path(__file__).resolve().parent / "build"
 ROOT = Path(__file__).resolve().parents[2]
