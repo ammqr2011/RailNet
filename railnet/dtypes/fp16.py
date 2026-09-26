@@ -1,4 +1,5 @@
-"""FP16 dtype — architecture READY, compiler TODO."""
+"""FP16 dtype — EXPERIMENTAL: compiles losslessly (rails are fp16 values, see
+railnet/rails/codec.py); no FP16 model has been run end to end yet."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from .base import DTypeInfo, RailDType, register
 
 @register
 class FP16DType(RailDType):
-    info = DTypeInfo(name="fp16", bits=16, is_float=True, is_integer=False, status="READY")
+    info = DTypeInfo(name="fp16", bits=16, is_float=True, is_integer=False, status="EXPERIMENTAL")
     numpy_dtype = np.float16
     storage_dtype = np.uint16
 

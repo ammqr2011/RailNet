@@ -288,15 +288,15 @@ def test_signed_zero_weights_survive_reconstruction():
     headline exactness result -- but the predicate has to be correct on its
     own terms, not correct by luck of the checkpoint.
     """
-    from railnet.rails._compile import _exact_bf16_equal, _route_value
+    from railnet.rails._compile import _exact_equal, _route_value  # BF16: the default codec
 
     rails = np.array([0x8000, 0x3F80], dtype=np.uint16)  # -0.0, +1.0
 
     assert _route_value(((0, 1),), rails) == 0.0  # value compares equal ...
     assert np.signbit(_route_value(((0, 1),), rails)), "sign of -0.0 must survive"
-    assert _exact_bf16_equal(0x8000, _route_value(((0, 1),), rails))
-    assert _exact_bf16_equal(0x0000, _route_value(((0, -1),), rails))
-    assert not _exact_bf16_equal(0x0000, _route_value(((0, 1),), rails))
+    assert _exact_equal(0x8000, _route_value(((0, 1),), rails))
+    assert _exact_equal(0x0000, _route_value(((0, -1),), rails))
+    assert not _exact_equal(0x0000, _route_value(((0, 1),), rails))
 
     # Ordinary routes are unaffected: 0.0 + x == x for every non-zero x.
     assert _route_value(((1, 1),), rails) == 1.0

@@ -313,8 +313,16 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   earlier "2.4× faster than dense" figure compared against the `dense` *verification*
   backend, which re-decodes every weight on every call, and is withdrawn.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
-* FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
-  `NotImplementedError`); **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
+* **FP16 compiles losslessly but is EXPERIMENTAL** (2026-09-26): the rail learner, route
+  search and repair run in the weights' own format through a rail codec
+  (`railnet/rails/codec.py`), so an F16 checkpoint compiles with fp16 rails and every weight's
+  route reconstructs its fp16 value exactly (`tests/unit/test_fp16_compile.py`: `compile_model`
+  on an F16 checkpoint, verified bit for bit against the source; the kernels on a compiled fp16
+  tensor). Not yet done: running an FP16 *model* end to end (the transformer runtime and the
+  `.rnmodel` container still read norms and embeddings as BF16, and refuse F16 ones with an
+  error), and no real FP16 checkpoint has been compiled — only Gemma3 1B weights rebuilt with
+  full fp16 mantissas (`research/fp16_compile_study.py`). FP32 compile is `PLANNED`
+  (`compile_tensor` raises `NotImplementedError`). **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
   (`compile_tensor(..., dtype="int8", exact=True)` now verifies every route reconstructs its
   target value and raises otherwise — it did not before 2026-09-14) but via a separate
   integer-palette path, not the BF16 escalation ladder. A mixed-precision policy (MLP roles

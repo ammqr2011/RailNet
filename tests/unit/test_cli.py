@@ -23,7 +23,7 @@ def _parse(argv):
 
 def test_compile_defaults():
     args = _parse(["compile", "model.safetensors"])
-    assert args.dtype == "bf16"
+    assert args.dtype == "auto"  # the checkpoint's own float format
     assert args.rails == 96
     assert args.terms == 4
     assert args.out == "compiled"

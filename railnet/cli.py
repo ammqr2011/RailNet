@@ -203,7 +203,13 @@ def build_parser():
     s = sub.add_parser("compile")
     s.add_argument("path")
     s.add_argument("--model", default="gemma3")
-    s.add_argument("--dtype", default="bf16")
+    s.add_argument(
+        "--dtype",
+        default="auto",
+        choices=("auto", "bf16", "fp16", "int8"),
+        help="auto (default): the checkpoint's own float format (BF16 or F16); rails are "
+        "values of that format",
+    )
     s.add_argument("--rails", type=int, default=96)
     s.add_argument("--terms", type=int, default=4)
     s.add_argument("--out", default="compiled")

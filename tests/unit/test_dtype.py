@@ -119,7 +119,7 @@ class TestFP16:
         assert FP16.name == "fp16"
         assert FP16.bits == 16
         assert FP16.is_float is True
-        assert FP16.info.status == "READY"
+        assert FP16.info.status == "EXPERIMENTAL"  # compiles losslessly; no model run yet
 
     @pytest.mark.parametrize("value", [0.0, 1.0, -1.0, 0.5])
     def test_roundtrip(self, value):

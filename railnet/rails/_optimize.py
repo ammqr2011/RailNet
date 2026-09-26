@@ -1,10 +1,6 @@
 import numpy as np
 
-from railnet.dtypes.bf16 import (
-    bf16_array_to_float32,
-    bf16_bits_to_float32,
-    float32_to_bf16_bits,
-)
+from .codec import current_codec
 
 from ._compile import (
     calculate_objective,
@@ -47,7 +43,7 @@ def update_basis(target_values, counts, rails, routes, signs, exact_mask_values)
     rail_count = len(rails)
 
     # Current BF16 rail values as float64 for optimization.
-    rail_values = bf16_array_to_float32(rails).astype(np.float64)
+    rail_values = current_codec().to_f64(rails)
 
     max_terms = routes.shape[1]
 
@@ -132,16 +128,16 @@ def update_basis(target_values, counts, rails, routes, signs, exact_mask_values)
         new_value = numerator / denominator
 
         # ----------------------------------------------------
-        # Hardware primitive remains BF16.
+        # A rail stays a value of the tensor's own format (the codec).
         # ----------------------------------------------------
 
-        new_bits = float32_to_bf16_bits(new_value)
+        new_bits = current_codec().encode(new_value)
 
         # ----------------------------------------------------
         # Update both representations.
         # ----------------------------------------------------
 
-        rail_values[rail_id] = bf16_bits_to_float32(new_bits).astype(np.float64)
+        rail_values[rail_id] = current_codec().bits_to_f64(new_bits)
 
         rails[rail_id] = np.uint16(new_bits)
 
@@ -212,7 +208,7 @@ def repair_duplicate_rails(rails, target_values, counts, routes, signs, residual
 
             replacement_index += 1
 
-            candidate_bits = float32_to_bf16_bits(candidate_value)
+            candidate_bits = current_codec().encode(candidate_value)
 
             if candidate_bits in used:
                 continue

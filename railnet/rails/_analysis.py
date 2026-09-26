@@ -1,15 +1,13 @@
 import numpy as np
 
-from railnet.dtypes.bf16 import (
-    bf16_array_to_float32,
-)
+from .codec import current_codec
 
 
 def analyze_unique_values(raw):
 
     unique_values, counts = np.unique(raw, return_counts=True)
 
-    values_float = bf16_array_to_float32(unique_values).astype(np.float64)
+    values_float = current_codec().to_f64(unique_values)
 
     return (unique_values, counts.astype(np.float64), values_float)
 

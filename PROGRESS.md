@@ -3,6 +3,29 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: FP16 kayıpsız derleniyor (EXPERIMENTAL) — rail codec'leri (2026-09-26, kırk üçüncü tur)
+
+- **Sorun:** derleyici yalnız BF16 ve INT8 derliyordu; FP16 `NotImplementedError`. Rail öğrenici,
+  rota araması ve onarım geçişleri ~80 yerde BF16 yardımcılarına sabit bağlıydı.
+- **Çözüm:** `railnet/rails/codec.py` — biçim yalnız codec üzerinden girer (çöz, kodla, kesinlik);
+  `use_codec(...)` ile tensör başına ayarlanır (contextvar). Varsayılan BF16 ve öncekiyle bit-bit
+  aynı (BF16 codec'i 65,536 desenin hepsinde eski yardımcılara eşit; aynı taban ve rotalar).
+  FP16'da kesinlik daha sıkı: float64 yeniden kurulum fp16 değerine **eşit** olmalı (işaretli
+  sıfırlar ayrı), BF16'daki kesme kuralı değil.
+- `compile_model(dtype="auto")` (CLI varsayılanı da) checkpoint'in biçimini alır, uyuşmayanı
+  reddeder; `CompiledTensor`, `verify_against_source`, `verify_rnmodel_against_source` dtype'a göre
+  çözer/denetler. `read_tensor_raw` artık F16'yı `assert` yerine açık hatayla reddeder (F16 bitleri
+  asla BF16 sanılmaz); `read_tensor_bits` biçimi de döndürür.
+- **Ölçüm:** Gemma3 1B k_proj tam fp16 mantisiyle yeniden kuruldu (13,799 farklı değer, BF16'nın
+  5 katı) → **96 rail ile kayıpsız** (`research/fp16_compile_study.py`). Ama yavaş: 1,350 s
+  (yük altında). Profil: derleme süresinin %68'i `greedy_routes` (numpy, çağrı başına 13 ms,
+  tensör başına ~15 bin çağrı), %25'i kapsamlı rota araması → sıradaki iş derleyici hızı.
+- **Testler:** `tests/unit/test_fp16_compile.py` (12): codec'ler, tam mantisli fp16 tensör,
+  F16 checkpoint'ten `compile_model` + kaynağa karşı bit-bit doğrulama, 1 ulp rail bozulması
+  yakalanıyor, fp16 tensörde v3/v2 çekirdekleri referansla bit-bit aynı, biçim uyuşmazlığı hataları.
+- **Yapılmadı:** FP16 *model* uçtan uca (transformer ve `.rnmodel` norm/embedding'i hâlâ BF16
+  okuyor, F16'yı reddediyor), F16'dan int8/karma hassasiyet, gerçek bir FP16 checkpoint.
+
 ## YENİ: Kesin CPU çekirdeği v3 (rail-major) — v2'den 3.7×, v1'den 14× hızlı, bit-bit aynı; main'deki kırık CI düzeltildi (2026-09-26, kırk ikinci tur)
 
 - **CI (`main` = `269f2a1` kırmızıydı, iki iş akışı da):** `mypy railnet` 22 hata → 0 (kaynağında

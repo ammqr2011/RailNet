@@ -37,11 +37,12 @@ def test_compile_tensor_unsupported_dtype_raises_clear_error():
     """Regression test: the dtype_lower != 'bf16' branch used to reference an
     undefined variable `dt` and raised NameError instead of the intended
     NotImplementedError -- so calling compile_tensor with any dtype other
-    than bf16/int8 (e.g. the README-documented but unimplemented fp16) threw
-    the wrong exception type with no useful message."""
-    with pytest.raises(NotImplementedError, match="fp16"):
+    than bf16/int8 threw the wrong exception type with no useful message. fp16 has
+    compiled since the rail codecs (tests/unit/test_fp16_compile.py); fp32 still
+    does not."""
+    with pytest.raises(NotImplementedError, match="fp32"):
         RailNetCompiler().compile_tensor(
-            np.zeros(4, dtype=np.uint16), dtype="fp16", name="t", shape=(4,)
+            np.zeros(4, dtype=np.uint16), dtype="fp32", name="t", shape=(4,)
         )
 
 

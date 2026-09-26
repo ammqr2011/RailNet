@@ -1,8 +1,6 @@
 import numpy as np
 
-from railnet.dtypes.bf16 import (
-    float32_to_bf16_bits,
-)
+from .codec import current_codec
 
 EXTREME_RAIL_SLOTS = 0
 
@@ -11,7 +9,7 @@ def initialize_rails(values_float, target_bits, counts, rail_count):
     """
     Weighted 1D k-means-like initialization.
 
-    Centers are always converted back to actual BF16 values.
+    Centers are always converted back to values of the codec's format (BF16 by default).
 
     This is a better starting point than simple quantiles
     because frequent values have greater influence.
@@ -76,7 +74,8 @@ def initialize_rails(values_float, target_bits, counts, rail_count):
     # Convert every center to BF16.
     # --------------------------------------------------------
 
-    rails = np.array([float32_to_bf16_bits(center) for center in centers], dtype=np.uint16)
+    codec = current_codec()
+    rails = np.array([codec.encode(center) for center in centers], dtype=np.uint16)
 
     # --------------------------------------------------------
     # Remove duplicate BF16 rails.

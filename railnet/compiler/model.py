@@ -33,8 +33,13 @@ import numpy as np
 
 from railnet.artifacts.manifest import checksum_manifest, verify_checksum
 from railnet.artifacts.route_packing import compact_remap, pack_route_ids
-from railnet.compiler.compiler import RailNetCompiler
-from railnet.safetensors_reader import list_tensors, read_tensor_raw, tensor_metadata
+from railnet.compiler.compiler import FLOAT_RAIL_DTYPES, RailNetCompiler
+from railnet.safetensors_reader import (
+    FLOAT16_FORMATS,
+    list_tensors,
+    read_tensor_bits,
+    tensor_metadata,
+)
 
 ATTN_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP_ROLES = ("gate_proj", "up_proj", "down_proj")
@@ -147,9 +152,9 @@ def _compile_one(spec: dict) -> dict:
         if spec["verbose"]:
             print(msg, flush=True)
 
-    raw, shape = read_tensor_raw(name, model_file=spec["src"])
-    meta = tensor_metadata(name, model_file=spec["src"])
-    assert meta["dtype"] == "BF16", f"{name}: expected BF16, got {meta['dtype']}"
+    raw, shape, fmt = read_tensor_bits(name, model_file=spec["src"])
+    if fmt != spec["source_dtype"]:  # compile_model checks up front; never misread bits here
+        raise ValueError(f"{name}: stored as {fmt}, expected {spec['source_dtype']}")
     say(f"[{spec['index'] + 1}/{spec['total']}] {name}  shape={tuple(shape)} dtype={target_dtype}")
 
     tensor = None
@@ -167,7 +172,7 @@ def _compile_one(spec: dict) -> dict:
         except Exception as exc:
             last_exc = str(exc)
     else:
-        # Escalation ladder for BF16: retry at more rails (and more iters) until lossless.
+        # Escalation ladder (BF16, FP16): retry at more rails (and more iters) until lossless.
         max_iters = spec["max_iters"]
         ladder = [(rails, max_iters), *[(r, max(max_iters, 60)) for r in RAIL_LADDER if r > rails]]
         for r, it in ladder:
@@ -200,7 +205,7 @@ def _write_tensor(
     shape = tuple(tensor.shape.dims)
     map_path.parent.mkdir(parents=True, exist_ok=True)
     route_bit_width = None
-    if spec["target_dtype"] == "bf16":
+    if spec["target_dtype"] in FLOAT_RAIL_DTYPES:
         _compact_route_encoding(tensor)
         packed_bytes, route_bit_width, packed_count = pack_route_ids(tensor.route_ids)
         assert packed_count == tensor.route_ids.size
@@ -228,7 +233,7 @@ def _write_tensor(
 def compile_model(
     safetensors_path: str,
     out_dir: str = "compiled",
-    dtype: str = "bf16",
+    dtype: str = "auto",
     rails: int = 96,
     max_terms: int = 4,
     max_iters: int = 300,
@@ -278,6 +283,27 @@ def compile_model(
     if limit is not None:
         targets = targets[:limit]
 
+    # Rails are values of the weights' own format, so the compile dtype is the
+    # checkpoint's: a BF16 checkpoint compiled as fp16 (or the reverse) would be a
+    # lossy conversion, not a lossless compile. "auto" takes the checkpoint's.
+    formats = {tensor_metadata(t[0], model_file=src)["dtype"] for t in targets}
+    unknown = formats - set(FLOAT16_FORMATS)
+    if unknown:
+        raise ValueError(f"{src}: linear weights stored as {sorted(unknown)}; expected BF16 or F16")
+    source_dtypes = {FLOAT16_FORMATS[f] for f in formats}
+    if len(source_dtypes) > 1:
+        raise ValueError(f"{src}: linear weights mix formats {sorted(formats)}")
+    source_dtype = next(iter(source_dtypes), "bf16")
+    if dtype == "auto":
+        dtype = source_dtype
+    if dtype in FLOAT_RAIL_DTYPES and dtype != source_dtype:
+        raise ValueError(
+            f"{src} stores its linear weights as {source_dtype}; compile it with "
+            f"dtype={source_dtype!r} (or 'auto'), not {dtype!r}"
+        )
+    if (mixed_precision or dtype == "int8") and source_dtype != "bf16":
+        raise NotImplementedError("int8 and mixed-precision compiles take BF16 checkpoints")
+
     all_tensors = set(list_tensors(model_file=src))
     lm_head_entry = "lm_head.weight" if "lm_head.weight" in all_tensors else "tied_to_embedding"
 
@@ -285,7 +311,7 @@ def compile_model(
         "model": config.get("model_type", "generic"),
         "dtype": "mixed" if mixed_precision else dtype,
         "mixed_precision": bool(mixed_precision),
-        "policy": {"mlp": "int8", "attn": "bf16"} if mixed_precision else None,
+        "policy": {"mlp": "int8", "attn": dtype} if mixed_precision else None,
         "config": config,
         "source_model": str(src),
         "tokenizer": tokenizer_path,
@@ -351,6 +377,7 @@ def compile_model(
                 "role": role,
                 "target_dtype": "int8" if (mixed_precision and is_mlp) else dtype,
                 "dtype": dtype,
+                "source_dtype": source_dtype,
                 "rails": rails,
                 "max_terms": max_terms,
                 "max_iters": max_iters,

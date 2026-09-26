@@ -1,11 +1,9 @@
 import numpy as np
 
-from railnet.dtypes.bf16 import (
-    bf16_array_to_float32,
-    bf16_bits_to_float32,
-    float32_to_bf16_bits,
-    fp32_array_to_bf16_bits,
-)
+from .codec import current_codec
+
+# Every bit pattern here -- rails and targets -- is in the current rail codec's
+# format (railnet/rails/codec.py): BF16 unless a caller entered use_codec(...).
 
 
 def greedy_routes(target_values, rails, max_terms):
@@ -23,7 +21,7 @@ def greedy_routes(target_values, rails, max_terms):
 
     r = len(rails)
 
-    rail_values = bf16_array_to_float32(rails).astype(np.float64)
+    rail_values = current_codec().to_f64(rails)
 
     residual = target_values.copy()
 
@@ -96,32 +94,33 @@ def greedy_routes(target_values, rails, max_terms):
 
 
 def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
+    codec = current_codec()
     target_bits = [int(x) for x in unique_bits]
     pair_table = _build_pair_sum_table(rails)
     routes = {}
     if max_terms >= 1:
         for rid, bits in enumerate(rails):
-            v = _bf16_to_float64_bits(int(bits))
-            routes[int(float32_to_bf16_bits(v))] = ((rid, 1),)
-            routes[int(float32_to_bf16_bits(-v))] = ((rid, -1),)
+            v = codec.bits_to_f64(int(bits))
+            routes[int(codec.encode(v))] = ((rid, 1),)
+            routes[int(codec.encode(-v))] = ((rid, -1),)
     if max_terms >= 2:
         for bits in target_bits:
             if bits in routes:
                 continue
-            tgt = _bf16_to_float64_bits(bits)
+            tgt = _bits_to_f64(bits)
             cand = pair_table.get(tgt)
             if cand is None:
                 continue
             if not _route_has_unique_rails(cand):
                 continue
-            if _exact_bf16_equal(bits, _route_value(cand, rails)):
+            if _exact_equal(bits, _route_value(cand, rails)):
                 routes[bits] = cand
     if max_terms >= 3:
-        rv = bf16_array_to_float32(rails).astype(np.float64)
+        rv = codec.to_f64(rails)
         for bits in target_bits:
             if bits in routes:
                 continue
-            tgt = _bf16_to_float64_bits(bits)
+            tgt = _bits_to_f64(bits)
             found = None
             for rid in range(len(rails)):
                 rvv = float(rv[rid])
@@ -129,7 +128,7 @@ def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, 
                 pr = pair_table.get(rem)
                 if pr is not None:
                     cand = pr + ((rid, 1),)
-                    if _route_has_unique_rails(cand) and _exact_bf16_equal(
+                    if _route_has_unique_rails(cand) and _exact_equal(
                         bits, _route_value(cand, rails)
                     ):
                         found = cand
@@ -138,7 +137,7 @@ def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, 
                 pr = pair_table.get(rem)
                 if pr is not None:
                     cand = pr + ((rid, -1),)
-                    if _route_has_unique_rails(cand) and _exact_bf16_equal(
+                    if _route_has_unique_rails(cand) and _exact_equal(
                         bits, _route_value(cand, rails)
                     ):
                         found = cand
@@ -150,7 +149,7 @@ def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, 
         for bits in target_bits:
             if bits in routes:
                 continue
-            tgt = _bf16_to_float64_bits(bits)
+            tgt = _bits_to_f64(bits)
             found = None
             for va, ra in pair_items:
                 comp = tgt - va
@@ -162,7 +161,7 @@ def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, 
                     continue
                 if not _route_has_unique_rails(cand):
                     continue
-                if _exact_bf16_equal(bits, _route_value(cand, rails)):
+                if _exact_equal(bits, _route_value(cand, rails)):
                     found = cand
                     break
             if found is not None:
@@ -177,8 +176,8 @@ def exhaustive_exact_count(unique_bits: np.ndarray, rails: np.ndarray, max_terms
         if (
             int(b) in table
             and table[int(b)] is not None
-            # double-check BF16 equality
-            and _exact_bf16_equal(int(b), _route_value(table[int(b)], rails))
+            # double-check exactness
+            and _exact_equal(int(b), _route_value(table[int(b)], rails))
         ):
             cnt += 1
     return cnt
@@ -195,7 +194,7 @@ def _add_candidate(table: dict, value: float, route: tuple):
 
 
 def _build_pair_sum_table(rails: np.ndarray):
-    rail_values = bf16_array_to_float32(rails).astype(np.float64)
+    rail_values = current_codec().to_f64(rails)
     table = {}
     table[0.0] = ()
     for i in range(len(rails)):
@@ -230,7 +229,7 @@ def _route_value(route: tuple, rails: np.ndarray) -> float:
     not (measured: 0 of 697,761,792 weights), so the predicate is made correct
     rather than left to depend on that.
     """
-    rv = bf16_array_to_float32(rails).astype(np.float64)
+    rv = current_codec().to_f64(rails)
     if not route:
         return 0.0
     terms = [int(sign) * float(rv[rid]) for rid, sign in route]
@@ -240,12 +239,13 @@ def _route_value(route: tuple, rails: np.ndarray) -> float:
     return total
 
 
-def _bf16_to_float64_bits(bits: int) -> float:
-    return float(bf16_bits_to_float32(int(bits)))
+def _bits_to_f64(bits: int) -> float:
+    return current_codec().bits_to_f64(int(bits))
 
 
-def _exact_bf16_equal(bits: int, value: float) -> bool:
-    return int(bits) == int(float32_to_bf16_bits(value))
+def _exact_equal(bits: int, value: float) -> bool:
+    """Whether a route's float64 value is exact for the target bits (current codec)."""
+    return current_codec().exact(int(bits), value)
 
 
 def reconstruct_routes(routes, signs, rails):
@@ -254,7 +254,7 @@ def reconstruct_routes(routes, signs, rails):
 
     max_terms = routes.shape[1]
 
-    rail_values = bf16_array_to_float32(rails).astype(np.float64)
+    rail_values = current_codec().to_f64(rails)
 
     reconstructed = np.zeros(n, dtype=np.float64)
 
@@ -274,22 +274,13 @@ def reconstruct_routes(routes, signs, rails):
 
 
 # ============================================================
-# BF16 EXACTNESS
+# EXACTNESS (in the current codec's format)
 # ============================================================
-
-
-def reconstructed_to_bf16(values):
-
-    values32 = np.asarray(values, dtype=np.float32)
-
-    return fp32_array_to_bf16_bits(values32)
 
 
 def exact_mask(target_bits, reconstructed_values):
 
-    reconstructed_bits = reconstructed_to_bf16(reconstructed_values)
-
-    return reconstructed_bits == target_bits
+    return current_codec().exact_array(target_bits, reconstructed_values)
 
 
 # ============================================================

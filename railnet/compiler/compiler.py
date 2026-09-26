@@ -14,6 +14,10 @@ from railnet.dtypes import get_dtype
 from railnet.rails._analysis import analyze_unique_values
 from railnet.rails._compile import compile_exact_routes_exhaustive
 from railnet.rails._optimize import learn_basis
+from railnet.rails.codec import use_codec
+
+# Float formats the rail compiler learns bases in (railnet/rails/codec.py).
+FLOAT_RAIL_DTYPES = ("bf16", "fp16")
 
 
 class RailNetCompiler:
@@ -50,19 +54,50 @@ class RailNetCompiler:
                 exact=exact,
             )
 
-        if dtype_lower != "bf16":
+        if dtype_lower not in FLOAT_RAIL_DTYPES:
             status = get_dtype(dtype_lower).info.status
             raise NotImplementedError(
-                f"compile_tensor dtype={dtype} is {status} — only bf16 and int8 supported"
+                f"compile_tensor dtype={dtype} is {status} — only "
+                f"{', '.join(FLOAT_RAIL_DTYPES)} and int8 supported"
+            )
+        # Rails, targets and exactness in the tensor's own 16-bit format.
+        with use_codec(dtype_lower) as codec:
+            return self._compile_float(
+                raw,
+                codec,
+                dtype_lower,
+                rails,
+                max_terms,
+                exact,
+                name,
+                shape,
+                max_iters,
+                exact_stop,
+                refine_iters,
             )
 
-        # raw: uint16 BF16 bits flattened? Accept either float32 or uint16
+    def _compile_float(
+        self,
+        raw,
+        codec,
+        dtype,
+        rails,
+        max_terms,
+        exact,
+        name,
+        shape,
+        max_iters,
+        exact_stop,
+        refine_iters,
+    ) -> RailTensor:
+        # raw: the format's bit patterns (uint16), fp16 values, or float values to encode
+        raw = np.asarray(raw)
         if raw.dtype == np.uint16:
             bits_raw = raw.reshape(-1)
-        elif raw.dtype == np.float32:
-            from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
-
-            bits_raw = fp32_array_to_bf16_bits(raw.reshape(-1))
+        elif raw.dtype == np.float16 and codec.name == "fp16":
+            bits_raw = raw.reshape(-1).view(np.uint16)
+        elif raw.dtype in (np.float32, np.float64):
+            bits_raw = codec.encode_array(raw.reshape(-1))
         else:
             bits_raw = np.asarray(raw, dtype=np.uint16).reshape(-1)
 

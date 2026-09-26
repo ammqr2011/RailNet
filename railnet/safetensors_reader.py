@@ -41,16 +41,43 @@ def tensor_metadata(name, model_file=MODEL_FILE):
     }
 
 
-def read_tensor_raw(name, model_file=MODEL_FILE):
-    """Read one tensor as uint16 numpy array via mmap slice."""
-    meta = tensor_metadata(name, model_file)
-    assert meta["dtype"] == "BF16"
+# 16-bit float formats a checkpoint may store weights in -> RailNet dtype names.
+FLOAT16_FORMATS = {"BF16": "bf16", "F16": "fp16"}
+
+
+def _read_u16(meta, model_file) -> np.ndarray:
     with open(model_file, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-        raw = np.frombuffer(
+        return np.frombuffer(
             mm[meta["offset"] : meta["offset"] + meta["nbytes"]],
             dtype=np.uint16,
         ).copy()
-    return raw, meta["shape"]
+
+
+def read_tensor_raw(name, model_file=MODEL_FILE):
+    """Read one BF16 tensor's bit patterns as a uint16 array via mmap slice.
+
+    BF16 only: every caller decodes the bits as BF16, so any other format is an
+    error here rather than silently misread. Format-aware code uses
+    ``read_tensor_bits``."""
+    meta = tensor_metadata(name, model_file)
+    if meta["dtype"] != "BF16":
+        raise ValueError(
+            f"{name} is {meta['dtype']} in {model_file}; read_tensor_raw reads BF16 only "
+            "(read_tensor_bits returns the format with the bits)"
+        )
+    return _read_u16(meta, model_file), meta["shape"]
+
+
+def read_tensor_bits(name, model_file=MODEL_FILE):
+    """One 16-bit float tensor's bit patterns, shape and format ("bf16" or "fp16")."""
+    meta = tensor_metadata(name, model_file)
+    fmt = FLOAT16_FORMATS.get(meta["dtype"])
+    if fmt is None:
+        raise ValueError(
+            f"{name} is {meta['dtype']} in {model_file}; 16-bit float formats are "
+            f"{sorted(FLOAT16_FORMATS)}"
+        )
+    return _read_u16(meta, model_file), meta["shape"], fmt
 
 
 def list_tensors(model_file=MODEL_FILE):

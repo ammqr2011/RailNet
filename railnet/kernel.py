@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from railnet.dtypes.bf16 import bf16_array_to_float32
+from railnet.rails.codec import codec_for
 
 
 def _route_id_array(route_ids) -> np.ndarray:
@@ -47,9 +47,7 @@ class CompiledTensor:
             self.rails_f64 = np.array(data["rails"], dtype=np.float64)
             self.rails_int32 = np.array(data["rails"], dtype=np.int32)
         else:
-            self.rails_f64 = bf16_array_to_float32(np.array(data["rails"], dtype=np.uint16)).astype(
-                np.float64
-            )
+            self.rails_f64 = codec_for(self.dtype).to_f64(np.array(data["rails"], dtype=np.uint16))
             self.rails_int32 = None
 
         is_compact = data.get("metadata", {}).get("route_encoding") == "compact"
@@ -127,9 +125,7 @@ class CompiledTensor:
             self.rails_f64 = np.asarray(rails, dtype=np.float64)
             self.rails_int32 = np.asarray(rails, dtype=np.int32)
         else:
-            self.rails_f64 = bf16_array_to_float32(np.asarray(rails, dtype=np.uint16)).astype(
-                np.float64
-            )
+            self.rails_f64 = codec_for(dtype).to_f64(np.asarray(rails, dtype=np.uint16))
             self.rails_int32 = None
 
         keys = np.asarray(route_keys, dtype=np.int64)

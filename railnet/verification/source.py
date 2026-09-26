@@ -3,8 +3,9 @@
 This is Tier 1 (weight exactness, see docs/EXACTNESS.md) re-checked end to end
 on real data and at full scale: for every compiled tensor, decode each weight
 from `rails + routes + route_ids` exactly the way the artifact says to, and
-require the result to round to the *same BF16 bit pattern* as the corresponding
-weight in the source safetensors.
+require the result to be exact for the *same bit pattern* as the corresponding
+weight in the source safetensors, in the tensor's own format (BF16 or FP16; the
+exactness rule is the rail codec's, railnet/rails/codec.py).
 
 Why this is worth its own entry point rather than living inside the compiler:
 
@@ -31,7 +32,11 @@ import numpy as np
 
 from railnet.artifacts.manifest import verify_checksum
 from railnet.artifacts.route_packing import load_route_ids
-from railnet.dtypes.bf16 import bf16_array_to_float32, fp32_array_to_bf16_bits
+from railnet.rails.codec import codec_for
+
+# Float formats whose compiled tensors are checked bit for bit against the checkpoint
+# (int8 tensors are a quantization, not a lossless compile, and are not checked here).
+_FLOAT_DTYPES = ("bf16", "fp16")
 
 __all__ = ["resolve_source_model", "verify_tensor_against_source", "verify_against_source"]
 
@@ -69,7 +74,9 @@ def _reconstruct_weights(data: dict, route_ids: np.ndarray) -> np.ndarray:
     term initializes, so -0.0 survives -- see "Signed zero" in
     docs/EXACTNESS.md).
     """
-    rails_f64 = bf16_array_to_float32(np.array(data["rails"], dtype=np.uint16)).astype(np.float64)
+    rails_f64 = codec_for(data.get("dtype", "bf16")).to_f64(
+        np.array(data["rails"], dtype=np.uint16)
+    )
     max_terms = int(data["max_terms"])
 
     keys = sorted(int(k) for k in data["routes"])
@@ -105,7 +112,7 @@ def _reconstruct_weights(data: dict, route_ids: np.ndarray) -> np.ndarray:
 def verify_tensor_against_source(
     artifact_path: Path, route_ids: np.ndarray, source_bits: np.ndarray
 ) -> dict:
-    """Check one compiled tensor's weights against the checkpoint's BF16 bits."""
+    """Check one compiled tensor's weights against the checkpoint's bits (its own format)."""
     ok, data = verify_checksum(str(artifact_path))
     if not ok:
         return {"ok": False, "error": "artifact checksum mismatch", "artifact": str(artifact_path)}
@@ -117,21 +124,25 @@ def verify_tensor_against_source(
         # kind of corruption this tool exists to catch, so it is a reported
         # failure rather than a crash that aborts the whole run.
         return {"ok": False, "error": str(exc), "artifact": str(artifact_path)}
-    got = fp32_array_to_bf16_bits(recon.astype(np.float32))
+    dtype = data.get("dtype", "bf16")
+    codec = codec_for(dtype)
     target = np.asarray(source_bits, dtype=np.uint16).reshape(-1)
-    if got.size != target.size:
+    if recon.size != target.size:
         return {
             "ok": False,
-            "error": f"weight count {got.size} != checkpoint {target.size}",
+            "error": f"weight count {recon.size} != checkpoint {target.size}",
             "artifact": str(artifact_path),
         }
 
-    diff = got != target
+    diff = ~codec.exact_array(target, recon)
+    got = codec.encode_array(recon)
     mismatches = int(np.count_nonzero(diff))
     result = {
         "ok": mismatches == 0,
-        "weights": int(got.size),
-        "bf16_bit_mismatches": mismatches,
+        "dtype": dtype,
+        "weights": int(recon.size),
+        "bit_mismatches": mismatches,
+        "bf16_bit_mismatches": mismatches,  # the name existing reports read; any float dtype
         "distinct_routes": len(data["routes"]),
         "route_encoding": data.get("metadata", {}).get("route_encoding", "legacy"),
     }
@@ -165,9 +176,9 @@ def verify_rnmodel_against_source(
 ) -> dict:
     """Tier 1 weight exactness for a ``.rnmodel`` file: decode every compiled
     weight through the same term tables the runtime builds from the file, and
-    require the checkpoint's exact BF16 bits."""
+    require the checkpoint's exact bits in the tensor's own format (BF16 or FP16)."""
     from railnet.artifacts.rnmodel import RnModelFile
-    from railnet.safetensors_reader import read_tensor_raw
+    from railnet.safetensors_reader import read_tensor_bits
 
     rn = RnModelFile(rnmodel_path, verify=True)
     manifest = rn.manifest(source_model)
@@ -182,16 +193,25 @@ def verify_rnmodel_against_source(
     per_tensor: dict[str, dict] = {}
     total_weights = total_mismatches = 0
     failed: list[str] = []
-    names = [n for n, t in rn.header["tensors"].items() if t["dtype"] == "bf16"]
+    names = [n for n, t in rn.header["tensors"].items() if t["dtype"] in _FLOAT_DTYPES]
     for i, name in enumerate(names):
         ct = rn.compiled_tensor(name)
-        got = fp32_array_to_bf16_bits(_decode_compiled_tensor(ct).astype(np.float32))
-        target, _shape = read_tensor_raw(name, model_file=src)
+        recon = _decode_compiled_tensor(ct)
+        target, _shape, fmt = read_tensor_bits(name, model_file=src)
         target = target.reshape(-1)
-        mismatches = int(np.count_nonzero(got != target)) if got.size == target.size else -1
+        if fmt != ct.dtype or recon.size != target.size:
+            mismatches = -1  # a different format or size is never a match
+        else:
+            mismatches = int(np.count_nonzero(~codec_for(fmt).exact_array(target, recon)))
         ok = mismatches == 0
-        per_tensor[name] = {"ok": ok, "weights": int(got.size), "bf16_bit_mismatches": mismatches}
-        total_weights += int(got.size)
+        per_tensor[name] = {
+            "ok": ok,
+            "dtype": ct.dtype,
+            "weights": int(recon.size),
+            "bit_mismatches": mismatches,
+            "bf16_bit_mismatches": mismatches,
+        }
+        total_weights += int(recon.size)
         total_mismatches += max(mismatches, 0)
         if not ok:
             failed.append(name)
@@ -210,6 +230,7 @@ def verify_rnmodel_against_source(
         "tensors_failed": len(failed),
         "failed_tensors": failed[:20],
         "weights_checked": total_weights,
+        "bit_mismatches": total_mismatches,
         "bf16_bit_mismatches": total_mismatches,
         "per_tensor": per_tensor,
     }
@@ -218,12 +239,13 @@ def verify_rnmodel_against_source(
 def verify_against_source(
     compiled_dir: str, source_model: str | None = None, *, verbose: bool = True
 ) -> dict:
-    """Verify every compiled BF16 tensor in `compiled_dir` against its checkpoint.
+    """Verify every compiled float (BF16 or FP16) tensor in `compiled_dir` against its
+    checkpoint.
 
     Returns a report; `ok` is True only when every weight of every PASS tensor
-    reconstructs to the exact BF16 bit pattern in the source file.
+    reconstructs exactly to its bit pattern in the source file, in its own format.
     """
-    from railnet.safetensors_reader import read_tensor_raw
+    from railnet.safetensors_reader import read_tensor_bits
 
     out = Path(compiled_dir)
     ok_manifest, manifest = verify_checksum(str(out / "manifest.json"))
@@ -242,7 +264,7 @@ def verify_against_source(
     entries = [
         (n, e)
         for n, e in manifest.get("tensors", {}).items()
-        if e.get("status") == "PASS" and e.get("dtype", "bf16") == "bf16"
+        if e.get("status") == "PASS" and e.get("dtype", "bf16") in _FLOAT_DTYPES
     ]
 
     per_tensor: dict[str, dict] = {}
@@ -250,7 +272,14 @@ def verify_against_source(
     failed: list[str] = []
 
     for i, (name, entry) in enumerate(entries):
-        source_bits, src_shape = read_tensor_raw(name, model_file=src)
+        source_bits, src_shape, fmt = read_tensor_bits(name, model_file=src)
+        if fmt != entry.get("dtype", "bf16"):
+            per_tensor[name] = {
+                "ok": False,
+                "error": f"checkpoint stores {fmt}, artifact is {entry.get('dtype', 'bf16')}",
+            }
+            failed.append(name)
+            continue
         if tuple(src_shape) != tuple(entry["shape"]):
             per_tensor[name] = {
                 "ok": False,
@@ -282,6 +311,7 @@ def verify_against_source(
         "tensors_failed": len(failed),
         "failed_tensors": failed[:20],
         "weights_checked": total_weights,
+        "bit_mismatches": total_mismatches,
         "bf16_bit_mismatches": total_mismatches,
         "per_tensor": per_tensor,
     }

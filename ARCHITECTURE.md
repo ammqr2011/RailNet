@@ -27,12 +27,12 @@ Proven shared-multiply reduction ≥93% (full Gemma3 1B).
 
 ## 4. DType Abstraction
 
-`RailDType` interface (`encode/decode/quantize/exact_equal`). Registry: `bf16` PROVEN, `fp16/fp32/int8/int16` READY, `int4` PLANNED.
+`RailDType` interface (`encode/decode/quantize/exact_equal`). Registry: `bf16` PROVEN, `fp16` EXPERIMENTAL (compiles losslessly through the rail codec; no FP16 model run end to end yet), `fp32/int8/int16` READY, `int4` PLANNED.
 
 ## 5. Compiler
 
 `RailNetCompiler.compile_tensor(raw, dtype, rails, max_terms)` — generic entry.
-BF16 backend: weighted quantile init → coordinate-descent `update_basis` → exhaustive exact routing (`greedy` for speed, `exhaustive` for verdict) → `repair_missing_values`/`repair_safe_slots`. Escalation ladder 96→128→192.
+Float backend (BF16, FP16): weighted quantile init → coordinate-descent `update_basis` → exhaustive exact routing (`greedy` for speed, `exhaustive` for verdict) → `repair_missing_values`/`repair_safe_slots`. Escalation ladder 96→128→192→256. The format enters only through the rail codec (`railnet/rails/codec.py`: decode, encode, exactness), set per tensor with `use_codec`; rails are values of the weights' own format. `compile_model` takes the checkpoint's format (`dtype="auto"`, the CLI default).
 
 Per-model adapters: `GemmaAdapter` PROVEN, `Llama/Qwen` PLANNED.
 
