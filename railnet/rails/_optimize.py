@@ -226,6 +226,74 @@ def repair_duplicate_rails(rails, target_values, counts, routes, signs, residual
 # LOCAL RAIL REPAIR
 # ============================================================
 
+# Evaluate a repair trial by re-routing only the targets it can change (see
+# _GreedyTrace). False: every trial re-routes every target (the reference; the
+# tests compare the two, and whole compiles, for identity).
+INCREMENTAL_REPAIRS = True
+
+
+class _GreedyTrace:
+    """What a greedy routing of ``target_values`` over ``rails`` decided, step by step,
+    so a trial that replaces one rail can re-route only the targets it can change.
+
+    The greedy router (``greedy_routes``) is per target: at step t it takes the free
+    rail with the smallest ``min(|r_t - v|, |r_t + v|)`` (the first on ties) if that is
+    below ``|r_t| - 1e-12``, and stops otherwise. Replacing rail j by value c leaves a
+    target's route unchanged unless (a) the route uses rail j, (b) at a step it took,
+    c's error is smaller than the taken rail's, or equal with j the lower index, or
+    (c) at the step where it stopped, c's error is below ``|r| - 1e-12``. Otherwise
+    every step picks the same rail with the same sign and error, by the same rules.
+    The residuals are recomputed here with the router's own arithmetic
+    (``r - sign * v``), so the conditions are evaluated on its exact doubles.
+    """
+
+    def __init__(self, target_values, rails, max_terms, base):
+        routes, signs, residual, active = base
+        self.targets = np.ascontiguousarray(target_values, dtype=np.float64)
+        self.routes, self.signs = routes, signs
+        self.max_terms = int(max_terms)
+        rail_values = current_codec().to_f64(rails)
+        n, t_max = routes.shape
+        self.rail = routes.astype(np.int64) - 1  # (n, T): the rail taken at step t, or -1
+        taken = self.rail >= 0
+        r = np.empty((n, t_max), dtype=np.float64)  # the residual before step t
+        err = np.full((n, t_max), np.inf)
+        cur = self.targets.copy()
+        for t in range(t_max):
+            r[:, t] = cur
+            v = rail_values[np.maximum(self.rail[:, t], 0)]
+            err[:, t] = np.where(taken[:, t], np.minimum(np.abs(cur - v), np.abs(cur + v)), np.inf)
+            cur = np.where(taken[:, t], cur - signs[:, t] * v, cur)
+        if not np.array_equal(
+            cur.view(np.uint64), np.asarray(residual, np.float64).view(np.uint64)
+        ):
+            raise AssertionError("the greedy trace does not reproduce the router's residuals")
+        self.r, self.err, self.taken = r, err, taken
+        steps = np.arange(t_max)[None, :]
+        self.stop = steps == np.asarray(active, dtype=np.int64)[:, None]  # the step it stopped at
+        self.stop_bound = np.abs(r) - 1e-12
+
+    def affected(self, j: int, value: float) -> np.ndarray:
+        """Targets whose route can change when rail ``j`` becomes ``value``."""
+        ec = np.minimum(np.abs(self.r - value), np.abs(self.r + value))
+        beat = self.taken & ((ec < self.err) | ((ec == self.err) & (j < self.rail)))
+        start = self.stop & (ec < self.stop_bound)
+        return (self.rail == j).any(axis=1) | beat.any(axis=1) | start.any(axis=1)
+
+    def trial(self, trial_rails, j: int, value: float, base_reconstructed):
+        """``(routes, signs, reconstructed)`` of routing every target over ``trial_rails``
+        (rail ``j`` replaced by ``value``): equal to a full ``greedy_routes`` call."""
+        aff = self.affected(j, value)
+        routes, signs = self.routes.copy(), self.signs.copy()
+        reconstructed = base_reconstructed.copy()
+        if aff.any():
+            sub_routes, sub_signs, _, _ = greedy_routes(
+                self.targets[aff], trial_rails, self.max_terms
+            )
+            routes[aff], signs[aff] = sub_routes, sub_signs
+            reconstructed[aff] = reconstruct_routes(sub_routes, sub_signs, trial_rails)
+        return routes, signs, reconstructed
+
 
 def try_residual_repairs(target_values, target_bits, counts, rails, max_terms, current_best_score):
     """
@@ -237,9 +305,16 @@ def try_residual_repairs(target_values, target_bits, counts, rails, max_terms, c
     improves.
     """
 
-    (current_routes, current_signs, residual, _) = greedy_routes(target_values, rails, max_terms)
+    base = greedy_routes(target_values, rails, max_terms)
+    (current_routes, current_signs, residual, _) = base
 
     current_reconstructed = reconstruct_routes(current_routes, current_signs, rails)
+
+    trace = None
+    if INCREMENTAL_REPAIRS and np.isfinite(target_values).all():
+        rail_values = current_codec().to_f64(rails)
+        if np.isfinite(rail_values).all():
+            trace = _GreedyTrace(target_values, rails, max_terms, base)
 
     current_objective = calculate_objective(
         target_values, target_bits, counts, current_reconstructed
@@ -296,9 +371,14 @@ def try_residual_repairs(target_values, target_bits, counts, rails, max_terms, c
 
             trial[rail_index] = np.uint16(candidate_bits)
 
-            (trial_routes, trial_signs, _, _) = greedy_routes(target_values, trial, max_terms)
-
-            trial_reconstructed = reconstruct_routes(trial_routes, trial_signs, trial)
+            value = current_codec().bits_to_f64(candidate_bits)
+            if trace is not None and np.isfinite(value):
+                (_, _, trial_reconstructed) = trace.trial(
+                    trial, int(rail_index), value, current_reconstructed
+                )
+            else:
+                (trial_routes, trial_signs, _, _) = greedy_routes(target_values, trial, max_terms)
+                trial_reconstructed = reconstruct_routes(trial_routes, trial_signs, trial)
 
             trial_objective = calculate_objective(
                 target_values, target_bits, counts, trial_reconstructed

@@ -1,0 +1,54 @@
+{
+  "device": "LFE5U-85F-8CABGA381",
+  "target_freq_mhz": 100.0,
+  "tiles": {
+    "bf16w_exact_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 70.97,
+      "fmax_post_placement_estimate_mhz": 55.38,
+      "routed": true,
+      "critical_path_ns": 14.09,
+      "ecp5_lut": 3535,
+      "ecp5_ff": 1380,
+      "ecp5_dsp": 3,
+      "ecp5_ebr": 8,
+      "seconds": 44.9
+    },
+    "bf16w_exact_fp16_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 71.27,
+      "fmax_post_placement_estimate_mhz": 65.27,
+      "routed": true,
+      "critical_path_ns": 14.031,
+      "ecp5_lut": 3557,
+      "ecp5_ff": 1395,
+      "ecp5_dsp": 3,
+      "ecp5_ebr": 8,
+      "seconds": 52.5
+    },
+    "bf16w_exact4_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 73.63,
+      "fmax_post_placement_estimate_mhz": 63.36,
+      "routed": true,
+      "critical_path_ns": 13.581,
+      "ecp5_lut": 3854,
+      "ecp5_ff": 1577,
+      "ecp5_dsp": 3,
+      "ecp5_ebr": 10,
+      "seconds": 59.9
+    },
+    "bf16w_exact4_fp16_tile": {
+      "target_freq_mhz": 100.0,
+      "achieved_fmax_mhz": 70.96,
+      "fmax_post_placement_estimate_mhz": 68.04,
+      "routed": true,
+      "critical_path_ns": 14.092,
+      "ecp5_lut": 3874,
+      "ecp5_ff": 1592,
+      "ecp5_dsp": 3,
+      "ecp5_ebr": 10,
+      "seconds": 52.2
+    }
+  }
+}

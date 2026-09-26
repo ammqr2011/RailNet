@@ -173,26 +173,23 @@ def _one_term_routes(rails: np.ndarray, max_terms: int) -> dict:
     return routes
 
 
-def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
-    """Exact routes (up to 4 signed rails) for every target a search can find.
-
-    Stage 1 here; stages 2-4 in C++ (railnet_exhaustive_routes) when the native
-    library has them -- the compiler's hottest search after the greedy router -- else
-    the Python reference below. Same routes, same dict order
-    (tests/unit/test_exhaustive_routes_native.py).
-    """
+def _native_exhaustive_search(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
+    """Stage 1 in Python, stages 2-4 in C++ (railnet_exhaustive_routes): the one-term
+    route dict and, per target, whether stage 1 routed it and what stages 2-4 found
+    (stage, route_len, route_rail, route_sign). None without the native search."""
     import ctypes
 
     codec = current_codec()
     fn = _native_exhaustive()
     codec_id = _NATIVE_CODEC_IDS.get(codec.name)
     if fn is None or codec_id is None or max_terms < 2:
-        return _compile_exact_routes_exhaustive_py(unique_bits, rails, max_terms)
+        return None
     targets = np.ascontiguousarray(np.asarray(unique_bits).reshape(-1), dtype=np.uint16)
     rail_bits = np.ascontiguousarray(np.asarray(rails).reshape(-1), dtype=np.uint16)
     routes = _one_term_routes(rail_bits, max_terms)
     n = targets.size
-    routed = np.fromiter((int(b) in routes for b in targets), dtype=np.uint8, count=n)
+    one_term = np.fromiter(routes.keys(), dtype=np.int64, count=len(routes))
+    routed = np.isin(targets.astype(np.int64), one_term).astype(np.uint8)
     stage = np.zeros(n, dtype=np.int8)
     route_rail = np.zeros((n, 4), dtype=np.int32)
     route_sign = np.zeros((n, 4), dtype=np.int8)
@@ -213,6 +210,21 @@ def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, 
     )
     if status != 0:
         raise RuntimeError(f"railnet_exhaustive_routes returned error code {status}")
+    return targets, routes, routed, stage, route_rail, route_sign, route_len
+
+
+def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
+    """Exact routes (up to 4 signed rails) for every target a search can find.
+
+    Stage 1 here; stages 2-4 in C++ (railnet_exhaustive_routes) when the native
+    library has them -- the compiler's hottest search after the greedy router -- else
+    the Python reference below. Same routes, same dict order
+    (tests/unit/test_exhaustive_routes_native.py).
+    """
+    found = _native_exhaustive_search(unique_bits, rails, max_terms)
+    if found is None:
+        return _compile_exact_routes_exhaustive_py(unique_bits, rails, max_terms)
+    targets, routes, _routed, stage, route_rail, route_sign, route_len = found
     # insert in the reference's order: stage by stage, targets in order within a stage
     for st in (2, 3, 4):
         for t in np.flatnonzero(stage == st):
@@ -221,6 +233,19 @@ def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, 
                 (int(route_rail[t, a]), int(route_sign[t, a])) for a in range(k)
             )
     return routes
+
+
+def exact_route_count(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int) -> int:
+    """How many of ``unique_bits`` ``compile_exact_routes_exhaustive`` routes (entries
+    counted as ``sum(int(b) in table for b in unique_bits)``), without building the
+    route table when the native search is there: a target is in the table iff stage 1
+    or one of stages 2-4 routed it."""
+    found = _native_exhaustive_search(unique_bits, rails, max_terms)
+    if found is None:
+        table = _compile_exact_routes_exhaustive_py(unique_bits, rails, max_terms)
+        return sum(1 for b in np.asarray(unique_bits).reshape(-1) if int(b) in table)
+    _targets, _routes, routed, stage, *_ = found
+    return int(np.count_nonzero((routed != 0) | (stage != 0)))
 
 
 def _compile_exact_routes_exhaustive_py(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):

@@ -1,0 +1,40 @@
+{
+  "description": "Compile time of one real tensor with the learner's fast paths on and off.",
+  "measured": "2026-09-26",
+  "method": "each tensor compiled in one process: native searches with incremental repair trials, then with full re-routes, then (unless skipped) the numpy/Python reference; rails and routes compared (routes in insertion order); wall clock of compile_tensor, one rung of the ladder",
+  "machine": {
+    "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
+    "cpu_count": 4,
+    "numpy": "2.4.6",
+    "note": "4-vCPU cloud Xeon, idle apart from this run; incremental repair trials + count-only exact route search"
+  },
+  "rails": 96,
+  "tensors": [
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "shape": [
+        256,
+        1152
+      ],
+      "dtype": "bf16",
+      "distinct_values": 2774,
+      "seconds_native_incremental": 9.5,
+      "seconds_native_full_reroute": 27.1,
+      "speedup_incremental": 2.85,
+      "identical_incremental_vs_full": true
+    },
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "shape": [
+        1024,
+        1152
+      ],
+      "dtype": "bf16",
+      "distinct_values": 3361,
+      "seconds_native_incremental": 7.3,
+      "seconds_native_full_reroute": 20.0,
+      "speedup_incremental": 2.74,
+      "identical_incremental_vs_full": true
+    }
+  ]
+}

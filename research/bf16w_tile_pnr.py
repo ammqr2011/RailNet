@@ -10,6 +10,9 @@ results/rtl_timing.json. One tile each:
                      32-bit activations
   bf16w_exact_tile   the same with the exact integer Stage B (the default)
   bf16w_exact4_tile  exact Stage B, four lanes (four-term routes)
+  bf16w_exact_fp16_tile, bf16w_exact4_fp16_tile
+                     the same two built with fp16_rails=True (BF16 or FP16 rails per layer,
+                     a register bit; the Stage B multiplier is 3 bits wider)
   int8_tile       RailNetInt8Tile: 32 int8 rails, 256-entry codebook (the grid's tile)
   full_bf16_tile  RailNetFullTile: the float32-accumulating BF16 tile, 96 rails, 64 entries
                   (re-measured with the rounding multiplier)
@@ -37,6 +40,12 @@ TILES = {
     "bf16w_exact_tile": lambda: RailNetBf16wTile(rails=96, codebook_depth=256, stage_b="exact"),
     "bf16w_exact4_tile": lambda: RailNetBf16wTile(
         rails=96, codebook_depth=256, stage_b="exact", lanes=4
+    ),
+    "bf16w_exact_fp16_tile": lambda: RailNetBf16wTile(
+        rails=96, codebook_depth=256, stage_b="exact", fp16_rails=True
+    ),
+    "bf16w_exact4_fp16_tile": lambda: RailNetBf16wTile(
+        rails=96, codebook_depth=256, stage_b="exact", lanes=4, fp16_rails=True
     ),
     "int8_tile": lambda: RailNetInt8Tile(rails=32, codebook_depth=256),
     "full_bf16_tile": lambda: RailNetFullTile(96, codebook_depth=64),

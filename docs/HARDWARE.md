@@ -287,8 +287,13 @@ decodes FP16 rails -- 5-bit exponent, 11-bit significand, host scale 2^(base −
 2^(base − 134) -- selected per layer by bit 8 of `REG_RAIL_EXP_BASE`, so one card runs BF16 and
 FP16 layers. The sum stays an exact integer; the only rounding is the final float32. With the
 option off (the default) the generated RTL is identical to the BF16-only design, so the P&R
-numbers above still describe it; the FP16-capable build has **not** been placed and routed
-(its Stage B multiplier is 3 bits wider). In RTL simulation: tile outputs equal the golden model
+numbers above still describe it. The FP16-capable tile, placed and routed with the BF16-only
+one in the same session (`research/bf16w_tile_pnr.py` → `results/bf16w_tile_pnr_fp16.json`,
+ECP5-85F, one seed each): 3 lanes 71.3 MHz / 3,557 LUT4 against 71.0 MHz / 3,535; 4 lanes
+71.0 MHz / 3,874 against 73.6 MHz / 3,854 -- about 20 LUT4 and 15 FF, the same DSP and block
+RAM; the Fmax differences are within one-seed noise. (This session's toolchain gives the
+BF16-only exact tile 3,535 LUT4 / 8 EBR where the published run above gave 3,632 / 14.) The
+whole FP16-capable card has not been placed and routed. In RTL simulation: tile outputs equal the golden model
 with FP16 rails over the whole fp16 range (subnormals, ±max); times their scale they equal the
 float32 rounding of the exact rational sum; one tile switches BF16 → FP16 → BF16 layers; and a
 compiled FP16 model runs on the card top (card DRAM, two clocks, byte-level interface) with

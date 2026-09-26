@@ -75,3 +75,20 @@ def test_a_whole_compile_is_identical_without_either_native_search(monkeypatch):
     for a, b in ((native_bf, ref_bf), (native_fp, ref_fp)):
         np.testing.assert_array_equal(a.rails_bits, b.rails_bits)
         assert list(a.routes.items()) == list(b.routes.items())
+
+
+@pytest.mark.parametrize("fmt", ["bf16", "fp16"])
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("max_terms", [2, 3, 4])
+def test_exact_route_count_is_the_tables_count(fmt, seed, max_terms, monkeypatch):
+    """What the repair loop counts without building the table (native search) equals
+    counting the targets in the table -- duplicate targets included -- and so does the
+    reference path's count."""
+    with use_codec(fmt):
+        targets, rails = _case(fmt, seed)
+        targets = np.concatenate([targets, targets[:5]])  # duplicates count per occurrence
+        table = comp.compile_exact_routes_exhaustive(targets, rails, max_terms)
+        want = sum(1 for b in targets if int(b) in table)
+        assert comp.exact_route_count(targets, rails, max_terms) == want
+        monkeypatch.setattr(comp, "_native_exhaustive", lambda: None)
+        assert comp.exact_route_count(targets, rails, max_terms) == want

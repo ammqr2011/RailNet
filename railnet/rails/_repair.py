@@ -1,6 +1,6 @@
 import numpy as np
 
-from ._compile import compile_exact_routes_exhaustive
+from ._compile import compile_exact_routes_exhaustive, exact_route_count
 
 SAFE_SCAN_MAX_MISSING = 48
 SAFE_SCAN_LIMIT = 160
@@ -38,9 +38,12 @@ def repair_missing_values(target_values, target_bits, counts, rails, max_terms, 
                 c += 1
         return c, table
 
+    def count_only(r):  # compile_count(r)[0] without building the table
+        return exact_route_count(target_bits, r, max_terms)
+
     compiles = 0
 
-    best_count, _ = compile_count(rails)
+    best_count = count_only(rails)
     compiles += 1
 
     if best_count == total:
@@ -102,7 +105,7 @@ def repair_missing_values(target_values, target_bits, counts, rails, max_terms, 
                 placed.append(slot)
 
             if placed:
-                trial_count, _trial_table = compile_count(trial)
+                trial_count = count_only(trial)
 
                 compiles += 1
 
@@ -167,7 +170,7 @@ def repair_missing_values(target_values, target_bits, counts, rails, max_terms, 
 
                 rails[cand_slot] = np.uint16(cand_bits)
 
-                trial_count, _ttable = compile_count(rails)
+                trial_count = count_only(rails)
 
                 compiles += 1
 
@@ -234,6 +237,9 @@ def repair_safe_slots(target_values, target_bits, counts, rails, max_terms, verb
                 c += 1
         return c, table
 
+    def count_only(r):  # compile_count(r)[0] without building the table
+        return exact_route_count(target_bits, r, max_terms)
+
     base_count, base_table = compile_count(rails)
 
     if base_count == total:
@@ -288,7 +294,7 @@ def repair_safe_slots(target_values, target_bits, counts, rails, max_terms, verb
 
         rails[slot] = sentinel
 
-        trial_count, _trial_table = compile_count(rails)
+        trial_count = count_only(rails)
 
         scanned += 1
 
@@ -324,7 +330,7 @@ def repair_safe_slots(target_values, target_bits, counts, rails, max_terms, verb
     if placed == 0:
         return rails
 
-    final_count, _ftable = compile_count(rails)
+    final_count = count_only(rails)
 
     if final_count < base_count:
         # Should not happen (safe slots are pure gains),

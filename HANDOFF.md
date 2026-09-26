@@ -1,4 +1,4 @@
-# Devir notu — RailNet (2026-09-26, ~08:00 UTC, bulut oturumu)
+# Devir notu — RailNet (2026-09-26, ~08:40 UTC, bulut oturumu)
 
 > İşi devralacak ajan içindir. Bu dosya git'te tutulur (kullanıcı kararı, 2026-09-26). Gizli bilgi
 > (anahtar, token) yazmayın. Kalıcı proje bilgisi `PROGRESS.md`'ye, ölçüm sonuçları `results/`'a
@@ -20,7 +20,7 @@
 | Makine | 4 vCPU Intel Xeon @ 2.8 GHz (AVX-512 var, kütüphane `-mavx2` ile derleniyor), 15 GB RAM, L2 1 MB/çekirdek |
 | Model | `git lfs pull --include=model_data/model.safetensors` çalışıyor (sha256 `3d4ef8d7…`, LFS oid'iyle aynı). Hugging Face ağ politikasıyla kapalı (403). |
 | Docker | İstemci var, daemon yok → OpenLane/sky130 burada koşulamaz. |
-| Araçlar | `pip install -e ".[dev,rtl]"` yeterli; nextpnr gerekmez. `tokenizers` bu turda kuruldu (reproduce_gemma ister). Editable kurulum: eski bir commit'i ölçmek için worktree + `PYTHONPATH=<worktree>` şart, yoksa yeni kod yüklenir. |
+| Araçlar | `pip install -e ".[dev,rtl]"` yeterli; P&R için `pip install yowasp-nextpnr-ecp5` çalışıyor. `tokenizers` bu turda kuruldu (reproduce_gemma ister). Editable kurulum: eski bir commit'i ölçmek için worktree + `PYTHONPATH=<worktree>` şart, yoksa yeni kod yüklenir. |
 
 ## 2. Bu oturumda yapılanlar (hepsi `claude/focused-keller-vapsug`'da)
 
@@ -38,7 +38,9 @@
 7. **LM head** (`1d17f1f` yerel çözme; bu turda **tanımlı toplama sırası**, CLM-47): LM head
    302.8 → 33.2 ms; kesin decode 1,539 → 706 → 678 → **355 ms/token (2.82 tok/s)**. SAYISAL
    DEĞİŞİKLİK: logitlerin son bitleri artık makineden bağımsız; önceki kayıtlar dgemv ile.
-8. Testler: 1048 geçti, 10 atlandı (numba kurulu değil).
+8. **Derleyici ~3× hızlı** (bu tur, CLM-48): artımlı onarım denemeleri + sayım-yalnız arama; k_proj
+   29.7 → 9.5 s, çıktı aynı. **FP16 kiremidi P&R** (CLM-46): +~20 LUT4, Fmax aynı (gürültü içinde).
+9. Testler: 1160 geçti, 10 atlandı (numba kurulu değil).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
@@ -51,9 +53,10 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 1. **TTFT kalanı** (18 s): plan kurmada boyutlandırma ve doldurma iki kez zamanlıyor; CompiledTensor
    JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
-2. **v3 adım başına komut sayısı:** 9 giriş için 3 yükleme + 16 çıkarma işlemi + 9 yükleme + 9 toplama;
-   14-bit paketleme (9 × 14 = 126 bit → 2 yükleme) ya da çıkarmasız düzen; önce mikro ölçüm.
-3. Açgözlü yönlendirici hâlâ derleme süresinin ~%60'ı; algoritmik adım.
+2. **v3 adım döngüsü ölçüldü, sınırda:** AVX-512 gather 2.5× yavaş (bu Xeon), movzx/bayt-ofset
+   varyantları kazandırmıyor. Doğrusal hız için geriye terim/ağırlık (derleyici: daha çok rail?) kalıyor.
+3. Derleyici (9.5 s/tensör): kalan en büyük kalem kapsamlı rota aramasının tablo kurulumu ve
+   `update_basis`; tüm modeli yeni kodla baştan derleyip süreyi ölçmek (yapılmadı).
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17) ve FP16'lı kartın P&R'ı: Docker'lı ortamda.

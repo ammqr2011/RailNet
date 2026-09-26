@@ -3,6 +3,31 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Derleyici ~3× hızlı (artımlı onarım denemeleri) + FP16 kiremidi P&R (2026-09-26, kırk dokuzuncu tur)
+
+- **Önce ölçüm (CPU çekirdeği):** v3 adım döngüsü bu CPU'da pratik sınırında — AVX-512 gather 2.5×
+  YAVAŞ (9.7 vs 3.9 ns/adım; bu Xeon'da gather mikrokodu yavaş, fp32 çekirdeğin yavaşlığıyla aynı
+  neden), movzx/karışık/bayt-ofset varyantları 3.6–4.1 ns; mevcut döngü (3.5 ns) en iyisi. Değiştirilmedi.
+- **Derleyici profili (k_proj):** 34.1 s'nin 20.4 s'si açgözlü yönlendirici (14,946 çağrı), neredeyse
+  tamamı tek rail değiştiren onarım denemeleri — her deneme ~2,800 hedefin hepsini yeniden
+  yönlendiriyordu.
+- **Çözüm (kesin):** yönlendirici hedef başına çalışır; rail j'yi c ile değiştirmek bir hedefin
+  rotasını ancak (a) rota j'yi kullanıyorsa, (b) c bir adımda seçilen rail'i yeniyorsa (daha küçük
+  hata ya da eşit hata ve j daha küçük indeks), (c) durduğu adımda c'nin hatası |r| − 1e-12'nin
+  altındaysa değiştirebilir. `_GreedyTrace` her onarım çağrısında bir kez adım adım artık/rail/hata
+  kaydeder (yönlendiricinin artıklarını bit-bit yeniden üretir), denemede yalnız etkilenen hedefler
+  (%2–5) yeniden yönlendirilir; puan tüm dizi üzerinden eskisi gibi hesaplanır → her kabul/ret aynı.
+  Ayrıca onarım döngüsü atılacak rota tablolarını kurmak yerine yerel aramanın dizilerinden sayıyor
+  (`exact_route_count`).
+- **Ölçüm:** k_proj 29.7 → **9.5 s**, q_proj 22.1 → **7.3 s** (orijinal Python derleyiciye göre 23×);
+  raylar ve rotalar aynı. Testler: her deneme tam yeniden yönlendirmeyle aynı (eşitlik tuzaklı
+  girdiler, iki biçim), tüm derlemeler kısayol açık/kapalı aynı, sayım = tablo sayımı (CLM-48).
+- **FP16 kiremidi P&R (CLM-46):** `yowasp-nextpnr-ecp5` PyPI'dan kuruldu. Aynı oturumda: 3 şerit
+  71.3 MHz / 3,557 LUT4 (yalnız-BF16 71.0 / 3,535); 4 şerit 71.0 / 3,874 (73.6 / 3,854) — FP16'nın
+  bedeli ~20 LUT4 + 15 FF, DSP/BRAM aynı, Fmax farkı tek tohum gürültüsü içinde. Kartın tamamı P&R
+  edilmedi.
+- Tam paket 1160 geçti, 10 atlandı.
+
 ## YENİ: LM head tanımlı sırayla — 9× hızlı, makineden bağımsız logit; kesin decode 355 ms/token (2026-09-26, kırk sekizinci tur)
 
 - **Ölçüm önce:** 182 doğrusal model sırasıyla (tüm planlar soğuk) 271 ms/token, sıcak 221 ms; 1/2/4

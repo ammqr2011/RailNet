@@ -667,7 +667,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL of the tile and of the card top with two clocks and a behavioural DRAM; synthetic weights; no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "fp16_rails defaults to False and the default build's RTL is unchanged, so the published P&R (CLM-34/37) describes the BF16-only card; the FP16-capable build (Stage B multiplier 3 bits wider) has not been placed and routed. No real FP16 checkpoint has run on it.",
+        "notes": "fp16_rails defaults to False and the default build's RTL is unchanged, so the published P&R (CLM-34/37) describes the BF16-only card. UPDATE 2026-09-26: the FP16-capable tile placed and routed beside the BF16-only one in one session (research/bf16w_tile_pnr.py -> results/bf16w_tile_pnr_fp16.json, ECP5-85F speed 8, one seed each): 3 lanes 71.27 MHz / 3,557 LUT4 / 1,395 FF vs 70.97 / 3,535 / 1,380; 4 lanes 70.96 / 3,874 / 1,592 vs 73.63 / 3,854 / 1,577; DSP 3 and block RAM equal -- ~20 LUT4 and 15 FF for FP16, Fmax within one-seed noise. The whole FP16-capable card has not been placed and routed. No real FP16 checkpoint has run on it.",
     },
     {
         "claim_id": "CLM-47",
@@ -682,6 +682,21 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "VERIFIED",
         "notes": "NUMERIC CHANGE: logits computed before 2026-09-26 (every recorded result) used BLAS dgemv over 32,768-row chunks; their low-order bits differ from today's (<1e-15 relative on Gemma3 1B). Rail-vs-dense equality is unaffected -- every backend shares the LM head -- and re-running a comparison reproduces it. A NaN logit may carry a different sign or payload from the reference (IEEE 754 leaves them to the hardware, and C may swap an add's operands); every other bit is fixed. The decode gain (678 -> 355 ms) exceeds the LM head's own (~270 ms): without BLAS in the LM head, its threads no longer spin against the kernels' OpenMP threads. TTFT (~30 s) is dominated by building the 182 v3 plans and loading every layer's routes at the first token.",
+    },
+    {
+        "claim_id": "CLM-48",
+        "category": "Compiler speed: incremental repair trials",
+        "claim": "The learner's repair trials re-route only the targets a trial can change, and the repair loop counts exact routes without building route tables: ~3x faster per real tensor than the native compiler of CLM-45, with identical output",
+        "claimed_value": "Gemma3 1B layer 0 (research/compile_speed.py --skip-reference): k_proj 27.1 -> 9.5 s (full re-route vs incremental, both with the count-only search), q_proj 20.0 -> 7.3 s; identical rails and routes; against CLM-45's native compiler 29.7 -> 9.5 s and 22.1 -> 7.3 s, against the original numpy/Python compiler 222.4 -> 9.5 s (23x)",
+        "source": "railnet/rails/_optimize.py (_GreedyTrace, INCREMENTAL_REPAIRS); railnet/rails/_compile.py (exact_route_count); railnet/rails/_repair.py; research/compile_speed.py -> results/compile_speed_incremental.json; tests/unit/test_incremental_repairs.py, tests/unit/test_exhaustive_routes_native.py",
+        "reproduction_command": "pytest tests/unit/test_incremental_repairs.py tests/unit/test_exhaustive_routes_native.py -q",
+        "reproduction_timeout_s": 600,
+        "expected_result": "all pass: every trial's routes, signs and reconstructed doubles equal a full greedy re-route on tie-heavy inputs (duplicate and zero rails, halfway targets, a candidate equal to a rail in use) in BF16 and FP16 for max_terms 1, 2, 4; the trace reproduces the router's residual doubles (and refuses a residual off by 1e-9); whole compiles identical with the shortcut on and off; exact_route_count equals counting the table on the native and the reference path, duplicate targets included",
+        "actual_result": "CONFIRMED 2026-09-26: pass. Why it is exact: the greedy router is per target, and replacing rail j by value c leaves a target's route unchanged unless its route uses j, or c would beat the taken rail at a step (smaller error, or equal with j the lower index), or c's error at the step where it stopped is below |r| - 1e-12; the trace recomputes each step's residual with the router's own arithmetic and checks it reproduces the router's residuals. The trials of one repair call all replace one rail of the same base, so one trace serves them all. Measured on the small whole-compile tests: ~15,000-18,000 trials, 2-5% of the targets affected per trial. Profile before (k_proj, cProfile): greedy router 20.4 of 34.1 s (14,946 calls); after: 16.1 s under the profiler, the largest item the exhaustive route search's table building, now skipped where only a count is used.",
+        "evidence_tier": "MEASURED (wall clock, shared cloud VM) + unit tests",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Speed-ups are ratios measured back to back under the same load. The full re-route stays in the code (INCREMENTAL_REPAIRS = False) and runs when a target or rail value is not finite. The whole Gemma3 1B model was compiled before this change; a full recompile with it has not been run.",
     },
 ]
 
