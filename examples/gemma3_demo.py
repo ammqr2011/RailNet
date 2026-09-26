@@ -16,7 +16,7 @@ if not compiled.exists():
     )
     raise SystemExit(0)
 
-from railnet.runtime import RailNetModel
+from railnet.runtime import RailNetModel  # noqa: E402 -- after compiled/ existence check
 
 manifest = json.loads(compiled.read_text())
 print(f"compiled tensors : {manifest.get('pass_count')}  verdict={manifest.get('verdict')}")

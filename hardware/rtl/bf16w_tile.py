@@ -130,14 +130,19 @@ class IntToFp32Pipe(wiring.Component):
 
     def __init__(self, width: int):
         self.width = width
-        super().__init__({"i": In(signed(width)), "valid_in": In(1),
-                          "f": Out(unsigned(32)), "valid_out": Out(1)})
+        super().__init__(
+            {"i": In(signed(width)), "valid_in": In(1), "f": Out(unsigned(32)), "valid_out": Out(1)}
+        )
 
     def elaborate(self, platform):
         m = Module()
         w = self.width
         neg1, mag1, v1 = Signal(), Signal(w), Signal()
-        m.d.sync += [neg1.eq(self.i[w - 1]), mag1.eq(Mux(self.i[w - 1], -self.i, self.i)), v1.eq(self.valid_in)]
+        m.d.sync += [
+            neg1.eq(self.i[w - 1]),
+            mag1.eq(Mux(self.i[w - 1], -self.i, self.i)),
+            v1.eq(self.valid_in),
+        ]
         neg2, mag2, lz2, v2 = Signal(), Signal(w), Signal(range(w + 1)), Signal()
         m.d.sync += [neg2.eq(neg1), mag2.eq(mag1), lz2.eq(_lzc(m, mag1, w)), v2.eq(v1)]
         m.d.sync += [self.f.eq(_round_to_f32(m, neg2, mag2, lz2, w)), self.valid_out.eq(v2)]
@@ -159,8 +164,15 @@ class RouteDecoderN(wiring.Component):
         self.rails, self.depth, self.lanes, self.banks = rails, depth, lanes, banks
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
-        ports = {"route_id": In(16), "valid_in": In(1), "prog_en": In(1), "prog_addr": In(16),
-                 "prog_data": In(self.term_w * lanes), "active_bank": In(1), "prog_bank": In(1)}
+        ports = {
+            "route_id": In(16),
+            "valid_in": In(1),
+            "prog_en": In(1),
+            "prog_addr": In(16),
+            "prog_data": In(self.term_w * lanes),
+            "active_bank": In(1),
+            "prog_bank": In(1),
+        }
         for k in range(lanes):
             ports |= {f"t{k}_rail": Out(self.ridx_w), f"t{k}_sign": Out(1), f"t{k}_valid": Out(1)}
         super().__init__(ports)
@@ -179,11 +191,17 @@ class RouteDecoderN(wiring.Component):
         wr = cb.write_port()
         m.d.comb += [
             wr.en.eq(self.prog_en),
-            wr.addr.eq(Cat(self.prog_addr[:cb_addr_w], self.prog_bank) if self.banks == 2
-                       else self.prog_addr[:cb_addr_w]),
+            wr.addr.eq(
+                Cat(self.prog_addr[:cb_addr_w], self.prog_bank)
+                if self.banks == 2
+                else self.prog_addr[:cb_addr_w]
+            ),
             wr.data.eq(self.prog_data),
-            rd.addr.eq(Cat(self.route_id[:cb_addr_w], self.active_bank) if self.banks == 2
-                       else self.route_id[:cb_addr_w]),
+            rd.addr.eq(
+                Cat(self.route_id[:cb_addr_w], self.active_bank)
+                if self.banks == 2
+                else self.route_id[:cb_addr_w]
+            ),
         ]
         v_in = Signal()
         m.d.sync += v_in.eq(self.valid_in)
@@ -203,9 +221,16 @@ class _StageBBase(wiring.Component):
         self.rails, self.acc_w, self.lanes = rails, acc_w, lanes
         self.ridx_w = max(1, (rails - 1).bit_length())
         ports = {
-            "start": In(1), "busy": Out(1), "done": Out(1), "g_addr": Out(self.ridx_w),
-            "rail_prog_en": In(1), "rail_prog_addr": In(self.ridx_w), "rail_prog_data": In(unsigned(16)),
-            "active_bank": In(1, init=0), "prog_bank": In(1, init=0), "y_out": Out(unsigned(32)),
+            "start": In(1),
+            "busy": Out(1),
+            "done": Out(1),
+            "g_addr": Out(self.ridx_w),
+            "rail_prog_en": In(1),
+            "rail_prog_addr": In(self.ridx_w),
+            "rail_prog_data": In(unsigned(16)),
+            "active_bank": In(1, init=0),
+            "prog_bank": In(1, init=0),
+            "y_out": Out(unsigned(32)),
         }
         for k in range(lanes):
             ports[f"g{k}_data"] = In(signed(acc_w))
@@ -254,10 +279,10 @@ class _StageBBase(wiring.Component):
 class StageBBf16w(_StageBBase):
     """Float Stage B: acc = acc + fp32(sum of lanes) * rail, rail by rail, in float32.
 
-      T    issue rail index (G lanes and rail memory read synchronously)
-      T+1  s = G0 + G1 + ... (exact integer), registered
-      T+2  s -> float32 (RNE), registered with the rail as float32
-      T+3  multiplier stage 1, T+4 product; accumulate on valid_out
+    T    issue rail index (G lanes and rail memory read synchronously)
+    T+1  s = G0 + G1 + ... (exact integer), registered
+    T+2  s -> float32 (RNE), registered with the rail as float32
+    T+3  multiplier stage 1, T+4 product; accumulate on valid_out
     """
 
     def __init__(self, rails: int = RAILS_DEFAULT, acc_w: int = ACC_W, lanes: int = 3):
@@ -276,16 +301,28 @@ class StageBBf16w(_StageBBase):
         s2_valid, s2_last, s2_f, s2_rail = Signal(), Signal(), Signal(32), Signal(32)
         m_last0, m_last1 = Signal(), Signal()
         acc, done_sig, pending = Signal(32), Signal(), Signal()
-        m.d.comb += [self.busy.eq(self._issuing | pending | done_sig), self.done.eq(done_sig), self.y_out.eq(acc)]
+        m.d.comb += [
+            self.busy.eq(self._issuing | pending | done_sig),
+            self.done.eq(done_sig),
+            self.y_out.eq(acc),
+        ]
 
         m.d.sync += done_sig.eq(0)
         with m.If(self._starting):
             m.d.sync += [acc.eq(0), pending.eq(1)]
-        m.d.sync += [s1_valid.eq(issued_valid), s1_last.eq(issued_last), s1_sum.eq(self._g_sum()),
-                     s1_rail.eq(rail_data)]
+        m.d.sync += [
+            s1_valid.eq(issued_valid),
+            s1_last.eq(issued_last),
+            s1_sum.eq(self._g_sum()),
+            s1_rail.eq(rail_data),
+        ]
         m.d.comb += [to_f.i.eq(s1_sum), rail_f.bf16.eq(s1_rail)]
-        m.d.sync += [s2_valid.eq(s1_valid), s2_last.eq(s1_valid & s1_last), s2_f.eq(to_f.f),
-                     s2_rail.eq(rail_f.fp32)]
+        m.d.sync += [
+            s2_valid.eq(s1_valid),
+            s2_last.eq(s1_valid & s1_last),
+            s2_f.eq(to_f.f),
+            s2_rail.eq(rail_f.fp32),
+        ]
         m.d.comb += [mult.a.eq(s2_f), mult.b.eq(s2_rail), mult.valid_in.eq(s2_valid)]
         m.d.sync += [m_last0.eq(s2_valid & s2_last), m_last1.eq(m_last0)]
         m.d.comb += [acc_add.a.eq(acc), acc_add.b.eq(mult.res), acc_add.sub.eq(0)]
@@ -299,16 +336,21 @@ class StageBBf16w(_StageBBase):
 class StageBExact(_StageBBase):
     """Exact Stage B: acc = sum_r s_r * sig_r << (e_r - rail_exp_base), in integers.
 
-      T    issue rail index
-      T+1  s = G0 + G1 + ... registered, with the rail's bits
-      T+2  p = s * (+/- significand) registered, with the shift (range-checked)
-      T+3  t = p << shift registered
-      T+4  acc += t
-      then acc -> float32 through IntToFp32Pipe (3 cycles), and done.
+    T    issue rail index
+    T+1  s = G0 + G1 + ... registered, with the rail's bits
+    T+2  p = s * (+/- significand) registered, with the shift (range-checked)
+    T+3  t = p << shift registered
+    T+4  acc += t
+    then acc -> float32 through IntToFp32Pipe (3 cycles), and done.
     """
 
-    def __init__(self, rails: int = RAILS_DEFAULT, acc_w: int = ACC_W, lanes: int = 3,
-                 shift_max: int = SHIFT_MAX):
+    def __init__(
+        self,
+        rails: int = RAILS_DEFAULT,
+        acc_w: int = ACC_W,
+        lanes: int = 3,
+        shift_max: int = SHIFT_MAX,
+    ):
         self.shift_max = shift_max
         self.shift_w = max(1, shift_max.bit_length())
         super().__init__(rails, acc_w, lanes, {"rail_exp_base": In(8), "range_error": Out(1)})
@@ -323,8 +365,12 @@ class StageBExact(_StageBBase):
         m.submodules.to_f = to_f = IntToFp32Pipe(wide_w)
 
         s1_valid, s1_last, s1_sum, s1_rail = Signal(), Signal(), Signal(signed(sum_w)), Signal(16)
-        m.d.sync += [s1_valid.eq(issued_valid), s1_last.eq(issued_last), s1_sum.eq(self._g_sum()),
-                     s1_rail.eq(rail_data)]
+        m.d.sync += [
+            s1_valid.eq(issued_valid),
+            s1_last.eq(issued_last),
+            s1_sum.eq(self._g_sum()),
+            s1_rail.eq(rail_data),
+        ]
 
         e = s1_rail[7:15]
         sig = Signal(8)
@@ -335,10 +381,16 @@ class StageBExact(_StageBBase):
         m.d.comb += k.eq(e_eff - self.rail_exp_base)
         p_mag = Signal(signed(prod_w))
         m.d.comb += p_mag.eq(s1_sum * sig)
-        s2_valid, s2_last, s2_p, s2_k = Signal(), Signal(), Signal(signed(prod_w)), Signal(self.shift_w)
+        s2_valid, s2_last, s2_p, s2_k = (
+            Signal(),
+            Signal(),
+            Signal(signed(prod_w)),
+            Signal(self.shift_w),
+        )
         range_err = Signal()
         m.d.sync += [
-            s2_valid.eq(s1_valid), s2_last.eq(s1_valid & s1_last),
+            s2_valid.eq(s1_valid),
+            s2_last.eq(s1_valid & s1_last),
             s2_p.eq(Mux(s1_rail[15], -p_mag, p_mag)),
             s2_k.eq(k[: self.shift_w]),
         ]
@@ -356,8 +408,12 @@ class StageBExact(_StageBBase):
         acc_done = Signal()  # the last term has been added: convert
         done_sig, pending = Signal(), Signal()
         y = Signal(32)
-        m.d.comb += [self.busy.eq(self._issuing | pending | done_sig), self.done.eq(done_sig),
-                     self.y_out.eq(y), self.range_error.eq(range_err)]
+        m.d.comb += [
+            self.busy.eq(self._issuing | pending | done_sig),
+            self.done.eq(done_sig),
+            self.y_out.eq(y),
+            self.range_error.eq(range_err),
+        ]
         m.d.sync += [done_sig.eq(0), acc_done.eq(0)]
         with m.If(self._starting):
             m.d.sync += [acc.eq(0), pending.eq(1)]
@@ -374,9 +430,17 @@ class RailNetBf16wTile(wiring.Component):
     ``act_w``-bit block-fixed activation, rails are BF16 bits, ``y`` is float32 bits
     (before the host applies the power-of-two scales; see the module docstring)."""
 
-    def __init__(self, rails: int = RAILS_DEFAULT, codebook_depth: int = CODEBOOK_DEPTH,
-                 act_w: int = ACT_W, acc_w: int = ACC_W, lanes: int = 3, stage_b: str = "exact",
-                 shift_max: int = SHIFT_MAX, codebook_banks: int = 2):
+    def __init__(
+        self,
+        rails: int = RAILS_DEFAULT,
+        codebook_depth: int = CODEBOOK_DEPTH,
+        act_w: int = ACT_W,
+        acc_w: int = ACC_W,
+        lanes: int = 3,
+        stage_b: str = "exact",
+        shift_max: int = SHIFT_MAX,
+        codebook_banks: int = 2,
+    ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
         if lanes not in (3, 4):
@@ -411,8 +475,9 @@ class RailNetBf16wTile(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        dec = RouteDecoderN(rails=self.rails, depth=self.codebook_depth, lanes=self.lanes,
-                            banks=self.codebook_banks)
+        dec = RouteDecoderN(
+            rails=self.rails, depth=self.codebook_depth, lanes=self.lanes, banks=self.codebook_banks
+        )
         m.submodules.dec = dec
         m.d.comb += [
             dec.route_id.eq(self.route_id),
@@ -424,23 +489,36 @@ class RailNetBf16wTile(wiring.Component):
             dec.prog_bank.eq(self.prog_bank),
         ]
 
-        lanes = [StageAInt8Bram(rails=self.rails, act_w=self.act_w, acc_w=self.acc_w, shared_read_port=True)
-                 for _ in range(self.lanes)]
+        lanes = [
+            StageAInt8Bram(
+                rails=self.rails, act_w=self.act_w, acc_w=self.acc_w, shared_read_port=True
+            )
+            for _ in range(self.lanes)
+        ]
         # x waits one cycle for the route decoder's registered codebook read.
         x_d = Signal(signed(self.act_w))
         m.d.sync += x_d.eq(self.x)
         flushing = Const(0, 1)
         for k, lane in enumerate(lanes):
             setattr(m.submodules, f"lane{k}", lane)
-            m.d.comb += [lane.x.eq(x_d), lane.rail.eq(getattr(dec, f"t{k}_rail")),
-                         lane.sign.eq(getattr(dec, f"t{k}_sign")), lane.valid.eq(getattr(dec, f"t{k}_valid")),
-                         lane.flush.eq(self.flush)]
+            m.d.comb += [
+                lane.x.eq(x_d),
+                lane.rail.eq(getattr(dec, f"t{k}_rail")),
+                lane.sign.eq(getattr(dec, f"t{k}_sign")),
+                lane.valid.eq(getattr(dec, f"t{k}_valid")),
+                lane.flush.eq(self.flush),
+            ]
             flushing = flushing | lane.flushing
         m.d.comb += self.flushing.eq(flushing)
 
         if self.stage_b == "exact":
-            stg_b = StageBExact(rails=self.rails, acc_w=self.acc_w, lanes=self.lanes, shift_max=self.shift_max)
-            m.d.comb += [stg_b.rail_exp_base.eq(self.rail_exp_base), self.range_error.eq(stg_b.range_error)]
+            stg_b = StageBExact(
+                rails=self.rails, acc_w=self.acc_w, lanes=self.lanes, shift_max=self.shift_max
+            )
+            m.d.comb += [
+                stg_b.rail_exp_base.eq(self.rail_exp_base),
+                self.range_error.eq(stg_b.range_error),
+            ]
         else:
             stg_b = StageBBf16w(rails=self.rails, acc_w=self.acc_w, lanes=self.lanes)
         m.submodules.stg_b = stg_b
@@ -460,5 +538,15 @@ class RailNetBf16wTile(wiring.Component):
         return m
 
 
-__all__ = ["ACC_W", "ACT_W", "SHIFT_MAX", "IntToFp32", "IntToFp32Pipe", "RailNetBf16wTile", "RouteDecoderN",
-           "StageBBf16w", "StageBExact", "term_width"]
+__all__ = [
+    "ACC_W",
+    "ACT_W",
+    "SHIFT_MAX",
+    "IntToFp32",
+    "IntToFp32Pipe",
+    "RailNetBf16wTile",
+    "RouteDecoderN",
+    "StageBBf16w",
+    "StageBExact",
+    "term_width",
+]

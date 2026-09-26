@@ -20,15 +20,26 @@ from railnet.artifacts.card_image import CardImage, pack_card_image
 from railnet.dtypes.bf16 import bf16_array_to_float32, fp32_array_to_bf16_bits
 from railnet.runtime.pcie import RailNetPCIeDriver
 
-SHAPES = {"q_proj": (8, 16), "k_proj": (4, 16), "v_proj": (4, 16), "o_proj": (16, 8),
-          "gate_proj": (12, 16), "up_proj": (12, 16), "down_proj": (16, 12)}
+SHAPES = {
+    "q_proj": (8, 16),
+    "k_proj": (4, 16),
+    "v_proj": (4, 16),
+    "o_proj": (16, 8),
+    "gate_proj": (12, 16),
+    "up_proj": (12, 16),
+    "down_proj": (16, 12),
+}
 
 
 def _write_safetensors(path, tensors):
     header, blob, offset = {}, bytearray(), 0
     for name, arr in tensors.items():
         bits = fp32_array_to_bf16_bits(arr.astype(np.float32)).tobytes()
-        header[name] = {"dtype": "BF16", "shape": list(arr.shape), "data_offsets": [offset, offset + len(bits)]}
+        header[name] = {
+            "dtype": "BF16",
+            "shape": list(arr.shape),
+            "data_offsets": [offset, offset + len(bits)],
+        }
         blob += bits
         offset += len(bits)
     h = json.dumps(header).encode()
@@ -61,7 +72,9 @@ def test_card_image_decodes_to_its_int8_weights(image):
     img = CardImage(str(path))
     for name in img.names:
         layer = img.layer(name)
-        w = bf16_array_to_float32(fp32_array_to_bf16_bits(tensors[name].astype(np.float32))).astype(np.float64)
+        w = bf16_array_to_float32(fp32_array_to_bf16_bits(tensors[name].astype(np.float32))).astype(
+            np.float64
+        )
         s = np.max(np.abs(w), axis=1) / 127.0
         want = np.clip(np.round(w / s[:, None]), -128, 127).astype(np.int64)
         np.testing.assert_array_equal(layer.int8_weights(), want, err_msg=name)
@@ -70,8 +83,9 @@ def test_card_image_decodes_to_its_int8_weights(image):
 
 def test_card_image_runs_exactly_on_the_rtl_card(image):
     path, _st, _t = image
-    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=4096,
-                        x_depth=64, prog_words=4096)
+    card = RtlSimBridge(
+        num_tiles=4, rails=32, codebook_depth=256, resident_words=4096, x_depth=64, prog_words=4096
+    )
     try:
         driver = RailNetPCIeDriver(bridge=card)
         names = driver.load_card_image(path)
@@ -105,7 +119,9 @@ def test_every_layer_stays_resident_with_programs_in_card_memory(image):
     and every program word fetched from card memory."""
     path, _st, _t = image
     img = CardImage(str(path))
-    kw = dict(num_tiles=4, rails=32, codebook_depth=256, resident_words=8192, x_depth=64, prog_words=256)
+    kw = dict(
+        num_tiles=4, rails=32, codebook_depth=256, resident_words=8192, x_depth=64, prog_words=256
+    )
     onchip = RtlSimBridge(**kw)
     try:
         with pytest.raises(MemoryError, match="layer program"):
@@ -113,8 +129,14 @@ def test_every_layer_stays_resident_with_programs_in_card_memory(image):
     finally:
         onchip.close()
 
-    card = RtlSimBridge(weight_port="external", prog_port="external", dram_latency=23, dram_interval=2,
-                        fifo_depth=32, **kw)
+    card = RtlSimBridge(
+        weight_port="external",
+        prog_port="external",
+        dram_latency=23,
+        dram_interval=2,
+        fifo_depth=32,
+        **kw,
+    )
     try:
         driver = RailNetPCIeDriver(bridge=card)
         names = driver.load_card_image(path)
@@ -126,9 +148,13 @@ def test_every_layer_stays_resident_with_programs_in_card_memory(image):
             x = rng.integers(-300, 301, layer.in_features)
             w0, r0, d0 = card.csr_writes, card.csr_reads, card.dram_reads
             y = driver.dispatch_layer(name, x)
-            np.testing.assert_array_equal(np.rint(y / layer.scale), layer.int8_weights() @ x, err_msg=name)
+            np.testing.assert_array_equal(
+                np.rint(y / layer.scale), layer.int8_weights() @ x, err_msg=name
+            )
             assert (card.csr_writes - w0, card.csr_reads - r0) == (6, 0)
-            assert card.dram_reads - d0 == handle["words"] + len(handle["rails"]) + len(handle["entries"])
+            assert card.dram_reads - d0 == handle["words"] + len(handle["rails"]) + len(
+                handle["entries"]
+            )
     finally:
         card.close()
 

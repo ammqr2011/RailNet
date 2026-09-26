@@ -22,8 +22,20 @@ from railnet.runtime.pcie import RailNetPCIeDriver
 from railnet.runtime.transformer import RailNetModel
 from tests.exactness.test_end_to_end_runtime import _build_model
 
-CARD = dict(card_top=True, core_period=1.3e-8, num_tiles=4, rails=32, codebook_depth=256, resident_words=8192,
-            x_depth=64, route_w=8, weight_port="external", prog_port="external", dram_latency=12, fifo_depth=32)
+CARD = dict(
+    card_top=True,
+    core_period=1.3e-8,
+    num_tiles=4,
+    rails=32,
+    codebook_depth=256,
+    resident_words=8192,
+    x_depth=64,
+    route_w=8,
+    weight_port="external",
+    prog_port="external",
+    dram_latency=12,
+    fifo_depth=32,
+)
 
 
 @pytest.fixture(scope="module")
@@ -51,8 +63,12 @@ def test_the_model_runs_bit_identically_on_the_card_rtl(model_and_image):
         on_card.attach_card(device)
         ids = [3, 1, 4, 1, 5]
         w0, r0 = rtl.csr_writes, rtl.csr_reads
-        np.testing.assert_array_equal(on_card.forward(ids, backend="card"), emulated.forward(ids, backend="card"))
-        assert device.vectors == len(ids) * len(device.names)  # every linear, every token, on the card
+        np.testing.assert_array_equal(
+            on_card.forward(ids, backend="card"), emulated.forward(ids, backend="card")
+        )
+        assert device.vectors == len(ids) * len(
+            device.names
+        )  # every linear, every token, on the card
         assert (rtl.csr_writes - w0, rtl.csr_reads - r0) == (6 * device.vectors, 0)
 
         a = on_card.generate(ids, max_new_tokens=3, backend="card")
@@ -85,13 +101,22 @@ def test_the_exact_card_runs_the_compiled_model_bit_identically(tmp_path):
 
     src, _ = _build_model(np.random.default_rng(0), tmp_path)
     out = tmp_path / "compiled"
-    assert compile_model(str(src), out_dir=str(out), rails=32, max_terms=4, max_iters=8, verbose=False)["verdict"] == "PASS"
+    assert (
+        compile_model(
+            str(src), out_dir=str(out), rails=32, max_terms=4, max_iters=8, verbose=False
+        )["verdict"]
+        == "PASS"
+    )
     emulated = RailNetModel.load(str(out))
     emulated.attach_card(Bf16wCardEmulator(str(src)))
     on_card = RailNetModel.load(str(out))
-    rtl = RtlSimBridge(**dict(CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9))
+    rtl = RtlSimBridge(
+        **dict(CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9)
+    )
     try:
-        device = ExactCardDevice(RailNetPCIeDriver(bridge=CardDmaBridge(RtlDmaTransport(rtl), rtl.hw_caps)), on_card)
+        device = ExactCardDevice(
+            RailNetPCIeDriver(bridge=CardDmaBridge(RtlDmaTransport(rtl), rtl.hw_caps)), on_card
+        )
         on_card.attach_card(device)
         ids = [3, 1, 4, 1, 5]
         w0, r0 = rtl.csr_writes, rtl.csr_reads

@@ -58,7 +58,7 @@ def compiled_model(tmp_path_factory):
     root = tmp_path_factory.mktemp("verify_source")
     rng = np.random.default_rng(23)
 
-    H, I, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
+    H, FFN, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
     Q_DIM = CFG["num_attention_heads"] * CFG["head_dim"]
     KV_DIM = CFG["num_key_value_heads"] * CFG["head_dim"]
 
@@ -80,9 +80,9 @@ def compiled_model(tmp_path_factory):
         tensors[f"model.layers.{b}.self_attn.o_proj.weight"] = w(H, Q_DIM)
         tensors[f"model.layers.{b}.self_attn.q_norm.weight"] = w(CFG["head_dim"])
         tensors[f"model.layers.{b}.self_attn.k_norm.weight"] = w(CFG["head_dim"])
-        tensors[f"model.layers.{b}.mlp.gate_proj.weight"] = w(I, H)
-        tensors[f"model.layers.{b}.mlp.up_proj.weight"] = w(I, H)
-        tensors[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, I)
+        tensors[f"model.layers.{b}.mlp.gate_proj.weight"] = w(FFN, H)
+        tensors[f"model.layers.{b}.mlp.up_proj.weight"] = w(FFN, H)
+        tensors[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, FFN)
 
     st_path = root / "model.safetensors"
     _write_safetensors(st_path, tensors)
@@ -164,9 +164,7 @@ def test_detects_a_permuted_route_map(compiled_model, tmp_path):
     assert report["per_tensor"][name]["bf16_bit_mismatches"] > 0
 
 
-def test_a_route_map_that_does_not_index_the_table_is_reported_not_raised(
-    compiled_model, tmp_path
-):
+def test_a_route_map_that_does_not_index_the_table_is_reported_not_raised(compiled_model, tmp_path):
     """Garbage route ids must come back as a failed report, so one bad tensor
     cannot abort verification of the other 181."""
     import shutil

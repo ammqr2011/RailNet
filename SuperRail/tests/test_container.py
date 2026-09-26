@@ -15,7 +15,7 @@ def _make_records(block, dtype, block_elements=64):
     flat = np.ascontiguousarray(block).reshape(-1)
     records = []
     for start in range(0, flat.size, block_elements):
-        chunk = flat[start:start + block_elements]
+        chunk = flat[start : start + block_elements]
         enc = encode_best(chunk)
         dec = decode_candidate(enc, dtype, chunk.shape)
         assert as_contiguous_bytes(dec) == as_contiguous_bytes(chunk)
@@ -30,17 +30,29 @@ def _make_records(block, dtype, block_elements=64):
 def test_write_read_roundtrip_tmp(tmp_path):
     rng = np.random.default_rng(2026)
     arr = np.asarray(rng.standard_normal((17, 9)), dtype=ml_dtypes.bfloat16)
-    info = {"tensor_id": 0, "sequence_id": 0, "execution_sequence": 0,
-            "storage_sequence": 0, "dtype": "bfloat16", "storage_dtype": "uint16",
-            "endianness": "little", "bit_width": 16, "block_elements": 64,
-            "encoding_policy": "adaptive_lossless", "shape": [17, 9],
-            "role": "mlp.up_proj", "subrole": "up_proj", "category": "mlp_projection"}
+    info = {
+        "tensor_id": 0,
+        "sequence_id": 0,
+        "execution_sequence": 0,
+        "storage_sequence": 0,
+        "dtype": "bfloat16",
+        "storage_dtype": "uint16",
+        "endianness": "little",
+        "bit_width": 16,
+        "block_elements": 64,
+        "encoding_policy": "adaptive_lossless",
+        "shape": [17, 9],
+        "role": "mlp.up_proj",
+        "subrole": "up_proj",
+        "category": "mlp_projection",
+    }
     records = _make_records(arr, arr.dtype)
     raw = as_contiguous_bytes(arr)
 
     w = ContainerWriter(output_dir=tmp_path, model_info={}, catalog=[info])
-    rec = w.write_tensor_streamed(info, records, original_bytes=len(raw),
-                                  sha_hex=hashlib.sha256(raw).hexdigest())
+    rec = w.write_tensor_streamed(
+        info, records, original_bytes=len(raw), sha_hex=hashlib.sha256(raw).hexdigest()
+    )
     assert rec["block_count"] == len(records)
     assert len(rec["blocks"]) == len(records)
     assert rec["blocks"][0]["payload_offset"] == 41  # 16B header + 25B blok header

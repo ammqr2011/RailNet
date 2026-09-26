@@ -5,7 +5,13 @@ import numpy as np
 import pytest
 from amaranth.sim import Simulator
 
-from hardware.rtl.fp32 import Bf16ToFp32, CombFp32Adder, Fp32Multiplier, Fp32ToBf16, PipelinedFp32Adder
+from hardware.rtl.fp32 import (
+    Bf16ToFp32,
+    CombFp32Adder,
+    Fp32Multiplier,
+    Fp32ToBf16,
+    PipelinedFp32Adder,
+)
 
 
 def float_to_fp32_bits(f: float) -> int:
@@ -70,20 +76,22 @@ def test_fp32_to_bf16():
         sim.add_testbench(tb)
         sim.run()
 
-        assert got_bits["val"] == expected_b16, f"For {val}: expected {hex(expected_b16)}, got {hex(got_bits['val'])}"
+        assert got_bits["val"] == expected_b16, (
+            f"For {val}: expected {hex(expected_b16)}, got {hex(got_bits['val'])}"
+        )
 
 
 def test_pipelined_fp32_adder():
     dut = PipelinedFp32Adder(tag_w=7)
 
     test_pairs = [
-        (1.0, 2.0, 0),      # 1 + 2 = 3
-        (5.5, -2.5, 0),     # 5.5 + (-2.5) = 3.0
-        (10.0, 3.0, 1),     # 10 - 3 = 7.0
-        (0.0, 4.25, 0),     # 0 + 4.25 = 4.25
-        (7.5, 0.0, 0),      # 7.5 + 0 = 7.5
-        (1.0, -1.0, 0),     # 1 - 1 = 0
-        (100.0, 0.03125, 0),# 100.03125
+        (1.0, 2.0, 0),  # 1 + 2 = 3
+        (5.5, -2.5, 0),  # 5.5 + (-2.5) = 3.0
+        (10.0, 3.0, 1),  # 10 - 3 = 7.0
+        (0.0, 4.25, 0),  # 0 + 4.25 = 4.25
+        (7.5, 0.0, 0),  # 7.5 + 0 = 7.5
+        (1.0, -1.0, 0),  # 1 - 1 = 0
+        (100.0, 0.03125, 0),  # 100.03125
     ]
 
     results = []
@@ -117,7 +125,9 @@ def test_pipelined_fp32_adder():
         matched = [res for tag, res in results if tag == idx]
         assert len(matched) == 1, f"Missing result for tag {idx}"
         got = matched[0]
-        assert np.isclose(got, expected, atol=1e-5), f"Op {idx} ({a_f}, {b_f}, sub={sub}): expected {expected}, got {got}"
+        assert np.isclose(got, expected, atol=1e-5), (
+            f"Op {idx} ({a_f}, {b_f}, sub={sub}): expected {expected}, got {got}"
+        )
 
 
 def test_fp32_multiplier():
@@ -155,7 +165,9 @@ def test_fp32_multiplier():
 
     for (a_f, b_f), got in zip(test_pairs, results):
         expected = a_f * b_f
-        assert np.isclose(got, expected, atol=1e-5), f"Mul ({a_f}, {b_f}): expected {expected}, got {got}"
+        assert np.isclose(got, expected, atol=1e-5), (
+            f"Mul ({a_f}, {b_f}): expected {expected}, got {got}"
+        )
 
 
 def _run_multiplier_bits(a_bits, b_bits):
@@ -248,13 +260,18 @@ def test_fp32_multiplier_random_pairs_bit_exact():
     test above cannot see. A bit-exact card needs IEEE round-to-nearest-even."""
     rng = np.random.default_rng(1)
     pairs = [
-        (np.float32(rng.uniform(-2, 2) * 2.0 ** rng.integers(-30, 30)),
-         np.float32(rng.uniform(-2, 2) * 2.0 ** rng.integers(-30, 30)))
+        (
+            np.float32(rng.uniform(-2, 2) * 2.0 ** rng.integers(-30, 30)),
+            np.float32(rng.uniform(-2, 2) * 2.0 ** rng.integers(-30, 30)),
+        )
         for _ in range(300)
     ]
     got = _run_multiplier_many(pairs)
-    bad = [(a, b, hex(float_to_fp32_bits(a * b)), hex(g))
-           for (a, b), g in zip(pairs, got) if g != float_to_fp32_bits(a * b)]
+    bad = [
+        (a, b, hex(float_to_fp32_bits(a * b)), hex(g))
+        for (a, b), g in zip(pairs, got)
+        if g != float_to_fp32_bits(a * b)
+    ]
     assert not bad, f"{len(bad)}/300 mismatches (a, b, expected, got): {bad[:5]}"
 
 
@@ -291,8 +308,17 @@ def test_fp32_multiplier_overflow_is_infinity_and_underflow_is_signed_zero():
     big = np.float32(2.0**100)
     tiny = np.float32(2.0**-100)
     sub = np.float32(2.0**-140)  # subnormal: reads as zero, not as a power of two
-    got = _run_multiplier_many([(big, big), (-big, big), (tiny, tiny), (-tiny, tiny),
-                                (np.float32(-0.0), np.float32(5.0)), (sub, big), (-sub, big)])
+    got = _run_multiplier_many(
+        [
+            (big, big),
+            (-big, big),
+            (tiny, tiny),
+            (-tiny, tiny),
+            (np.float32(-0.0), np.float32(5.0)),
+            (sub, big),
+            (-sub, big),
+        ]
+    )
     assert got[0] == _MUL_INF, hex(got[0])
     assert got[1] == _MUL_NEG_INF, hex(got[1])
     assert got[2] == 0x00000000, hex(got[2])
@@ -400,7 +426,9 @@ def test_comb_fp32_adder_random_pairs_bit_exact():
         got_bits = _run_comb_adder(dut, float(a), float(b), sub=0)
         if got_bits != expected_bits:
             mismatches.append((float(a), float(b), hex(expected_bits), hex(got_bits)))
-    assert not mismatches, f"{len(mismatches)}/200 mismatches (a, b, expected, got): {mismatches[:5]}"
+    assert not mismatches, (
+        f"{len(mismatches)}/200 mismatches (a, b, expected, got): {mismatches[:5]}"
+    )
 
 
 def test_comb_fp32_adder_random_pairs_explicit_subtraction_bit_exact():
@@ -416,7 +444,9 @@ def test_comb_fp32_adder_random_pairs_explicit_subtraction_bit_exact():
         got_bits = _run_comb_adder(dut, float(a), float(b), sub=1)
         if got_bits != expected_bits:
             mismatches.append((float(a), float(b), hex(expected_bits), hex(got_bits)))
-    assert not mismatches, f"{len(mismatches)}/200 mismatches (a, b, expected, got): {mismatches[:5]}"
+    assert not mismatches, (
+        f"{len(mismatches)}/200 mismatches (a, b, expected, got): {mismatches[:5]}"
+    )
 
 
 def test_pipelined_fp32_adder_random_pairs_bit_exact():
@@ -430,7 +460,9 @@ def test_pipelined_fp32_adder_random_pairs_bit_exact():
         got_bits = _run_pipelined_adder(dut, float(a), float(b), sub=0)
         if got_bits != expected_bits:
             mismatches.append((float(a), float(b), hex(expected_bits), hex(got_bits)))
-    assert not mismatches, f"{len(mismatches)}/80 mismatches (a, b, expected, got): {mismatches[:5]}"
+    assert not mismatches, (
+        f"{len(mismatches)}/80 mismatches (a, b, expected, got): {mismatches[:5]}"
+    )
 
 
 # ==============================================================================

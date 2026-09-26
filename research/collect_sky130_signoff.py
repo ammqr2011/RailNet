@@ -52,9 +52,13 @@ def _magic_drc(run: Path) -> dict:
         if not line or line.startswith(("[INFO]", "-", "railnet_top")) or coord_line.match(line):
             continue
         rules[line] = rules.get(line, 0) + 1
-    return {"available": True, "violations": count, "path": str(rpt),
-            "distinct_rule_messages": len(rules),
-            "rule_messages": rules}
+    return {
+        "available": True,
+        "violations": count,
+        "path": str(rpt),
+        "distinct_rule_messages": len(rules),
+        "rule_messages": rules,
+    }
 
 
 def _tritonroute_drc(run: Path) -> dict:
@@ -117,10 +121,10 @@ def main() -> int:
             "MAGIC_DRC_USE_GDS": cfg.get("MAGIC_DRC_USE_GDS"),
             "NETGEN_SETUP_FILE": cfg.get("NETGEN_SETUP_FILE"),
             "why": "DRC: read the DEF through maglef views so the foundry SRAM macro is an "
-                   "abstract black box (its internals are vendor-verified; the previous run "
-                   "checked them against generic digital rules and reported 708,145 "
-                   "violations). LVS: the PDK's own filler-cell ignore-class block, which it "
-                   "gates behind MAGIC_EXT_USE_GDS, applied in LEF-extraction mode too.",
+            "abstract black box (its internals are vendor-verified; the previous run "
+            "checked them against generic digital rules and reported 708,145 "
+            "violations). LVS: the PDK's own filler-cell ignore-class block, which it "
+            "gates behind MAGIC_EXT_USE_GDS, applied in LEF-extraction mode too.",
         },
         "tritonroute_drc": _tritonroute_drc(run),
         "magic_drc": _magic_drc(run),
@@ -133,14 +137,18 @@ def main() -> int:
             "note": "same design and image, full-GDS DRC and stock netgen setup",
         },
         "scope": "1 tile. The 4-tile grid has still never been through P&R. Magic DRC here "
-                 "does not check the SRAM macro's interior by construction.",
+        "does not check the SRAM macro's interior by construction.",
     }
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items()
-                      if k in ("tritonroute_drc", "magic_drc", "lvs")}, indent=2))
+    print(
+        json.dumps(
+            {k: v for k, v in report.items() if k in ("tritonroute_drc", "magic_drc", "lvs")},
+            indent=2,
+        )
+    )
     print(f"\n-> {out}")
     return 0
 

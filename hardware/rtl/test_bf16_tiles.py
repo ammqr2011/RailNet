@@ -113,10 +113,10 @@ def test_stage_a_forwarding_zero_stall():
     # Target rail: 5
     # Sequence of 4 consecutive cycles: +1.0, +2.0, -0.5, +4.0 -> Expected total: 6.5
     inputs = [
-        (1.0, 0),   # +1.0
-        (2.0, 0),   # +2.0
-        (0.5, 1),   # -0.5 (sign=1)
-        (4.0, 0),   # +4.0
+        (1.0, 0),  # +1.0
+        (2.0, 0),  # +2.0
+        (0.5, 1),  # -0.5 (sign=1)
+        (4.0, 0),  # +4.0
     ]
 
     got_g5 = {}
@@ -154,7 +154,9 @@ def test_stage_a_forwarding_zero_stall():
 
     result_f = fp32_bits_to_float(got_g5["val"])
     expected_f = 1.0 + 2.0 - 0.5 + 4.0  # 6.5
-    assert np.isclose(result_f, expected_f, atol=1e-5), f"Forwarding failed: expected {expected_f}, got {result_f}"
+    assert np.isclose(result_f, expected_f, atol=1e-5), (
+        f"Forwarding failed: expected {expected_f}, got {result_f}"
+    )
 
 
 def test_full_tile_synthetic():
@@ -179,7 +181,9 @@ def test_full_tile_synthetic():
     # w1: x=4.0, route=2 (+R1 + R3) -> G0[1] += 4.0, G1[3] += 4.0
     # Expected G: G[0]=+2.0, G[1]=+4.0, G[2]=-2.0, G[3]=+4.0
     # Expected Y = 2.0*R0 + 4.0*R1 - 2.0*R2 + 4.0*R3
-    expected_y = 2.0 * rails_vals[0] + 4.0 * rails_vals[1] - 2.0 * rails_vals[2] + 4.0 * rails_vals[3]
+    expected_y = (
+        2.0 * rails_vals[0] + 4.0 * rails_vals[1] - 2.0 * rails_vals[2] + 4.0 * rails_vals[3]
+    )
 
     tile_out = {}
 
@@ -333,7 +337,9 @@ def test_full_tile_real_tensor_slice():
     assert "y_bf16" in tile_out, "Tile did not assert y_valid!"
     got_y = bf16_bits_to_float(tile_out["y_bf16"])
     # Compare with golden calculation
-    assert np.isclose(got_y, expected_y, atol=0.05), f"Real slice mismatch: expected {expected_y}, got {got_y}"
+    assert np.isclose(got_y, expected_y, atol=0.05), (
+        f"Real slice mismatch: expected {expected_y}, got {got_y}"
+    )
 
 
 def test_stage_b_busy_covers_the_full_pipeline_drain():
@@ -393,7 +399,9 @@ def test_stage_b_busy_covers_the_full_pipeline_drain():
     sim.run()
 
     assert results[0] == expected1, f"run1: expected {expected1}, got {results[0]}"
-    assert results[1] == expected2, f"run2 (corrupted by run1's leftover term?): expected {expected2}, got {results[1]}"
+    assert results[1] == expected2, (
+        f"run2 (corrupted by run1's leftover term?): expected {expected2}, got {results[1]}"
+    )
 
 
 def _run_full_tile_rows(rails_bf16, codebook, x_bf16, rows):
@@ -455,15 +463,20 @@ def test_full_tile_bit_exact_vs_golden_model():
 
     rng = np.random.default_rng(7)
     rails_cnt, n_routes, n_in = 16, 32, 40
-    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt)
-             * 2.0 ** rng.integers(-12, -1, rails_cnt)).astype(np.float32)
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-12, -1, rails_cnt)
+    ).astype(np.float32)
     rails_bf16 = f32_to_bf16_bits(rails)
     codebook = []
     for _ in range(n_routes):
         k = int(rng.integers(1, 4))
         picked = rng.choice(rails_cnt, k, replace=False)
         codebook.append(encode_codebook_entry([(int(r), int(rng.choice([-1, 1]))) for r in picked]))
-    x = (rng.choice([-1, 1], n_in) * rng.uniform(1, 2, n_in) * 2.0 ** rng.integers(-10, 6, n_in)).astype(np.float32)
+    x = (
+        rng.choice([-1, 1], n_in) * rng.uniform(1, 2, n_in) * 2.0 ** rng.integers(-10, 6, n_in)
+    ).astype(np.float32)
     x[3] = 0.0
     x[11] = -0.0
     x_bf16 = f32_to_bf16_bits(x)
@@ -508,9 +521,11 @@ def test_full_tile_real_gemma_row_bit_exact():
     x_bf16 = f32_to_bf16_bits(rng.standard_normal(len(picked)).astype(np.float32))
     route_ids = np.array([loc for _, loc, _ in picked])
 
-    _assert_real_weights(data, "q_proj", "self_attn", 0, [i for i, _, _ in picked], row0[[i for i, _, _ in picked]])
+    _assert_real_weights(
+        data, "q_proj", "self_attn", 0, [i for i, _, _ in picked], row0[[i for i, _, _ in picked]]
+    )
 
-    (acc_bits, y_bits), = _run_full_tile_rows(rails_bf16, codebook, x_bf16, [route_ids])
+    ((acc_bits, y_bits),) = _run_full_tile_rows(rails_bf16, codebook, x_bf16, [route_ids])
     want = int(tile_row(x_bf16, route_ids, codebook, rails_bf16))
     assert acc_bits == want, f"float32 {hex(acc_bits)} != golden {hex(want)}"
 
@@ -518,7 +533,11 @@ def test_full_tile_real_gemma_row_bit_exact():
     w = np.array([sum(sgn * rails[r] for r, sgn in terms) for _, _, terms in picked])
     exact = float(np.dot(w, bf16_bits_to_f32(x_bf16).astype(np.float64)))
     got = float(np.array([acc_bits], dtype=np.uint32).view(np.float32)[0])
-    assert abs(got - exact) <= 1e-5 * float(np.sum(np.abs(w * bf16_bits_to_f32(x_bf16)))), (got, exact)
+    assert abs(got - exact) <= 1e-5 * float(np.sum(np.abs(w * bf16_bits_to_f32(x_bf16)))), (
+        got,
+        exact,
+    )
+
 
 def _assert_real_weights(data, role, part, row, cols, ids_row):
     """The route ids must reproduce the checkpoint's weights (when it is present):

@@ -69,8 +69,10 @@ def main() -> int:
     t0 = time.time()
     report["verify_compiled"] = verify_compiled(str(compiled_dir))
     report["verify_compiled"]["elapsed_sec"] = round(time.time() - t0, 2)
-    print(f"      ok={report['verify_compiled']['ok']} "
-          f"({report['verify_compiled']['elapsed_sec']}s)", flush=True)
+    print(
+        f"      ok={report['verify_compiled']['ok']} ({report['verify_compiled']['elapsed_sec']}s)",
+        flush=True,
+    )
 
     print("[2/3] weight exactness vs the source checkpoint ...", flush=True)
     t0 = time.time()
@@ -78,9 +80,12 @@ def main() -> int:
     per_tensor = src_report.pop("per_tensor", {})
     src_report["elapsed_sec"] = round(time.time() - t0, 2)
     report["verify_against_source"] = src_report
-    print(f"      ok={src_report['ok']}  weights={src_report.get('weights_checked', 0):,}  "
-          f"mismatches={src_report.get('bf16_bit_mismatches')}  "
-          f"({src_report['elapsed_sec']}s)", flush=True)
+    print(
+        f"      ok={src_report['ok']}  weights={src_report.get('weights_checked', 0):,}  "
+        f"mismatches={src_report.get('bf16_bit_mismatches')}  "
+        f"({src_report['elapsed_sec']}s)",
+        flush=True,
+    )
 
     print("[3/3] storage accounting ...", flush=True)
     dense_bytes = route_bytes = legacy_bytes = json_bytes = 0

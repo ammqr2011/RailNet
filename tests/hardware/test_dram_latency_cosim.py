@@ -18,8 +18,15 @@ from tests.hardware.cosim_helpers import exact_product, int8_tensor
 
 
 def _run(ct, x, **dram):
-    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=64, resident_words=2048, x_depth=128,
-                        weight_port="external", **dram)
+    card = RtlSimBridge(
+        num_tiles=4,
+        rails=32,
+        codebook_depth=64,
+        resident_words=2048,
+        x_depth=128,
+        weight_port="external",
+        **dram,
+    )
     try:
         driver = RailNetPCIeDriver(bridge=card)
         driver.load_resident(ct)
@@ -30,7 +37,9 @@ def _run(ct, x, **dram):
         card.close()
 
 
-@pytest.mark.parametrize("latency,interval,depth", [(1, 1, 4), (37, 1, 64), (60, 1, 8), (25, 3, 32)])
+@pytest.mark.parametrize(
+    "latency,interval,depth", [(1, 1, 4), (37, 1, 64), (60, 1, 8), (25, 3, 32)]
+)
 def test_exact_whatever_the_memory_does(latency, interval, depth):
     rng = np.random.default_rng(latency)
     ct = int8_tensor(rng, out_f=6, in_f=48)
@@ -47,5 +56,5 @@ def test_a_fifo_as_deep_as_the_latency_hides_it():
     _, fast, _ = _run(ct, x, dram_latency=1, dram_interval=1, fifo_depth=16)
     _, hidden, _ = _run(ct, x, dram_latency=40, dram_interval=1, fifo_depth=64)
     _, starved, _ = _run(ct, x, dram_latency=40, dram_interval=1, fifo_depth=16)
-    assert hidden < fast * 1.1, (fast, hidden)       # latency hidden
+    assert hidden < fast * 1.1, (fast, hidden)  # latency hidden
     assert starved > hidden * 1.3, (hidden, starved)  # too shallow a FIFO starves the tiles

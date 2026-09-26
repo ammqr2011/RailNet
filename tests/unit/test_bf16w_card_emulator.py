@@ -46,9 +46,16 @@ def _synthetic_exact_tensor(rng, out_f, in_f, rails=12, routes=25):
     lens = rng.integers(1, 5, routes)
     route_rail = np.concatenate([rng.choice(rails, n, replace=False) for n in lens])
     ct = CompiledTensor.from_parts(
-        name="exact_synth", dtype="bf16", rail_count=rails, max_terms=4, rails=f32_to_bf16_bits(rail_vals),
-        route_keys=np.arange(routes), route_len=lens, route_rail=route_rail.astype(np.uint8),
-        route_neg=rng.random(int(lens.sum())) < 0.5, route_ids=rng.integers(0, routes, (out_f, in_f)),
+        name="exact_synth",
+        dtype="bf16",
+        rail_count=rails,
+        max_terms=4,
+        rails=f32_to_bf16_bits(rail_vals),
+        route_keys=np.arange(routes),
+        route_len=lens,
+        route_rail=route_rail.astype(np.uint8),
+        route_neg=rng.random(int(lens.sum())) < 0.5,
+        route_ids=rng.integers(0, routes, (out_f, in_f)),
         shape=(out_f, in_f),
     )
     vals = np.zeros(routes)
@@ -64,11 +71,25 @@ def _synthetic_exact_tensor(rng, out_f, in_f, rails=12, routes=25):
 def _golden_rows(ct, q):
     bits_r = f32_to_bf16_bits(np.asarray(ct.rails_f64, dtype=np.float32))
     tw = term_width(ct.rail_count)
-    words = [encode_terms([(int(ct.term_rail[g, t]), int(ct.term_sign[g, t]))
-                           for t in np.flatnonzero(ct.term_active[g])], tw) for g in range(ct.term_rail.shape[0])]
+    words = [
+        encode_terms(
+            [
+                (int(ct.term_rail[g, t]), int(ct.term_sign[g, t]))
+                for t in np.flatnonzero(ct.term_active[g])
+            ],
+            tw,
+        )
+        for g in range(ct.term_rail.shape[0])
+    ]
     base = rail_exp_base(bits_r)
-    f32 = np.array([exact_tile_row(q, r, words, bits_r, lanes=4) for r in np.asarray(ct.route_ids)],
-                   dtype=np.uint32).view(np.float32).astype(np.float64)
+    f32 = (
+        np.array(
+            [exact_tile_row(q, r, words, bits_r, lanes=4) for r in np.asarray(ct.route_ids)],
+            dtype=np.uint32,
+        )
+        .view(np.float32)
+        .astype(np.float64)
+    )
     return f32 * 2.0 ** (base - 134)
 
 
@@ -98,16 +119,24 @@ def test_emulator_on_real_gemma_weights_equals_the_golden_model():
     from railnet.safetensors_reader import read_tensor_raw
 
     name = "model.layers.0.mlp.gate_proj.weight"
-    data = json.loads((ROOT / "compiled" / "layers" / "layer_00" / "gate_proj.json").read_text(encoding="utf-8"))
+    data = json.loads(
+        (ROOT / "compiled" / "layers" / "layer_00" / "gate_proj.json").read_text(encoding="utf-8")
+    )
     ids = load_tensor_route_ids(ROOT / "compiled", name)[:8, :128]
     keys = sorted(int(k) for k in np.unique(ids))
     terms = [data["routes"][str(k)] for k in keys]
     ct = CompiledTensor.from_parts(
-        name="slice", dtype="bf16", rail_count=data["rail_count"], max_terms=4,
-        rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
-        route_len=np.array([len(t) for t in terms]), route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
+        name="slice",
+        dtype="bf16",
+        rail_count=data["rail_count"],
+        max_terms=4,
+        rails=np.asarray(data["rails"], dtype=np.uint16),
+        route_keys=np.arange(len(keys)),
+        route_len=np.array([len(t) for t in terms]),
+        route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
         route_neg=np.array([s < 0 for t in terms for _, s in t]),
-        route_ids=np.vectorize({k: i for i, k in enumerate(keys)}.get)(ids), shape=(8, 128),
+        route_ids=np.vectorize({k: i for i, k in enumerate(keys)}.get)(ids),
+        shape=(8, 128),
     )
     raw, shape = read_tensor_raw(name, model_file=str(model))
     bits = np.asarray(raw, dtype=np.uint16).reshape(shape)[:8, :128]

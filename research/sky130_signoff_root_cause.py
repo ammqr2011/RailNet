@@ -43,8 +43,9 @@ def lvs_analysis() -> dict:
             summary[m.group(1)] = {"layout": int(m.group(2)), "schematic": int(m.group(3))}
         m = re.match(r"Class railnet_top \((\d)\):\s+Merged (\d+) parallel devices", ln)
         if m:
-            summary.setdefault("merged_parallel_devices", {})[("layout", "schematic")[int(m.group(1))]] = \
-                int(m.group(2))
+            summary.setdefault("merged_parallel_devices", {})[
+                ("layout", "schematic")[int(m.group(1))]
+            ] = int(m.group(2))
     start = next(i for i, ln in enumerate(lines) if ln.startswith("DEVICE mismatches"))
     small = collections.Counter()
     power_fanout: dict = {}
@@ -67,9 +68,13 @@ def lvs_analysis() -> dict:
         if m:
             vals[m.group(1)] = int(m.group(2))
             if m.group(1) in POWER and int(m.group(2)) >= 1000:
-                power_fanout.setdefault(m.group(1), {}).setdefault("layout", set()).add(int(m.group(2)))
+                power_fanout.setdefault(m.group(1), {}).setdefault("layout", set()).add(
+                    int(m.group(2))
+                )
         if n and n.group(1) in POWER and int(n.group(2)) >= 1000:
-            power_fanout.setdefault(n.group(1), {}).setdefault("schematic", set()).add(int(n.group(2)))
+            power_fanout.setdefault(n.group(1), {}).setdefault("schematic", set()).add(
+                int(n.group(2))
+            )
     flush()
     by_cell = collections.Counter()
     by_pin = collections.Counter()
@@ -79,7 +84,9 @@ def lvs_analysis() -> dict:
             by_pin[p] += count
     return {
         "summary": summary,
-        "power_net_fanout": {k: {s: sorted(v) for s, v in d.items()} for k, d in power_fanout.items()},
+        "power_net_fanout": {
+            k: {s: sorted(v) for s, v in d.items()} for k, d in power_fanout.items()
+        },
         "layout_instances_with_an_isolated_power_or_body_pin": sum(small.values()),
         "by_cell": dict(by_cell.most_common()),
         "by_pin": dict(by_pin),
@@ -90,7 +97,9 @@ def drc_analysis() -> dict:
     lef = next(ROOT.glob("pdk_root/**/sky130_sram_1kbyte_1rw1r_8x1024_8.lef"), None)
     size = None
     if lef is not None:
-        m = re.search(r"SIZE\s+([\d.]+)\s+BY\s+([\d.]+)", lef.read_text(encoding="utf-8", errors="replace"))
+        m = re.search(
+            r"SIZE\s+([\d.]+)\s+BY\s+([\d.]+)", lef.read_text(encoding="utf-8", errors="replace")
+        )
         size = (float(m.group(1)), float(m.group(2))) if m else None
     macros = []
     for ln in MACRO_CFG.read_text(encoding="utf-8").splitlines():
@@ -112,15 +121,31 @@ def drc_analysis() -> dict:
                 continue
             mx0, my0, mx1, my1 = mac["x"], mac["y"], mac["x"] + size[0], mac["y"] + size[1]
             if mx0 <= x0 <= mx1 and my0 <= y0 <= my1:
-                spot.update(macro=mac["name"], inside_footprint=True,
-                            distance_to_nearest_vertical_edge_um=round(min(x0 - mx0, mx1 - x1), 3))
+                spot.update(
+                    macro=mac["name"],
+                    inside_footprint=True,
+                    distance_to_nearest_vertical_edge_um=round(min(x0 - mx0, mx1 - x1), 3),
+                )
         where.append(spot)
-    return {"rule": rule, "violations": len(boxes), "macro_size_um": size, "macros": macros, "locations": where}
+    return {
+        "rule": rule,
+        "violations": len(boxes),
+        "macro_size_um": size,
+        "macros": macros,
+        "locations": where,
+    }
 
 
 def run_settings() -> dict:
-    keys = ("PL_MACRO_HALO", "PL_MACRO_CHANNEL", "FP_TAP_HORIZONTAL_HALO", "FP_TAP_VERTICAL_HALO",
-            "FP_TAPCELL_DIST", "GRT_REPAIR_ANTENNAS", "MAGIC_DRC_USE_GDS")
+    keys = (
+        "PL_MACRO_HALO",
+        "PL_MACRO_CHANNEL",
+        "FP_TAP_HORIZONTAL_HALO",
+        "FP_TAP_VERTICAL_HALO",
+        "FP_TAPCELL_DIST",
+        "GRT_REPAIR_ANTENNAS",
+        "MAGIC_DRC_USE_GDS",
+    )
     out = {}
     for ln in RUN_CFG.read_text(encoding="utf-8", errors="replace").splitlines():
         m = re.match(r'set ::env\((\w+)\) "(.*)"', ln)
@@ -144,9 +169,18 @@ def main() -> int:
     }
     out = ROOT / "results" / "sky130_signoff_root_cause.json"
     out.write_text(json.dumps(res, indent=2), encoding="utf-8")
-    print(json.dumps({"lvs_summary": res["lvs"]["summary"], "isolated": res["lvs"]["layout_instances_with_an_isolated_power_or_body_pin"],
-                      "by_pin": res["lvs"]["by_pin"], "drc": {k: res["drc"][k] for k in ("rule", "violations")},
-                      "settings": res["run_settings"]}, indent=2))
+    print(
+        json.dumps(
+            {
+                "lvs_summary": res["lvs"]["summary"],
+                "isolated": res["lvs"]["layout_instances_with_an_isolated_power_or_body_pin"],
+                "by_pin": res["lvs"]["by_pin"],
+                "drc": {k: res["drc"][k] for k in ("rule", "violations")},
+                "settings": res["run_settings"],
+            },
+            indent=2,
+        )
+    )
     print(f"-> {out}")
     return 0
 

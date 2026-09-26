@@ -37,8 +37,20 @@ def _word(terms):
 def test_int_to_fp32_rounds_to_nearest_even(width):
     rng = np.random.default_rng(3)
     top = 2 ** (width - 1)
-    vals = [0, 1, -1, top - 1, -top, 2**24 - 1, 2**24 + 1, 2**25 - 1, -(2**25 - 1),
-            (2**24 + 1) * 2, (2**24 + 3) * 2**5 + 2**4, 3 * 2**30 + 2**6]
+    vals = [
+        0,
+        1,
+        -1,
+        top - 1,
+        -top,
+        2**24 - 1,
+        2**24 + 1,
+        2**25 - 1,
+        -(2**25 - 1),
+        (2**24 + 1) * 2,
+        (2**24 + 3) * 2**5 + 2**4,
+        3 * 2**30 + 2**6,
+    ]
     vals += [int(v) for v in rng.integers(-top, top, 300)]
     vals += [int(v) for v in rng.integers(-(2**20), 2**20, 100)]
     dut = IntToFp32(width)
@@ -58,12 +70,28 @@ def test_int_to_fp32_rounds_to_nearest_even(width):
     assert not bad, f"{len(bad)} mismatches (int, got, want): {bad[:5]}"
 
 
-def _run_rows(rails_bf16, codebook, x_int, rows, act_w=32, acc_w=48, stage_b="float", lanes=3, exp_base=0,
-              errors=None):
+def _run_rows(
+    rails_bf16,
+    codebook,
+    x_int,
+    rows,
+    act_w=32,
+    acc_w=48,
+    stage_b="float",
+    lanes=3,
+    exp_base=0,
+    errors=None,
+):
     """Program the tile, then flush / stream / reduce once per row of route ids."""
     rails_cnt = len(rails_bf16)
-    dut = RailNetBf16wTile(rails=rails_cnt, codebook_depth=max(2, len(codebook)), act_w=act_w, acc_w=acc_w,
-                           stage_b=stage_b, lanes=lanes)
+    dut = RailNetBf16wTile(
+        rails=rails_cnt,
+        codebook_depth=max(2, len(codebook)),
+        act_w=act_w,
+        acc_w=acc_w,
+        stage_b=stage_b,
+        lanes=lanes,
+    )
     out = []
 
     async def tb(ctx):
@@ -120,8 +148,11 @@ def _run_rows(rails_bf16, codebook, x_int, rows, act_w=32, acc_w=48, stage_b="fl
 def test_bf16w_tile_float_stage_b_bit_exact_vs_golden_model(act_w, acc_w):
     rng = np.random.default_rng(5)
     rails_cnt, n_routes, n_in = 16, 24, 40
-    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt)
-             * 2.0 ** rng.integers(-12, -1, rails_cnt)).astype(np.float32)
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-12, -1, rails_cnt)
+    ).astype(np.float32)
     rails_bf16 = f32_to_bf16_bits(rails)
     codebook = []
     for _ in range(n_routes):
@@ -188,7 +219,17 @@ def test_int_to_fp32_pipe_rounds_wide_integers():
     width = 113
     rng = np.random.default_rng(9)
     top = 2 ** (width - 1)
-    vals = [0, 1, -1, top - 1, -top, 2**100 + 2**76, 2**100 + 2**76 + 1, -(2**100 + 3 * 2**76), 2**24 + 1]
+    vals = [
+        0,
+        1,
+        -1,
+        top - 1,
+        -top,
+        2**100 + 2**76,
+        2**100 + 2**76 + 1,
+        -(2**100 + 3 * 2**76),
+        2**24 + 1,
+    ]
     vals += [int(rng.integers(-(2**62), 2**62)) << int(rng.integers(0, 50)) for _ in range(200)]
     dut = IntToFp32Pipe(width)
     got = []
@@ -206,7 +247,9 @@ def test_int_to_fp32_pipe_rounds_wide_integers():
     sim.add_testbench(tb)
     sim.run()
     got = got[: len(vals)]
-    bad = [(v, hex(g), hex(int_to_f32_bits(v))) for v, g in zip(vals, got) if g != int_to_f32_bits(v)]
+    bad = [
+        (v, hex(g), hex(int_to_f32_bits(v))) for v, g in zip(vals, got) if g != int_to_f32_bits(v)
+    ]
     assert len(got) == len(vals) and not bad, f"{len(bad)} mismatches: {bad[:4]}"
 
 
@@ -218,8 +261,11 @@ def test_bf16w_tile_exact_stage_b_vs_golden_model(lanes, tiny):
     rng = np.random.default_rng(21 + lanes + tiny)
     rails_cnt, n_routes, n_in = 16, 24, 40
     lo, hi = (-133, -100) if tiny else (-20, 0)
-    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt)
-             * 2.0 ** rng.integers(lo, hi, rails_cnt)).astype(np.float32)
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(lo, hi, rails_cnt)
+    ).astype(np.float32)
     if not tiny:
         rails[3] = np.float32(1.5 * 2.0**-40)
     rails_bf16 = f32_to_bf16_bits(rails)
@@ -236,7 +282,9 @@ def test_bf16w_tile_exact_stage_b_vs_golden_model(lanes, tiny):
     base = rail_exp_base(rails_bf16)
 
     errors = []
-    got = _run_rows(rails_bf16, codebook, x, rows, stage_b="exact", lanes=lanes, exp_base=base, errors=errors)
+    got = _run_rows(
+        rails_bf16, codebook, x, rows, stage_b="exact", lanes=lanes, exp_base=base, errors=errors
+    )
     assert errors == [0] * len(rows)
     for i, (route_ids, y) in enumerate(zip(rows, got)):
         want = int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=lanes))
@@ -247,8 +295,15 @@ def test_bf16w_tile_exact_stage_b_flags_a_rail_out_of_range():
     rails_bf16 = f32_to_bf16_bits(np.array([1.0, 2.0**-60], dtype=np.float32))  # 60 binades apart
     codebook = [_word([(0, 1)]), _word([(1, 1)])]
     errors = []
-    _run_rows(rails_bf16, codebook, [5, 7], [[0, 1]], stage_b="exact", exp_base=rail_exp_base(rails_bf16),
-              errors=errors)
+    _run_rows(
+        rails_bf16,
+        codebook,
+        [5, 7],
+        [[0, 1]],
+        stage_b="exact",
+        exp_base=rail_exp_base(rails_bf16),
+        errors=errors,
+    )
     assert errors == [1]
 
 
@@ -260,14 +315,20 @@ def test_bf16w_tile_exact_stage_b_takes_a_palette_padded_with_zero_rails():
     vals = np.array([0.0078125, 0.03125, -0.0625, 0.140625, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
     rails_bf16 = f32_to_bf16_bits(vals)
     rails_bf16[5] = 0x8000  # -0
-    codebook = [_word([(0, 1), (1, -1)]), _word([(2, 1), (4, 1)]), _word([(3, -1), (5, 1), (0, 1)]),
-                _word([(6, 1)])]
+    codebook = [
+        _word([(0, 1), (1, -1)]),
+        _word([(2, 1), (4, 1)]),
+        _word([(3, -1), (5, 1), (0, 1)]),
+        _word([(6, 1)]),
+    ]
     x = [123456, -7, 2**30, -(2**29), 55]
     rows = [[0, 1, 2, 3, 1], [3, 3, 0, 2, 1]]
     base = rail_exp_base(rails_bf16)
     assert base == 120  # 2^-7: the zeros do not pull it down to 1
     errors = []
-    got = _run_rows(rails_bf16, codebook, x, rows, stage_b="exact", lanes=3, exp_base=base, errors=errors)
+    got = _run_rows(
+        rails_bf16, codebook, x, rows, stage_b="exact", lanes=3, exp_base=base, errors=errors
+    )
     assert errors == [0, 0]
     for route_ids, y in zip(rows, got):
         assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=3))
@@ -287,8 +348,11 @@ def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
     ids = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")
     # The first row whose weights include a four-term route, and a 64-input window around it.
     lens = np.array([len(data["routes"][str(k)]) for k in range(len(data["routes"]))])
-    row, col = next((j, int(np.flatnonzero(lens[ids[j]] == 4)[0])) for j in range(ids.shape[0])
-                    if (lens[ids[j]] == 4).any())
+    row, col = next(
+        (j, int(np.flatnonzero(lens[ids[j]] == 4)[0]))
+        for j in range(ids.shape[0])
+        if (lens[ids[j]] == 4).any()
+    )
     c0 = min(max(0, col - 32), ids.shape[1] - 64)
     window = ids[row, c0 : c0 + 64]
     _assert_real_weights(data, "q_proj", "self_attn", row, list(range(c0, c0 + 64)), window)
@@ -310,7 +374,9 @@ def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
     eb = rail_exp_base(rails_bf16)
 
     errors = []
-    (y,) = _run_rows(rails_bf16, codebook, x, [route_ids], stage_b="exact", lanes=4, exp_base=eb, errors=errors)
+    (y,) = _run_rows(
+        rails_bf16, codebook, x, [route_ids], stage_b="exact", lanes=4, exp_base=eb, errors=errors
+    )
     assert errors == [0]
     assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=4))
 
@@ -319,7 +385,9 @@ def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
     from fractions import Fraction
 
     rails_q = [Fraction(float(v)) for v in bf16_bits_to_f32(rails_bf16)]
-    exact = sum(Fraction(int(xi)) * sum(sgn * rails_q[r] for r, sgn in t) for xi, t in zip(x, terms_of))
+    exact = sum(
+        Fraction(int(xi)) * sum(sgn * rails_q[r] for r, sgn in t) for xi, t in zip(x, terms_of)
+    )
     exact_int = exact * Fraction(2) ** (134 - eb)
     assert exact_int.denominator == 1
     assert y == int_to_f32_bits(int(exact_int))
@@ -333,22 +401,36 @@ def test_bf16w_tile_exact_stage_b_beyond_128_rails():
     rng = np.random.default_rng(31)
     rails_cnt, n_routes, n_in = 160, 20, 24
     assert term_width(rails_cnt) == 10
-    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt)
-             * 2.0 ** rng.integers(-24, 0, rails_cnt)).astype(np.float32)
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-24, 0, rails_cnt)
+    ).astype(np.float32)
     rails_bf16 = f32_to_bf16_bits(rails)
     codebook = []
     for _ in range(n_routes):
         picked = rng.choice(rails_cnt, int(rng.integers(1, 5)), replace=False)
         picked[0] = rng.integers(128, rails_cnt)  # at least one rail above index 127
-        codebook.append(encode_terms([(int(r), int(rng.choice([-1, 1]))) for r in picked], term_w=10))
+        codebook.append(
+            encode_terms([(int(r), int(rng.choice([-1, 1]))) for r in picked], term_w=10)
+        )
     x = rng.integers(-(2**31) + 1, 2**31, n_in)
     rows = [rng.integers(0, n_routes, n_in) for _ in range(2)]
     errors = []
-    got = _run_rows(rails_bf16, codebook, x, rows, stage_b="exact", lanes=4, exp_base=rail_exp_base(rails_bf16),
-                    errors=errors)
+    got = _run_rows(
+        rails_bf16,
+        codebook,
+        x,
+        rows,
+        stage_b="exact",
+        lanes=4,
+        exp_base=rail_exp_base(rails_bf16),
+        errors=errors,
+    )
     assert errors == [0, 0]
     for route_ids, y in zip(rows, got):
         assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=4))
+
 
 def _assert_real_weights(data, role, part, row, cols, ids_row):
     """The route ids must reproduce the checkpoint's weights (when it is present):

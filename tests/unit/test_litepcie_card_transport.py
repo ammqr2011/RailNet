@@ -20,9 +20,20 @@ from railnet.runtime.pcie import LitePCIeBridge, RailNetPCIeDriver
 from tests.hardware.cosim_helpers import int8_tensor
 from tests.unit.test_pcie_fakedriver import FakeMmap
 
-CAPS = {"word_w": 32, "load_w": 32, "weight_port": "external", "num_tiles": 4, "rails": 32,
-        "codebook_depth": 256, "resident_words": 4096, "x_depth": 64, "route_w": 8, "prog_engine": True,
-        "layer_sequencer": True, "prog_port": "external"}
+CAPS = {
+    "word_w": 32,
+    "load_w": 32,
+    "weight_port": "external",
+    "num_tiles": 4,
+    "rails": 32,
+    "codebook_depth": 256,
+    "resident_words": 4096,
+    "x_depth": 64,
+    "route_w": 8,
+    "prog_engine": True,
+    "layer_sequencer": True,
+    "prog_port": "external",
+}
 
 
 @pytest.fixture
@@ -54,7 +65,9 @@ def test_csr_activations_and_results_travel_as_the_card_bytes(lite):
 def test_legacy_stream_activations_is_the_route_table_format(lite):
     bridge, h2c_r, _c2h_w = lite
     bridge.stream_activations(np.array([-2, 1]))
-    assert os.read(h2c_r, 64) == np.array([-2, 1], dtype="<i2").tobytes()  # 2 bytes each: not the card's
+    assert (
+        os.read(h2c_r, 64) == np.array([-2, 1], dtype="<i2").tobytes()
+    )  # 2 bytes each: not the card's
 
 
 def test_what_the_bridge_cannot_carry_is_refused(lite):
@@ -62,7 +75,9 @@ def test_what_the_bridge_cannot_carry_is_refused(lite):
     with pytest.raises(NotImplementedError, match="card memory"):
         CardDmaBridge(bridge, CAPS).load_words([1, 2, 3])  # weights into card DRAM
     with pytest.raises(NotImplementedError, match="channel 1"):
-        CardDmaBridge(bridge, dict(CAPS, weight_port="onchip")).load_words([1, 2, 3])  # on-chip program memory
+        CardDmaBridge(bridge, dict(CAPS, weight_port="onchip")).load_words(
+            [1, 2, 3]
+        )  # on-chip program memory
     with pytest.raises(NotImplementedError, match="channel 2"):
         bridge.c2h(2, 4)
 

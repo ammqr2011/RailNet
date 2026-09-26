@@ -2,6 +2,7 @@
 
 Tahmin yok: tüm sayılar config'den okunur, türetilenler formülüyle belgelenir.
 """
+
 from __future__ import annotations
 
 import json
@@ -41,7 +42,11 @@ def describe_architecture(cfg: dict) -> dict:
     rope_theta_sliding = cfg.get("rope_local_base_freq", 10000)
 
     return {
-        "name": "Gemma 3 1B IT" if vocab == 262144 and hidden == 1152 else archs[0] if archs else model_type,
+        "name": "Gemma 3 1B IT"
+        if vocab == 262144 and hidden == 1152
+        else archs[0]
+        if archs
+        else model_type,
         "architecture": archs[0] if archs else model_type,
         "model_type": model_type,
         "hidden_size": hidden,

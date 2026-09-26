@@ -1,7 +1,6 @@
 """Unit tests for RailNet PCIe/FPGA Runtime Driver and MockPCIeBridge."""
 
 import numpy as np
-import pytest
 
 from railnet.kernel import CompiledTensor, prepare, rail_linear_fast
 from railnet.runtime.engine import RailNetDevice, RailNetEngine
@@ -13,7 +12,6 @@ from railnet.runtime.pcie import (
     REG_IN_FEATURES,
     REG_OUT_FEATURES,
     REG_TILE_MASK,
-    REG_CYCLE_COUNT,
 )
 
 
@@ -226,5 +224,3 @@ def test_pcie_driver_program_layer_all_tiles_and_codebook():
         # Routes check: 16 routes per tile
         for k in range(16):
             assert (t, k) in driver.bridge.bram_routes[0], f"Tile {t} route {k} missing"
-
-

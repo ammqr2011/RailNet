@@ -47,8 +47,9 @@ def test_byte_formats():
 def _int8_layer(rng, shape):
     w = rng.normal(0, 0.02, shape)
     int8_w, scale = quantize_to_int8(w)
-    ct = int8_compiled_tensor(compile_int8_tensor(raw=int8_w, rails=32, max_terms=3, name="w", scale=scale,
-                                                  shape=w.shape))
+    ct = int8_compiled_tensor(
+        compile_int8_tensor(raw=int8_w, rails=32, max_terms=3, name="w", scale=scale, shape=w.shape)
+    )
     return ct, int8_w.astype(np.int64), scale
 
 
@@ -60,9 +61,20 @@ def _dma_card(**kw):
 def test_int8_card_top_over_dma_bytes_with_programs_in_card_memory():
     rng = np.random.default_rng(21)
     layers = [_int8_layer(rng, (10, 48)), _int8_layer(rng, (6, 32))]
-    rtl, bridge = _dma_card(card_top=True, core_period=1.3e-8, num_tiles=4, rails=32, codebook_depth=256,
-                            resident_words=4096, x_depth=64, route_w=8, weight_port="external",
-                            prog_port="external", dram_latency=11, fifo_depth=32)
+    rtl, bridge = _dma_card(
+        card_top=True,
+        core_period=1.3e-8,
+        num_tiles=4,
+        rails=32,
+        codebook_depth=256,
+        resident_words=4096,
+        x_depth=64,
+        route_w=8,
+        weight_port="external",
+        prog_port="external",
+        dram_latency=11,
+        fifo_depth=32,
+    )
     try:
         driver = RailNetPCIeDriver(bridge=bridge)
         handles = [driver.load_resident(ct) for ct, _w, _s in layers]
@@ -74,7 +86,10 @@ def test_int8_card_top_over_dma_bytes_with_programs_in_card_memory():
             h0, c0 = bridge.bytes_h2c, bridge.bytes_c2h
             y = driver.dispatch_linear(x, ct)
             np.testing.assert_array_equal(np.rint(y / scale), int8_w @ x)
-            assert (bridge.bytes_h2c - h0, bridge.bytes_c2h - c0) == (4 * ct.in_features, 4 * ct.out_features)
+            assert (bridge.bytes_h2c - h0, bridge.bytes_c2h - c0) == (
+                4 * ct.in_features,
+                4 * ct.out_features,
+            )
     finally:
         bridge.close()
 
@@ -83,13 +98,28 @@ def test_bf16w_card_over_dma_bytes_with_52_bit_card_memory_words():
     rng = np.random.default_rng(23)
     ct = bf16_tensor(rng, 10, 24)
     x = rng.standard_normal(24) * 2.0 ** rng.integers(-8, 4, 24)
-    rtl, bridge = _dma_card(card_top=True, core_period=0.7e-8, num_tiles=4, rails=16, codebook_depth=64,
-                            resident_words=1024, x_depth=64, datapath="bf16w", lanes=4, codebook_banks=1,
-                            route_w=13, weight_port="external", prog_port="external", dram_latency=9)
+    rtl, bridge = _dma_card(
+        card_top=True,
+        core_period=0.7e-8,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=1024,
+        x_depth=64,
+        datapath="bf16w",
+        lanes=4,
+        codebook_banks=1,
+        route_w=13,
+        weight_port="external",
+        prog_port="external",
+        dram_latency=9,
+    )
     try:
         driver = RailNetPCIeDriver(bridge=bridge)
         h = driver.load_resident(ct)
-        assert bridge.bytes_card_mem == 8 * (h["words"] + h["prog"]["rails"] + h["prog"]["codebook"])
+        assert bridge.bytes_card_mem == 8 * (
+            h["words"] + h["prog"]["rails"] + h["prog"]["codebook"]
+        )
         np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
     finally:
         bridge.close()
@@ -98,8 +128,16 @@ def test_bf16w_card_over_dma_bytes_with_52_bit_card_memory_words():
 def test_on_chip_program_memory_loads_over_h2c_channel_1():
     rng = np.random.default_rng(25)
     ct, int8_w, scale = _int8_layer(rng, (8, 40))
-    rtl, bridge = _dma_card(card_top=True, num_tiles=4, rails=32, codebook_depth=256, resident_words=1024,
-                            x_depth=64, prog_words=512, route_w=8)
+    rtl, bridge = _dma_card(
+        card_top=True,
+        num_tiles=4,
+        rails=32,
+        codebook_depth=256,
+        resident_words=1024,
+        x_depth=64,
+        prog_words=512,
+        route_w=8,
+    )
     try:
         driver = RailNetPCIeDriver(bridge=bridge)
         h = driver.load_resident(ct)
@@ -122,8 +160,15 @@ class _Int16Bridge(CardDmaBridge):
 def test_int16_packed_activations_do_not_work_on_the_card():
     rng = np.random.default_rng(27)
     ct, int8_w, scale = _int8_layer(rng, (4, 16))
-    rtl = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=1024, x_depth=64,
-                       route_w=8, max_wait_cycles=3000)
+    rtl = RtlSimBridge(
+        num_tiles=4,
+        rails=32,
+        codebook_depth=256,
+        resident_words=1024,
+        x_depth=64,
+        route_w=8,
+        max_wait_cycles=3000,
+    )
     bridge = _Int16Bridge(RtlDmaTransport(rtl), rtl.hw_caps)
     try:
         driver = RailNetPCIeDriver(bridge=bridge)

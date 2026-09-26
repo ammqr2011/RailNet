@@ -3,7 +3,7 @@
 import time
 import numpy as np
 
-from railnet.kernel import CompiledTensor, rail_linear, rail_linear_fast
+from railnet.kernel import CompiledTensor, rail_linear_fast
 from railnet.runtime.linear import (
     cpp_rail_linear,
     get_available_backends,
@@ -35,7 +35,7 @@ def make_bench_tensor(
     c.load_seconds = 0.0
 
     if dtype == "int8":
-        c.rails_int32 = np.array([1, 2, 3, 4, 5, 8, 16, 32] * 4)[:c.rail_count].astype(np.int32)
+        c.rails_int32 = np.array([1, 2, 3, 4, 5, 8, 16, 32] * 4)[: c.rail_count].astype(np.int32)
         c.rails_f64 = c.rails_int32.astype(np.float64)
     else:
         c.rails_f64 = rng.uniform(-0.5, 0.5, size=rail_count).astype(np.float64)
@@ -99,51 +99,69 @@ def run_benchmarks():
 
         # 1. NumPy Fast
         rail_linear_fast(x.astype(np.float64), c_bf16)
-        numpy_ms = time_fn(lambda: rail_linear_fast(x.astype(np.float64), c_bf16), warmup=2, repeat=10)
+        numpy_ms = time_fn(
+            lambda: rail_linear_fast(x.astype(np.float64), c_bf16), warmup=2, repeat=10
+        )
 
         # 2. Numba JIT (FP32)
         numba_ms = None
         if is_numba_available():
             numba_rail_linear(x, c_bf16, precision="fp32")
-            numba_ms = time_fn(lambda: numba_rail_linear(x, c_bf16, precision="fp32"), warmup=3, repeat=15)
+            numba_ms = time_fn(
+                lambda: numba_rail_linear(x, c_bf16, precision="fp32"), warmup=3, repeat=15
+            )
 
         # 3. C++ SIMD (BF16 / FP32)
         cpp_bf16_ms = None
         if is_cpp_available():
             cpp_rail_linear(x, c_bf16, precision="fp32")
-            cpp_bf16_ms = time_fn(lambda: cpp_rail_linear(x, c_bf16, precision="fp32"), warmup=3, repeat=15)
+            cpp_bf16_ms = time_fn(
+                lambda: cpp_rail_linear(x, c_bf16, precision="fp32"), warmup=3, repeat=15
+            )
 
         # 4. C++ SIMD INT8 (W8A_Float)
         cpp_int8_ms = None
         if is_cpp_available():
             cpp_rail_linear(x, c_int8, precision="fp32")
-            cpp_int8_ms = time_fn(lambda: cpp_rail_linear(x, c_int8, precision="fp32"), warmup=3, repeat=15)
+            cpp_int8_ms = time_fn(
+                lambda: cpp_rail_linear(x, c_int8, precision="fp32"), warmup=3, repeat=15
+            )
 
-        results.append({
-            "name": name,
-            "shape": f"{out_f}x{in_f}",
-            "dense_ms": dense_ms,
-            "numpy_ms": numpy_ms,
-            "numba_ms": numba_ms,
-            "cpp_bf16_ms": cpp_bf16_ms,
-            "cpp_int8_ms": cpp_int8_ms,
-        })
+        results.append(
+            {
+                "name": name,
+                "shape": f"{out_f}x{in_f}",
+                "dense_ms": dense_ms,
+                "numpy_ms": numpy_ms,
+                "numba_ms": numba_ms,
+                "cpp_bf16_ms": cpp_bf16_ms,
+                "cpp_int8_ms": cpp_int8_ms,
+            }
+        )
 
     # Print Summary Table
     print("\n" + "=" * 125)
-    print(f"{'Layer / Tensor':<30} | {'Dense (ms)':<10} | {'NumPy (ms)':<10} | {'Numba (ms)':<10} | {'C++ BF16':<10} | {'C++ INT8':<10} | {'INT8 vs NP':<11} | {'INT8 vs BF16':<12}")
+    print(
+        f"{'Layer / Tensor':<30} | {'Dense (ms)':<10} | {'NumPy (ms)':<10} | {'Numba (ms)':<10} | {'C++ BF16':<10} | {'C++ INT8':<10} | {'INT8 vs NP':<11} | {'INT8 vs BF16':<12}"
+    )
     print("-" * 125)
 
     for r in results:
         dense_str = f"{r['dense_ms']:.2f}"
         numpy_str = f"{r['numpy_ms']:.2f}"
-        numba_str = f"{r['numba_ms']:.2f}" if r['numba_ms'] else "N/A"
-        cpp_bf16_str = f"{r['cpp_bf16_ms']:.2f}" if r['cpp_bf16_ms'] else "N/A"
-        cpp_int8_str = f"{r['cpp_int8_ms']:.2f}" if r['cpp_int8_ms'] else "N/A"
-        speedup_np = f"{r['numpy_ms'] / r['cpp_int8_ms']:.1f}x" if r['cpp_int8_ms'] else "N/A"
-        speedup_bf16 = f"{r['cpp_bf16_ms'] / r['cpp_int8_ms']:.2f}x" if (r['cpp_bf16_ms'] and r['cpp_int8_ms']) else "N/A"
+        numba_str = f"{r['numba_ms']:.2f}" if r["numba_ms"] else "N/A"
+        cpp_bf16_str = f"{r['cpp_bf16_ms']:.2f}" if r["cpp_bf16_ms"] else "N/A"
+        cpp_int8_str = f"{r['cpp_int8_ms']:.2f}" if r["cpp_int8_ms"] else "N/A"
+        speedup_np = f"{r['numpy_ms'] / r['cpp_int8_ms']:.1f}x" if r["cpp_int8_ms"] else "N/A"
+        speedup_bf16 = (
+            f"{r['cpp_bf16_ms'] / r['cpp_int8_ms']:.2f}x"
+            if (r["cpp_bf16_ms"] and r["cpp_int8_ms"])
+            else "N/A"
+        )
 
-        print(f"{r['name']:<30} | {dense_str:<10} | {numpy_str:<10} | {numba_str:<10} | {cpp_bf16_str:<10} | {cpp_int8_str:<10} | {speedup_np:<11} | {speedup_bf16:<12}")
+        print(
+            f"{r['name']:<30} | {dense_str:<10} | {numpy_str:<10} | {numba_str:<10} | {cpp_bf16_str:<10} | {cpp_int8_str:<10} | {speedup_np:<11} | {speedup_bf16:<12}"
+        )
 
     print("=" * 125)
 

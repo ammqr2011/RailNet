@@ -8,8 +8,11 @@ flatters the rail kernel. This benchmark measures both kernels on the real
 Gemma3 1B layer-0 tensors (every layer has the same seven shapes):
 
 * dense fp32 / fp64: ``x @ W.T`` with ``W`` pre-decoded (numpy -> BLAS)
-* rail cpp fp64: the exact C++ kernel (``auto`` at fp64 -- bit-identical to the
-  numpy reference)
+* rail cpp fp64: the exact C++ kernel the runtime uses (``auto`` at fp64 --
+  bit-identical to the numpy reference): the branch-free v2 kernels when the
+  library has them
+* rail cpp fp64 v1: the previous exact kernel, same order and same bits, timed in
+  the same run so the v2 speed-up is not a comparison across machine states
 * rail cpp fp32: the fast, non-exact C++ kernel
 
 for one token (decode) and for a batch of prompt tokens (prefill), and
@@ -66,9 +69,40 @@ def main() -> int:
     if not is_cpp_exact():
         raise SystemExit("the exact C++ kernel is not available; build it first")
 
+    import ctypes
+
+    from railnet.runtime.linear import _load_cpp_module, _routes_int32
+
+    dll = _load_cpp_module()
+    kernel = "v2" if hasattr(dll, "railnet_linear_fp64_v2") else "v1"
     model = RailNetModel.load(args.artifact, backend="cpp", precision="fp64")
     comp = model._linears[args.layer]
     rng = np.random.default_rng(0)
+    P = ctypes.c_void_p
+
+    def rail_v1(c, x, n_tokens=0):
+        """The v1 exact kernels, called directly (the runtime prefers v2)."""
+        routes = _routes_int32(c)
+        tr = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
+        ts = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
+        rails = np.ascontiguousarray(c.rails_f64)
+        head = [
+            x.ctypes.data_as(P),
+            routes.ctypes.data_as(P),
+            tr.ctypes.data_as(P),
+            ts.ctypes.data_as(P),
+            rails.ctypes.data_as(P),
+        ]
+        tail = [c.out_features, c.in_features, c.rail_count, c.max_terms, 0]
+        if n_tokens:
+            y = np.empty((n_tokens, c.out_features))
+            st = dll.railnet_linear_fp64_batch(*head, y.ctypes.data_as(P), n_tokens, *tail)
+        else:
+            y = np.empty(c.out_features)
+            st = dll.railnet_linear_fp64(*head, y.ctypes.data_as(P), *tail)
+        if st != 0:
+            raise SystemExit(f"v1 kernel returned {st}")
+        return y
 
     rows = []
     for role in ROLES:
@@ -87,6 +121,9 @@ def main() -> int:
         rel = float(np.max(np.abs(y_rail - y_dense)) / (np.max(np.abs(y_dense)) or 1.0))
         if rel > 1e-9:
             raise SystemExit(f"{role}: rail and dense disagree (max rel err {rel:.3g})")
+        # ... and the kernel being timed is bit-identical to v1
+        if not np.array_equal(y_rail.view(np.uint64), rail_v1(c, x64).view(np.uint64)):
+            raise SystemExit(f"{role}: the fp64 kernel differs from v1")
 
         def rail_batch(xb, prec):
             # What the runtime does for a prompt: the batched exact kernel at
@@ -101,24 +138,41 @@ def main() -> int:
             "weights": int(c.out_features * c.in_features),
             "rails": int(c.rail_count),
             "max_terms": int(c.max_terms),
+            "route_id_dtype": str(c.route_ids.dtype),
             "decode_ms": {
-                "dense_blas_fp32": _median_ms(lambda: w32 @ x32, args.reps),
-                "dense_blas_fp64": _median_ms(lambda: w64 @ x64, args.reps),
-                "rail_cpp_fp32": _median_ms(lambda: cpp_rail_linear(x32, c, "fp32"), args.reps),
-                "rail_cpp_fp64_exact": _median_ms(lambda: cpp_rail_linear(x64, c, "fp64"), args.reps),
+                "dense_blas_fp32": _median_ms(lambda w=w32, x=x32: w @ x, args.reps),
+                "dense_blas_fp64": _median_ms(lambda w=w64, x=x64: w @ x, args.reps),
+                "rail_cpp_fp32": _median_ms(
+                    lambda x=x32, cc=c: cpp_rail_linear(x, cc, "fp32"), args.reps
+                ),
+                "rail_cpp_fp64_exact": _median_ms(
+                    lambda x=x64, cc=c: cpp_rail_linear(x, cc, "fp64"), args.reps
+                ),
+                "rail_cpp_fp64_exact_v1": _median_ms(lambda cc=c, x=x64: rail_v1(cc, x), args.reps),
             },
             "prefill_ms": {
-                "dense_blas_fp32": _median_ms(lambda: xb32 @ w32.T, args.reps),
-                "dense_blas_fp64": _median_ms(lambda: xb64 @ w64.T, args.reps),
-                "rail_cpp_fp32": _median_ms(lambda: rail_batch(xb32, "fp32"), max(3, args.reps // 2)),
-                "rail_cpp_fp64_exact": _median_ms(lambda: rail_batch(xb64, "fp64"), max(3, args.reps // 2)),
+                "dense_blas_fp32": _median_ms(lambda xb=xb32, w=w32: xb @ w.T, args.reps),
+                "dense_blas_fp64": _median_ms(lambda xb=xb64, w=w64: xb @ w.T, args.reps),
+                "rail_cpp_fp32": _median_ms(
+                    lambda xb=xb32: rail_batch(xb, "fp32"), max(3, args.reps // 2)
+                ),
+                "rail_cpp_fp64_exact": _median_ms(
+                    lambda xb=xb64: rail_batch(xb, "fp64"), max(3, args.reps // 2)
+                ),
+                "rail_cpp_fp64_exact_v1": _median_ms(
+                    lambda cc=c, xb=xb64: rail_v1(cc, xb, args.prefill), max(3, args.reps // 2)
+                ),
             },
         }
         rows.append(r)
         d = r["decode_ms"]
-        print(f"{role:10s} {str(tuple(r['shape'])):14s} decode ms: "
-              f"blas32 {d['dense_blas_fp32']:7.2f}  blas64 {d['dense_blas_fp64']:7.2f}  "
-              f"rail32 {d['rail_cpp_fp32']:8.2f}  rail64 {d['rail_cpp_fp64_exact']:8.2f}", flush=True)
+        print(
+            f"{role:10s} {str(tuple(r['shape'])):14s} decode ms: "
+            f"blas32 {d['dense_blas_fp32']:7.2f}  blas64 {d['dense_blas_fp64']:7.2f}  "
+            f"rail32 {d['rail_cpp_fp32']:8.2f}  rail64 {d['rail_cpp_fp64_exact']:8.2f}  "
+            f"rail64 v1 {d['rail_cpp_fp64_exact_v1']:8.2f}",
+            flush=True,
+        )
         del w32, w64
 
     # LM head: identical on both paths (chunked tied embedding), timed once.
@@ -147,10 +201,12 @@ def main() -> int:
         "method": (
             f"median of {args.reps} timed calls after 2 warm-up calls per kernel; dense "
             "weights pre-decoded to fp32/fp64 and resident in RAM; rail kernel is the C++ "
-            f"library (exact fp64 order v1); prefill = {args.prefill} tokens through the "
-            "batched exact kernel at fp64 (railnet_linear_fp64_batch, as the runtime does) "
-            "and one call per token at fp32"
+            f"library (exact fp64 order version 1), {kernel} kernels, route ids "
+            f"{rows[0]['route_id_dtype'] if rows else '?'}; every timed fp64 kernel is checked "
+            f"bit-identical to v1 first; prefill = {args.prefill} tokens through the batched "
+            "exact kernel at fp64 (as the runtime does) and one call per token at fp32"
         ),
+        "fp64_kernel": kernel,
         "per_linear": rows,
         "projected_linears_per_token_ms": {
             "decode": dec,
@@ -159,10 +215,24 @@ def main() -> int:
         },
         "lm_head_ms_shared": round(lm_head_ms, 1),
         "ratios": {
-            "rail_fp64_exact_vs_blas_fp64_decode": round(dec["rail_cpp_fp64_exact"] / dec["dense_blas_fp64"], 1),
-            "rail_fp32_vs_blas_fp32_decode": round(dec["rail_cpp_fp32"] / dec["dense_blas_fp32"], 1),
+            "rail_fp64_exact_vs_blas_fp64_decode": round(
+                dec["rail_cpp_fp64_exact"] / dec["dense_blas_fp64"], 1
+            ),
+            "rail_fp32_vs_blas_fp32_decode": round(
+                dec["rail_cpp_fp32"] / dec["dense_blas_fp32"], 1
+            ),
+            "rail_fp64_exact_speedup_vs_v1_decode": round(
+                dec["rail_cpp_fp64_exact_v1"] / dec["rail_cpp_fp64_exact"], 2
+            ),
+            f"rail_fp64_exact_speedup_vs_v1_prefill_{args.prefill}": round(
+                totals["prefill_ms"]["rail_cpp_fp64_exact_v1"]
+                / totals["prefill_ms"]["rail_cpp_fp64_exact"],
+                2,
+            ),
             f"rail_fp64_exact_vs_blas_fp64_prefill_{args.prefill}": round(
-                totals["prefill_ms"]["rail_cpp_fp64_exact"] / totals["prefill_ms"]["dense_blas_fp64"], 1
+                totals["prefill_ms"]["rail_cpp_fp64_exact"]
+                / totals["prefill_ms"]["dense_blas_fp64"],
+                1,
             ),
         },
         "interpretation": (

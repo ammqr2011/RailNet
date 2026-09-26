@@ -7,6 +7,7 @@ Kontroller (Phase 2 başarı kriterleri):
 - blok tablosu (offset/size/sha) monoton ve eksiksiz
 - tied alias ayrıca raporlanır (binding tarafında)
 """
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,6 @@ def check_artifact(input_dir: str | Path, encoded_dir: str | Path) -> dict:
 
     input_dir, encoded_dir = Path(input_dir), Path(encoded_dir)
     catalog = build_tensor_catalog(input_dir)
-    inv_by = {t["name"]: t for t in catalog}
     manifest = json.loads((encoded_dir / "manifest.json").read_text(encoding="utf-8"))
     table = json.loads((encoded_dir / "tensor_table.json").read_text(encoding="utf-8"))
     tab_by = {r["name"]: r for r in table}
@@ -87,7 +87,10 @@ def check_artifact(input_dir: str | Path, encoded_dir: str | Path) -> dict:
         "checked_blocks": checked_blocks,
         "error_count": len(errors),
         "errors": errors[:20],
-        "manifest": {"tensors": manifest.get("tensors"), "ratio": manifest.get("compression_ratio")},
+        "manifest": {
+            "tensors": manifest.get("tensors"),
+            "ratio": manifest.get("compression_ratio"),
+        },
     }
 
 

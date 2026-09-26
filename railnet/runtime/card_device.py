@@ -35,9 +35,11 @@ class CardDevice:
         self.image = image if isinstance(image, CardImage) else CardImage(str(image))
         self.act_max = int(act_max)
         self.names = driver.load_card_image(self.image)
-        self._scale = {name: np.asarray(self.image.layer(name).scale, dtype=np.float64) for name in self.names}
-        self.calls = 0      # linears run on the card
-        self.vectors = 0    # activation vectors sent
+        self._scale = {
+            name: np.asarray(self.image.layer(name).scale, dtype=np.float64) for name in self.names
+        }
+        self.calls = 0  # linears run on the card
+        self.vectors = 0  # activation vectors sent
 
     def integer_linear(self, name: str, x16: np.ndarray) -> np.ndarray:
         """The card's int32 results for int16 activations ([T, in] or [in])."""

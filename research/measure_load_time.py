@@ -48,8 +48,11 @@ def _phase_directory(compiled: str, verify_sections: bool) -> dict:
     model = RailNetModel.load(compiled, backend="numpy")
     elapsed = time.perf_counter() - t0
     tensors = sum(len(layer) for layer in model._linears)
-    return {"seconds": round(elapsed, 2), "rss_growth_gb": round(_rss_gb() - before, 2),
-            "tensors_loaded": tensors}
+    return {
+        "seconds": round(elapsed, 2),
+        "rss_growth_gb": round(_rss_gb() - before, 2),
+        "tensors_loaded": tensors,
+    }
 
 
 def _phase_rnmodel(path: str, verify_sections: bool) -> dict:
@@ -60,15 +63,17 @@ def _phase_rnmodel(path: str, verify_sections: bool) -> dict:
     model = RailNetModel.load(path, backend="numpy", verify=verify_sections)
     elapsed = time.perf_counter() - t0
     tensors = sum(len(layer) for layer in model._linears)
-    return {"seconds": round(elapsed, 2), "rss_growth_gb": round(_rss_gb() - before, 2),
-            "tensors_loaded": tensors, "sections_verified": verify_sections}
+    return {
+        "seconds": round(elapsed, 2),
+        "rss_growth_gb": round(_rss_gb() - before, 2),
+        "tensors_loaded": tensors,
+        "sections_verified": verify_sections,
+    }
 
 
 def _phase_breakdown(compiled: str) -> dict:
     """Where the directory format's time goes, on one representative tensor."""
     import json as _json
-
-    import numpy as np
 
     from railnet.artifacts.manifest import verify_checksum
     from railnet.artifacts.route_packing import load_route_ids
@@ -91,11 +96,15 @@ def _phase_breakdown(compiled: str) -> dict:
     CompiledTensor(str(cdir / entry["artifact"]), ids, tuple(entry["shape"]))
     t_build = time.perf_counter() - t0
 
-    return {"tensor": name, "routes": len(data["routes"]),
-            "json_parse_s": round(t_json, 3), "route_unpack_s": round(t_unpack, 3),
-            "compiled_tensor_total_s": round(t_build, 3),
-            "note": "compiled_tensor_total_s re-reads and re-parses the JSON, so it "
-                    "includes json_parse_s; the remainder is the term-table build."}
+    return {
+        "tensor": name,
+        "routes": len(data["routes"]),
+        "json_parse_s": round(t_json, 3),
+        "route_unpack_s": round(t_unpack, 3),
+        "compiled_tensor_total_s": round(t_build, 3),
+        "note": "compiled_tensor_total_s re-reads and re-parses the JSON, so it "
+        "includes json_parse_s; the remainder is the term-table build.",
+    }
 
 
 def main() -> int:
@@ -124,9 +133,20 @@ def main() -> int:
         print(f"[{phase}] ...", flush=True)
         env = dict(os.environ, PYTHONPATH=str(ROOT))
         out = subprocess.run(
-            [sys.executable, __file__, "--phase", phase, "--compiled", args.compiled,
-             "--rnmodel", args.rnmodel],
-            capture_output=True, text=True, env=env, cwd=str(ROOT),
+            [
+                sys.executable,
+                __file__,
+                "--phase",
+                phase,
+                "--compiled",
+                args.compiled,
+                "--rnmodel",
+                args.rnmodel,
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=str(ROOT),
         )
         if out.returncode != 0:
             report[phase] = {"error": out.stderr.strip()[-800:]}

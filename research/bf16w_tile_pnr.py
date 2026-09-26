@@ -35,7 +35,9 @@ ROOT = Path(__file__).resolve().parent.parent
 TILES = {
     "bf16w_tile": lambda: RailNetBf16wTile(rails=96, codebook_depth=256, stage_b="float"),
     "bf16w_exact_tile": lambda: RailNetBf16wTile(rails=96, codebook_depth=256, stage_b="exact"),
-    "bf16w_exact4_tile": lambda: RailNetBf16wTile(rails=96, codebook_depth=256, stage_b="exact", lanes=4),
+    "bf16w_exact4_tile": lambda: RailNetBf16wTile(
+        rails=96, codebook_depth=256, stage_b="exact", lanes=4
+    ),
     "int8_tile": lambda: RailNetInt8Tile(rails=32, codebook_depth=256),
     "full_bf16_tile": lambda: RailNetFullTile(96, codebook_depth=64),
 }
@@ -53,7 +55,9 @@ def main() -> int:
         report = json.loads(out.read_text(encoding="utf-8"))
     for name in args.only.split(","):
         t0 = time.perf_counter()
-        (BUILD / f"{name}.il").write_text(rtlil.convert(TILES[name](), name=name), encoding="utf-8", newline="\n")
+        (BUILD / f"{name}.il").write_text(
+            rtlil.convert(TILES[name](), name=name), encoding="utf-8", newline="\n"
+        )
         res = _pnr_ecp5(name, _synth_ecp5(name), target_freq_mhz=100.0)
         log = (BUILD / f"{name}_pnr.log").read_text(encoding="utf-8", errors="replace")
         ebr = re.search(r"DP16KD:\s*(\d+)/", log)

@@ -18,11 +18,9 @@ import numpy as np
 
 from railnet.dtypes.bf16 import bf16_array_to_float32
 from railnet.embedding import MmapRowLookup
-from railnet.kernel import CompiledTensor, rail_linear, rail_linear_fast
+from railnet.kernel import CompiledTensor, rail_linear
 from railnet.safetensors_reader import read_tensor_raw
 from railnet.transformer import (
-    GemmaContext,
-    TransformerContext,
     block_forward,
     create_context,
     rms_norm,
@@ -104,7 +102,9 @@ class RailNetModel:
                 "railnet.compiler.model.compile_model"
             )
         self.ctx = create_context(self.config)
-        self.n_layers = int(manifest.get("num_hidden_layers") or self.config.get("num_hidden_layers", 0))
+        self.n_layers = int(
+            manifest.get("num_hidden_layers") or self.config.get("num_hidden_layers", 0)
+        )
 
         self.source_model = self._resolve(manifest.get("source_model"))
         source_found = self.source_model is not None and self.source_model.exists()

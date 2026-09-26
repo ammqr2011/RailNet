@@ -173,11 +173,20 @@ def run_yosys_in_container(script_text: str, inputs: list[Path]) -> int:
         print(f"[synth_asic] native Yosys via {image} (staged in {stage})")
         rc = subprocess.run(
             [
-                "docker", "run", "--rm",
-                "-v", f"{stage}:/work",
-                "-w", "/work",
+                "docker",
+                "run",
+                "--rm",
+                "-v",
+                f"{stage}:/work",
+                "-w",
+                "/work",
                 image,
-                "yosys", "-q", "-s", "synth.ys", "-l", "synth.log",
+                "yosys",
+                "-q",
+                "-s",
+                "synth.ys",
+                "-l",
+                "synth.log",
             ],
             env={**os.environ, "MSYS_NO_PATHCONV": "1"},
         ).returncode
@@ -200,9 +209,7 @@ def parse_chip_area(log_text: str) -> tuple[float | None, dict[str, float]]:
     flattening, the per-module lines are the useful breakdown.
     """
     per_module: dict[str, float] = {}
-    for name, value in re.findall(
-        r"Chip area for module '\\?([^']+)':\s*([0-9.]+)", log_text
-    ):
+    for name, value in re.findall(r"Chip area for module '\\?([^']+)':\s*([0-9.]+)", log_text):
         per_module[name] = round(float(value), 3)
 
     top = re.search(r"Chip area for top module '\\?[^']+':\s*([0-9.]+)", log_text)
@@ -239,8 +246,15 @@ def main() -> int:
         inputs = [*sources] + ([liberty] if liberty else [])
         rc = run_yosys_in_container(script_text, inputs)
     else:
-        rc = run_yosys(["-q", "-s", ys_script.relative_to(ROOT).as_posix(),
-                        "-l", log_file.relative_to(ROOT).as_posix()])
+        rc = run_yosys(
+            [
+                "-q",
+                "-s",
+                ys_script.relative_to(ROOT).as_posix(),
+                "-l",
+                log_file.relative_to(ROOT).as_posix(),
+            ]
+        )
     if rc != 0:
         print(f"FAILED (code {rc})! See log at {log_file}")
         print(log_file.read_text(encoding="utf-8", errors="replace")[-2000:])
@@ -317,7 +331,7 @@ def main() -> int:
                 "Liberty file named in liberty_file."
                 if mapped
                 else "Cells are Yosys internal RTLIL primitives ($add, $mux, $sdff, "
-                     "$mem_v2), NOT sky130_fd_sc_hd standard cells."
+                "$mem_v2), NOT sky130_fd_sc_hd standard cells."
             ),
             "sram_reality": (
                 "sky130_sram_macros.v is a behavioral simulation model inside "
@@ -351,15 +365,17 @@ def main() -> int:
         print(f"Logic area (um^2):          {chip_area}")
         for mod, area in sorted(per_module_area.items(), key=lambda kv: -kv[1])[:5]:
             print(f"    {mod:<34} {area:>12.3f}")
-        print(f"Unmapped generic cells:     {sum(generic_cells.values())} {list(generic_cells)[:6]}")
+        print(
+            f"Unmapped generic cells:     {sum(generic_cells.values())} {list(generic_cells)[:6]}"
+        )
     else:
         print("Liberty file:               MISSING -> mapping BLOCKED")
         print(f"  expected at:              {DEFAULT_LIBERTY}")
         print(f"  or set SKY130_LIB; fetch: {LIBERTY_URL}")
         print(f"Generic RTLIL cells:        {total_cells}")
     print(f"Inferred memories ($mem_v2):{mem_macros}  (excluded from area; need OpenRAM)")
-    print(f"Physical OpenRAM macros:    NO (Gate 4 open)")
-    print(f"Sign-off STA executed:      NO (pre-layout only)")
+    print("Physical OpenRAM macros:    NO (Gate 4 open)")
+    print("Sign-off STA executed:      NO (pre-layout only)")
     print("=" * 68)
     print(f"Artifact written to {out_report}")
     return 0

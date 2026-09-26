@@ -3,6 +3,7 @@ import json
 
 SUPPORTED_EXTENSIONS = {".safetensors"}
 
+
 def discover_model(input_dir: Path) -> dict:
     input_dir = Path(input_dir)
     if not input_dir.exists():
@@ -15,7 +16,8 @@ def discover_model(input_dir: Path) -> dict:
     ]
 
     safetensors_files = sorted(
-        p for p in input_dir.glob("*.safetensors")
+        p
+        for p in input_dir.glob("*.safetensors")
         if not p.name.startswith("._") and not p.name.startswith(".")
     )
     index_path = next((p for p in index_candidates if p.exists()), None)

@@ -157,9 +157,7 @@ def migrate_tensor_artifact(
     w_legacy = _values_per_weight(legacy_keys, legacy_values, legacy_ids)
 
     compact_ids, remap_table = compact_remap(legacy_ids.reshape(-1))
-    compact_routes = {
-        str(i): data["routes"][str(int(raw))] for i, raw in enumerate(remap_table)
-    }
+    compact_routes = {str(i): data["routes"][str(int(raw))] for i, raw in enumerate(remap_table)}
     compact_keys, compact_values = _route_value_table(compact_routes, rails_f64)
     w_compact = _values_per_weight(compact_keys, compact_values, compact_ids)
 

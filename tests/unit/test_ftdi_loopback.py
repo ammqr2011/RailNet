@@ -21,7 +21,6 @@ import threading
 import time
 
 import numpy as np
-import pytest
 
 from railnet.runtime.pcie import FtdiUsbBridge, REG_TILE_MASK, REG_STATUS
 
@@ -102,10 +101,20 @@ def test_ftdi_packet_framing():
     # Use real class methods via instance
     bridge = FtdiUsbBridge.__new__(FtdiUsbBridge)
     # Bind methods
-    bridge._build_csr_write_packet = FtdiUsbBridge._build_csr_write_packet.__get__(bridge, FtdiUsbBridge)
-    bridge._build_csr_read_packet = FtdiUsbBridge._build_csr_read_packet.__get__(bridge, FtdiUsbBridge)
-    bridge._build_dma_h2c_packet = FtdiUsbBridge._build_dma_h2c_packet.__get__(bridge, FtdiUsbBridge)
-    bridge._build_dma_c2h_packet = FtdiUsbBridge._build_dma_c2h_packet.__get__(bridge, FtdiUsbBridge) if hasattr(FtdiUsbBridge, "_build_dma_c2h_packet") else lambda self, n: bytes([0x04, (n >> 8) & 0xFF, n & 0xFF])
+    bridge._build_csr_write_packet = FtdiUsbBridge._build_csr_write_packet.__get__(
+        bridge, FtdiUsbBridge
+    )
+    bridge._build_csr_read_packet = FtdiUsbBridge._build_csr_read_packet.__get__(
+        bridge, FtdiUsbBridge
+    )
+    bridge._build_dma_h2c_packet = FtdiUsbBridge._build_dma_h2c_packet.__get__(
+        bridge, FtdiUsbBridge
+    )
+    bridge._build_dma_c2h_packet = (
+        FtdiUsbBridge._build_dma_c2h_packet.__get__(bridge, FtdiUsbBridge)
+        if hasattr(FtdiUsbBridge, "_build_dma_c2h_packet")
+        else lambda self, n: bytes([0x04, (n >> 8) & 0xFF, n & 0xFF])
+    )
 
     pkt = bridge._build_csr_write_packet(0x10, 0x12345678)
     assert pkt == bytes([0x01, 0x00, 0x10]) + struct.pack("<I", 0x12345678)
@@ -121,7 +130,9 @@ def test_ftdi_packet_framing():
     # Also test bridge's packet helpers directly
     b2 = FtdiUsbBridge(port_or_serial="FAKE", verbose=False)
     # Override its serial with FakeSerial for direct packet test
-    assert b2._build_csr_write_packet(0x10, 0xABCD) == bytes([0x01, 0x00, 0x10]) + struct.pack("<I", 0xABCD)
+    assert b2._build_csr_write_packet(0x10, 0xABCD) == bytes([0x01, 0x00, 0x10]) + struct.pack(
+        "<I", 0xABCD
+    )
 
 
 def test_ftdi_loopback_csr_roundtrip():

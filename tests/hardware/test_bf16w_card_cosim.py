@@ -17,7 +17,12 @@ import pytest
 
 from hardware.rtl.cosim import RtlSimBridge
 from railnet.kernel import CompiledTensor, rail_linear
-from railnet.runtime.bf16_tile_model import encode_terms, exact_tile_row, f32_to_bf16_bits, term_width
+from railnet.runtime.bf16_tile_model import (
+    encode_terms,
+    exact_tile_row,
+    f32_to_bf16_bits,
+    term_width,
+)
 from railnet.runtime.pcie import RailNetPCIeDriver
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,13 +31,23 @@ ROOT = Path(__file__).resolve().parents[2]
 def bf16_tensor(rng, out_f, in_f, rails=16, routes=30, max_terms=4, spread=20):
     lens = rng.integers(1, max_terms + 1, routes)
     route_rail = np.concatenate([rng.choice(rails, n, replace=False) for n in lens])
-    vals = (rng.choice([-1, 1], rails) * rng.uniform(1, 2, rails)
-            * 2.0 ** rng.integers(-spread, 0, rails)).astype(np.float32)
+    vals = (
+        rng.choice([-1, 1], rails)
+        * rng.uniform(1, 2, rails)
+        * 2.0 ** rng.integers(-spread, 0, rails)
+    ).astype(np.float32)
     return CompiledTensor.from_parts(
-        name="cosim_bf16w", dtype="bf16", rail_count=rails, max_terms=max_terms,
-        rails=f32_to_bf16_bits(vals), route_keys=np.arange(routes), route_len=lens,
-        route_rail=route_rail.astype(np.uint8), route_neg=rng.random(int(lens.sum())) < 0.5,
-        route_ids=rng.integers(0, routes, (out_f, in_f)), shape=(out_f, in_f),
+        name="cosim_bf16w",
+        dtype="bf16",
+        rail_count=rails,
+        max_terms=max_terms,
+        rails=f32_to_bf16_bits(vals),
+        route_keys=np.arange(routes),
+        route_len=lens,
+        route_rail=route_rail.astype(np.uint8),
+        route_neg=rng.random(int(lens.sum())) < 0.5,
+        route_ids=rng.integers(0, routes, (out_f, in_f)),
+        shape=(out_f, in_f),
     )
 
 
@@ -43,12 +58,21 @@ def golden(ct, x, lanes=4):
     tw = term_width(ct.rail_count)
     words = []
     for g in range(ct.term_rail.shape[0]):
-        terms = [(int(ct.term_rail[g, t]), int(ct.term_sign[g, t])) for t in np.flatnonzero(ct.term_active[g])]
+        terms = [
+            (int(ct.term_rail[g, t]), int(ct.term_sign[g, t]))
+            for t in np.flatnonzero(ct.term_active[g])
+        ]
         words.append(encode_terms(terms, tw))
     base = int(np.maximum((bits.astype(np.int64) >> 7) & 0xFF, 1).min())
     rows = np.asarray(ct.route_ids)
-    f32 = np.array([exact_tile_row(q, rows[j], words, bits, lanes=lanes) for j in range(ct.out_features)],
-                   dtype=np.uint32).view(np.float32).astype(np.float64)
+    f32 = (
+        np.array(
+            [exact_tile_row(q, rows[j], words, bits, lanes=lanes) for j in range(ct.out_features)],
+            dtype=np.uint32,
+        )
+        .view(np.float32)
+        .astype(np.float64)
+    )
     return f32 * 2.0 ** (base - 134) * scale
 
 
@@ -69,8 +93,9 @@ def test_bf16w_layer_matches_golden_model_exactly(weight_stream):
     rng = np.random.default_rng(3 + weight_stream)
     ct = bf16_tensor(rng, 6, 40)
     x = rng.standard_normal(40) * 2.0 ** rng.integers(-8, 4, 40)
-    y, info, _ = run(ct, x, num_tiles=4, rails=16, codebook_depth=8, route_depth=16,
-                     weight_stream=weight_stream)
+    y, info, _ = run(
+        ct, x, num_tiles=4, rails=16, codebook_depth=8, route_depth=16, weight_stream=weight_stream
+    )
     assert info["output_groups"] == 2
     if not weight_stream:
         assert info["passes"] > info["output_groups"], "the codebook should force several chunks"
@@ -85,7 +110,9 @@ def test_bf16w_refuses_rails_the_stage_b_cannot_cover():
     ct = bf16_tensor(rng, 2, 8, rails=4, routes=4, spread=2)
     ct.rails_f64 = ct.rails_f64.copy()
     ct.rails_f64[0] = 2.0**-80  # 80 binades below the others
-    bridge = RtlSimBridge(num_tiles=2, rails=16, codebook_depth=8, route_depth=16, datapath="bf16w", lanes=4)
+    bridge = RtlSimBridge(
+        num_tiles=2, rails=16, codebook_depth=8, route_depth=16, datapath="bf16w", lanes=4
+    )
     try:
         with pytest.raises(ValueError, match="binades"):
             RailNetPCIeDriver(bridge=bridge).dispatch_linear(np.ones(8), ct)
@@ -113,21 +140,33 @@ def _gemma_slice(rows, cols):
         from railnet.dtypes.bf16 import bf16_array_to_float32
         from railnet.safetensors_reader import read_tensor_raw
 
-        raw, shape = read_tensor_raw("model.layers.0.self_attn.q_proj.weight", model_file=str(model))
+        raw, shape = read_tensor_raw(
+            "model.layers.0.self_attn.q_proj.weight", model_file=str(model)
+        )
         w = bf16_array_to_float32(raw).reshape(shape)[:rows, c0 : c0 + cols].astype(np.float64)
         rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
-        rec = np.array([[sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in row] for row in ids])
+        rec = np.array(
+            [
+                [sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in row]
+                for row in ids
+            ]
+        )
         assert np.array_equal(rec, w)
     keys = sorted(int(k) for k in np.unique(ids))
     remap = {k: i for i, k in enumerate(keys)}
     terms = [data["routes"][str(k)] for k in keys]
     return CompiledTensor.from_parts(
-        name="gemma_q_proj_slice", dtype="bf16", rail_count=data["rail_count"], max_terms=4,
-        rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
+        name="gemma_q_proj_slice",
+        dtype="bf16",
+        rail_count=data["rail_count"],
+        max_terms=4,
+        rails=np.asarray(data["rails"], dtype=np.uint16),
+        route_keys=np.arange(len(keys)),
         route_len=np.array([len(t) for t in terms]),
         route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
         route_neg=np.array([s < 0 for t in terms for _, s in t]),
-        route_ids=np.vectorize(remap.get)(ids), shape=(rows, cols),
+        route_ids=np.vectorize(remap.get)(ids),
+        shape=(rows, cols),
     )
 
 
@@ -167,9 +206,18 @@ def test_bf16w_resident_card_runs_a_layer_from_card_memory(banks, route_w):
     rng = np.random.default_rng(11)
     ct = bf16_tensor(rng, 10, 24)
     x = rng.standard_normal(24) * 2.0 ** rng.integers(-8, 4, 24)
-    y, info, writes, reads = _run_resident(ct, x, num_tiles=4, rails=16, codebook_depth=64,
-                                           resident_words=1024, x_depth=64, prog_words=256,
-                                           codebook_banks=banks, route_w=route_w)
+    y, info, writes, reads = _run_resident(
+        ct,
+        x,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=1024,
+        x_depth=64,
+        prog_words=256,
+        codebook_banks=banks,
+        route_w=route_w,
+    )
     assert info["sequencer"] and info["output_groups"] == 3
     np.testing.assert_array_equal(y, golden(ct, x))
     # six writes and no reads per layer, as on the INT8 card: the rail exponent range is
@@ -184,9 +232,20 @@ def test_bf16w_resident_card_reads_its_program_from_card_memory():
     rng = np.random.default_rng(11)
     ct = bf16_tensor(rng, 10, 24)
     x = rng.standard_normal(24) * 2.0 ** rng.integers(-8, 4, 24)
-    y, info, writes, reads = _run_resident(ct, x, num_tiles=4, rails=16, codebook_depth=64,
-                                           resident_words=1024, x_depth=64, codebook_banks=1, route_w=9,
-                                           weight_port="external", prog_port="external", dram_latency=17)
+    y, info, writes, reads = _run_resident(
+        ct,
+        x,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=1024,
+        x_depth=64,
+        codebook_banks=1,
+        route_w=9,
+        weight_port="external",
+        prog_port="external",
+        dram_latency=17,
+    )
     assert info["sequencer"]
     np.testing.assert_array_equal(y, golden(ct, x))
     assert writes == 6 and reads == 0, (writes, reads)
@@ -198,8 +257,16 @@ def test_bf16w_resident_card_real_gemma_slice():
     ct = _gemma_slice(8, 128)
     used = int(np.unique(np.asarray(ct.route_ids)).size)
     x = np.random.default_rng(19).standard_normal(128)
-    y, info, writes, _ = _run_resident(ct, x, num_tiles=4, rails=96, codebook_depth=1024,
-                                       resident_words=1024, x_depth=128, prog_words=2048)
+    y, info, writes, _ = _run_resident(
+        ct,
+        x,
+        num_tiles=4,
+        rails=96,
+        codebook_depth=1024,
+        resident_words=1024,
+        x_depth=128,
+        prog_words=2048,
+    )
     assert used <= 1024 and info["sequencer"]
     np.testing.assert_array_equal(y, golden(ct, x))
     assert writes == 6

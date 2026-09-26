@@ -3,14 +3,11 @@
 import math
 from types import SimpleNamespace
 import numpy as np
-import pytest
 
 from railnet.sim.accelerator import (
     HardwareConfig,
     TileSimulator,
     AcceleratorSimulator,
-    HardwareTelemetry,
-    LayerTelemetry,
 )
 
 
@@ -114,8 +111,12 @@ def test_finalize_telemetry_and_summary():
     cfg = HardwareConfig.edge_asic()
     acc = AcceleratorSimulator(cfg)
 
-    mock_c1 = SimpleNamespace(out_features=128, in_features=128, rail_count=32, max_terms=3, dtype="bf16")
-    mock_c2 = SimpleNamespace(out_features=256, in_features=128, rail_count=32, max_terms=3, dtype="int8")
+    mock_c1 = SimpleNamespace(
+        out_features=128, in_features=128, rail_count=32, max_terms=3, dtype="bf16"
+    )
+    mock_c2 = SimpleNamespace(
+        out_features=256, in_features=128, rail_count=32, max_terms=3, dtype="int8"
+    )
 
     acc.simulate_linear(mock_c1, "layer_0.q_proj")
     acc.simulate_linear(mock_c2, "layer_0.gate_proj")
@@ -143,7 +144,9 @@ def test_reset_telemetry():
     cfg = HardwareConfig.edge_asic()
     acc = AcceleratorSimulator(cfg)
 
-    mock_c = SimpleNamespace(out_features=64, in_features=64, rail_count=32, max_terms=3, dtype="int8")
+    mock_c = SimpleNamespace(
+        out_features=64, in_features=64, rail_count=32, max_terms=3, dtype="int8"
+    )
     acc.simulate_linear(mock_c, "test_layer")
     assert len(acc.telemetry.layers) == 1
 

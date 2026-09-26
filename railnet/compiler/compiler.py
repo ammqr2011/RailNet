@@ -71,7 +71,13 @@ class RailNetCompiler:
         # coordinate descent learning pipeline
         extra = {} if refine_iters is None else {"refine_iters": int(refine_iters)}
         learned = learn_basis(
-            vals, bits, counts, rails, max_terms, max_iters=max_iters, exact_stop=exact_stop,
+            vals,
+            bits,
+            counts,
+            rails,
+            max_terms,
+            max_iters=max_iters,
+            exact_stop=exact_stop,
             **extra,
         )
         rails_arr = learned["rails"]

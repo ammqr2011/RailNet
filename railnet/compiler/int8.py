@@ -20,8 +20,29 @@ from railnet.core.tensor import RailTensor
 # is 112: an earlier basis ended in 128, which the hardware cannot hold (-128
 # is reached as -16 - 112 instead).
 CANONICAL_INT8_BASIS = [
-    1, 2, 3, 4, 5, 7, 8, 9, 11, 13, 15, 16,
-    20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    8,
+    9,
+    11,
+    13,
+    15,
+    16,
+    20,
+    24,
+    28,
+    32,
+    40,
+    48,
+    56,
+    64,
+    80,
+    96,
+    112,
 ]
 INT8_RAIL_MAX = 127
 
@@ -44,7 +65,7 @@ def quantize_to_int8(weight: np.ndarray) -> tuple[np.ndarray, float]:
 
 def dequantize_from_int8(int8_w: np.ndarray, scale: float) -> np.ndarray:
     """Dequantize INT8 array back to float32 using scale."""
-    return (int8_w.astype(np.float32) * float(scale))
+    return int8_w.astype(np.float32) * float(scale)
 
 
 def learn_int8_basis(

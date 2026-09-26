@@ -136,7 +136,9 @@ def fixed_a_fp32_b(x: np.ndarray, c, bits: int) -> np.ndarray:
     R = c.rail_count
     G = np.zeros(c.out_features * R, dtype=np.float64)
     for j0, j1, ii, idx, ss in _stage_a_chunks(c):
-        G[j0 * R : j1 * R] = np.bincount(idx, weights=ss * q[ii], minlength=(j1 - j0) * R)  # exact integers
+        G[j0 * R : j1 * R] = np.bincount(
+            idx, weights=ss * q[ii], minlength=(j1 - j0) * R
+        )  # exact integers
     gm = G.astype(np.float32).reshape(c.out_features, R)
     rails32 = c.rails_f64.astype(np.float32)
     acc = np.zeros(c.out_features, dtype=np.float32)
@@ -188,8 +190,12 @@ def main() -> int:
     ap.add_argument("--prompt", default="The capital of France is")
     ap.add_argument("--layers", default="0,13,25")
     ap.add_argument("--roles", default=",".join(ROLES))
-    ap.add_argument("--tile-tokens", type=int, default=2,
-                    help="tokens per tensor for the slow float32 tile models (np.add.at)")
+    ap.add_argument(
+        "--tile-tokens",
+        type=int,
+        default=2,
+        help="tokens per tensor for the slow float32 tile models (np.add.at)",
+    )
     ap.add_argument("--json-out", default=None)
     args = ap.parse_args()
 
@@ -202,10 +208,24 @@ def main() -> int:
     ids = list(m.get_tokenizer().encode(args.prompt).ids)
     t0 = time.perf_counter()
     acts = capture(m, ids, set(layers))
-    print(f"captured {len(acts)} linear inputs over {len(ids)} tokens in {time.perf_counter() - t0:.0f}s")
+    print(
+        f"captured {len(acts)} linear inputs over {len(ids)} tokens in {time.perf_counter() - t0:.0f}s"
+    )
 
-    designs = ("bf16_in", "dense_bf16", "exactA_32B", "tile_lanes", "tile_1lane", "fp32_in", "fp32_exactA",
-               "fix16_32B", "fix24_32B", "fix32_32B", "fix24_exactB", "fix32_exactB")
+    designs = (
+        "bf16_in",
+        "dense_bf16",
+        "exactA_32B",
+        "tile_lanes",
+        "tile_1lane",
+        "fp32_in",
+        "fp32_exactA",
+        "fix16_32B",
+        "fix24_32B",
+        "fix32_32B",
+        "fix24_exactB",
+        "fix32_exactB",
+    )
     bf16_designs = ("dense_bf16", "exactA_32B", "tile_lanes", "tile_1lane")
     totals = {d: [0, 0] for d in designs}  # [mismatching outputs, outputs]
     arith = {d: [0, 0] for d in bf16_designs}  # vs bf16_in: the datapath's own rounding only
@@ -225,10 +245,16 @@ def main() -> int:
 
             ref = bf16_bits(rail_linear_batch(x, c, backend="auto", precision="fp64"))
             base = rail_linear_batch(xb, c, backend="auto", precision="fp64")
-            raw, shape = read_tensor_raw(f"model.layers.{b}.{'self_attn' if role in ROLES[:4] else 'mlp'}.{role}.weight",
-                                         model_file=args.model)
+            raw, shape = read_tensor_raw(
+                f"model.layers.{b}.{'self_attn' if role in ROLES[:4] else 'mlp'}.{role}.weight",
+                model_file=args.model,
+            )
             w32 = bf16_array_to_float32(raw).reshape(shape).astype(np.float32)
-            route_exact[0] += int(np.count_nonzero(route_values(c)[c.route_ids.reshape(-1)] != w32.reshape(-1).astype(np.float64)))
+            route_exact[0] += int(
+                np.count_nonzero(
+                    route_values(c)[c.route_ids.reshape(-1)] != w32.reshape(-1).astype(np.float64)
+                )
+            )
             route_exact[1] += int(w32.size)
             outs = {
                 "bf16_in": base,
@@ -239,7 +265,9 @@ def main() -> int:
             tile_rows = list(range(xb.shape[0] - nt, xb.shape[0]))  # the last tokens
             if nt:
                 outs["tile_lanes"] = np.stack([tile_model(xb[t], c, lanes=True) for t in tile_rows])
-                outs["tile_1lane"] = np.stack([tile_model(xb[t], c, lanes=False) for t in tile_rows])
+                outs["tile_1lane"] = np.stack(
+                    [tile_model(xb[t], c, lanes=False) for t in tile_rows]
+                )
             xf = to_fp32(x)
             spreads32.extend(exponent_spread(v) for v in xf)
             outs["fp32_in"] = rail_linear_batch(xf, c, backend="auto", precision="fp64")
@@ -248,7 +276,9 @@ def main() -> int:
                 outs[f"fix{nb}_32B"] = np.stack([fixed_a_fp32_b(v, c, nb) for v in x])
             for nb in (24, 32):
                 deq = np.stack([np.multiply(*to_block_fixed(v, nb)) for v in x])
-                outs[f"fix{nb}_exactB"] = rail_linear_batch(deq, c, backend="auto", precision="fp64")
+                outs[f"fix{nb}_exactB"] = rail_linear_batch(
+                    deq, c, backend="auto", precision="fp64"
+                )
 
             base_bits = bf16_bits(base)
             row = {"layer": b, "role": role, "shape": list(c.shape), "tokens": int(xb.shape[0])}
@@ -269,8 +299,11 @@ def main() -> int:
             row["outputs_full"] = int(ref.size)
             row["outputs_tile"] = int(len(tile_rows) * c.out_features)
             rows.append(row)
-            print(f"L{b:>2} {role:<9} " + " ".join(
-                f"{d}={row[f'{d}_vs_ref']}" for d in designs if d in outs), flush=True)
+            print(
+                f"L{b:>2} {role:<9} "
+                + " ".join(f"{d}={row[f'{d}_vs_ref']}" for d in designs if d in outs),
+                flush=True,
+            )
 
     def rate(p):
         return p[0] / p[1] if p[1] else 0.0
@@ -287,21 +320,33 @@ def main() -> int:
         "datapath_only_mismatch_rate_vs_bf16_inputs": {d: rate(p) for d, p in arith.items()},
         "datapath_only_mismatch_counts": arith,
         "weights_whose_route_value_differs_from_the_checkpoint_weight": {
-            "count": route_exact[0], "of": route_exact[1],
-            "note": "exact float64 comparison of the rail sum with the BF16 weight -- not after rounding"},
-        "weights_needing_4_terms": {"count": four_term[0], "of": four_term[1],
-                                    "fraction": four_term[0] / max(1, four_term[1])},
+            "count": route_exact[0],
+            "of": route_exact[1],
+            "note": "exact float64 comparison of the rail sum with the BF16 weight -- not after rounding",
+        },
+        "weights_needing_4_terms": {
+            "count": four_term[0],
+            "of": four_term[1],
+            "fraction": four_term[0] / max(1, four_term[1]),
+        },
         "activation_exponent_spread_binades": {
-            "median": float(np.median(sp)), "p99": float(np.percentile(sp, 99)), "max": int(sp.max()),
+            "median": float(np.median(sp)),
+            "p99": float(np.percentile(sp, 99)),
+            "max": int(sp.max()),
         },
         "exact_stage_a_bits_for_max_spread": int(sp.max()) + 8 + math.ceil(math.log2(in_max)) + 1,
         "fp32_activation_exponent_spread_binades": {
-            "median": float(np.median(sp32)), "p99": float(np.percentile(sp32, 99)), "max": int(sp32.max()),
+            "median": float(np.median(sp32)),
+            "p99": float(np.percentile(sp32, 99)),
+            "max": int(sp32.max()),
         },
-        "exact_stage_a_bits_for_max_spread_fp32_inputs": int(sp32.max()) + 24 + math.ceil(math.log2(in_max)) + 1,
+        "exact_stage_a_bits_for_max_spread_fp32_inputs": int(sp32.max())
+        + 24
+        + math.ceil(math.log2(in_max))
+        + 1,
         "tensors": rows,
         "note": "tile_* rows use the last --tile-tokens tokens of each tensor (np.add.at is slow); "
-                "all numpy float32 ops are single IEEE RNE operations.",
+        "all numpy float32 ops are single IEEE RNE operations.",
     }
     print(json.dumps({k: v for k, v in summary.items() if k != "tensors"}, indent=2))
     if args.json_out:

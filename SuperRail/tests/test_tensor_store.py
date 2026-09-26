@@ -68,7 +68,9 @@ def test_ten_tensors_byte_level():
     assert len(ids) == 10
     for tid in ids:
         meta = store.metadata(tid)
-        assert np.ascontiguousarray(store.get_raw(tid)).tobytes(order="C") == _source_bytes(meta["name"])
+        assert np.ascontiguousarray(store.get_raw(tid)).tobytes(order="C") == _source_bytes(
+            meta["name"]
+        )
 
 
 @NEEDS_MODEL
@@ -90,7 +92,10 @@ def test_slice_matches_full():
     n = full.size
     for start, end in [(0, 100), (65530, 65550), (n - 7, n)]:
         sl = store._reader.decode_range(store.metadata(tid), start, end)
-        assert np.ascontiguousarray(sl).tobytes() == np.ascontiguousarray(full.reshape(-1)[start:end]).tobytes()
+        assert (
+            np.ascontiguousarray(sl).tobytes()
+            == np.ascontiguousarray(full.reshape(-1)[start:end]).tobytes()
+        )
         assert store.get_slice(tid, start, end).shape == (end - start,)
 
 

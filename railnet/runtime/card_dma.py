@@ -29,9 +29,9 @@ from typing import Any, Dict, Optional, Protocol
 
 import numpy as np
 
-REG_LOAD_ADDR = 0x44     # hardware/rtl/resident.py
+REG_LOAD_ADDR = 0x44  # hardware/rtl/resident.py
 REG_LOAD_TARGET = 0x4C
-ACT_BYTES = 4            # one activation per 32-bit beat
+ACT_BYTES = 4  # one activation per 32-bit beat
 RESULT_BYTES = 4
 
 
@@ -134,7 +134,9 @@ class CardDmaBridge:
         words = list(words)
         if self.hw_caps.get("weight_port") == "external" and self._load_target == 0:
             data = pack_words(words, self.hw_caps["word_w"])
-            self.transport.card_mem_write(self._load_addr * stride_bytes(self.hw_caps["word_w"]), data)
+            self.transport.card_mem_write(
+                self._load_addr * stride_bytes(self.hw_caps["word_w"]), data
+            )
             self.bytes_card_mem += len(data)
             self._load_addr += len(words)
         else:
@@ -142,14 +144,21 @@ class CardDmaBridge:
             self.bytes_h2c += len(data)
             self.transport.h2c(1, data)
 
-    def read_results(self, num_outputs: int, scale: float = 1.0, timeout: Optional[float] = None) -> np.ndarray:
+    def read_results(
+        self, num_outputs: int, scale: float = 1.0, timeout: Optional[float] = None
+    ) -> np.ndarray:
         data = self.transport.c2h(0, RESULT_BYTES * int(num_outputs))
         self.bytes_c2h += len(data)
         return unpack_results(data).astype(np.float64) * scale
 
     def get_link_status(self) -> Dict[str, Any]:
-        return {"link_up": True, "backend": "card-dma", "bytes_h2c": self.bytes_h2c,
-                "bytes_c2h": self.bytes_c2h, "bytes_card_mem": self.bytes_card_mem}
+        return {
+            "link_up": True,
+            "backend": "card-dma",
+            "bytes_h2c": self.bytes_h2c,
+            "bytes_c2h": self.bytes_c2h,
+            "bytes_card_mem": self.bytes_card_mem,
+        }
 
     def close(self) -> None:
         close = getattr(self.transport, "close", None)
@@ -157,5 +166,16 @@ class CardDmaBridge:
             close()
 
 
-__all__ = ["ACT_BYTES", "RESULT_BYTES", "CardDmaBridge", "DmaTransport", "pack_activations", "pack_results",
-           "pack_words", "stride_bytes", "unpack_activations", "unpack_results", "unpack_words"]
+__all__ = [
+    "ACT_BYTES",
+    "RESULT_BYTES",
+    "CardDmaBridge",
+    "DmaTransport",
+    "pack_activations",
+    "pack_results",
+    "pack_words",
+    "stride_bytes",
+    "unpack_activations",
+    "unpack_results",
+    "unpack_words",
+]

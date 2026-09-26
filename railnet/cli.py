@@ -60,14 +60,19 @@ def cmd_verify(args):
                 print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
                 return 1
             h = rn.header
-            print(json.dumps({
-                "ok": True,
-                "format_version": h["version"],
-                "tensors": len(h["tensors"]),
-                "sections_verified": len(h["sections"]),
-                "self_contained": rn.self_contained,
-                "bytes": p.stat().st_size,
-            }, indent=2))
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "format_version": h["version"],
+                        "tensors": len(h["tensors"]),
+                        "sections_verified": len(h["sections"]),
+                        "self_contained": rn.self_contained,
+                        "bytes": p.stat().st_size,
+                    },
+                    indent=2,
+                )
+            )
             return 0
         ok, info = verify_rnmodel(str(p))
         print(json.dumps({"ok": ok, "header": info}, indent=2))
@@ -84,8 +89,9 @@ def cmd_verify(args):
 def cmd_run(args):
     from railnet.runtime.transformer import RailNetModel
 
-    model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision,
-                              verify=not args.no_verify)
+    model = RailNetModel.load(
+        args.artifact, backend=args.backend, precision=args.precision, verify=not args.no_verify
+    )
     logits = model.forward([int(t) for t in args.tokens.split(",")])
     import numpy as np
 
@@ -104,8 +110,9 @@ def cmd_generate(args):
         out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
         out["backend"] = "card emulator (INT8 W8A16, the card's exact integer results)"
     else:
-        model = RailNetModel.load(args.artifact, backend=args.backend, precision=args.precision,
-                                  verify=not args.no_verify)
+        model = RailNetModel.load(
+            args.artifact, backend=args.backend, precision=args.precision, verify=not args.no_verify
+        )
         out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
@@ -250,14 +257,22 @@ def build_parser():
         "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
         "Gemma3 1B; ignored by the numpy backend, which is always float64)",
     )
-    s.add_argument("--no-verify", action="store_true",
-                   help=".rnmodel: open without hashing its sections and the referenced embedding "
-                        "(fast; run 'railnet verify' on the file once instead)")
+    s.add_argument(
+        "--no-verify",
+        action="store_true",
+        help=".rnmodel: open without hashing its sections and the referenced embedding "
+        "(fast; run 'railnet verify' on the file once instead)",
+    )
     s.set_defaults(func=cmd_run)
     s = sub.add_parser("generate")
-    s.add_argument("artifact", help="compiled dir / .rnmodel, or the source .safetensors with --card")
-    s.add_argument("--card", default=None,
-                   help="card image (.rncard): run every linear through the card's INT8 arithmetic")
+    s.add_argument(
+        "artifact", help="compiled dir / .rnmodel, or the source .safetensors with --card"
+    )
+    s.add_argument(
+        "--card",
+        default=None,
+        help="card image (.rncard): run every linear through the card's INT8 arithmetic",
+    )
     s.add_argument("--prompt", default="Hello")
     s.add_argument("--max-tokens", type=int, default=32)
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
@@ -268,9 +283,12 @@ def build_parser():
         "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
         "Gemma3 1B; ignored by the numpy backend, which is always float64)",
     )
-    s.add_argument("--no-verify", action="store_true",
-                   help=".rnmodel: open without hashing its sections and the referenced embedding "
-                        "(fast; run 'railnet verify' on the file once instead)")
+    s.add_argument(
+        "--no-verify",
+        action="store_true",
+        help=".rnmodel: open without hashing its sections and the referenced embedding "
+        "(fast; run 'railnet verify' on the file once instead)",
+    )
     s.set_defaults(func=cmd_generate)
     s = sub.add_parser("benchmark")
     s.add_argument("model", nargs="?")
@@ -341,8 +359,11 @@ def build_parser():
     )
     s.add_argument("model", help="source .safetensors")
     s.add_argument("--out", required=True, help="card image path (e.g. model.rncard)")
-    s.add_argument("--per-tensor", action="store_true",
-                   help="one int8 scale per tensor instead of per output row")
+    s.add_argument(
+        "--per-tensor",
+        action="store_true",
+        help="one int8 scale per tensor instead of per output row",
+    )
     s.add_argument("--quiet", action="store_true")
     s.set_defaults(func=cmd_pack_card)
     s = sub.add_parser("artifact")
