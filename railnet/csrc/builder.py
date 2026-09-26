@@ -223,11 +223,32 @@ def exact_order_version(dll) -> int:
     return int(fn())
 
 
+# How long an idle OpenMP thread spins before it sleeps (libgomp's GOMP_SPINCOUNT).
+# libgomp's default (300,000) keeps idle threads busy between the ~180 kernel calls of
+# a decode step; on a machine where anything else keeps one core busy they then crowd
+# out the threads doing the work, and an exact Gemma3 1B decode token went from ~0.38 s
+# to ~1.3-1.5 s (4 vCPUs, one `yes` process). At 1,000 it took ~0.55 s under that load
+# and the same ~0.38 s idle. Set only when the user has set neither variable, and only
+# effective if libgomp is not loaded yet (it reads the environment once).
+OPENMP_SPINCOUNT = "1000"
+_SPIN_ENV = ("GOMP_SPINCOUNT", "OMP_WAIT_POLICY")
+
+
+def _bound_openmp_spinning(environ=os.environ) -> bool:
+    """Set GOMP_SPINCOUNT before the library (and with it libgomp) loads, unless the
+    user chose a wait policy. Returns whether it set it."""
+    if any(k in environ for k in _SPIN_ENV):
+        return False
+    environ["GOMP_SPINCOUNT"] = OPENMP_SPINCOUNT
+    return True
+
+
 def get_native_kernel(force_rebuild: bool = False):
     """Loads and returns the ctypes CDLL handle to the compiled kernel."""
     global _LOADED_LIB
     if _LOADED_LIB is not None and not force_rebuild:
         return _LOADED_LIB
+    _bound_openmp_spinning()
 
     lib_path = build_native_kernel(force=force_rebuild)
     if lib_path is None or not lib_path.exists():

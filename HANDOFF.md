@@ -1,4 +1,4 @@
-# Devir notu — RailNet (2026-09-26, ~08:40 UTC, bulut oturumu)
+# Devir notu — RailNet (2026-09-26, ~10:00 UTC, bulut oturumu)
 
 > İşi devralacak ajan içindir. Bu dosya git'te tutulur (kullanıcı kararı, 2026-09-26). Gizli bilgi
 > (anahtar, token) yazmayın. Kalıcı proje bilgisi `PROGRESS.md`'ye, ölçüm sonuçları `results/`'a
@@ -16,7 +16,7 @@
 
 | Konu | Durum |
 |---|---|
-| Dal | `claude/focused-keller-vapsug` (yalnız bu dala push izni var). `main`'e yalnız `c11e2d3` girdi (PR #2); sonrası bu dalda, birleştirme kullanıcının kararı. |
+| Dal | `claude/focused-keller-vapsug`. Kullanıcı `main`'e push'u onayladı (2026-09-26): `main` bu dala ileri sarıldı (`70c61e9..365fa65`, force-push yok, CI yeşil commit). Yeni iş yine bu dalda, CI yeşil olunca `main`'e ileri sarılır. |
 | Makine | 4 vCPU Intel Xeon @ 2.8 GHz (AVX-512 var, kütüphane `-mavx2` ile derleniyor), 15 GB RAM, L2 1 MB/çekirdek |
 | Model | `git lfs pull --include=model_data/model.safetensors` çalışıyor (sha256 `3d4ef8d7…`, LFS oid'iyle aynı). Hugging Face ağ politikasıyla kapalı (403). |
 | Docker | İstemci var, daemon yok → OpenLane/sky130 burada koşulamaz. |
@@ -24,7 +24,7 @@
 
 ## 2. Bu oturumda yapılanlar (hepsi `claude/focused-keller-vapsug`'da)
 
-`main`'e PR #2 ile yalnız `c11e2d3` girdi; sonrası bu dalda, birleştirme kullanıcının kararı.
+`main` = bu dal (365fa65'e kadar ileri sarıldı; kullanıcı onayı).
 
 1. **`main`'deki kırık CI** (`c11e2d3`, `76e6ab1`, `90b78a0`).
 2. **Kesin fp64 çekirdeği v3** (`22d47d7`) ve **şerit zamanlamalı planı** (`9413a4d`): v1 ile bit-bit
@@ -40,7 +40,11 @@
    DEĞİŞİKLİK: logitlerin son bitleri artık makineden bağımsız; önceki kayıtlar dgemv ile.
 8. **Derleyici ~3× hızlı** (bu tur, CLM-48): artımlı onarım denemeleri + sayım-yalnız arama; k_proj
    29.7 → 9.5 s, çıktı aynı. **FP16 kiremidi P&R** (CLM-46): +~20 LUT4, Fmax aynı (gürültü içinde).
-9. Testler: 1160 geçti, 10 atlandı (numba kurulu değil).
+9. **Bu tur:** tam model yeni derleyiciyle 1,141 s, bayt bayt aynı; CPU yükü altında decode 1,445 →
+   525 ms/token (GOMP_SPINCOUNT + guided, CLM-50); rail sayısı ödünleşimi ölçüldü (CLM-49).
+10. Testler: 1163 geçti, 10 atlandı (numba kurulu değil).
+11. **Ölçüm disiplini:** zamanlama ölçerken başka hiçbir şey koşturmayın (tek meşgul çekirdek bile
+    OpenMP çağrılarını 20–80× yavaşlatabiliyordu; şimdi ~1.3×).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
@@ -55,12 +59,13 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
 2. **v3 adım döngüsü ölçüldü, sınırda:** AVX-512 gather 2.5× yavaş (bu Xeon), movzx/bayt-ofset
    varyantları kazandırmıyor. Doğrusal hız için geriye terim/ağırlık (derleyici: daha çok rail?) kalıyor.
-3. Derleyici (9.5 s/tensör): kalan en büyük kalem kapsamlı rota aramasının tablo kurulumu ve
-   `update_basis`; tüm modeli yeni kodla baştan derleyip süreyi ölçmek (yapılmadı).
+3. **Varsayılan rail sayısı kararı** (CLM-49 verisiyle): 128 rail CPU'da ~%7–10 kazanç, kartta
+   1,152 girdide +%5 çevrim; değiştirirse tüm model yeniden derlenmeli (19 dk) ve kart kanıtları
+   yeni sayıyla yinelenmeli.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17) ve FP16'lı kartın P&R'ı: Docker'lı ortamda.
-7. Açık kullanıcı kararları: `main`'e birleştirme (PR); `C:\Users\Mohamed NEGM\RailNetWork` silinsin mi?
+7. `C:\Users\Mohamed NEGM\RailNetWork`: kullanıcının Windows makinesinde; bu bulut konteynerinden erişilemez (silme orada yapılmalı).
 
 ## 5. Kullanıcının beklentisi (döngü talimatının özü)
 

@@ -1,0 +1,23 @@
+{
+  "description": "The whole Gemma3 1B model recompiled with the incremental-repair compiler, timed, and compared file by file with the recorded compile.",
+  "measured": "2026-09-26",
+  "command": "python -m railnet.cli compile model_data/model.safetensors --out compiled_v4 --jobs 4",
+  "wall_seconds": 1141,
+  "jobs": 4,
+  "verdict": "PASS",
+  "tensors": 182,
+  "compared_with": "compiled/ (this host's compile of 2026-09-26: 44 tensors from the pure-Python compiler, 138 from the native one of CLM-45)",
+  "comparison": {
+    "tensors": 182,
+    "artifact_sha256_differ": 0,
+    "rails_differ": 0,
+    "route_id_files_differ": 0,
+    "examples": [],
+    "verdicts": [
+      "PASS",
+      "PASS"
+    ]
+  },
+  "machine": "4-vCPU cloud Xeon @ 2.80GHz, otherwise idle (light unit tests ran for a few seconds)",
+  "note": "No controlled whole-model timing of the earlier compilers exists on this host: the resumed run of 138 tensors took 3,005 s on 3 jobs while other work ran; earlier estimates were ~4-6 h (pure Python). The per-tensor speed-ups are the controlled measurements (results/compile_speed.json, results/compile_speed_incremental.json)."
+}

@@ -93,3 +93,23 @@ def test_whole_compiles_are_identical_with_and_without_the_shortcut(fmt, monkeyp
     ref = RailNetCompiler().compile_tensor(w, max_terms=4, name="t", shape=w.shape, **kw)
     np.testing.assert_array_equal(fast.rails_bits, ref.rails_bits)
     assert list(fast.routes.items()) == list(ref.routes.items())
+
+
+def test_a_trace_that_does_not_reproduce_falls_back_to_full_reroutes(monkeypatch):
+    """If the trace ever disagreed with the router, the repair loop must still be right:
+    it warns and re-routes every target, giving the reference's result."""
+    targets, rails, _ = _case("bf16", 5)
+    counts = np.ones(len(targets))
+    bits = _encode("bf16", targets)
+    monkeypatch.setattr(opt, "INCREMENTAL_REPAIRS", False)
+    want = opt.try_residual_repairs(targets, bits, counts, rails.copy(), 4, (0, 0.0, -np.inf))
+
+    def broken(*a, **k):
+        raise AssertionError("simulated mismatch")
+
+    monkeypatch.setattr(opt, "INCREMENTAL_REPAIRS", True)
+    monkeypatch.setattr(opt, "_GreedyTrace", broken)
+    with pytest.warns(RuntimeWarning, match="re-route all"):
+        got = opt.try_residual_repairs(targets, bits, counts, rails.copy(), 4, (0, 0.0, -np.inf))
+    np.testing.assert_array_equal(got[0], want[0])
+    assert got[1] == want[1]

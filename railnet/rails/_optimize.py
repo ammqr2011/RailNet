@@ -314,7 +314,16 @@ def try_residual_repairs(target_values, target_bits, counts, rails, max_terms, c
     if INCREMENTAL_REPAIRS and np.isfinite(target_values).all():
         rail_values = current_codec().to_f64(rails)
         if np.isfinite(rail_values).all():
-            trace = _GreedyTrace(target_values, rails, max_terms, base)
+            try:
+                trace = _GreedyTrace(target_values, rails, max_terms, base)
+            except AssertionError:  # never seen; the full re-route is correct by definition
+                import warnings
+
+                warnings.warn(
+                    "greedy trace does not reproduce the router; repair trials re-route all",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
 
     current_objective = calculate_objective(
         target_values, target_bits, counts, current_reconstructed

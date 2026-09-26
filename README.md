@@ -316,6 +316,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   sums every logit in a defined order (LM head order version 1, `railnet/embedding.py`), so the
   logits no longer depend on the BLAS build or thread count; logits recorded before that date
   used dgemv and differ in low-order bits (<1e-15 relative).
+  With another process keeping one core busy the same token takes ~0.53 s (it took ~1.4 s
+  before the library bounded OpenMP's spin-wait, CLM-50).
   The CPU path is the exactness reference and a software model of the rail datapath. An
   earlier "2.4× faster than dense" figure compared against the `dense` *verification*
   backend, which re-decodes every weight on every call, and is withdrawn.

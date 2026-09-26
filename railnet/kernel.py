@@ -57,12 +57,25 @@ class CompiledTensor:
         self.term_sign = np.zeros((rows, mt), dtype=np.int8)
         self.term_active = np.zeros((rows, mt), dtype=bool)
 
-        for bits_str, terms in data["routes"].items():
-            g = int(bits_str)
-            for t_i, (rid, sgn) in enumerate(terms):
-                self.term_rail[g, t_i] = rid
-                self.term_sign[g, t_i] = sgn
-                self.term_active[g, t_i] = True
+        # every route's terms in one flat array, scattered at once (a per-element loop
+        # assigning numpy scalars was ~1 s of a Gemma3 1B model's first token)
+        routes = data["routes"]
+        n_routes = len(routes)
+        keys = np.fromiter((int(k) for k in routes), dtype=np.int64, count=n_routes)
+        lens = np.fromiter((len(v) for v in routes.values()), dtype=np.int64, count=n_routes)
+        total = int(lens.sum())
+        if total:
+            flat = np.fromiter(
+                (x for v in routes.values() for term in v for x in term),
+                dtype=np.int64,
+                count=2 * total,
+            ).reshape(total, 2)
+            starts = np.cumsum(lens) - lens
+            row = np.repeat(keys, lens)
+            slot = np.arange(total, dtype=np.int64) - np.repeat(starts, lens)
+            self.term_rail[row, slot] = flat[:, 0]
+            self.term_sign[row, slot] = flat[:, 1]
+            self.term_active[row, slot] = True
 
         if shape is None:
             shape = data.get("shape")

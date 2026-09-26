@@ -1,0 +1,423 @@
+{
+  "description": "How many rails? Terms per weight and CPU time against the card's per-pass and area cost.",
+  "measured": "2026-09-26",
+  "machine": {
+    "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
+    "cpu_count": 4,
+    "numpy": "2.4.6",
+    "note": "4-vCPU cloud Xeon, nothing else running"
+  },
+  "cpu": {
+    "method": "compile_model(only=tensor, rails=R, jobs=1) into a temporary directory, the artifact loaded as the runtime loads it; terms per weight = active terms of each weight's route; v3 kernel (all threads) timed warm, median of 21 calls, after checking its result bit for bit against rail_linear",
+    "rows": [
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 64,
+        "rails_used": 64,
+        "compile_seconds": 17.2,
+        "routes": 2774,
+        "terms_per_weight": 2.532,
+        "v3_plan_bytes_per_weight": 5.79,
+        "v3_ms_median": 0.2,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 96,
+        "rails_used": 96,
+        "compile_seconds": 13.6,
+        "routes": 2774,
+        "terms_per_weight": 2.1691,
+        "v3_plan_bytes_per_weight": 4.936,
+        "v3_ms_median": 0.158,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 128,
+        "rails_used": 128,
+        "compile_seconds": 12.0,
+        "routes": 2774,
+        "terms_per_weight": 1.9709,
+        "v3_plan_bytes_per_weight": 4.516,
+        "v3_ms_median": 0.169,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 192,
+        "rails_used": 192,
+        "compile_seconds": 9.5,
+        "routes": 2774,
+        "terms_per_weight": 1.878,
+        "v3_plan_bytes_per_weight": 4.376,
+        "v3_ms_median": 0.321,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 256,
+        "rails_used": 256,
+        "compile_seconds": 13.7,
+        "routes": 2774,
+        "terms_per_weight": 1.8067,
+        "v3_plan_bytes_per_weight": 4.257,
+        "v3_ms_median": 0.178,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 64,
+        "rails_used": 64,
+        "compile_seconds": 21.3,
+        "routes": 3361,
+        "terms_per_weight": 2.7961,
+        "v3_plan_bytes_per_weight": 6.509,
+        "v3_ms_median": 0.64,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 96,
+        "rails_used": 96,
+        "compile_seconds": 11.0,
+        "routes": 3361,
+        "terms_per_weight": 2.1906,
+        "v3_plan_bytes_per_weight": 5.009,
+        "v3_ms_median": 0.491,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 128,
+        "rails_used": 128,
+        "compile_seconds": 12.3,
+        "routes": 3361,
+        "terms_per_weight": 2.0175,
+        "v3_plan_bytes_per_weight": 4.626,
+        "v3_ms_median": 0.469,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 192,
+        "rails_used": 192,
+        "compile_seconds": 10.1,
+        "routes": 3361,
+        "terms_per_weight": 1.8642,
+        "v3_plan_bytes_per_weight": 4.304,
+        "v3_ms_median": 0.479,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 256,
+        "rails_used": 256,
+        "compile_seconds": 15.9,
+        "routes": 3361,
+        "terms_per_weight": 1.8118,
+        "v3_plan_bytes_per_weight": 4.264,
+        "v3_ms_median": 0.494,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 64,
+        "rails_used": 96,
+        "compile_seconds": 97.4,
+        "routes": 3304,
+        "terms_per_weight": 2.2624,
+        "v3_plan_bytes_per_weight": 5.186,
+        "v3_ms_median": 0.51,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 96,
+        "rails_used": 96,
+        "compile_seconds": 14.4,
+        "routes": 3304,
+        "terms_per_weight": 2.2624,
+        "v3_plan_bytes_per_weight": 5.186,
+        "v3_ms_median": 0.541,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 128,
+        "rails_used": 128,
+        "compile_seconds": 18.8,
+        "routes": 3304,
+        "terms_per_weight": 2.0511,
+        "v3_plan_bytes_per_weight": 4.738,
+        "v3_ms_median": 0.494,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 192,
+        "rails_used": 192,
+        "compile_seconds": 15.5,
+        "routes": 3304,
+        "terms_per_weight": 1.896,
+        "v3_plan_bytes_per_weight": 4.43,
+        "v3_ms_median": 0.624,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 256,
+        "rails_used": 256,
+        "compile_seconds": 14.0,
+        "routes": 3304,
+        "terms_per_weight": 1.8189,
+        "v3_plan_bytes_per_weight": 4.329,
+        "v3_ms_median": 0.435,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 64,
+        "rails_used": 96,
+        "compile_seconds": 156.9,
+        "routes": 4756,
+        "terms_per_weight": 2.4331,
+        "v3_plan_bytes_per_weight": 5.325,
+        "v3_ms_median": 2.912,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 96,
+        "rails_used": 96,
+        "compile_seconds": 34.8,
+        "routes": 4756,
+        "terms_per_weight": 2.4331,
+        "v3_plan_bytes_per_weight": 5.325,
+        "v3_ms_median": 3.061,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 128,
+        "rails_used": 128,
+        "compile_seconds": 33.6,
+        "routes": 4756,
+        "terms_per_weight": 2.2001,
+        "v3_plan_bytes_per_weight": 4.94,
+        "v3_ms_median": 2.848,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 192,
+        "rails_used": 192,
+        "compile_seconds": 31.3,
+        "routes": 4756,
+        "terms_per_weight": 1.9809,
+        "v3_plan_bytes_per_weight": 4.289,
+        "v3_ms_median": 2.523,
+        "v3_bit_identical_to_reference": true
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 256,
+        "rails_used": 256,
+        "compile_seconds": 29.4,
+        "routes": 4756,
+        "terms_per_weight": 1.8789,
+        "v3_plan_bytes_per_weight": 4.073,
+        "v3_ms_median": 2.525,
+        "v3_bit_identical_to_reference": true
+      }
+    ]
+  },
+  "card": {
+    "design": "RailNetTop(datapath='bf16w', weight_stream=True), 4 tiles, 4 lanes",
+    "counter": "REG_CYCLE_COUNT (start to done; CSR programming excluded)",
+    "rows": [
+      {
+        "rails": 48,
+        "pass_cycles": {
+          "32": 152,
+          "128": 248
+        },
+        "cycles_per_input": 1.0,
+        "fixed_cycles": 120.0
+      },
+      {
+        "rails": 96,
+        "pass_cycles": {
+          "32": 248,
+          "128": 344
+        },
+        "cycles_per_input": 1.0,
+        "fixed_cycles": 216.0
+      },
+      {
+        "rails": 192,
+        "pass_cycles": {
+          "32": 440,
+          "128": 536
+        },
+        "cycles_per_input": 1.0,
+        "fixed_cycles": 408.0
+      }
+    ],
+    "fixed_cycles_fit": {
+      "per_rail": 2.0,
+      "constant": 24.0
+    }
+  },
+  "pnr": {
+    "device": "LFE5U-85F-8CABGA381, speed 8, 100 MHz target, one seed",
+    "tile": "RailNetBf16wTile(codebook_depth=256, stage_b='exact'), 3 lanes",
+    "rows": [
+      {
+        "target_freq_mhz": 100.0,
+        "achieved_fmax_mhz": 71.13,
+        "fmax_post_placement_estimate_mhz": 59.5,
+        "routed": true,
+        "critical_path_ns": 14.059,
+        "ecp5_lut": 4859,
+        "ecp5_ff": 1198,
+        "ecp5_dsp": 3,
+        "ecp5_ebr": 2,
+        "rails": 64,
+        "seconds": 83.5
+      },
+      {
+        "target_freq_mhz": 100.0,
+        "achieved_fmax_mhz": 70.97,
+        "fmax_post_placement_estimate_mhz": 55.38,
+        "routed": true,
+        "critical_path_ns": 14.09,
+        "ecp5_lut": 3535,
+        "ecp5_ff": 1380,
+        "ecp5_dsp": 3,
+        "ecp5_ebr": 8,
+        "rails": 96,
+        "seconds": 53.6
+      },
+      {
+        "target_freq_mhz": 100.0,
+        "achieved_fmax_mhz": 69.24,
+        "fmax_post_placement_estimate_mhz": 64.69,
+        "routed": true,
+        "critical_path_ns": 14.443,
+        "ecp5_lut": 3581,
+        "ecp5_ff": 1386,
+        "ecp5_dsp": 3,
+        "ecp5_ebr": 8,
+        "rails": 128,
+        "seconds": 67.6
+      },
+      {
+        "target_freq_mhz": 100.0,
+        "achieved_fmax_mhz": 74.02,
+        "fmax_post_placement_estimate_mhz": 69.32,
+        "routed": true,
+        "critical_path_ns": 13.51,
+        "ecp5_lut": 3516,
+        "ecp5_ff": 1403,
+        "ecp5_dsp": 3,
+        "ecp5_ebr": 8,
+        "rails": 192,
+        "seconds": 59.3
+      },
+      {
+        "target_freq_mhz": 100.0,
+        "achieved_fmax_mhz": 71.96,
+        "fmax_post_placement_estimate_mhz": 63.7,
+        "routed": true,
+        "critical_path_ns": 13.897,
+        "ecp5_lut": 3634,
+        "ecp5_ff": 1409,
+        "ecp5_dsp": 3,
+        "ecp5_ebr": 8,
+        "rails": 256,
+        "seconds": 61.5
+      }
+    ]
+  }
+}

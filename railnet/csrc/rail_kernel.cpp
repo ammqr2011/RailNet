@@ -144,7 +144,7 @@ RAILNET_API int railnet_linear_fp32(
         float stack_acc[STACK_LIMIT];
         float* acc = (rail_count <= STACK_LIMIT) ? stack_acc : (float*)malloc(rail_count * sizeof(float));
 
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t j = 0; j < out_features; ++j) {
             // Zero-out local rail accumulator
             memset(acc, 0, rail_count * sizeof(float));
@@ -245,7 +245,7 @@ RAILNET_API int railnet_linear_fp64(
         double stack_acc[STACK_LIMIT];
         double* acc = (rail_count <= STACK_LIMIT) ? stack_acc : (double*)malloc(rail_count * sizeof(double));
 
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t j = 0; j < out_features; ++j) {
             memset(acc, 0, rail_count * sizeof(double));
 
@@ -368,7 +368,7 @@ RAILNET_API int railnet_linear_fp64_batch(
             status = -3;
         }
 
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t j = 0; j < out_features; ++j) {
             if (!acc) {
                 continue;
@@ -563,7 +563,7 @@ static void rn_fp64_rows(const double* x, const R* routes, const uint16_t* trail
             #pragma omp atomic write
             *status = -3;
         }
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t grp = 0; grp < n_groups; ++grp) {
             if (!acc) {
                 continue;
@@ -681,7 +681,7 @@ static void rn_fp64_batch_rows(const double* xt, const R* routes, const uint16_t
             #pragma omp atomic write
             *status = -3;
         }
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t j = 0; j < out_features; ++j) {
             if (!acc) {
                 continue;
@@ -1317,7 +1317,7 @@ RAILNET_API int railnet_linear_fp64_v3(
             #pragma omp atomic write
             status = -3;
         }
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t blk = 0; blk < n_blocks; ++blk) {
             if (!acc) {
                 continue;
@@ -1475,7 +1475,7 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
         }
         for (int64_t t0 = 0; t0 < n_tblocks; t0 += group) {
             const int64_t t1 = t0 + group < n_tblocks ? t0 + group : n_tblocks;
-            #pragma omp for schedule(static)
+            #pragma omp for schedule(guided)
             for (int64_t blk = 0; blk < n_blocks; ++blk) {
                 if (!acc) {
                     continue;
@@ -1972,7 +1972,7 @@ RAILNET_API int railnet_u16_to_f64_lut(
 #endif
     const int64_t block = 1 << 14;
     const int64_t n_blocks = (n + block - 1) / block;
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(guided)
     for (int64_t b = 0; b < n_blocks; ++b) {
         const int64_t i1 = (b + 1) * block < n ? (b + 1) * block : n;
         for (int64_t i = b * block; i < i1; ++i) {
@@ -2055,7 +2055,7 @@ RAILNET_API int railnet_lm_head_fp64(
 #endif
     const int64_t n_quads = (vocab + 3) / 4;
     const int64_t body = hidden - hidden % RN_LMH_LANES;  // whole groups of eight
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(guided)
     for (int64_t qd = 0; qd < n_quads; ++qd) {
         const int64_t v0 = qd * 4;
         const int nr = (int)(vocab - v0 < 4 ? vocab - v0 : 4);
@@ -2153,7 +2153,7 @@ RAILNET_API int railnet_unpack_route_ids(
     const int64_t rows = (count + 7) / 8;
     const int64_t per_block = 1 << 13;  // rows per work item
     const int64_t n_blocks = (rows + per_block - 1) / per_block;
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(guided)
     for (int64_t blk = 0; blk < n_blocks; ++blk) {
         const int64_t i0 = blk * per_block * 8;
         const int64_t i1 = (blk + 1) * per_block * 8 < count ? (blk + 1) * per_block * 8 : count;
@@ -2225,7 +2225,7 @@ RAILNET_API int railnet_linear_int8_w8a_float(
         float stack_acc[STACK_LIMIT];
         float* acc = (rail_count <= STACK_LIMIT) ? stack_acc : (float*)malloc(rail_count * sizeof(float));
 
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t j = 0; j < out_features; ++j) {
             memset(acc, 0, rail_count * sizeof(float));
             const int32_t* row_routes = route_ids + j * in_features;
@@ -2323,7 +2323,7 @@ RAILNET_API int railnet_linear_int8_w8a16(
         int32_t stack_acc[STACK_LIMIT];
         int32_t* acc = (rail_count <= STACK_LIMIT) ? stack_acc : (int32_t*)malloc(rail_count * sizeof(int32_t));
 
-        #pragma omp for schedule(static)
+        #pragma omp for schedule(guided)
         for (int64_t j = 0; j < out_features; ++j) {
             memset(acc, 0, rail_count * sizeof(int32_t));
             const int32_t* row_routes = route_ids + j * in_features;

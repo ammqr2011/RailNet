@@ -3,6 +3,26 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
+
+- **`main` güncellendi:** kullanıcı onayıyla `main` bu dala ileri sarıldı (`70c61e9..365fa65`, force yok).
+- **Tam yeniden derleme:** 182/182 PASS, **1,141 s** (4 iş); her artefakt (sha256) ve rota-kimliği dosyası
+  kayıtlı derlemeyle bayt bayt aynı (`results/full_compile_v4.json`). Eski derleyicilerin tüm model için
+  kontrollü süresi bu makinede yok (tahmin ~4–6 saat); hızlanmanın kontrollü ölçümleri tensör başına.
+- **Bulunan sağlamlık sorunu:** bir çalışmanın çekirdek süreleri başka süreç koşarken 20–80× yavaş çıktı.
+  Kontrollü: tek `yes` süreci varken kesin decode 390 → **1,445 ms/token**. Neden: libgomp boşta kalan
+  iş parçacıklarını çağrılar arasında döndürüyor (GOMP_SPINCOUNT 300,000) ve çalışanları eziyor.
+  Çözüm: kütüphane yüklenmeden `GOMP_SPINCOUNT=1000` (kullanıcı bir bekleme politikası seçmediyse) +
+  satır döngülerinde `schedule(guided)` (satırların aritmetiği aynı). Yük altında **525 ms**, boşta aynı
+  (gürültü içinde), tokenler aynı (CLM-50, `research/openmp_contention.py`).
+- **Rail sayısı ödünleşimi (CLM-49):** 96 → 128 → 192 → 256 rail'de terim/ağırlık %9–10 / %14–19 /
+  %17–23 azalıyor (down_proj çekirdeği 3.06 → 2.85 → 2.52 → 2.53 ms); kartta geçiş = girdi + 2 × rail +
+  24 çevrim (48/96/192'de ölçüldü); kiremit alanı sabit (rail'ler blok RAM'de). Varsayılan 96 kaldı;
+  karar verisi hazır. İlk koşu, zamanlamaları eşzamanlı yük altında alındığı için atıldı.
+- **Küçükler:** `CompiledTensor` terim tabloları vektörel (gerçek artefaktlarda döngüyle aynı diziler);
+  artımlı onarım izi yönlendiriciyi yeniden üretemezse uyarı verip tam yeniden yönlendirmeye düşüyor.
+- Tam paket 1163 geçti, 10 atlandı.
+
 ## YENİ: Derleyici ~3× hızlı (artımlı onarım denemeleri) + FP16 kiremidi P&R (2026-09-26, kırk dokuzuncu tur)
 
 - **Önce ölçüm (CPU çekirdeği):** v3 adım döngüsü bu CPU'da pratik sınırında — AVX-512 gather 2.5×
