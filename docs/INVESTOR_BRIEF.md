@@ -60,8 +60,9 @@ real PCIe driver code:
   writes per layer in simulation, but each tile must hold a layer's 2,700–4,800 distinct
   routes (INT8: 256): about 8 such tiles fit an ECP5-85F (block-RAM-bound), against ~38 INT8
   tiles. A larger FPGA, or single-banked / shared codebooks, relieves it.
-- **The CPU runtime is a reference, not a product.** It is ~14× slower than an ordinary dense
-  BLAS matmul, and it exists to prove exactness.
+- **The CPU runtime is a reference, not a product.** Its exact kernel is ~3× slower per decode
+  token than an ordinary dense fp64 BLAS matmul (measured on a 4-vCPU cloud CPU, CLM-43), and it
+  exists to prove exactness.
 - **The ASIC flow is not clean.** sky130 DRC is down to 14 violations, but LVS still does not
   match (CLM-17).
 - Model support proven end to end on real weights: **Gemma3 1B only.** Llama and Qwen run on

@@ -3,6 +3,43 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kesin CPU çekirdeği v3 (rail-major) — v2'den 3.7×, v1'den 14× hızlı, bit-bit aynı; main'deki kırık CI düzeltildi (2026-09-26, kırk ikinci tur)
+
+- **CI (`main` = `269f2a1` kırmızıydı, iki iş akışı da):** `mypy railnet` 22 hata → 0 (kaynağında
+  düzeltildi, `ignore` yok). Bulunan gerçek hata: `compile_tensor(dtype=None)` `None.lower()` ile
+  çöküyordu. `test_parallel_compile_survives_a_dead_worker` Linux'ta (fork) monkeypatch işçiye
+  geçtiği için sonsuz özyinelemeye giriyordu. `build_fpga.py` yalnız Yosys gereken yerde
+  nextpnr-ecp5 istiyordu (`pip install -e .[rtl]` ile iki test kırılıyordu). Commit `c11e2d3`.
+- **v3 çekirdeği (`railnet_fp64_v3_plan`, `railnet_linear_fp64_v3`, `_batch_v3`):** tensör başına bir
+  kez kurulan plan, her satır için her rail'in işaretli girdi indekslerini v1 sırasıyla listeler;
+  satır rail-major yürür: 8 rail adım adım iç içe, register'da toplanır; satırın en uzun rail'i
+  (çoğu zaman sonrakinin 3-4 katı) satır boyunca bir "eşlik şeridinde" (companion lane). Negatif
+  terim önceden negatiflenmiş x kopyasını indeksler: terim başına bir yükleme + bir toplama; bir
+  adımın 8 girdisi iki 64-bit kelimeyle okunur (döngü yükleme sınırlı, %10–18).
+  Dolgu +0.0 yuvasını gösterir; +0.0'dan başlayan toplayıcı asla −0.0 olmadığı için etkisizdir.
+  Stage B değişmedi → toplama sırası aynı, `exact_order_version` 1 kalıyor.
+- **Ölçüm (bu oturumun makinesi: boşta 4 vCPU bulut Xeon; LFS'ten çekilen checkpoint
+  `3d4ef8d7…`, 0. katman yeniden derlendi, 620 s):** 26 katman × 7 linear, decode token başına
+  v1 3,866 ms → v2 1,016 ms → **v3 277 ms**; BLAS fp64 93 ms → kesin yol artık BLAS'tan **3.0×**
+  yavaş (README "~14×" diyordu). 16 token prefill v2 3,008 → v3 1,387 ms. Ölçüm sırasında arka
+  plandaki tam derleme SIGSTOP ile duraklatıldı. Zamanlanan her
+  çekirdek önce 7 gerçek tensörde v1 ile bit-bit karşılaştırıldı.
+  `results/linear_vs_blas_benchmark_xeon4.json`, CLM-43.
+- **Bedeli (dürüstçe):** plan RAM'de ağırlık başına 5.4–6.9 bayt (ağırlıklı 6.57; tüm linear'lar
+  ~4.6 GB; rota kimlikleri 2 bayt). Artefakta yazılmaz, yüklemede türetilir. `lean` model plan
+  kurmaz, v2 çalışır (aynı bitler).
+- **Denenip bırakılanlar:** 8 şerit için AVX2 gather (bu CPU'da skaler yüklemeden yavaş), 0/2/3
+  eşlik şeridi (daha çok dolgu, hız yok). Batch tablosu cache line'a hizalandı ve L2 boyutlu
+  gruplarla işleniyor (öncesinde down_proj'da v3 prefill v2'den yavaştı).
+- **Testler:** `tests/unit/test_cpp_kernel_v3.py` (yeni): rastgele zorlu tablolarda v3 ve batch v3
+  == v1 bit-bit (aralık dışı rail, sıfır işaret, rota içinde tekrarlanan rail, max_terms 1–6, ±0,
+  ±Inf, ~80 ikili mertebe), iş parçacığı sayısı, tek rail'li / aktif terimsiz satırlar, çok geçişli
+  batch, plan hata kodları, sarmalayıcının plan önbelleği, `plan=False`, kodlanamayan uzun liste →
+  v2'ye düşüş.
+- **Hâlâ açık:** v3 ile tam modelde uçtan uca logit denetimi (tam derleme bu makinede arka planda
+  sürüyor, ~4–6 saat); v3'ün 12 iş parçacıklı masaüstünde ölçümü; fp32 (kesin olmayan) çekirdek
+  bu CPU'da kesin v3'ten 13× yavaş — ya v3 planına taşınmalı ya da kaldırılmalı.
+
 ## YENİ: .rnmodel yükleme süresi 6× + sky130 kök nedenleri (2026-09-25, kırk birinci tur)
 
 - **Yükleme (aynı koşullarda önce/sonra, 3 tekrarın medyanı, `compiled_v2.rnmodel`):** açılış

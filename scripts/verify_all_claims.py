@@ -610,6 +610,20 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Absolute seconds depend on host load (the same eager load measured 6.2-11.6 s across runs of the day); the before/after pairs were run back to back. First-logits time includes unpacking every layer's route ids and the first forward pass; later tokens do not repeat the unpacking.",
     },
+    {
+        "claim_id": "CLM-43",
+        "category": "Exact CPU kernel speed",
+        "claim": "The exact fp64 C++ rail kernel runs rail-major from a per-tensor plan (v3), bit-identical to v1 and v2, ~3.7x faster than v2 per decode token on the real Gemma3 1B shapes",
+        "claimed_value": "Gemma3 1B layer-0 linears x 26 layers, per decode token on a 4-vCPU Xeon: v3 277.1 ms, v2 1,016.0 ms, v1 3,866.0 ms, dense BLAS fp64 92.9 ms (v3 3.0x slower than BLAS, 3.67x faster than v2, 13.95x than v1); 16-token prefill v3 1,387.4 ms vs v2 3,008.4 ms (2.17x); plan 6.57 bytes per weight in RAM (weighted over the 7 shapes)",
+        "source": "railnet/csrc/rail_kernel.cpp (railnet_fp64_v3_plan, railnet_linear_fp64_v3, railnet_linear_fp64_batch_v3); railnet/runtime/linear.py (v3_plan); benchmarks/benchmark_linear_vs_blas.py -> results/linear_vs_blas_benchmark_xeon4.json; tests/unit/test_cpp_kernel_v3.py, tests/unit/test_cpp_kernel_v2.py",
+        "reproduction_command": "pytest tests/unit/test_cpp_kernel_v3.py tests/unit/test_cpp_kernel_v2.py -q",
+        "expected_result": "all pass: v3 (one token and batched) bit-identical to v1 on adversarial term tables (out-of-range rails, zero signs, a rail repeated in a route, max_terms 1-6, signed zeros, infinities, values ~80 binary orders apart), for any thread count, on rows with one rail or none, and across multi-pass batches; the runtime wrapper equals the numpy reference and keeps its plan; plan=False builds nothing; a rail list too long to encode falls back to v2",
+        "actual_result": "CONFIRMED 2026-09-26: pass. Benchmark (python benchmarks/benchmark_linear_vs_blas.py --artifact compiled --out results/linear_vs_blas_benchmark_xeon4.json, 4-vCPU cloud Xeon, a background compile paused for the run, layer 0 of a fresh compile of the LFS checkpoint): every timed fp64 kernel -- runtime v3 and v2, one token and 16-token batch -- bit-identical to v1 on all 7 real tensors before timing; decode 26-layer totals v3 277.1 / v2 1,016.0 / v1 3,866.0 / BLAS fp64 92.9 ms; prefill 1,387.4 / 3,008.4 / 4,512.5 / 270.5 ms. An earlier run the same day, before the 64-bit entry loads: v3 284.9 / v2 938.4 ms (run-to-run noise on this VM is ~8%). The v2 kernel on the author's 12-thread desktop (results/linear_vs_blas_benchmark.json, an OpenLane run in parallel): 1,892 ms, 7.6x BLAS fp64.",
+        "evidence_tier": "MEASURED (wall clock, one cloud VM, 4 vCPU) + unit tests",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "The plan (5.4-6.9 bytes per weight, 6.57 weighted; ~4.6 GB for all 182 linears) is a runtime cache derived from the artifact at first use, never stored; a lean model (RailNetModel.lean) builds none and runs v2 with the same bits. Measured on layer 0 only; all 26 layers share its shapes. The end-to-end logit check of v3 on the full model awaits a full compile on this host (the per-tensor bit identity to v1 is what the earlier end-to-end result, CLM-23, rests on). The non-exact fp32 kernel measured 3,976.3 ms here -- slower than exact v3 -- because its AVX2 gathers are slow on this CPU.",
+    },
 ]
 
 

@@ -301,12 +301,17 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   **not established**. What is established is that it is purely representational.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
 * **The CPU runtime is not faster than dense inference.** Per decode token, the exact C++ rail
-  kernel is ~14× slower than an fp64 BLAS matmul with the weight already in RAM (~27× at
-  fp32) on the real Gemma3 1B shapes (`benchmarks/benchmark_linear_vs_blas.py` →
-  `results/linear_vs_blas_benchmark.json`). The CPU path is the exactness reference and a
-  software model of the rail datapath. An earlier "2.4× faster than dense" figure compared
-  against the `dense` *verification* backend, which re-decodes every weight on every call,
-  and is withdrawn.
+  kernel (v3, rail-major) is **3.0× slower** than an fp64 BLAS matmul with the weight already
+  in RAM on the real Gemma3 1B shapes, measured on a 4-vCPU cloud Xeon
+  (`benchmarks/benchmark_linear_vs_blas.py` → `results/linear_vs_blas_benchmark_xeon4.json`:
+  277 vs 93 ms for 26 layers of linears; 16-token prefill 5.1×). In the same run v3 is 3.7×
+  faster than the previous exact kernel (v2) and 14× faster than v1, all three giving the same
+  bits (CLM-43); v2 on the author's 12-thread desktop measured 7.6× slower than BLAS
+  (`results/linear_vs_blas_benchmark.json`). v3 needs a per-tensor plan built at first use,
+  ~6.6 bytes per weight in RAM (~4.6 GB for all linears; a `lean` model skips it and runs v2).
+  The CPU path is the exactness reference and a software model of the rail datapath. An
+  earlier "2.4× faster than dense" figure compared against the `dense` *verification*
+  backend, which re-decodes every weight on every call, and is withdrawn.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
 * FP16/FP32 compilers are `READY/PLANNED` (dtype interface exists, `compile_tensor` raises
   `NotImplementedError`); **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**

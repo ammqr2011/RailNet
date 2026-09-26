@@ -372,7 +372,10 @@ class RailNetModel:
 
             from railnet.runtime.linear import rail_linear_batch
 
-            return rail_linear_batch(x, c, backend=self.backend, precision=self.precision)
+            # lean: no v3 plans (~6.5 bytes per weight); the v2 kernel gives the same bits
+            return rail_linear_batch(
+                x, c, backend=self.backend, precision=self.precision, plan=not self.lean
+            )
 
         return lin
 

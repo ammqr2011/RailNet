@@ -235,19 +235,21 @@ def test_compiled_tensor_keeps_uint16_route_ids():
 
 @pytest.mark.parametrize("route_dtype", [np.uint16, np.int32])
 def test_runtime_wrapper_matches_the_reference(dll, route_dtype):
-    """cpp_rail_linear / rail_linear_batch take v2 and still equal the numpy reference."""
+    """cpp_rail_linear / rail_linear_batch take v2 and still equal the numpy reference.
+    plan=False keeps them off the v3 kernel (tests/unit/test_cpp_kernel_v3.py)."""
     rng = np.random.default_rng(42)
     ct = _tensor(rng, 37, 1152, routes=3000, route_dtype=route_dtype)
     x = rng.standard_normal(ct.in_features) * np.exp(rng.uniform(-18, 18, ct.in_features))
     x[:2] = [0.0, -0.0]
     np.testing.assert_array_equal(
-        _bits(cpp_rail_linear(x, ct, precision="fp64")), _bits(rail_linear(x, ct))
+        _bits(cpp_rail_linear(x, ct, precision="fp64", plan=False)), _bits(rail_linear(x, ct))
     )
     X = np.stack([x, x[::-1].copy(), -x])
     np.testing.assert_array_equal(
-        _bits(rail_linear_batch(X, ct, backend="cpp", precision="fp64")),
+        _bits(rail_linear_batch(X, ct, backend="cpp", precision="fp64", plan=False)),
         _bits(np.stack([rail_linear(r, ct) for r in X])),
     )
+    assert getattr(ct, "_v3_plan", None) is None
 
 
 def test_int32_only_kernels_convert_uint16_routes_once():

@@ -339,6 +339,49 @@ def get_native_kernel(force_rebuild: bool = False):
             ]
             dll.railnet_linear_fp64_batch_v2.restype = ctypes.c_int
 
+        # rail-major exact fp64 kernels (absent from libraries built before them)
+        if hasattr(dll, "railnet_fp64_v3_plan"):
+            dll.railnet_fp64_v3_plan.argtypes = [
+                ctypes.c_void_p,  # const void* route_ids
+                ctypes.c_int32,  # route_bytes (2 or 4)
+                ctypes.c_void_p,  # const int32_t* term_rail
+                ctypes.c_void_p,  # const int8_t* term_sign
+                ctypes.c_int64,  # n_routes
+                ctypes.c_int64,  # out_features
+                ctypes.c_int64,  # in_features
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # max_terms
+                ctypes.c_void_p,  # int64_t* row_offsets [out_features + 1]
+                ctypes.c_void_p,  # uint16_t* plan (NULL: size only)
+                ctypes.c_int64,  # plan_words
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_fp64_v3_plan.restype = ctypes.c_int64
+        v3_args: list[type] = [
+            ctypes.c_void_p,  # const double* x
+            ctypes.c_void_p,  # const uint16_t* plan
+            ctypes.c_void_p,  # const int64_t* row_offsets
+            ctypes.c_void_p,  # const double* rails
+            ctypes.c_void_p,  # double* y
+        ]
+        if hasattr(dll, "railnet_linear_fp64_v3"):
+            dll.railnet_linear_fp64_v3.argtypes = v3_args + [
+                ctypes.c_int64,  # out_features
+                ctypes.c_int64,  # in_features
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_linear_fp64_v3.restype = ctypes.c_int
+        if hasattr(dll, "railnet_linear_fp64_batch_v3"):
+            dll.railnet_linear_fp64_batch_v3.argtypes = v3_args + [
+                ctypes.c_int64,  # n_tokens
+                ctypes.c_int64,  # out_features
+                ctypes.c_int64,  # in_features
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_linear_fp64_batch_v3.restype = ctypes.c_int
+
         # railnet_linear_int8_w8a_float
         dll.railnet_linear_int8_w8a_float.argtypes = [
             ctypes.c_void_p,  # const float* x

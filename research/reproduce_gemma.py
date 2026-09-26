@@ -118,6 +118,15 @@ def main() -> int:
         )
         else "FAIL"
     )
+    # Which exact C++ kernel ran the linears: a tensor that went through the rail-major
+    # v3 kernel keeps its plan (lean models build none and run v2, same bits).
+    linears = [c for layer in model._linears for c in layer.values()]
+    plans = [c._v3_plan for c in linears if getattr(c, "_v3_plan", None) is not None]
+    report["v3_plans"] = {
+        "tensors": len(plans),
+        "of": len(linears),
+        "bytes": int(sum(p[0].nbytes + p[1].nbytes for p in plans)),
+    }
 
     _write(report, args.json_out)
     return 0 if report["verdict"] == "PASS" else 1

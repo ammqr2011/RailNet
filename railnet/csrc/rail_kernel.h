@@ -150,6 +150,67 @@ RAILNET_API int railnet_linear_fp64_batch_v2(
 );
 
 /**
+ * Plan for the rail-major exact FP64 kernel (v3): for every row, each rail's
+ * signed input indices in exact-order-version-1 order, 8 rails interleaved.
+ * Call twice. With plan == NULL it fills row_offsets (out_features + 1 words
+ * offsets) and returns the plan size in uint16 words; with a plan buffer of
+ * that size and the same row_offsets it fills the plan and returns its size.
+ * Returns -1 for a null pointer; -2 for a non-positive size, route_bytes other
+ * than 2 or 4, in_features above 32,767, rail_count above 65,535 or a route id
+ * outside [0, n_routes); -3 if a work buffer cannot be allocated; -4 if one
+ * rail's list in a row exceeds 65,535 terms; -5 if plan_words does not match
+ * row_offsets.
+ */
+RAILNET_API int64_t railnet_fp64_v3_plan(
+    const void* route_ids,
+    int32_t route_bytes,
+    const int32_t* term_rail,
+    const int8_t* term_sign,
+    int64_t n_routes,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t max_terms,
+    int64_t* row_offsets,
+    uint16_t* plan,
+    int64_t plan_words,
+    int32_t num_threads
+);
+
+/**
+ * Rail-major exact FP64 linear (v3): bit-identical to railnet_linear_fp64
+ * (exact order version 1) for the tensor the plan was built from. The plan is
+ * trusted (built by railnet_fp64_v3_plan with the same shape and rail_count).
+ * Returns -1 for a null pointer; -2 for a size out of range; -3 if a work
+ * buffer cannot be allocated.
+ */
+RAILNET_API int railnet_linear_fp64_v3(
+    const double* x,
+    const uint16_t* plan,
+    const int64_t* row_offsets,
+    const double* rails,
+    double* y,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t num_threads
+);
+
+/** Batched v3 ([n_tokens, in] -> [n_tokens, out]), bit-identical to one v3 call per token. */
+RAILNET_API int railnet_linear_fp64_batch_v3(
+    const double* x,
+    const uint16_t* plan,
+    const int64_t* row_offsets,
+    const double* rails,
+    double* y,
+    int64_t n_tokens,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t num_threads
+);
+
+/**
  * RailNet INT8 inference with float activations (W8A_Float).
  * Dequantizes on-the-fly via scale factor: y = scale * sum(G[r] * rails[r]).
  */

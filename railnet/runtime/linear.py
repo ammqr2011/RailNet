@@ -15,7 +15,10 @@ Precision:
       numpy reference -- so the exactness results measured with the reference
       hold for `auto` too. `auto` uses the C++ kernel only if the loaded
       library reports that order (railnet_exact_order_version), else numba,
-      else numpy.
+      else numpy. The C++ kernel runs rail-major (v3) from a per-tensor plan
+      built on first use and kept on the tensor (see ``v3_plan``); without a
+      plan it runs the branch-free v2 kernel, else v1. All three give the same
+      bits.
     - "fp32": the fast SIMD path (FMA, 8-wide lanes). Not exact: ~3e-5 max
       absolute logit error on Gemma3 1B. Opt-in only.
 """
@@ -73,8 +76,14 @@ def cpp_rail_linear(
     compiled: CompiledTensor,
     precision: str = "fp32",
     num_threads: int = 0,
+    plan: bool = True,
 ) -> np.ndarray:
-    """Execute RailNet linear layer via native C++ SIMD kernel."""
+    """Execute RailNet linear layer via native C++ SIMD kernel.
+
+    At fp64, ``plan`` lets the rail-major v3 kernel build (once) and keep its
+    per-tensor plan; with ``plan=False`` a cached plan is still used, but none
+    is built (the v2 kernel runs, same bits, no extra memory).
+    """
     dll = _load_cpp_module()
     if dll is None:
         raise RuntimeError(
@@ -85,6 +94,30 @@ def cpp_rail_linear(
     c = compiled
     out_f = int(c.out_features)
     in_f = int(c.in_features)
+
+    v3 = v3_plan(c, build=plan) if precision == "fp64" else None
+    if v3 is not None:
+        plan_words, row_offsets = v3
+        x_cast = np.ascontiguousarray(x, dtype=np.float64)
+        rails_cast = np.ascontiguousarray(c.rails_f64, dtype=np.float64)
+        y = np.empty(out_f, dtype=np.float64)
+        status = dll.railnet_linear_fp64_v3(
+            x_cast.ctypes.data_as(ctypes.c_void_p),
+            plan_words.ctypes.data_as(ctypes.c_void_p),
+            row_offsets.ctypes.data_as(ctypes.c_void_p),
+            rails_cast.ctypes.data_as(ctypes.c_void_p),
+            y.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(out_f),
+            ctypes.c_int64(in_f),
+            ctypes.c_int32(c.rail_count),
+            ctypes.c_int32(num_threads),
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_linear_fp64_v3 returned error code {status}")
+        scale = float(getattr(c, "scale", 1.0))
+        if scale != 1.0:
+            y *= scale
+        return y
 
     term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
     term_s = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
@@ -251,6 +284,79 @@ def _routes_int32(c) -> np.ndarray:
     return cached
 
 
+_V3_MAX_IN = 32_767  # plan entries index [x, +0.0, -x] (2 * in + 1 doubles) with 16 bits
+
+
+def _v3_fits(c) -> bool:
+    """A tensor the rail-major v3 kernels take; anything else stays on v2/v1 (same bits)."""
+    return (
+        getattr(c, "dtype", "bf16") != "int8"
+        and int(c.in_features) <= _V3_MAX_IN
+        and int(c.rail_count) <= 65_535
+    )
+
+
+def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
+    """The rail-major v3 kernel's plan for ``c``: ``(plan words, row offsets)``.
+
+    Built by the C++ library on first use and kept on the tensor (``c._v3_plan``).
+    For every row it lists each rail's signed input indices in exact-order-version-1
+    order, eight rails interleaved: about 5.4-6.9 bytes per weight on Gemma3 1B
+    (route ids are 2), i.e. ~4.6 GB for all 182 linears -- a runtime cache derived
+    from the artifact, never stored in it. Returns None, and the caller falls back
+    to v2 (same bits), if the library has no v3, the tensor does not fit, one rail's
+    list is too long to encode, or ``build`` is False and no plan is cached.
+    """
+    out_f = int(c.out_features)
+    cached = getattr(c, "_v3_plan", None)
+    if cached is not None and cached[1].size == out_f + 1:
+        return cached
+    if not build or not _v3_fits(c):
+        return None
+    dll = _load_cpp_module()
+    fn = getattr(dll, "railnet_fp64_v3_plan", None) if dll is not None else None
+    if fn is None or getattr(dll, "railnet_linear_fp64_v3", None) is None:
+        return None
+    routes, route_bytes = _routes_for_v2(c)
+    term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
+    term_s = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
+    row_offsets = np.zeros(out_f + 1, dtype=np.int64)
+    head = (
+        routes.ctypes.data_as(ctypes.c_void_p),
+        ctypes.c_int32(route_bytes),
+        term_r.ctypes.data_as(ctypes.c_void_p),
+        term_s.ctypes.data_as(ctypes.c_void_p),
+        ctypes.c_int64(term_r.size // int(c.max_terms)),
+        ctypes.c_int64(out_f),
+        ctypes.c_int64(int(c.in_features)),
+        ctypes.c_int32(c.rail_count),
+        ctypes.c_int32(c.max_terms),
+        row_offsets.ctypes.data_as(ctypes.c_void_p),
+    )
+    words = int(fn(*head, None, ctypes.c_int64(0), ctypes.c_int32(0)))
+    if words == -4:  # a rail's list longer than 65,535 terms: v2 runs this tensor
+        return None
+    if words < 0:
+        raise RuntimeError(f"railnet_fp64_v3_plan returned error code {words}")
+    plan_words = np.empty(words, dtype=np.uint16)
+    filled = int(
+        fn(
+            *head,
+            plan_words.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(words),
+            ctypes.c_int32(0),
+        )
+    )
+    if filled != words:
+        raise RuntimeError(f"railnet_fp64_v3_plan returned {filled}, expected {words}")
+    built = (plan_words, row_offsets)
+    try:
+        c._v3_plan = built
+    except AttributeError:  # an object that refuses new attributes: plan per call
+        pass
+    return built
+
+
 def auto_backend(precision: str = "fp64") -> str:
     """Which backend "auto" resolves to at this precision on this machine."""
     if precision == "fp64":
@@ -279,21 +385,49 @@ def rail_linear_batch(
     backend: str = "auto",
     precision: str = "fp64",
     num_threads: int = 0,
+    plan: bool = True,
 ) -> np.ndarray:
     """Rail linear over every row of ``x`` ([n_tokens, in_features]).
 
     Returns ``[n_tokens, out_features]`` float64. When the backend resolves to
-    the C++ kernel at fp64, all rows go through ``railnet_linear_fp64_batch``,
-    which decodes each weight's route once per 16 tokens and is bit-identical
-    to one call per row; otherwise this is one ``rail_linear_dispatch`` per row.
+    the C++ kernel at fp64, all rows go through one batched kernel (v3 from the
+    tensor's plan, which reads each row's plan once per 4 tokens; else v2/v1,
+    which decode each weight's route once per 16 tokens), bit-identical to one
+    call per row; otherwise this is one ``rail_linear_dispatch`` per row.
+    ``plan`` is as in ``cpp_rail_linear``.
     """
     x = np.asarray(x)
     c = compiled
     n = int(x.shape[0])
     choice = _resolve_backend(backend, precision)
     dll = _load_cpp_module() if choice in ("cpp", "c++", "simd") else None
+    batch_v3 = getattr(dll, "railnet_linear_fp64_batch_v3", None) if dll is not None else None
     batch_v2 = getattr(dll, "railnet_linear_fp64_batch_v2", None) if dll is not None else None
     batch_fn = getattr(dll, "railnet_linear_fp64_batch", None) if dll is not None else None
+    v3 = v3_plan(c, build=plan) if n > 1 and precision == "fp64" and batch_v3 is not None else None
+    if v3 is not None and batch_v3 is not None:
+        plan_words, row_offsets = v3
+        x_cast = np.ascontiguousarray(x, dtype=np.float64)
+        rails_cast = np.ascontiguousarray(c.rails_f64, dtype=np.float64)
+        y = np.empty((n, int(c.out_features)), dtype=np.float64)
+        status = batch_v3(
+            x_cast.ctypes.data_as(ctypes.c_void_p),
+            plan_words.ctypes.data_as(ctypes.c_void_p),
+            row_offsets.ctypes.data_as(ctypes.c_void_p),
+            rails_cast.ctypes.data_as(ctypes.c_void_p),
+            y.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(n),
+            ctypes.c_int64(int(c.out_features)),
+            ctypes.c_int64(int(c.in_features)),
+            ctypes.c_int32(c.rail_count),
+            ctypes.c_int32(num_threads),
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_linear_fp64_batch_v3 returned error code {status}")
+        scale = float(getattr(c, "scale", 1.0))
+        if scale != 1.0:
+            y *= scale
+        return y
     if n > 1 and precision == "fp64" and batch_v2 is not None and _v2_fits(c):
         x_cast = np.ascontiguousarray(x, dtype=np.float64)
         routes_v2, route_bytes = _routes_for_v2(c)
@@ -359,7 +493,7 @@ def rail_linear_batch(
     out = np.empty((n, int(c.out_features)), dtype=np.float64)
     for r in range(n):
         out[r] = rail_linear_dispatch(
-            x[r], c, backend=backend, precision=precision, num_threads=num_threads
+            x[r], c, backend=backend, precision=precision, num_threads=num_threads, plan=plan
         )
     return out
 
@@ -370,6 +504,7 @@ def rail_linear_dispatch(
     backend: str = "auto",
     precision: str = "fp64",
     num_threads: int = 0,
+    plan: bool = True,
 ) -> np.ndarray:
     """Unified linear dispatch for RailNet.
 
@@ -380,11 +515,12 @@ def rail_linear_dispatch(
         precision: "fp64" (default; exact, bit-identical across backends) or
             "fp32" (fast SIMD, not exact).
         num_threads: Thread count for multi-threading (0 = default).
+        plan: let the C++ fp64 path build the tensor's v3 plan (see ``v3_plan``).
     """
     backend_choice = _resolve_backend(backend, precision)
 
     if backend_choice in ("cpp", "c++", "simd"):
-        return cpp_rail_linear(x, compiled, precision=precision, num_threads=num_threads)
+        return cpp_rail_linear(x, compiled, precision=precision, num_threads=num_threads, plan=plan)
 
     elif backend_choice == "numba":
         return numba_rail_linear(x, compiled, precision=precision)
@@ -405,6 +541,7 @@ __all__ = [
     "numba_rail_linear",
     "rail_linear_dispatch",
     "rail_linear_batch",
+    "v3_plan",
     "is_cpp_available",
     "is_cpp_exact",
     "auto_backend",
