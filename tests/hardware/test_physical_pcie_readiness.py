@@ -32,8 +32,19 @@ XDC_PATH = ROOT / "hardware" / "fpga" / "qmtech_artix7_pcie.xdc"
 LPF_PATH = ROOT / "hardware" / "fpga" / "ecp5_versa.lpf"
 # pins of the board top (PCIe IP, clocking) that the constraint files are written for;
 # everything else they name must be a card-wrapper port
-BOARD_TOP_PINS = {"sys_clk", "pcie_refclk_p", "pcie_refclk_n", "pcie_rx_p", "pcie_rx_n", "pcie_tx_p",
-                  "pcie_tx_n", "clk_100_p", "clk_100_n", "rst_n", "pcie_perst_n"}
+BOARD_TOP_PINS = {
+    "sys_clk",
+    "pcie_refclk_p",
+    "pcie_refclk_n",
+    "pcie_rx_p",
+    "pcie_rx_n",
+    "pcie_tx_p",
+    "pcie_tx_n",
+    "clk_100_p",
+    "clk_100_n",
+    "rst_n",
+    "pcie_perst_n",
+}
 
 
 def _wrapper_ports(path: Path) -> set:
@@ -46,13 +57,29 @@ def test_card_wrapper_declares_the_board_facing_ports():
     assert WRAPPER_V.exists(), f"Missing wrapper at {WRAPPER_V}"
     ports = _wrapper_ports(WRAPPER_V)
     expected_ports = {
-        "pcie_clk", "pcie_rst_n", "core_clk", "core_rst_n",
-        "s_axi_awaddr", "s_axi_wdata", "s_axi_rdata",
-        "s_axis_act_tdata", "s_axis_act_tvalid", "s_axis_act_tready",
-        "s_axis_load_tdata", "s_axis_load_tvalid", "s_axis_load_tready",
-        "m_axis_res_tdata", "m_axis_res_tvalid", "m_axis_res_tready",
-        "w_req_addr", "w_req_valid", "w_req_ready", "w_resp_data", "w_resp_valid",
-        "irq_out", "debug_leds",
+        "pcie_clk",
+        "pcie_rst_n",
+        "core_clk",
+        "core_rst_n",
+        "s_axi_awaddr",
+        "s_axi_wdata",
+        "s_axi_rdata",
+        "s_axis_act_tdata",
+        "s_axis_act_tvalid",
+        "s_axis_act_tready",
+        "s_axis_load_tdata",
+        "s_axis_load_tvalid",
+        "s_axis_load_tready",
+        "m_axis_res_tdata",
+        "m_axis_res_tvalid",
+        "m_axis_res_tready",
+        "w_req_addr",
+        "w_req_valid",
+        "w_req_ready",
+        "w_resp_data",
+        "w_resp_valid",
+        "irq_out",
+        "debug_leds",
     }
     assert expected_ports <= ports, sorted(expected_ports - ports)
 
@@ -72,7 +99,11 @@ def _constrained_ports(text: str) -> set:
 @pytest.mark.parametrize("path", [XDC_PATH, LPF_PATH], ids=["xdc", "lpf"])
 def test_constraint_files_name_card_wrapper_ports_or_board_top_pins(path):
     """Every port a pin file constrains is a card-wrapper port or a named board-top pin."""
-    stray = _constrained_ports(path.read_text(encoding="utf-8")) - _wrapper_ports(WRAPPER_V) - BOARD_TOP_PINS
+    stray = (
+        _constrained_ports(path.read_text(encoding="utf-8"))
+        - _wrapper_ports(WRAPPER_V)
+        - BOARD_TOP_PINS
+    )
     assert not stray, sorted(stray)
 
 
@@ -179,7 +210,9 @@ def test_card_wrapper_build_elaborates_and_writes_an_out_of_context_script(tmp_p
     """--with-wrapper on Artix-7: the card wrapper is elaborated around the exported card
     top (port widths checked) and the Vivado script synthesizes it out of context with the
     card's widths as generics; nothing is claimed about timing in a dry run."""
-    res = build_fpga(target_platform="artix7", dry_run=True, with_wrapper=True, results_path=tmp_path / "a.json")
+    res = build_fpga(
+        target_platform="artix7", dry_run=True, with_wrapper=True, results_path=tmp_path / "a.json"
+    )
     card = res["targets"]["railnet_card_wrapper_artix7"]
     check = res["wrapper_validation"]
     assert check["syntax_ok"] and not check["width_mismatches"], check
@@ -216,7 +249,9 @@ def test_fpga_build_cli_dryrun(tmp_path):
     assert "railnet_top_2x2_ecp5" in res_ecp5["targets"]
     assert res_ecp5["targets"]["railnet_top_2x2_ecp5"]["status"] == "DRY_RUN_SCRIPTS_GENERATED"
 
-    res_artix7 = build_fpga(target_platform="artix7", dry_run=True, results_path=tmp_path / "artix7.json")
+    res_artix7 = build_fpga(
+        target_platform="artix7", dry_run=True, results_path=tmp_path / "artix7.json"
+    )
     assert res_artix7["platform_selection"] == "artix7"
     assert "railnet_top_2x2_artix7" in res_artix7["targets"]
     assert res_artix7["targets"]["railnet_top_2x2_artix7"]["status"] == "DRY_RUN_SCRIPTS_GENERATED"

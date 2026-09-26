@@ -17,11 +17,11 @@ tensor = RailNetCompiler().compile_tensor(
 )
 
 # Persist the artifact + route map the way CompiledTensor expects, in-memory.
-import json
-import tempfile
-from pathlib import Path
+import json  # noqa: E402 -- deferred: demo setup above runs first
+import tempfile  # noqa: E402
+from pathlib import Path  # noqa: E402
 
-from railnet.artifacts.manifest import checksum_manifest
+from railnet.artifacts.manifest import checksum_manifest  # noqa: E402
 
 d = Path(tempfile.mkdtemp())
 data = tensor.to_dict()

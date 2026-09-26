@@ -76,7 +76,22 @@ class LlamaAdapter(ModelAdapter):
         from railnet.safetensors_reader import read_header
 
         hdr, _base = read_header(safetensors_path)
-        compilable = [k for k in hdr if any(r in k for r in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"))]
+        compilable = [
+            k
+            for k in hdr
+            if any(
+                r in k
+                for r in (
+                    "q_proj",
+                    "k_proj",
+                    "v_proj",
+                    "o_proj",
+                    "gate_proj",
+                    "up_proj",
+                    "down_proj",
+                )
+            )
+        ]
         return {
             "tensors": list(hdr.keys())[:10],
             "total": len(hdr),
@@ -87,7 +102,9 @@ class LlamaAdapter(ModelAdapter):
     def compile_tensor(self, raw, tensor_name: str, **kwargs):
         rails = kwargs.get("rails", 96)
         terms = kwargs.get("max_terms", 4)
-        return self.compiler.compile_tensor(raw, dtype="bf16", rails=rails, max_terms=terms, name=tensor_name)
+        return self.compiler.compile_tensor(
+            raw, dtype="bf16", rails=rails, max_terms=terms, name=tensor_name
+        )
 
     def build_graph(self) -> dict:
         return {

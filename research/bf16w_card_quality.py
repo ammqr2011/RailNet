@@ -53,8 +53,12 @@ def main() -> int:
         ids = list(tok.encode(prompt).ids)
         ref_first, ref_tokens = generate(model, ids, args.steps, "dense")
         first, tokens = generate(model, ids, args.steps, "card")
-        diff_bits = int(np.count_nonzero(fp32_array_to_bf16_bits(first.astype(np.float32))
-                                         != fp32_array_to_bf16_bits(ref_first.astype(np.float32))))
+        diff_bits = int(
+            np.count_nonzero(
+                fp32_array_to_bf16_bits(first.astype(np.float32))
+                != fp32_array_to_bf16_bits(ref_first.astype(np.float32))
+            )
+        )
         agree = sum(a == b for a, b in zip(ref_tokens, tokens))
         row = {
             "prompt": prompt,
@@ -74,7 +78,7 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "model": "Gemma3 1B",
         "emulation": "every linear: exact BF16 weights x 32-bit block-fixed activations, exact sum rounded "
-                     "once to float32 (Bf16wCardEmulator, bit-exact to the RTL's golden model); the rest float64",
+        "once to float32 (Bf16wCardEmulator, bit-exact to the RTL's golden model); the rest float64",
         "reference": "dense float64 forward pass (matches the exact rail path at BF16 bits, CLM-23)",
         "prompts": len(rows),
         "greedy_steps": args.steps,
@@ -82,7 +86,7 @@ def main() -> int:
             "top1_match": f"{sum(r['top1_match'] for r in rows)}/{len(rows)}",
             "mean_kl": float(np.mean([r["kl"] for r in rows])),
             "greedy_tokens_matching": f"{sum(int(r['greedy_tokens_matching'].split('/')[0]) for r in rows)}/"
-                                      f"{len(rows) * args.steps}",
+            f"{len(rows) * args.steps}",
             "logits_on_different_bf16_bits": f"{total_bits}/{sum(int(r['logits_on_different_bf16_bits'].split('/')[1]) for r in rows)}",
             "max_abs_logit_difference": max(r["max_abs_logit_difference"] for r in rows),
         },
@@ -90,7 +94,7 @@ def main() -> int:
         "wall_s": round(time.perf_counter() - t0, 1),
         "evidence_tier": "MEASURED on CPU (bit-exact emulation of the card's arithmetic)",
         "notes": "Few prompts: an indication, not a benchmark score. Compare results/int8_quality.json "
-                 "for the INT8 card on the same prompts.",
+        "for the INT8 card on the same prompts.",
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -21,11 +21,14 @@ CODEC_NAMES = {
     MODE_BITPLANE_RLE: "bitplane_rle",
 }
 
+
 def _compress(data: bytes) -> bytes:
     return zlib.compress(data, level=6)
 
+
 def _decompress(data: bytes) -> bytes:
     return zlib.decompress(data)
+
 
 def encode_raw(array: np.ndarray) -> dict:
     raw = np.ascontiguousarray(array).tobytes()
@@ -36,6 +39,7 @@ def encode_raw(array: np.ndarray) -> dict:
         "payload": payload,
         "metadata": {"raw_bytes": len(raw)},
     }
+
 
 def encode_dictionary(array: np.ndarray) -> dict:
     arr = np.ascontiguousarray(array)
@@ -71,6 +75,7 @@ def encode_dictionary(array: np.ndarray) -> dict:
         },
     }
 
+
 def decode_dictionary(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarray:
     raw = _decompress(payload)
     header_size = struct.calcsize("<QBBQQ")
@@ -81,7 +86,7 @@ def decode_dictionary(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarr
         raise ValueError("Dictionary item size mismatch.")
 
     pos = header_size
-    values_raw = raw[pos:pos + value_bytes_len]
+    values_raw = raw[pos : pos + value_bytes_len]
     pos += value_bytes_len
     indices_raw = raw[pos:]
 
@@ -90,6 +95,7 @@ def decode_dictionary(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarr
     indices = np.frombuffer(indices_raw, dtype=index_dtype, count=count)
     result = values[indices]
     return result.reshape(shape).copy()
+
 
 def encode_xor_rle(array: np.ndarray) -> dict:
     arr = np.ascontiguousarray(array)
@@ -129,7 +135,7 @@ def encode_xor_rle(array: np.ndarray) -> dict:
             chunks.extend(struct.pack("<IH", zero_run, 0))
             break
 
-        window = deltas[i:i + 65535]
+        window = deltas[i : i + 65535]
         zpos = np.flatnonzero(window == 0)
         if zpos.size == 0:
             literal_count = int(window.size)
@@ -137,7 +143,7 @@ def encode_xor_rle(array: np.ndarray) -> dict:
             literal_count = int(zpos[0])
         chunks.extend(struct.pack("<IH", zero_run, literal_count))
         if literal_count:
-            chunks.extend(np.ascontiguousarray(deltas[i:i + literal_count]).tobytes())
+            chunks.extend(np.ascontiguousarray(deltas[i : i + literal_count]).tobytes())
             i += literal_count
 
     header = struct.pack("<QBB", int(n), int(itemsize), 0)
@@ -148,6 +154,7 @@ def encode_xor_rle(array: np.ndarray) -> dict:
         "payload": payload,
         "metadata": {"elements": int(n), "itemsize": int(itemsize)},
     }
+
 
 def decode_xor_rle(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarray:
     raw = _decompress(payload)
@@ -161,15 +168,15 @@ def decode_xor_rle(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarray:
     pos = header_size
     i = 0
     while i < n:
-        zero_run, literal_count = struct.unpack("<IH", raw[pos:pos + 6])
+        zero_run, literal_count = struct.unpack("<IH", raw[pos : pos + 6])
         pos += 6
         if zero_run:
-            deltas[i:i + zero_run] = 0
+            deltas[i : i + zero_run] = 0
             i += zero_run
         if literal_count:
             byte_count = literal_count * itemsize
-            literals = np.frombuffer(raw[pos:pos + byte_count], dtype=uint_dtype)
-            deltas[i:i + literal_count] = literals
+            literals = np.frombuffer(raw[pos : pos + byte_count], dtype=uint_dtype)
+            deltas[i : i + literal_count] = literals
             pos += byte_count
             i += literal_count
 
@@ -180,6 +187,7 @@ def decode_xor_rle(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarray:
         values = np.empty(n, dtype=uint_dtype)
 
     return values.view(dtype).reshape(shape).copy()
+
 
 def encode_bitplane_rle(array: np.ndarray) -> dict:
     arr = np.ascontiguousarray(array)
@@ -207,6 +215,7 @@ def encode_bitplane_rle(array: np.ndarray) -> dict:
         },
     }
 
+
 def decode_bitplane_rle(payload: bytes, dtype: np.dtype, shape: tuple) -> np.ndarray:
     raw = _decompress(payload)
     header_size = struct.calcsize("<QBB")
@@ -218,14 +227,15 @@ def decode_bitplane_rle(payload: bytes, dtype: np.dtype, shape: tuple) -> np.nda
     values = np.zeros(n, dtype=np.dtype(f"u{np.dtype(dtype).itemsize}"))
     pos = header_size
     for bit in range(bits_per_element):
-        count, compressed_len = struct.unpack("<QQ", raw[pos:pos + 16])
+        count, compressed_len = struct.unpack("<QQ", raw[pos : pos + 16])
         pos += 16
-        packed = _decompress(raw[pos:pos + compressed_len])
+        packed = _decompress(raw[pos : pos + compressed_len])
         pos += compressed_len
         plane = unpack_bits(packed, count).astype(values.dtype)
-        values |= (plane << bit)
+        values |= plane << bit
 
     return values.view(dtype).reshape(shape).copy()
+
 
 def decode_candidate(candidate: dict, dtype: np.dtype, shape: tuple) -> np.ndarray:
     mode = candidate["mode"]
@@ -239,6 +249,7 @@ def decode_candidate(candidate: dict, dtype: np.dtype, shape: tuple) -> np.ndarr
     if mode == MODE_BITPLANE_RLE:
         return decode_bitplane_rle(candidate["payload"], dtype, shape)
     raise ValueError(f"Unknown codec mode: {mode}")
+
 
 SMALL_TENSOR_BYTES = 4096
 
@@ -273,9 +284,7 @@ def encode_best(array: np.ndarray, *, small_raw_only: bool = False) -> dict:
     # Payload size is the actual compressed payload size. Metadata is tiny
     # relative to a block but included for transparent reporting.
     best = min(candidates, key=lambda x: len(x["payload"]))
-    best["candidate_sizes"] = {
-        c["name"]: len(c["payload"]) for c in candidates
-    }
+    best["candidate_sizes"] = {c["name"]: len(c["payload"]) for c in candidates}
     best["encoded_bytes"] = len(best["payload"])
     return best
 

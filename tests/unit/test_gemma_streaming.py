@@ -1,7 +1,6 @@
 """Unit tests for Gemma-2B Layer-by-Layer Streaming Model Compiler & PCIe Pipeline."""
 
 import numpy as np
-import pytest
 
 from railnet.compiler.gemma_streamer import (
     ChunkedLinearCompiler,

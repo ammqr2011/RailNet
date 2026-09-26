@@ -31,7 +31,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 WINDOW = 0.5  # um kept free above and below each edge pin
-MACRO_X = 40.0  # core x0 (30) + FP_TAP_HORIZONTAL_HALO (10): no untapped row piece left of the macros
+MACRO_X = (
+    40.0  # core x0 (30) + FP_TAP_HORIZONTAL_HALO (10): no untapped row piece left of the macros
+)
 
 
 def read_lef(path: Path):
@@ -64,10 +66,13 @@ def read_lef(path: Path):
 def edge_obstructions(size, pins, obs) -> list[tuple[float, float, float, float]]:
     """Local met3 rects covering each vertical edge strip, minus windows at the edge pins."""
     w, h = size
-    left_strip = (0.0, min(b[0] for b in obs))            # up to the first macro obstruction
+    left_strip = (0.0, min(b[0] for b in obs))  # up to the first macro obstruction
     right_strip = (max(b[2] for b in obs), w)
     rects = []
-    for (x0, x1), on_edge in ((left_strip, lambda b: b[0] <= 0.01), (right_strip, lambda b: b[2] >= w - 0.01)):
+    for (x0, x1), on_edge in (
+        (left_strip, lambda b: b[0] <= 0.01),
+        (right_strip, lambda b: b[2] >= w - 0.01),
+    ):
         cuts = sorted((b[1] - WINDOW, b[3] + WINDOW) for _p, b in pins if on_edge(b))
         y = 0.0
         for c0, c1 in cuts:
@@ -92,15 +97,20 @@ def main() -> int:
             macros.append((MACRO_X, float(parts[2])))
             lines.append(f"{parts[0]} {MACRO_X:g} {parts[2]} {parts[3]}")
     (HERE / "macro_placement.signoff4.cfg").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    obs_str = ", ".join(f"met3 {mx + x0:.3f} {my + y0:.3f} {mx + x1:.3f} {my + y1:.3f}"
-                        for mx, my in macros for x0, y0, x1, y1 in local)
+    obs_str = ", ".join(
+        f"met3 {mx + x0:.3f} {my + y0:.3f} {mx + x1:.3f} {my + y1:.3f}"
+        for mx, my in macros
+        for x0, y0, x1, y1 in local
+    )
     cfg = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
     cfg["MACRO_PLACEMENT_CFG"] = "dir::macro_placement.signoff4.cfg"
     cfg["GRT_OBS"] = obs_str
     (HERE / "config.signoff4.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-    print(f"{len(pins)} met3 pin rects, {len(local)} strip rects per macro, {len(macros)} macros -> "
-          f"{len(local) * len(macros)} obstructions; strips x 0..{local[0][2]} and "
-          f"{local[-1][0]}..{size[0]} (local)")
+    print(
+        f"{len(pins)} met3 pin rects, {len(local)} strip rects per macro, {len(macros)} macros -> "
+        f"{len(local) * len(macros)} obstructions; strips x 0..{local[0][2]} and "
+        f"{local[-1][0]}..{size[0]} (local)"
+    )
     return 0
 
 

@@ -29,7 +29,14 @@ from pathlib import Path
 
 import numpy as np
 
-from railnet.artifacts.rnmodel import ALIGN, FORMAT_VERSION, MAGIC, _PREFIX, _SectionWriter, _canonical
+from railnet.artifacts.rnmodel import (
+    ALIGN,
+    FORMAT_VERSION,
+    MAGIC,
+    _PREFIX,
+    _SectionWriter,
+    _canonical,
+)
 
 KIND = "card-int8"
 
@@ -44,8 +51,15 @@ def _codebook_word(rt, key: int) -> int:
     return word
 
 
-def pack_card_image(source_model: str, out_path: str, *, per_row: bool = True, rails: int = 32,
-                    names: list[str] | None = None, verbose: bool = True) -> dict:
+def pack_card_image(
+    source_model: str,
+    out_path: str,
+    *,
+    per_row: bool = True,
+    rails: int = 32,
+    names: list[str] | None = None,
+    verbose: bool = True,
+) -> dict:
     """Quantize, INT8-compile and pack every linear of a safetensors model."""
     from railnet.compiler.int8 import compile_int8_tensor
     from railnet.compiler.model import MLP_ROLES, ATTN_ROLES
@@ -81,23 +95,35 @@ def pack_card_image(source_model: str, out_path: str, *, per_row: bool = True, r
                 s = float(np.max(np.abs(wf))) / 127.0 or 1.0
                 scale = np.array([s])
                 q = np.clip(np.round(wf / s), -128, 127).astype(np.int8)
-            rt = compile_int8_tensor(raw=q, rails=rails, max_terms=3, name=name, scale=1.0,
-                                     shape=tuple(shape), exact=True)
+            rt = compile_int8_tensor(
+                raw=q,
+                rails=rails,
+                max_terms=3,
+                name=name,
+                scale=1.0,
+                shape=tuple(shape),
+                exact=True,
+            )
             keys = np.array(sorted(rt.routes), dtype=np.int64)
             # route ids are the uint8 patterns (v & 0xFF); index them into the codebook
             index = np.searchsorted(keys, np.asarray(rt.route_ids, dtype=np.int64)).astype(np.uint8)
             tensors[name] = {
                 "shape": [int(d) for d in shape],
                 "rails": w.add(f"{name}/rails", np.asarray(rt.rails_bits, dtype=np.int8)),
-                "codebook": w.add(f"{name}/codebook",
-                                  np.array([_codebook_word(rt, int(k)) for k in keys], dtype=np.uint32)),
+                "codebook": w.add(
+                    f"{name}/codebook",
+                    np.array([_codebook_word(rt, int(k)) for k in keys], dtype=np.uint32),
+                ),
                 "index": w.add(f"{name}/index", index.reshape(shape)),
                 "scale": w.add(f"{name}/scale", scale.astype(np.float64)),
                 "per_row": bool(per_row),
             }
             if verbose:
-                print(f"[{i + 1}/{len(names)}] {name} {tuple(shape)} rails={rt.rail_count} "
-                      f"routes={len(keys)}", flush=True)
+                print(
+                    f"[{i + 1}/{len(names)}] {name} {tuple(shape)} rails={rt.rail_count} "
+                    f"routes={len(keys)}",
+                    flush=True,
+                )
         data_len = w.pos
 
     header = {
@@ -105,8 +131,10 @@ def pack_card_image(source_model: str, out_path: str, *, per_row: bool = True, r
         "format_version": FORMAT_VERSION,
         "kind": KIND,
         "source_model": src.name,
-        "quantization": {"weights": "int8 symmetric " + ("per output row" if per_row else "per tensor"),
-                         "activations": "int16 per vector, chosen by the host at run time"},
+        "quantization": {
+            "weights": "int8 symmetric " + ("per output row" if per_row else "per tensor"),
+            "activations": "int16 per vector, chosen by the host at run time",
+        },
         "tensors": tensors,
         "sections": w.sections,
         "data_length": data_len,
@@ -123,8 +151,12 @@ def pack_card_image(source_model: str, out_path: str, *, per_row: bool = True, r
                 fo.write(chunk)
     tmp.replace(out)
     data_path.unlink()
-    return {"path": str(out), "bytes": out.stat().st_size, "tensors": len(tensors),
-            "seconds": round(time.perf_counter() - t0, 1)}
+    return {
+        "path": str(out),
+        "bytes": out.stat().st_size,
+        "tensors": len(tensors),
+        "seconds": round(time.perf_counter() - t0, 1),
+    }
 
 
 def _read_st_header(path: Path) -> bytes:
@@ -176,4 +208,6 @@ class CardImage:
     def layer(self, name: str) -> CardLayer:
         t = self.header["tensors"][name]
         s = self._file.section
-        return CardLayer(name, t["shape"], s(t["rails"]), s(t["codebook"]), s(t["index"]), s(t["scale"]))
+        return CardLayer(
+            name, t["shape"], s(t["rails"]), s(t["codebook"]), s(t["index"]), s(t["scale"])
+        )

@@ -41,8 +41,11 @@ def _write_safetensors(path, tensors: dict[str, np.ndarray]) -> None:
     header, blob, offset = {}, bytearray(), 0
     for name, arr in tensors.items():
         bits = fp32_array_to_bf16_bits(arr.astype(np.float32)).tobytes()
-        header[name] = {"dtype": "BF16", "shape": list(arr.shape),
-                        "data_offsets": [offset, offset + len(bits)]}
+        header[name] = {
+            "dtype": "BF16",
+            "shape": list(arr.shape),
+            "data_offsets": [offset, offset + len(bits)],
+        }
         blob += bits
         offset += len(bits)
     hjson = json.dumps(header).encode()
@@ -56,7 +59,7 @@ def _write_safetensors(path, tensors: dict[str, np.ndarray]) -> None:
 def compiled(tmp_path_factory):
     root = tmp_path_factory.mktemp("rnmodel")
     rng = np.random.default_rng(41)
-    H, I, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
+    H, FFN, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
     Q = CFG["num_attention_heads"] * CFG["head_dim"]
     KV = CFG["num_key_value_heads"] * CFG["head_dim"]
 
@@ -65,8 +68,12 @@ def compiled(tmp_path_factory):
 
     t = {"model.embed_tokens.weight": w(V, H), "model.norm.weight": w(H)}
     for b in range(CFG["num_hidden_layers"]):
-        for n in ("input_layernorm", "post_attention_layernorm",
-                  "pre_feedforward_layernorm", "post_feedforward_layernorm"):
+        for n in (
+            "input_layernorm",
+            "post_attention_layernorm",
+            "pre_feedforward_layernorm",
+            "post_feedforward_layernorm",
+        ):
             t[f"model.layers.{b}.{n}.weight"] = w(H)
         t[f"model.layers.{b}.self_attn.q_proj.weight"] = w(Q, H)
         t[f"model.layers.{b}.self_attn.k_proj.weight"] = w(KV, H)
@@ -74,9 +81,9 @@ def compiled(tmp_path_factory):
         t[f"model.layers.{b}.self_attn.o_proj.weight"] = w(H, Q)
         t[f"model.layers.{b}.self_attn.q_norm.weight"] = w(CFG["head_dim"])
         t[f"model.layers.{b}.self_attn.k_norm.weight"] = w(CFG["head_dim"])
-        t[f"model.layers.{b}.mlp.gate_proj.weight"] = w(I, H)
-        t[f"model.layers.{b}.mlp.up_proj.weight"] = w(I, H)
-        t[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, I)
+        t[f"model.layers.{b}.mlp.gate_proj.weight"] = w(FFN, H)
+        t[f"model.layers.{b}.mlp.up_proj.weight"] = w(FFN, H)
+        t[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, FFN)
 
     st = root / "model.safetensors"
     _write_safetensors(st, t)
@@ -138,8 +145,7 @@ def test_self_contained_file_runs_without_the_checkpoint(compiled, tmp_path):
     safetensors is not needed at all."""
     _root, out, st = compiled
     path = tmp_path / "solo.rnmodel"
-    summary = pack_compiled_dir(str(out), str(path), source_model=str(st),
-                                include_embedding=True)
+    summary = pack_compiled_dir(str(out), str(path), source_model=str(st), include_embedding=True)
     assert summary["embedding_included"]
 
     expected = RailNetModel.load(str(out), backend="numpy").forward([2, 4, 6])
@@ -152,14 +158,13 @@ def test_self_contained_file_runs_without_the_checkpoint(compiled, tmp_path):
     np.testing.assert_array_equal(model.forward([2, 4, 6]), expected)
 
 
-def test_a_referenced_embedding_from_a_different_checkpoint_is_refused(compiled, packed,
-                                                                        tmp_path):
+def test_a_referenced_embedding_from_a_different_checkpoint_is_refused(compiled, packed, tmp_path):
     _root, _out, st = compiled
     path, _ = packed
     other = tmp_path / "model.safetensors"
     data = bytearray(st.read_bytes())
     header_len = struct.unpack("<Q", bytes(data[:8]))[0]
-    header = json.loads(bytes(data[8:8 + header_len]))
+    header = json.loads(bytes(data[8 : 8 + header_len]))
     start = 8 + header_len + header["model.embed_tokens.weight"]["data_offsets"][0]
     data[start] ^= 0x01  # one bit of the embedding differs
     other.write_bytes(bytes(data))
@@ -167,7 +172,9 @@ def test_a_referenced_embedding_from_a_different_checkpoint_is_refused(compiled,
         RailNetModel.load(str(path), backend="numpy", source_model=str(other))
 
 
-def test_verify_false_hashes_nothing_and_verify_true_checks_the_embedding(compiled, packed, tmp_path):
+def test_verify_false_hashes_nothing_and_verify_true_checks_the_embedding(
+    compiled, packed, tmp_path
+):
     """verify=False opens without hashing -- the referenced embedding included (on Gemma3
     1B that hash was ~2.5 s of a 3 s open, paid even with verify=False). The default,
     verify=True, still refuses an embedding that differs from the packed checkpoint's."""
@@ -176,13 +183,15 @@ def test_verify_false_hashes_nothing_and_verify_true_checks_the_embedding(compil
     other = tmp_path / "model.safetensors"
     data = bytearray(st.read_bytes())
     header_len = struct.unpack("<Q", bytes(data[:8]))[0]
-    header = json.loads(bytes(data[8:8 + header_len]))
+    header = json.loads(bytes(data[8 : 8 + header_len]))
     start = 8 + header_len + header["model.embed_tokens.weight"]["data_offsets"][0]
     data[start] ^= 0x01
     other.write_bytes(bytes(data))
     with pytest.raises(ValueError, match="SHA-256 differs"):
         RailNetModel.load(str(path), backend="numpy", source_model=str(other), verify=True)
-    RailNetModel.load(str(path), backend="numpy", source_model=str(other), verify=False)  # no hashing
+    RailNetModel.load(
+        str(path), backend="numpy", source_model=str(other), verify=False
+    )  # no hashing
 
 
 def test_the_embedding_is_a_view_on_the_mapping_not_a_copy(compiled, packed):
@@ -261,8 +270,9 @@ def test_embedded_tokenizer_is_used(compiled, tmp_path):
     root, out, st = compiled
     from tokenizers import models
 
-    tok = tokenizers.Tokenizer(models.WordLevel({"hello": 1, "world": 2, "[UNK]": 0},
-                                                unk_token="[UNK]"))
+    tok = tokenizers.Tokenizer(
+        models.WordLevel({"hello": 1, "world": 2, "[UNK]": 0}, unk_token="[UNK]")
+    )
     tok.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
     work = tmp_path / "compiled"
     shutil.copytree(out, work)

@@ -53,14 +53,20 @@ def verify_model(input_dir: Path, encoded_dir: Path) -> bool:
             decoded = np.ascontiguousarray(reader.decode_tensor(enc))
             dec_bytes = as_contiguous_bytes(decoded)
 
-            same_shape = list(enc.get("shape", item["shape"])) == list(item["shape"]) == list(decoded.shape)
+            same_shape = (
+                list(enc.get("shape", item["shape"])) == list(item["shape"]) == list(decoded.shape)
+            )
             # Dogrudan cozulmus dtype karsilastirmasi (void-gorunum "<V2" degil).
             same_dtype = (
                 np.dtype(enc.get("dtype", item["dtype"])).name == np.dtype(item["dtype"]).name
                 and decoded.dtype.name == np.dtype(item["dtype"]).name
             )
             same_bytes = src_bytes == dec_bytes
-            same_sha = sha256_bytes(src_bytes) == enc.get("sha256_original", sha256_bytes(dec_bytes)) == sha256_bytes(dec_bytes)
+            same_sha = (
+                sha256_bytes(src_bytes)
+                == enc.get("sha256_original", sha256_bytes(dec_bytes))
+                == sha256_bytes(dec_bytes)
+            )
 
             if not (same_shape and same_dtype and same_bytes and same_sha):
                 all_ok = False

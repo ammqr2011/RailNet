@@ -83,10 +83,13 @@ def main() -> int:
             }
         report["tensors"][role] = entry
         d64 = entry["by_codebook_depth"]["64"]
-        print(f"{role:10s} {tuple(entry['shape'])}: distinct/row {entry['mean_distinct_routes_per_row']:7.1f} | "
-              f"cb=64: {d64['passes_per_output_group']:5.1f} passes/group, "
-              f"{d64['mean_inputs_per_pass']:5.1f} inputs/pass, "
-              f"{d64['csr_writes_per_weight']:.2f} CSR writes/weight", flush=True)
+        print(
+            f"{role:10s} {tuple(entry['shape'])}: distinct/row {entry['mean_distinct_routes_per_row']:7.1f} | "
+            f"cb=64: {d64['passes_per_output_group']:5.1f} passes/group, "
+            f"{d64['mean_inputs_per_pass']:5.1f} inputs/pass, "
+            f"{d64['csr_writes_per_weight']:.2f} CSR writes/weight",
+            flush=True,
+        )
 
     report["interpretation"] = (
         "With the RTL's default 64-entry tile codebook a pass covers ~64 inputs of a real row "

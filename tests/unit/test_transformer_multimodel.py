@@ -191,8 +191,8 @@ class TestModelContexts:
         x = np.array([-10.0, 0.0, 2.0, 10.0], dtype=np.float64)
         out = silu(x)
         assert abs(out[1]) < 1e-6  # silu(0) == 0
-        assert out[0] < 0.0        # silu(negative) < 0
-        assert out[2] > 1.5        # silu(2) = 2 / (1 + exp(-2)) ~ 1.7616
+        assert out[0] < 0.0  # silu(negative) < 0
+        assert out[2] > 1.5  # silu(2) = 2 / (1 + exp(-2)) ~ 1.7616
 
 
 # ── Tests: Preallocated KVCache ──────────────────────────────────────────────
@@ -292,7 +292,9 @@ class TestMultiModelEndToEnd:
         assert logits_dense.shape == (64,)
 
         # Numerical agreement between RailNet rail execution and dense reference
-        cos_sim = np.dot(logits_rail, logits_dense) / (np.linalg.norm(logits_rail) * np.linalg.norm(logits_dense))
+        cos_sim = np.dot(logits_rail, logits_dense) / (
+            np.linalg.norm(logits_rail) * np.linalg.norm(logits_dense)
+        )
         assert cos_sim > 0.999
 
     def test_qwen_compilation_and_bias_handling(self, qwen_synthetic):
@@ -311,5 +313,7 @@ class TestMultiModelEndToEnd:
         assert logits_rail.shape == (64,)
         assert logits_dense.shape == (64,)
 
-        cos_sim = np.dot(logits_rail, logits_dense) / (np.linalg.norm(logits_rail) * np.linalg.norm(logits_dense))
+        cos_sim = np.dot(logits_rail, logits_dense) / (
+            np.linalg.norm(logits_rail) * np.linalg.norm(logits_dense)
+        )
         assert cos_sim > 0.999

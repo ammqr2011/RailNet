@@ -12,7 +12,7 @@ architecture in pure Amaranth 0.5:
 Amaranth 0.5.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, unsigned
+from amaranth import Module, Signal, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -82,17 +82,17 @@ class RouteDecoder(wiring.Component):
         ]
 
         # Decode port
-        m.d.comb += rd.addr.eq(self.route_id[0:max(1, (self.depth - 1).bit_length())])
+        m.d.comb += rd.addr.eq(self.route_id[0 : max(1, (self.depth - 1).bit_length())])
 
         entry = rd.data
         m.d.comb += [
-            self.t0_rail.eq(entry[0:self.ridx_w]),
+            self.t0_rail.eq(entry[0 : self.ridx_w]),
             self.t0_sign.eq(entry[7]),
             self.t0_valid.eq(entry[8] & self.valid_in),
-            self.t1_rail.eq(entry[9:9 + self.ridx_w]),
+            self.t1_rail.eq(entry[9 : 9 + self.ridx_w]),
             self.t1_sign.eq(entry[16]),
             self.t1_valid.eq(entry[17] & self.valid_in),
-            self.t2_rail.eq(entry[18:18 + self.ridx_w]),
+            self.t2_rail.eq(entry[18 : 18 + self.ridx_w]),
             self.t2_sign.eq(entry[25]),
             self.t2_valid.eq(entry[26] & self.valid_in),
         ]
@@ -280,7 +280,7 @@ class StageBBf16(wiring.Component):
         # for a cycle into the new run's window).
         drain_pending = Signal()
         m.d.comb += [
-            self.g_addr.eq(rail_cnt[0:self.ridx_w]),
+            self.g_addr.eq(rail_cnt[0 : self.ridx_w]),
             self.busy.eq(running | drain_pending),
         ]
 
@@ -316,7 +316,7 @@ class StageBBf16(wiring.Component):
         r_tag_0 = Signal(self.ridx_w)
         r_tag_1 = Signal(self.ridx_w)
         m.d.sync += [
-            r_tag_0.eq(rail_cnt[0:self.ridx_w]),
+            r_tag_0.eq(rail_cnt[0 : self.ridx_w]),
             r_tag_1.eq(r_tag_0),
         ]
 

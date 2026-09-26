@@ -40,13 +40,29 @@ class RtlSimBridge:
     # at a few thousand cycles per second, not at a card's clock rate.
     default_timeout = 600.0
 
-    def __init__(self, num_tiles: int = 4, rails: int = 16, codebook_depth: int = 32,
-                 route_depth: int = 64, max_wait_cycles: int = 20000,
-                 weight_stream: bool = False, resident_words: int = 0, x_depth: int = 2048,
-                 prog_words: int = 1024, weight_port: str = "onchip", fifo_depth: int = 16,
-                 dram_latency: int = 20, dram_interval: int = 1, datapath: str = "int8", lanes: int = 3,
-                 codebook_banks: int = 2, route_w: int = 16, card_top: bool = False,
-                 core_period: float = 1.3e-8, prog_port: str = "onchip"):
+    def __init__(
+        self,
+        num_tiles: int = 4,
+        rails: int = 16,
+        codebook_depth: int = 32,
+        route_depth: int = 64,
+        max_wait_cycles: int = 20000,
+        weight_stream: bool = False,
+        resident_words: int = 0,
+        x_depth: int = 2048,
+        prog_words: int = 1024,
+        weight_port: str = "onchip",
+        fifo_depth: int = 16,
+        dram_latency: int = 20,
+        dram_interval: int = 1,
+        datapath: str = "int8",
+        lanes: int = 3,
+        codebook_banks: int = 2,
+        route_w: int = 16,
+        card_top: bool = False,
+        core_period: float = 1.3e-8,
+        prog_port: str = "onchip",
+    ):
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
         self.domain = "host" if card_top else "sync"
@@ -56,27 +72,52 @@ class RtlSimBridge:
                 raise NotImplementedError("the card top is the resident-weight accelerator")
             from hardware.rtl.card import RailNetCardTop
 
-            self.dut = RailNetCardTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
-                                      weight_words=resident_words, x_depth=x_depth, prog_words=prog_words,
-                                      weight_port=weight_port, fifo_depth=fifo_depth, datapath=datapath,
-                                      lanes=lanes, codebook_banks=codebook_banks, route_w=route_w,
-                                      prog_port=prog_port)
+            self.dut = RailNetCardTop(
+                num_tiles=num_tiles,
+                rails=rails,
+                codebook_depth=codebook_depth,
+                weight_words=resident_words,
+                x_depth=x_depth,
+                prog_words=prog_words,
+                weight_port=weight_port,
+                fifo_depth=fifo_depth,
+                datapath=datapath,
+                lanes=lanes,
+                codebook_banks=codebook_banks,
+                route_w=route_w,
+                prog_port=prog_port,
+            )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
 
             # Card-side weight memory + fetch engine in front of a streaming core.
-            self.dut = ResidentWeightTop(num_tiles=num_tiles, rails=rails,
-                                         codebook_depth=codebook_depth,
-                                         weight_words=resident_words, x_depth=x_depth,
-                                         prog_words=prog_words, weight_port=weight_port,
-                                         fifo_depth=fifo_depth, datapath=datapath, lanes=lanes,
-                                         codebook_banks=codebook_banks, route_w=route_w,
-                                         prog_port=prog_port)
+            self.dut = ResidentWeightTop(
+                num_tiles=num_tiles,
+                rails=rails,
+                codebook_depth=codebook_depth,
+                weight_words=resident_words,
+                x_depth=x_depth,
+                prog_words=prog_words,
+                weight_port=weight_port,
+                fifo_depth=fifo_depth,
+                datapath=datapath,
+                lanes=lanes,
+                codebook_banks=codebook_banks,
+                route_w=route_w,
+                prog_port=prog_port,
+            )
         else:
-            self.dut = RailNetTop(num_tiles=num_tiles, rails=rails,
-                                  codebook_depth=codebook_depth, route_depth=route_depth,
-                                  weight_stream=weight_stream, datapath=datapath, lanes=lanes,
-                                  codebook_banks=codebook_banks, route_w=route_w)
+            self.dut = RailNetTop(
+                num_tiles=num_tiles,
+                rails=rails,
+                codebook_depth=codebook_depth,
+                route_depth=route_depth,
+                weight_stream=weight_stream,
+                datapath=datapath,
+                lanes=lanes,
+                codebook_banks=codebook_banks,
+                route_w=route_w,
+            )
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
         self.hw_caps = {
@@ -122,7 +163,7 @@ class RtlSimBridge:
         self.dram_latency = int(dram_latency)
         self.dram_interval = max(1, int(dram_interval))
         self._dram_q: collections.deque = collections.deque()
-        self._dram_last_accept = -10**9
+        self._dram_last_accept = -(10**9)
         self._load_addr = 0
         self._load_target = 0
         self.dram_reads = 0
@@ -134,8 +175,8 @@ class RtlSimBridge:
 
         sim = Simulator(self.dut)
         if card_top:
-            sim.add_clock(1e-8, domain="host")          # 100 MHz PCIe-side clock
-            sim.add_clock(core_period, domain="core")    # a different, unrelated core clock
+            sim.add_clock(1e-8, domain="host")  # 100 MHz PCIe-side clock
+            sim.add_clock(core_period, domain="core")  # a different, unrelated core clock
         else:
             sim.add_clock(1e-8)
         sim.add_testbench(self._bench)
@@ -149,7 +190,7 @@ class RtlSimBridge:
 
     def write_csr(self, offset: int, value: int) -> None:
         self.csr_writes += 1
-        if offset == 0x44:    # REG_LOAD_ADDR (hardware/rtl/resident.py)
+        if offset == 0x44:  # REG_LOAD_ADDR (hardware/rtl/resident.py)
             self._load_addr = int(value)
         elif offset == 0x4C:  # REG_LOAD_TARGET
             self._load_target = int(value) & 1
@@ -182,8 +223,9 @@ class RtlSimBridge:
             self._call("load", [int(w) for w in words])
         self.words_loaded += len(words)
 
-    def read_results(self, num_outputs: int, scale: float = 1.0,
-                     timeout: float | None = None) -> np.ndarray:
+    def read_results(
+        self, num_outputs: int, scale: float = 1.0, timeout: float | None = None
+    ) -> np.ndarray:
         words = self._call("results", int(num_outputs))
         # 32-bit two's complement, whatever signedness the port was declared with.
         raw = np.array([int(w) & 0xFFFFFFFF for w in words], dtype=np.uint32)
@@ -221,7 +263,9 @@ class RtlSimBridge:
         if ctx.get(self.dut.m_axis_tvalid):
             self._out.append(ctx.get(self.dut.m_axis_tdata))
             self.beats_out += 1
-        popped = self._dram_edge(ctx, self.cycles) if self.external and self.domain == "sync" else False
+        popped = (
+            self._dram_edge(ctx, self.cycles) if self.external and self.domain == "sync" else False
+        )
         await ctx.tick(self.domain)
         if popped:
             self._dram_q.popleft()
@@ -297,8 +341,11 @@ class RtlSimBridge:
         ctx.set(dut.s_axi_wstrb, 0xF)
         ctx.set(dut.s_axi_wvalid, 1)
         ctx.set(dut.s_axi_bready, 1)
-        await self._wait(ctx, lambda: ctx.get(dut.s_axi_awready) and ctx.get(dut.s_axi_wready),
-                         "accept an AXI-Lite write")
+        await self._wait(
+            ctx,
+            lambda: ctx.get(dut.s_axi_awready) and ctx.get(dut.s_axi_wready),
+            "accept an AXI-Lite write",
+        )
         await self._tick(ctx)
         ctx.set(dut.s_axi_awvalid, 0)
         ctx.set(dut.s_axi_wvalid, 0)
@@ -387,7 +434,10 @@ class RtlDmaTransport:
     def _split(self, data: bytes, n: int, bits: int) -> list:
         if len(data) % n:
             raise ValueError(f"{len(data)} bytes is not a whole number of {n}-byte words")
-        return [int.from_bytes(data[i : i + n], "little") & ((1 << bits) - 1) for i in range(0, len(data), n)]
+        return [
+            int.from_bytes(data[i : i + n], "little") & ((1 << bits) - 1)
+            for i in range(0, len(data), n)
+        ]
 
     def h2c(self, channel: int, data: bytes) -> None:
         if channel == 0:
@@ -401,7 +451,9 @@ class RtlDmaTransport:
 
     def c2h(self, channel: int, nbytes: int) -> bytes:
         if channel != 0 or nbytes % self._result:
-            raise ValueError(f"C2H channel {channel}, {nbytes} bytes: results are {self._result}-byte words")
+            raise ValueError(
+                f"C2H channel {channel}, {nbytes} bytes: results are {self._result}-byte words"
+            )
         words = self.rtl._call("results", nbytes // self._result)
         mask = (1 << (8 * self._result)) - 1
         return b"".join((int(w) & mask).to_bytes(self._result, "little") for w in words)

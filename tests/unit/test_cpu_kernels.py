@@ -74,7 +74,9 @@ class TestCpuKernels:
         if is_cpp_available():
             assert "cpp" in backends
 
-    @pytest.mark.skipif(not is_numba_available(), reason="Numba is not installed in the environment")
+    @pytest.mark.skipif(
+        not is_numba_available(), reason="Numba is not installed in the environment"
+    )
     def test_numba_fp64_parity(self):
         compiled = _make_synthetic_compiled(out_features=32, in_features=64, seed=101)
         rng = np.random.RandomState(42)
@@ -88,7 +90,9 @@ class TestCpuKernels:
         np.testing.assert_allclose(y_ref, y_numba, rtol=1e-10, atol=1e-10)
         assert _cosine_similarity(y_ref, y_numba) > 0.999999
 
-    @pytest.mark.skipif(not is_numba_available(), reason="Numba is not installed in the environment")
+    @pytest.mark.skipif(
+        not is_numba_available(), reason="Numba is not installed in the environment"
+    )
     def test_numba_fp32_parity(self):
         compiled = _make_synthetic_compiled(out_features=48, in_features=96, seed=202)
         rng = np.random.RandomState(43)
@@ -108,7 +112,9 @@ class TestCpuKernels:
         y_ref = rail_linear_fast(x, compiled)
         np.testing.assert_allclose(y_auto, y_ref, rtol=1e-5, atol=1e-5)
 
-    @pytest.mark.skipif(not is_numba_available(), reason="Numba is not installed in the environment")
+    @pytest.mark.skipif(
+        not is_numba_available(), reason="Numba is not installed in the environment"
+    )
     def test_zero_input(self):
         compiled = _make_synthetic_compiled(out_features=20, in_features=40, seed=404)
         x = np.zeros(40, dtype=np.float32)
@@ -116,7 +122,9 @@ class TestCpuKernels:
         y_numba = numba_rail_linear(x, compiled, precision="fp32")
         np.testing.assert_array_equal(y_numba, np.zeros(20, dtype=np.float32))
 
-    @pytest.mark.skipif(not is_numba_available(), reason="Numba is not installed in the environment")
+    @pytest.mark.skipif(
+        not is_numba_available(), reason="Numba is not installed in the environment"
+    )
     def test_edge_shapes(self):
         # Single neuron
         c1 = _make_synthetic_compiled(out_features=1, in_features=32, seed=501)

@@ -62,8 +62,9 @@ class MmapRowLookup:
         self._mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
         # A view on the mapping, not a copy: slicing an mmap object returns bytes, which
         # used to read the whole table (604 MB for Gemma3 1B) into memory at load.
-        self._rows = np.frombuffer(self._mm, dtype=np.uint16, count=self.vocab * self.hidden,
-                                   offset=meta["offset"]).reshape(self.vocab, self.hidden)
+        self._rows = np.frombuffer(
+            self._mm, dtype=np.uint16, count=self.vocab * self.hidden, offset=meta["offset"]
+        ).reshape(self.vocab, self.hidden)
 
     def close(self):
         self._rows = None

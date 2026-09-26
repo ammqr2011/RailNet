@@ -36,7 +36,9 @@ def main() -> int:
     t0 = time.perf_counter()
     img = CardImage(args.image)  # verifies header + all section hashes
     verify_s = time.perf_counter() - t0
-    names = img.names if args.all else [n for n in img.names if ".layers.0." in n or ".layers.25." in n]
+    names = (
+        img.names if args.all else [n for n in img.names if ".layers.0." in n or ".layers.25." in n]
+    )
     checked, weights, mismatched = 0, 0, []
     for name in names:
         layer = img.layer(name)
@@ -45,7 +47,9 @@ def main() -> int:
         s = np.max(np.abs(w), axis=1) / 127.0
         s[s == 0] = 1.0
         want = np.clip(np.round(w / s[:, None]), -128, 127).astype(np.int64)
-        ok = np.array_equal(layer.int8_weights(), want) and np.allclose(layer.scale, s, rtol=0, atol=0)
+        ok = np.array_equal(layer.int8_weights(), want) and np.allclose(
+            layer.scale, s, rtol=0, atol=0
+        )
         checked += 1
         weights += want.size
         if not ok:

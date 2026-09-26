@@ -9,17 +9,14 @@ Tests for:
 """
 
 import numpy as np
-import pytest
-from amaranth import ClockDomain, ClockSignal, Const, DomainRenamer, Module, ResetSignal, Signal
+from amaranth import ClockDomain, DomainRenamer, Module, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 from amaranth.sim import Simulator
 
 from hardware.rtl.axi import (
     AxiLiteCsr,
-    REG_CTRL,
     REG_IN_FEATURES,
-    REG_OUT_FEATURES,
     REG_STATUS,
     REG_TILE_MASK,
 )
@@ -34,8 +31,8 @@ from hardware.rtl.cdc import (
 #  Helpers
 # ---------------------------------------------------------------------------
 
-HOST_PERIOD = 1 / 50e6     # 50 MHz → 20 ns
-CORE_PERIOD = 1 / 200e6    # 200 MHz → 5 ns
+HOST_PERIOD = 1 / 50e6  # 50 MHz → 20 ns
+CORE_PERIOD = 1 / 200e6  # 200 MHz → 5 ns
 
 
 def _build_dual_clock_sim(dut):
@@ -49,6 +46,7 @@ def _build_dual_clock_sim(dut):
 # ---------------------------------------------------------------------------
 #  Test 1: AxisCDCFIFO — data integrity
 # ---------------------------------------------------------------------------
+
 
 def test_axis_cdc_fifo_data_integrity():
     """16-element vector written in host domain, read in core domain.
@@ -90,7 +88,8 @@ def test_axis_cdc_fifo_data_integrity():
 
     assert len(recv_data) == N
     np.testing.assert_array_equal(
-        np.array(recv_data, dtype=np.uint32), send_data,
+        np.array(recv_data, dtype=np.uint32),
+        send_data,
     )
     assert last_flags[-1] == 1, "Last element should have tlast=1"
     assert all(f == 0 for f in last_flags[:-1]), "Non-last should have tlast=0"
@@ -99,6 +98,7 @@ def test_axis_cdc_fifo_data_integrity():
 # ---------------------------------------------------------------------------
 #  Test 2: AxisCDCFIFO — backpressure
 # ---------------------------------------------------------------------------
+
 
 def test_axis_cdc_fifo_backpressure():
     """Writer pushes DEPTH elements into the FIFO, then reader drains.
@@ -155,6 +155,7 @@ def test_axis_cdc_fifo_backpressure():
 #  Test 3: AxiLiteCDCBridge — CSR read/write across domains
 # ---------------------------------------------------------------------------
 
+
 def test_axi_lite_cdc_bridge_readwrite():
     """Write IN_FEATURES=256 and TILE_MASK=0b1010 via AXI-Lite CDC bridge,
     read them back and verify bit-exact values through the clock crossing."""
@@ -172,18 +173,27 @@ def test_axi_lite_cdc_bridge_readwrite():
 
     # Wire bridge core master → CSR slave
     m.d.comb += [
-        csr.awaddr.eq(bridge.c_awaddr),   csr.awvalid.eq(bridge.c_awvalid),
+        csr.awaddr.eq(bridge.c_awaddr),
+        csr.awvalid.eq(bridge.c_awvalid),
         bridge.c_awready.eq(csr.awready),
-        csr.wdata.eq(bridge.c_wdata),     csr.wstrb.eq(bridge.c_wstrb),
-        csr.wvalid.eq(bridge.c_wvalid),   bridge.c_wready.eq(csr.wready),
-        bridge.c_bresp.eq(csr.bresp),     bridge.c_bvalid.eq(csr.bvalid),
+        csr.wdata.eq(bridge.c_wdata),
+        csr.wstrb.eq(bridge.c_wstrb),
+        csr.wvalid.eq(bridge.c_wvalid),
+        bridge.c_wready.eq(csr.wready),
+        bridge.c_bresp.eq(csr.bresp),
+        bridge.c_bvalid.eq(csr.bvalid),
         csr.bready.eq(bridge.c_bready),
-        csr.araddr.eq(bridge.c_araddr),   csr.arvalid.eq(bridge.c_arvalid),
+        csr.araddr.eq(bridge.c_araddr),
+        csr.arvalid.eq(bridge.c_arvalid),
         bridge.c_arready.eq(csr.arready),
-        bridge.c_rdata.eq(csr.rdata),     bridge.c_rresp.eq(csr.rresp),
-        bridge.c_rvalid.eq(csr.rvalid),   csr.rready.eq(bridge.c_rready),
+        bridge.c_rdata.eq(csr.rdata),
+        bridge.c_rresp.eq(csr.rresp),
+        bridge.c_rvalid.eq(csr.rvalid),
+        csr.rready.eq(bridge.c_rready),
         # Tie off status inputs
-        csr.status_busy.eq(0), csr.status_done.eq(0), csr.cycle_count.eq(0),
+        csr.status_busy.eq(0),
+        csr.status_done.eq(0),
+        csr.cycle_count.eq(0),
         csr.hw_bank_swap.eq(0),
     ]
 
@@ -215,6 +225,7 @@ def test_axi_lite_cdc_bridge_readwrite():
 #  Test 3b: AxiLiteCDCBridge — W arrives before AW (host side)
 # ---------------------------------------------------------------------------
 
+
 def test_axi_lite_cdc_bridge_w_before_aw():
     """AXI4-Lite permits the W channel to complete before AW. The existing
     readwrite test always drives h_awvalid and h_wvalid together, which
@@ -235,17 +246,26 @@ def test_axi_lite_cdc_bridge_w_before_aw():
     m.submodules.csr = csr
 
     m.d.comb += [
-        csr.awaddr.eq(bridge.c_awaddr),   csr.awvalid.eq(bridge.c_awvalid),
+        csr.awaddr.eq(bridge.c_awaddr),
+        csr.awvalid.eq(bridge.c_awvalid),
         bridge.c_awready.eq(csr.awready),
-        csr.wdata.eq(bridge.c_wdata),     csr.wstrb.eq(bridge.c_wstrb),
-        csr.wvalid.eq(bridge.c_wvalid),   bridge.c_wready.eq(csr.wready),
-        bridge.c_bresp.eq(csr.bresp),     bridge.c_bvalid.eq(csr.bvalid),
+        csr.wdata.eq(bridge.c_wdata),
+        csr.wstrb.eq(bridge.c_wstrb),
+        csr.wvalid.eq(bridge.c_wvalid),
+        bridge.c_wready.eq(csr.wready),
+        bridge.c_bresp.eq(csr.bresp),
+        bridge.c_bvalid.eq(csr.bvalid),
         csr.bready.eq(bridge.c_bready),
-        csr.araddr.eq(bridge.c_araddr),   csr.arvalid.eq(bridge.c_arvalid),
+        csr.araddr.eq(bridge.c_araddr),
+        csr.arvalid.eq(bridge.c_arvalid),
         bridge.c_arready.eq(csr.arready),
-        bridge.c_rdata.eq(csr.rdata),     bridge.c_rresp.eq(csr.rresp),
-        bridge.c_rvalid.eq(csr.rvalid),   csr.rready.eq(bridge.c_rready),
-        csr.status_busy.eq(0), csr.status_done.eq(0), csr.cycle_count.eq(0),
+        bridge.c_rdata.eq(csr.rdata),
+        bridge.c_rresp.eq(csr.rresp),
+        bridge.c_rvalid.eq(csr.rvalid),
+        csr.rready.eq(bridge.c_rready),
+        csr.status_busy.eq(0),
+        csr.status_done.eq(0),
+        csr.cycle_count.eq(0),
         csr.hw_bank_swap.eq(0),
     ]
 
@@ -366,12 +386,18 @@ def test_axi_lite_cdc_bridge_core_side_w_completes_before_aw():
     m.submodules.slave = slave
 
     m.d.comb += [
-        slave.awvalid.eq(bridge.c_awvalid), bridge.c_awready.eq(slave.awready),
-        slave.wvalid.eq(bridge.c_wvalid),   slave.wdata.eq(bridge.c_wdata),
+        slave.awvalid.eq(bridge.c_awvalid),
+        bridge.c_awready.eq(slave.awready),
+        slave.wvalid.eq(bridge.c_wvalid),
+        slave.wdata.eq(bridge.c_wdata),
         bridge.c_wready.eq(slave.wready),
-        bridge.c_bvalid.eq(slave.bvalid),   bridge.c_bresp.eq(slave.bresp),
+        bridge.c_bvalid.eq(slave.bvalid),
+        bridge.c_bresp.eq(slave.bresp),
         slave.bready.eq(bridge.c_bready),
-        bridge.c_arvalid.eq(0), bridge.c_rvalid.eq(0), bridge.c_rdata.eq(0), bridge.c_rresp.eq(0),
+        bridge.c_arvalid.eq(0),
+        bridge.c_rvalid.eq(0),
+        bridge.c_rdata.eq(0),
+        bridge.c_rresp.eq(0),
     ]
 
     completed = {"bvalid_seen": False}
@@ -405,13 +431,17 @@ def test_axi_lite_cdc_bridge_core_side_w_completes_before_aw():
 #  Test 4: RailNetDualClockTop — AXI-Lite CDC roundtrip
 # ---------------------------------------------------------------------------
 
+
 def test_dual_clock_axi_lite_roundtrip():
     """Write and read CSR registers through the full RailNetDualClockTop
     with host=50MHz and core=200MHz. Verifies the AXI-Lite CDC bridge
     correctly relays transactions across the clock boundary."""
     dut = RailNetDualClockTop(
-        num_tiles=2, rails=8,
-        codebook_depth=16, route_depth=16, fifo_depth=8,
+        num_tiles=2,
+        rails=8,
+        codebook_depth=16,
+        route_depth=16,
+        fifo_depth=8,
     )
 
     readbacks = {}
@@ -442,12 +472,16 @@ def test_dual_clock_axi_lite_roundtrip():
 #  Test 5: Single-clock backward compatibility
 # ---------------------------------------------------------------------------
 
+
 def test_single_clock_backward_compat():
     """When core_clk == host_clk (same frequency), the dual-clock wrapper
     must produce identical behavior to single-clock operation."""
     dut = RailNetDualClockTop(
-        num_tiles=2, rails=8,
-        codebook_depth=16, route_depth=16, fifo_depth=8,
+        num_tiles=2,
+        rails=8,
+        codebook_depth=16,
+        route_depth=16,
+        fifo_depth=8,
     )
 
     readbacks = {}
@@ -474,6 +508,7 @@ def test_single_clock_backward_compat():
 # ---------------------------------------------------------------------------
 #  AXI-Lite transaction helpers
 # ---------------------------------------------------------------------------
+
 
 async def _bridge_write(ctx, bridge, addr, data):
     """AXI-Lite write through an AxiLiteCDCBridge instance."""

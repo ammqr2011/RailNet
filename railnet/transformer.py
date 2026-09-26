@@ -61,7 +61,9 @@ class KVCache:
         return self.k[:, :req, :], self.v[:, :req, :]
 
 
-def _ensure_kv_cache(cache, kh: np.ndarray, vh: np.ndarray) -> tuple[np.ndarray, np.ndarray, object]:
+def _ensure_kv_cache(
+    cache, kh: np.ndarray, vh: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, object]:
     """Helper to support either a KVCache instance, a dict {'K': ..., 'V': ...}, or None."""
     if isinstance(cache, KVCache):
         k_active, v_active = cache.update(kh, vh)
@@ -147,12 +149,11 @@ def rope_cos_sin(
         high_freq_factor = float(scaling.get("high_freq_factor", 4.0))
         old_context_len = float(scaling.get("original_max_position_embeddings", 8192))
 
-        low_freq_wavelen = old_context_len / low_freq_factor
-        high_freq_wavelen = old_context_len / high_freq_factor
-
         # wavelen = 2 * pi / freq
         wavelen = 2.0 * np.pi / inv_freq
-        smooth = (old_context_len / wavelen - low_freq_factor) / (high_freq_factor - low_freq_factor)
+        smooth = (old_context_len / wavelen - low_freq_factor) / (
+            high_freq_factor - low_freq_factor
+        )
         smooth = np.clip(smooth, 0.0, 1.0)
         inv_freq = (1.0 - smooth) * (inv_freq / factor) + smooth * inv_freq
 
@@ -349,7 +350,9 @@ class LlamaContext(TransformerContext):
         vh = v.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
 
         positions = pos_offset + np.arange(seq)
-        cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx), rope_scaling=self.rope_scaling)
+        cos, sin = rope_cos_sin(
+            positions, self, base=self.rope_base(layer_idx), rope_scaling=self.rope_scaling
+        )
 
         # Rotate at each token's own position before caching: a cached key must
         # keep the angle it was computed at. Rotating after the cache applied the

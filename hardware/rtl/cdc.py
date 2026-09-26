@@ -12,13 +12,18 @@ DomainRenamer(sync→core) and adds CDC primitives on all domain boundaries.
 """
 
 from amaranth import (
-    Cat, ClockDomain, ClockSignal, Const, DomainRenamer,
-    Module, Mux, ResetSignal, Signal, signed,
+    Cat,
+    ClockDomain,
+    Const,
+    DomainRenamer,
+    Module,
+    Signal,
+    signed,
 )
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 from amaranth.lib.fifo import AsyncFIFO
-from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
+from amaranth.lib.cdc import FFSynchronizer
 
 from hardware.rtl.top import RailNetTop
 from hardware.rtl.int8_tile import ACC_W, RAILS_DEFAULT
@@ -50,34 +55,37 @@ class AxisCDCFIFO(wiring.Component):
         Consumer clock domain name.
     """
 
-    def __init__(self, data_width: int = 32, depth: int = 32,
-                 w_domain: str = "host", r_domain: str = "core"):
+    def __init__(
+        self, data_width: int = 32, depth: int = 32, w_domain: str = "host", r_domain: str = "core"
+    ):
         self.data_width = data_width
         self.depth = depth
         self.w_domain = w_domain
         self.r_domain = r_domain
 
-        super().__init__({
-            # Producer (w_domain) side
-            "w_tdata":  In(data_width),
-            "w_tvalid": In(1),
-            "w_tready": Out(1),
-            "w_tlast":  In(1),
-            # Consumer (r_domain) side
-            "r_tdata":  Out(data_width),
-            "r_tvalid": Out(1),
-            "r_tready": In(1),
-            "r_tlast":  Out(1),
-            # entries written and not yet read, as the write side sees it (the read
-            # pointer crosses back with a few cycles' delay, so it errs high)
-            "w_level":  Out(range(depth + 1)),
-        })
+        super().__init__(
+            {
+                # Producer (w_domain) side
+                "w_tdata": In(data_width),
+                "w_tvalid": In(1),
+                "w_tready": Out(1),
+                "w_tlast": In(1),
+                # Consumer (r_domain) side
+                "r_tdata": Out(data_width),
+                "r_tvalid": Out(1),
+                "r_tready": In(1),
+                "r_tlast": Out(1),
+                # entries written and not yet read, as the write side sees it (the read
+                # pointer crosses back with a few cycles' delay, so it errs high)
+                "w_level": Out(range(depth + 1)),
+            }
+        )
 
     def elaborate(self, platform):
         m = Module()
 
         fifo = AsyncFIFO(
-            width=self.data_width + 1,       # +1 for tlast
+            width=self.data_width + 1,  # +1 for tlast
             depth=self.depth,
             w_domain=self.w_domain,
             r_domain=self.r_domain,
@@ -94,7 +102,7 @@ class AxisCDCFIFO(wiring.Component):
 
         # Read side — unpack {tlast, tdata}
         m.d.comb += [
-            self.r_tdata.eq(fifo.r_data[:self.data_width]),
+            self.r_tdata.eq(fifo.r_data[: self.data_width]),
             self.r_tlast.eq(fifo.r_data[self.data_width]),
             self.r_tvalid.eq(fifo.r_rdy),
             fifo.r_en.eq(self.r_tready & fifo.r_rdy),
@@ -118,31 +126,58 @@ class AxiLiteCDCBridge(wiring.Component):
     Response FIFO (core→host): ``{rdata, resp}``                  = 34 bits.
     """
 
-    def __init__(self, addr_w: int = 12, data_w: int = 32,
-                 host_domain: str = "host", core_domain: str = "core"):
+    def __init__(
+        self,
+        addr_w: int = 12,
+        data_w: int = 32,
+        host_domain: str = "host",
+        core_domain: str = "core",
+    ):
         self.addr_w = addr_w
         self.data_w = data_w
         self.host_domain = host_domain
         self.core_domain = core_domain
 
-        super().__init__({
-            # ---------- Host-side AXI-Lite Slave ----------
-            "h_awaddr":  In(addr_w),  "h_awvalid": In(1),  "h_awready": Out(1),
-            "h_wdata":   In(data_w),  "h_wstrb":   In(4),
-            "h_wvalid":  In(1),       "h_wready":  Out(1),
-            "h_bresp":   Out(2),      "h_bvalid":  Out(1), "h_bready": In(1),
-            "h_araddr":  In(addr_w),  "h_arvalid": In(1),  "h_arready": Out(1),
-            "h_rdata":   Out(data_w), "h_rresp":   Out(2),
-            "h_rvalid":  Out(1),      "h_rready":  In(1),
-            # ---------- Core-side AXI-Lite Master ----------
-            "c_awaddr":  Out(addr_w), "c_awvalid": Out(1), "c_awready": In(1),
-            "c_wdata":   Out(data_w), "c_wstrb":   Out(4),
-            "c_wvalid":  Out(1),      "c_wready":  In(1),
-            "c_bresp":   In(2),       "c_bvalid":  In(1),  "c_bready": Out(1),
-            "c_araddr":  Out(addr_w), "c_arvalid": Out(1), "c_arready": In(1),
-            "c_rdata":   In(data_w),  "c_rresp":   In(2),
-            "c_rvalid":  In(1),       "c_rready":  Out(1),
-        })
+        super().__init__(
+            {
+                # ---------- Host-side AXI-Lite Slave ----------
+                "h_awaddr": In(addr_w),
+                "h_awvalid": In(1),
+                "h_awready": Out(1),
+                "h_wdata": In(data_w),
+                "h_wstrb": In(4),
+                "h_wvalid": In(1),
+                "h_wready": Out(1),
+                "h_bresp": Out(2),
+                "h_bvalid": Out(1),
+                "h_bready": In(1),
+                "h_araddr": In(addr_w),
+                "h_arvalid": In(1),
+                "h_arready": Out(1),
+                "h_rdata": Out(data_w),
+                "h_rresp": Out(2),
+                "h_rvalid": Out(1),
+                "h_rready": In(1),
+                # ---------- Core-side AXI-Lite Master ----------
+                "c_awaddr": Out(addr_w),
+                "c_awvalid": Out(1),
+                "c_awready": In(1),
+                "c_wdata": Out(data_w),
+                "c_wstrb": Out(4),
+                "c_wvalid": Out(1),
+                "c_wready": In(1),
+                "c_bresp": In(2),
+                "c_bvalid": In(1),
+                "c_bready": Out(1),
+                "c_araddr": Out(addr_w),
+                "c_arvalid": Out(1),
+                "c_arready": In(1),
+                "c_rdata": In(data_w),
+                "c_rresp": In(2),
+                "c_rvalid": In(1),
+                "c_rready": Out(1),
+            }
+        )
 
     def elaborate(self, platform):
         m = Module()
@@ -162,25 +197,31 @@ class AxiLiteCDCBridge(wiring.Component):
         # ----------------------------------------------------------------
         #  HOST-SIDE FSM  (clocked by host_domain)
         # ----------------------------------------------------------------
-        H_IDLE       = 0
-        H_CAPTURE_W  = 1
-        H_PUSH_WR    = 2
-        H_WAIT_WR    = 3
-        H_PUSH_RD    = 4
-        H_WAIT_RD    = 5
+        H_IDLE = 0
+        H_CAPTURE_W = 1
+        H_PUSH_WR = 2
+        H_WAIT_WR = 3
+        H_PUSH_RD = 4
+        H_WAIT_RD = 5
         H_CAPTURE_AW = 6
 
-        h_state   = Signal(range(7), reset=H_IDLE)
-        h_addr    = Signal(self.addr_w)
+        h_state = Signal(range(7), reset=H_IDLE)
+        h_addr = Signal(self.addr_w)
         h_wdata_r = Signal(self.data_w)
         h_wstrb_r = Signal(4)
 
         # Default combinational outputs
         m.d.comb += [
-            self.h_awready.eq(0), self.h_wready.eq(0), self.h_arready.eq(0),
-            self.h_bvalid.eq(0),  self.h_bresp.eq(0),
-            self.h_rvalid.eq(0),  self.h_rresp.eq(0),  self.h_rdata.eq(0),
-            req_fifo.w_en.eq(0),  req_fifo.w_data.eq(0),
+            self.h_awready.eq(0),
+            self.h_wready.eq(0),
+            self.h_arready.eq(0),
+            self.h_bvalid.eq(0),
+            self.h_bresp.eq(0),
+            self.h_rvalid.eq(0),
+            self.h_rresp.eq(0),
+            self.h_rdata.eq(0),
+            req_fifo.w_en.eq(0),
+            req_fifo.w_data.eq(0),
             rsp_fifo.r_en.eq(0),
         ]
 
@@ -193,8 +234,10 @@ class AxiLiteCDCBridge(wiring.Component):
                 ]
                 with m.If(self.h_awvalid & self.h_wvalid):
                     m.d[hd] += [
-                        h_addr.eq(self.h_awaddr), h_wdata_r.eq(self.h_wdata),
-                        h_wstrb_r.eq(self.h_wstrb), h_state.eq(H_PUSH_WR),
+                        h_addr.eq(self.h_awaddr),
+                        h_wdata_r.eq(self.h_wdata),
+                        h_wstrb_r.eq(self.h_wstrb),
+                        h_state.eq(H_PUSH_WR),
                     ]
                 with m.Elif(self.h_awvalid):
                     m.d[hd] += [h_addr.eq(self.h_awaddr), h_state.eq(H_CAPTURE_W)]
@@ -206,7 +249,8 @@ class AxiLiteCDCBridge(wiring.Component):
                     # AW would go to H_CAPTURE_W to wait for a W that already
                     # happened and will never come again.
                     m.d[hd] += [
-                        h_wdata_r.eq(self.h_wdata), h_wstrb_r.eq(self.h_wstrb),
+                        h_wdata_r.eq(self.h_wdata),
+                        h_wstrb_r.eq(self.h_wstrb),
                         h_state.eq(H_CAPTURE_AW),
                     ]
                 with m.Elif(self.h_arvalid):
@@ -216,7 +260,8 @@ class AxiLiteCDCBridge(wiring.Component):
                 m.d.comb += self.h_wready.eq(1)
                 with m.If(self.h_wvalid):
                     m.d[hd] += [
-                        h_wdata_r.eq(self.h_wdata), h_wstrb_r.eq(self.h_wstrb),
+                        h_wdata_r.eq(self.h_wdata),
+                        h_wstrb_r.eq(self.h_wstrb),
                         h_state.eq(H_PUSH_WR),
                     ]
 
@@ -245,8 +290,7 @@ class AxiLiteCDCBridge(wiring.Component):
 
             with m.Case(H_PUSH_RD):
                 m.d.comb += [
-                    req_fifo.w_data.eq(Cat(Const(0, 1), h_addr,
-                                           Const(0, self.data_w + 4))),
+                    req_fifo.w_data.eq(Cat(Const(0, 1), h_addr, Const(0, self.data_w + 4))),
                     req_fifo.w_en.eq(1),
                 ]
                 with m.If(req_fifo.w_rdy):
@@ -266,19 +310,19 @@ class AxiLiteCDCBridge(wiring.Component):
         # ----------------------------------------------------------------
         #  CORE-SIDE FSM  (clocked by core_domain)
         # ----------------------------------------------------------------
-        C_IDLE       = 0
-        C_WR_ADDR    = 1
-        C_WR_RSP     = 2
-        C_RD_ADDR    = 3
-        C_RD_DATA    = 4
-        C_PUSH_RSP   = 5
+        C_IDLE = 0
+        C_WR_ADDR = 1
+        C_WR_RSP = 2
+        C_RD_ADDR = 3
+        C_RD_DATA = 4
+        C_PUSH_RSP = 5
 
-        c_state   = Signal(range(6), reset=C_IDLE)
-        c_addr    = Signal(self.addr_w)
-        c_wdata   = Signal(self.data_w)
-        c_wstrb   = Signal(4)
-        c_rdata   = Signal(self.data_w)
-        c_resp    = Signal(2)
+        c_state = Signal(range(6), reset=C_IDLE)
+        c_addr = Signal(self.addr_w)
+        c_wdata = Signal(self.data_w)
+        c_wstrb = Signal(4)
+        c_rdata = Signal(self.data_w)
+        c_resp = Signal(2)
         # AW and W complete independently on AXI4 (either channel's
         # handshake can finish first), so each needs its own latch;
         # asserting both valids for the whole state and only advancing
@@ -287,16 +331,21 @@ class AxiLiteCDCBridge(wiring.Component):
         # more the following cycle if that channel's valid stays high
         # (see AxiLiteCsr in axi.py for the same pattern done correctly).
         c_aw_done = Signal()
-        c_w_done  = Signal()
+        c_w_done = Signal()
 
         m.d.comb += [
-            self.c_awaddr.eq(c_addr),  self.c_awvalid.eq(0),
-            self.c_wdata.eq(c_wdata),  self.c_wstrb.eq(c_wstrb),
-            self.c_wvalid.eq(0),       self.c_bready.eq(0),
-            self.c_araddr.eq(c_addr),  self.c_arvalid.eq(0),
+            self.c_awaddr.eq(c_addr),
+            self.c_awvalid.eq(0),
+            self.c_wdata.eq(c_wdata),
+            self.c_wstrb.eq(c_wstrb),
+            self.c_wvalid.eq(0),
+            self.c_bready.eq(0),
+            self.c_araddr.eq(c_addr),
+            self.c_arvalid.eq(0),
             self.c_rready.eq(0),
             req_fifo.r_en.eq(0),
-            rsp_fifo.w_en.eq(0), rsp_fifo.w_data.eq(0),
+            rsp_fifo.w_en.eq(0),
+            rsp_fifo.w_data.eq(0),
         ]
 
         with m.Switch(c_state):
@@ -312,7 +361,7 @@ class AxiLiteCDCBridge(wiring.Component):
                         c_wdata.eq(req_fifo.r_data[a_hi:d_hi]),
                         c_wstrb.eq(req_fifo.r_data[d_hi:s_hi]),
                     ]
-                    with m.If(req_fifo.r_data[0]):          # is_write
+                    with m.If(req_fifo.r_data[0]):  # is_write
                         m.d[cd] += c_state.eq(C_WR_ADDR)
                     with m.Else():
                         m.d[cd] += c_state.eq(C_RD_ADDR)
@@ -347,7 +396,8 @@ class AxiLiteCDCBridge(wiring.Component):
                 m.d.comb += self.c_rready.eq(1)
                 with m.If(self.c_rvalid):
                     m.d[cd] += [
-                        c_rdata.eq(self.c_rdata), c_resp.eq(self.c_rresp),
+                        c_rdata.eq(self.c_rdata),
+                        c_resp.eq(self.c_rresp),
                         c_state.eq(C_PUSH_RSP),
                     ]
 
@@ -409,35 +459,45 @@ class RailNetDualClockTop(wiring.Component):
         super().__init__(
             {
                 # ---- AXI4-Lite Slave (host domain) ----
-                "s_axi_awaddr":  In(12),  "s_axi_awvalid": In(1),
+                "s_axi_awaddr": In(12),
+                "s_axi_awvalid": In(1),
                 "s_axi_awready": Out(1),
-                "s_axi_wdata":   In(32),  "s_axi_wstrb": In(4),
-                "s_axi_wvalid":  In(1),   "s_axi_wready": Out(1),
-                "s_axi_bresp":   Out(2),  "s_axi_bvalid": Out(1),
-                "s_axi_bready":  In(1),
-                "s_axi_araddr":  In(12),  "s_axi_arvalid": In(1),
+                "s_axi_wdata": In(32),
+                "s_axi_wstrb": In(4),
+                "s_axi_wvalid": In(1),
+                "s_axi_wready": Out(1),
+                "s_axi_bresp": Out(2),
+                "s_axi_bvalid": Out(1),
+                "s_axi_bready": In(1),
+                "s_axi_araddr": In(12),
+                "s_axi_arvalid": In(1),
                 "s_axi_arready": Out(1),
-                "s_axi_rdata":   Out(32), "s_axi_rresp": Out(2),
-                "s_axi_rvalid":  Out(1),  "s_axi_rready": In(1),
+                "s_axi_rdata": Out(32),
+                "s_axi_rresp": Out(2),
+                "s_axi_rvalid": Out(1),
+                "s_axi_rready": In(1),
                 "irq": Out(1),
                 # ---- AXI4-Stream Slave (host domain) ----
-                "s_axis_tdata":  In(32),  "s_axis_tvalid": In(1),
-                "s_axis_tready": Out(1),  "s_axis_tlast":  In(1),
+                "s_axis_tdata": In(32),
+                "s_axis_tvalid": In(1),
+                "s_axis_tready": Out(1),
+                "s_axis_tlast": In(1),
                 # ---- AXI4-Stream Master (host domain) ----
-                "m_axis_tdata":  Out(signed(ACC_W)),
-                "m_axis_tvalid": Out(1),  "m_axis_tready": In(1),
-                "m_axis_tlast":  Out(1),
+                "m_axis_tdata": Out(signed(ACC_W)),
+                "m_axis_tvalid": Out(1),
+                "m_axis_tready": In(1),
+                "m_axis_tlast": Out(1),
                 # ---- Programming (host domain — sync'd internally) ----
-                "prog_tile_idx":   In(self.tidx_w),
-                "prog_route_en":   In(1),
+                "prog_tile_idx": In(self.tidx_w),
+                "prog_route_en": In(1),
                 "prog_route_addr": In(max(1, (route_depth - 1).bit_length())),
                 "prog_route_data": In(16),
-                "prog_cb_en":      In(1),
-                "prog_cb_addr":    In(16),
-                "prog_cb_data":    In(27),
-                "prog_rail_en":    In(1),
-                "prog_rail_addr":  In(max(1, (rails - 1).bit_length())),
-                "prog_rail_data":  In(signed(8)),
+                "prog_cb_en": In(1),
+                "prog_cb_addr": In(16),
+                "prog_cb_data": In(27),
+                "prog_rail_en": In(1),
+                "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
+                "prog_rail_data": In(signed(8)),
             }
         )
 
@@ -509,8 +569,10 @@ class RailNetDualClockTop(wiring.Component):
 
         # ---- AXI-Stream Input CDC (host → core) ----
         in_cdc = AxisCDCFIFO(
-            data_width=32, depth=self.fifo_depth,
-            w_domain="host", r_domain="core",
+            data_width=32,
+            depth=self.fifo_depth,
+            w_domain="host",
+            r_domain="core",
         )
         m.submodules.in_cdc = in_cdc
 
@@ -519,7 +581,6 @@ class RailNetDualClockTop(wiring.Component):
             in_cdc.w_tvalid.eq(self.s_axis_tvalid),
             self.s_axis_tready.eq(in_cdc.w_tready),
             in_cdc.w_tlast.eq(self.s_axis_tlast),
-
             inner.s_axis_tdata.eq(in_cdc.r_tdata),
             inner.s_axis_tvalid.eq(in_cdc.r_tvalid),
             in_cdc.r_tready.eq(inner.s_axis_tready),
@@ -528,8 +589,10 @@ class RailNetDualClockTop(wiring.Component):
 
         # ---- AXI-Stream Output CDC (core → host) ----
         out_cdc = AxisCDCFIFO(
-            data_width=ACC_W, depth=self.fifo_depth,
-            w_domain="core", r_domain="host",
+            data_width=ACC_W,
+            depth=self.fifo_depth,
+            w_domain="core",
+            r_domain="host",
         )
         m.submodules.out_cdc = out_cdc
 
@@ -538,7 +601,6 @@ class RailNetDualClockTop(wiring.Component):
             out_cdc.w_tvalid.eq(inner.m_axis_tvalid),
             inner.m_axis_tready.eq(out_cdc.w_tready),
             out_cdc.w_tlast.eq(inner.m_axis_tlast),
-
             self.m_axis_tdata.eq(out_cdc.r_tdata),
             self.m_axis_tvalid.eq(out_cdc.r_tvalid),
             out_cdc.r_tready.eq(self.m_axis_tready),
@@ -566,32 +628,38 @@ class RailNetDualClockTop(wiring.Component):
 
         with m.If(self.prog_route_en):
             m.d.comb += [
-                prog_wdata.eq(Cat(
-                    Const(0, 2),
-                    self.prog_tile_idx,
-                    self.prog_route_addr.as_unsigned()[:16],
-                    self.prog_route_data.as_unsigned()[:27],
-                )),
+                prog_wdata.eq(
+                    Cat(
+                        Const(0, 2),
+                        self.prog_tile_idx,
+                        self.prog_route_addr.as_unsigned()[:16],
+                        self.prog_route_data.as_unsigned()[:27],
+                    )
+                ),
                 prog_wen.eq(1),
             ]
         with m.Elif(self.prog_cb_en):
             m.d.comb += [
-                prog_wdata.eq(Cat(
-                    Const(1, 2),
-                    self.prog_tile_idx,
-                    self.prog_cb_addr.as_unsigned()[:16],
-                    self.prog_cb_data.as_unsigned()[:27],
-                )),
+                prog_wdata.eq(
+                    Cat(
+                        Const(1, 2),
+                        self.prog_tile_idx,
+                        self.prog_cb_addr.as_unsigned()[:16],
+                        self.prog_cb_data.as_unsigned()[:27],
+                    )
+                ),
                 prog_wen.eq(1),
             ]
         with m.Elif(self.prog_rail_en):
             m.d.comb += [
-                prog_wdata.eq(Cat(
-                    Const(2, 2),
-                    self.prog_tile_idx,
-                    self.prog_rail_addr.as_unsigned()[:16],
-                    self.prog_rail_data.as_unsigned()[:27],
-                )),
+                prog_wdata.eq(
+                    Cat(
+                        Const(2, 2),
+                        self.prog_tile_idx,
+                        self.prog_rail_addr.as_unsigned()[:16],
+                        self.prog_rail_data.as_unsigned()[:27],
+                    )
+                ),
                 prog_wen.eq(1),
             ]
         with m.Else():
@@ -604,18 +672,18 @@ class RailNetDualClockTop(wiring.Component):
 
         # In core domain: pop and apply write strobe atomically
         p_type = prog_fifo.r_data[0:2]
-        p_tile = prog_fifo.r_data[2:2 + self.tidx_w]
-        p_addr = prog_fifo.r_data[2 + self.tidx_w:18 + self.tidx_w]
-        p_data = prog_fifo.r_data[18 + self.tidx_w:]
+        p_tile = prog_fifo.r_data[2 : 2 + self.tidx_w]
+        p_addr = prog_fifo.r_data[2 + self.tidx_w : 18 + self.tidx_w]
+        p_data = prog_fifo.r_data[18 + self.tidx_w :]
 
         m.d.comb += [
             prog_fifo.r_en.eq(prog_fifo.r_rdy),
             inner.prog_tile_idx.eq(p_tile),
-            inner.prog_route_addr.eq(p_addr[:max(1, (self.route_depth - 1).bit_length())]),
+            inner.prog_route_addr.eq(p_addr[: max(1, (self.route_depth - 1).bit_length())]),
             inner.prog_route_data.eq(p_data[:16]),
             inner.prog_cb_addr.eq(p_addr[:16]),
             inner.prog_cb_data.eq(p_data[:27]),
-            inner.prog_rail_addr.eq(p_addr[:max(1, (self.rails - 1).bit_length())]),
+            inner.prog_rail_addr.eq(p_addr[: max(1, (self.rails - 1).bit_length())]),
             inner.prog_rail_data.eq(p_data[:8].as_signed()),
             inner.prog_route_en.eq(prog_fifo.r_rdy & (p_type == 0)),
             inner.prog_cb_en.eq(prog_fifo.r_rdy & (p_type == 1)),

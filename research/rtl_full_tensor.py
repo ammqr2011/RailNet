@@ -50,8 +50,15 @@ def main() -> int:
     out_f, in_f = w.shape
     int8_w, w_scale = quantize_to_int8(w)
     t0 = time.perf_counter()
-    rt = compile_int8_tensor(raw=int8_w, rails=32, max_terms=3, name=args.tensor, scale=w_scale,
-                             shape=w.shape, exact=True)
+    rt = compile_int8_tensor(
+        raw=int8_w,
+        rails=32,
+        max_terms=3,
+        name=args.tensor,
+        scale=w_scale,
+        shape=w.shape,
+        exact=True,
+    )
     ct = int8_compiled_tensor(rt)
     compile_s = time.perf_counter() - t0
 
@@ -61,9 +68,15 @@ def main() -> int:
     x16 = np.round(x / x_scale).astype(np.int64)
 
     groups = -(-out_f // args.tiles)
-    card = RtlSimBridge(num_tiles=args.tiles, rails=32, codebook_depth=256,
-                        resident_words=groups * in_f, x_depth=in_f, prog_words=512,
-                        max_wait_cycles=50_000_000)
+    card = RtlSimBridge(
+        num_tiles=args.tiles,
+        rails=32,
+        codebook_depth=256,
+        resident_words=groups * in_f,
+        x_depth=in_f,
+        prog_words=512,
+        max_wait_cycles=50_000_000,
+    )
     driver = RailNetPCIeDriver(bridge=card)
     try:
         t0 = time.perf_counter()
@@ -93,12 +106,19 @@ def main() -> int:
         "shape": [out_f, in_f],
         "weights": out_f * in_f,
         "input": f"embedding row of token {args.token}, quantized to int16",
-        "int8_compile": {"rails": int(rt.rail_count), "max_rail": int(np.max(np.abs(rt.rails_bits))),
-                         "distinct_values": len(rt.routes), "seconds": round(compile_s, 2)},
+        "int8_compile": {
+            "rails": int(rt.rail_count),
+            "max_rail": int(np.max(np.abs(rt.rails_bits))),
+            "distinct_values": len(rt.routes),
+            "seconds": round(compile_s, 2),
+        },
         "card": {"tiles": args.tiles, "codebook_depth": 256, "resident_words": groups * in_f},
-        "model_load": {"weight_words": handle["words"], "program_words": handle["prog"]["rails"]
-                       + handle["prog"]["codebook"], "simulated_cycles": load_cycles,
-                       "wall_s": round(load_s, 1)},
+        "model_load": {
+            "weight_words": handle["words"],
+            "program_words": handle["prog"]["rails"] + handle["prog"]["codebook"],
+            "simulated_cycles": load_cycles,
+            "wall_s": round(load_s, 1),
+        },
         "inference": {
             "exact_integer_match": exact,
             "output_groups": groups,
@@ -112,13 +132,17 @@ def main() -> int:
         },
         "w8a16_relative_error_vs_bf16": rel,
         "evidence_tier": "SIMULATED (cycle-accurate RTL; on-chip memories stand in for card DRAM)",
-        "notes": ("simulated_cycles covers the whole inference as the host sees it: engine programming, "
-                  "all sequenced passes and result streaming; the prediction counts passes only."),
+        "notes": (
+            "simulated_cycles covers the whole inference as the host sees it: engine programming, "
+            "all sequenced passes and result streaming; the prediction counts passes only."
+        ),
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps({"exact": exact, **report["inference"], "load": report["model_load"]}, indent=2))
+    print(
+        json.dumps({"exact": exact, **report["inference"], "load": report["model_load"]}, indent=2)
+    )
     print(f"-> {out}")
     return 0 if exact else 1
 

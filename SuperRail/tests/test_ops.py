@@ -8,7 +8,7 @@ def test_qk_norm_per_head():
 
     rng = np.random.default_rng(0)
     x = (rng.standard_normal((1, 2, 8)) + 2).astype(np.float32)
-    w = (np.abs(rng.standard_normal(4)).astype(np.float32) + 0.5)
+    w = np.abs(rng.standard_normal(4)).astype(np.float32) + 0.5
     got = ops.qk_norm_heads(x, w)
     ref = np.concatenate([ops.rms_norm(x[..., :4], w), ops.rms_norm(x[..., 4:], w)], axis=-1)
     assert np.allclose(got, ref, atol=1e-6)
@@ -19,7 +19,7 @@ def test_qk_norm_flat_fallback():
 
     rng = np.random.default_rng(1)
     x = (rng.standard_normal((1, 2, 4)) + 2).astype(np.float32)
-    w = (np.abs(rng.standard_normal(4)).astype(np.float32) + 0.5)
+    w = np.abs(rng.standard_normal(4)).astype(np.float32) + 0.5
     assert np.allclose(ops.qk_norm_heads(x, w), ops.rms_norm(x, w))
 
 

@@ -16,7 +16,7 @@ from yowasp_yosys import run_yosys
 
 from hardware.rtl.bf16_tile import RailNetFullTile, StageABf16Bram, StageBBf16
 from hardware.rtl.int8_tile import RailNetInt8Tile, StageAInt8Bram, StageBInt8
-from hardware.rtl.tiles import ACC_W, ACT_W, DenseInner, StageA, StageABram, StageB
+from hardware.rtl.tiles import ACC_W, ACT_W, DenseInner, StageABram
 from hardware.rtl.top import RailNetTop
 
 RAILS = 96

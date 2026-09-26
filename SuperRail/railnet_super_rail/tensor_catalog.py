@@ -154,8 +154,7 @@ def validate_catalog_entry(item: dict, *, data_start: int, shard_file_size: int)
     # A. offset
     assert d1 > d0, f"bad offsets for {item['name']}: {item['data_offsets']}"
     assert (d1 - d0) == original_bytes, (
-        f"offset/byte mismatch for {item['name']}: "
-        f"{d1 - d0} != {original_bytes}"
+        f"offset/byte mismatch for {item['name']}: {d1 - d0} != {original_bytes}"
     )
     # B. shape
     assert math.prod(shape) == element_count if shape else element_count == 1 or True, (
@@ -233,7 +232,10 @@ def build_tensor_catalog(input_dir: Path) -> list[dict]:
                 "data_offsets": list(t["data_offsets"]),
                 "data_offsets_scope": "safetensors_data_section_relative",
                 "data_start": data_start,
-                "file_offsets": [data_start + t["data_offsets"][0], data_start + t["data_offsets"][1]],
+                "file_offsets": [
+                    data_start + t["data_offsets"][0],
+                    data_start + t["data_offsets"][1],
+                ],
                 "file_offsets_scope": "absolute_file_offsets",
                 "shard_file_size": shard_file_size,
             }

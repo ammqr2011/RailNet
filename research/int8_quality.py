@@ -84,8 +84,10 @@ def int8_backend(model, weights: Int8Linears, act_max: int, stats: dict):
 
 
 def next_token_stats(ref_logits, logits):
-    p = np.exp(ref_logits - ref_logits.max()); p /= p.sum()
-    q = np.exp(logits - logits.max()); q /= q.sum()
+    p = np.exp(ref_logits - ref_logits.max())
+    p /= p.sum()
+    q = np.exp(logits - logits.max())
+    q /= q.sum()
     kl = float(np.sum(p * (np.log(p + 1e-30) - np.log(q + 1e-30))))
     return {"top1_match": bool(np.argmax(ref_logits) == np.argmax(logits)), "kl": kl}
 
@@ -152,7 +154,7 @@ def main() -> int:
             "top1_match": f"{sum(v['top1_match'] for v in vs)}/{len(vs)}",
             "mean_kl": round(float(np.mean([v["kl"] for v in vs])), 5),
             "greedy_tokens_matching": f"{sum(int(v['greedy_tokens_matching'].split('/')[0]) for v in vs)}/"
-                                      f"{len(vs) * args.steps}",
+            f"{len(vs) * args.steps}",
             "saturated_outputs": f"{stats[name]['saturated']}/{stats[name]['outputs']}",
         }
     report = {
@@ -160,16 +162,16 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "model": "Gemma3 1B",
         "emulation": "every linear: int8 weights x int16 activations, int32-saturated, dequantized on "
-                     "the host; everything else float64",
+        "the host; everything else float64",
         "prompts": len(PROMPTS),
         "greedy_steps": args.steps,
         "summary": summary,
         "per_prompt": rows,
         "wall_s": round(time.perf_counter() - t0, 1),
         "evidence_tier": "MEASURED on CPU (emulation of the card's integer arithmetic, which the RTL "
-                         "co-simulations match exactly)",
+        "co-simulations match exactly)",
         "notes": "Few prompts: this is an indication, not a benchmark score. INT8 quality is a property "
-                 "of the INT8 hardware path; RailNet's BF16 path is lossless by construction.",
+        "of the INT8 hardware path; RailNet's BF16 path is lossless by construction.",
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

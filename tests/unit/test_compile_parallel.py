@@ -23,8 +23,11 @@ def _write_safetensors(path, tensors: dict[str, np.ndarray]) -> None:
     header, blob, offset = {}, bytearray(), 0
     for name, arr in tensors.items():
         bits = fp32_array_to_bf16_bits(arr.astype(np.float32)).tobytes()
-        header[name] = {"dtype": "BF16", "shape": list(arr.shape),
-                        "data_offsets": [offset, offset + len(bits)]}
+        header[name] = {
+            "dtype": "BF16",
+            "shape": list(arr.shape),
+            "data_offsets": [offset, offset + len(bits)],
+        }
         blob += bits
         offset += len(bits)
     hjson = json.dumps(header).encode()
@@ -54,8 +57,7 @@ def source(tmp_path_factory):
 
 
 def _compile(st, out, jobs):
-    return compile_model(str(st), out_dir=str(out), rails=96, max_terms=4, verbose=False,
-                         jobs=jobs)
+    return compile_model(str(st), out_dir=str(out), rails=96, max_terms=4, verbose=False, jobs=jobs)
 
 
 def test_parallel_compile_is_byte_identical_to_serial(source, tmp_path):
@@ -75,8 +77,9 @@ def test_parallel_compile_is_byte_identical_to_serial(source, tmp_path):
 def test_parallel_compile_resumes_like_serial(source, tmp_path):
     out = tmp_path / "resumed"
     first = _compile(source, out, 2)
-    again = compile_model(str(source), out_dir=str(out), rails=96, max_terms=4,
-                          verbose=False, jobs=2, resume=True)
+    again = compile_model(
+        str(source), out_dir=str(out), rails=96, max_terms=4, verbose=False, jobs=2, resume=True
+    )
     assert again["tensors"] == first["tensors"]
 
 
@@ -107,8 +110,7 @@ def test_parallel_compile_survives_a_dead_worker(source, tmp_path, monkeypatch):
     assert verify_compiled(str(tmp_path / "recovered"))["ok"]
 
 
-def test_parallel_compile_gives_up_after_repeated_pool_failures(source, tmp_path,
-                                                                monkeypatch):
+def test_parallel_compile_gives_up_after_repeated_pool_failures(source, tmp_path, monkeypatch):
     monkeypatch.setattr(model_mod, "_compile_one", _always_die)
     with pytest.raises(RuntimeError, match="--resume"):
         _compile(source, tmp_path / "doomed", 2)

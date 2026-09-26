@@ -12,6 +12,7 @@ from .encoder import encode_model
 from .verifier import verify_model
 from .check_artifact import check_artifact
 
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="railnet-super-rail",
@@ -38,6 +39,7 @@ def build_parser():
 
     return parser
 
+
 def main():
     args = build_parser().parse_args()
 
@@ -62,6 +64,7 @@ def main():
         result = check_artifact(args.input, args.encoded)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         raise SystemExit(0 if result["passed"] else 1)
+
 
 if __name__ == "__main__":
     main()

@@ -15,6 +15,7 @@ Sozlesmeler (girdi/çıktı sekilleri):
 - activation: yalnizca gelu_pytorch_tanh (baska isim -> hata)
 - elementwise_mul/add: birebir ayni sekil
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -45,7 +46,9 @@ def _weight(node: dict, store) -> np.ndarray:
 
 def _tv(name: str, arr: np.ndarray, device: str) -> TensorValue:
     arr = np.ascontiguousarray(arr)
-    return TensorValue(name=name, value=arr, shape=tuple(arr.shape), dtype=str(arr.dtype), device=device)
+    return TensorValue(
+        name=name, value=arr, shape=tuple(arr.shape), dtype=str(arr.dtype), device=device
+    )
 
 
 class OpRegistry:
@@ -97,7 +100,8 @@ class OpRegistry:
             else:
                 if x.shape[-1] != w.shape[0]:
                     raise ShapeMismatchError(
-                        f"{node['node_id']}: norm dim {x.shape[-1]} != {w.shape[0]}")
+                        f"{node['node_id']}: norm dim {x.shape[-1]} != {w.shape[0]}"
+                    )
                 out = ops.rms_norm(x, w, self.config.rms_norm_eps)
         except ValueError as e:
             raise ShapeMismatchError(f"{node['node_id']}: {e}") from None
@@ -126,13 +130,18 @@ class OpRegistry:
 
     def _transpose(self, node, ctx, device):
         x = np.asarray(ctx.get(node["inputs"][0]).value)
-        return _tv(node["outputs"][0], ops.transpose(x, _need(node, "perm")).astype(np.float32), device)
+        return _tv(
+            node["outputs"][0], ops.transpose(x, _need(node, "perm")).astype(np.float32), device
+        )
 
     def _rope(self, node, ctx, device):
         x = np.asarray(ctx.get(node["inputs"][0]).value, dtype=np.float32)
         pos = np.asarray(ctx.get(node["inputs"][1]).value)
-        return _tv(node["outputs"][0],
-                   _rope.apply_rope(x, pos, float(node.get("theta", 1000000.0))).astype(np.float32), device)
+        return _tv(
+            node["outputs"][0],
+            _rope.apply_rope(x, pos, float(node.get("theta", 1000000.0))).astype(np.float32),
+            device,
+        )
 
     def _matmul(self, node, ctx, device):
         a = np.asarray(ctx.get(node["inputs"][0]).value, dtype=np.float32)
@@ -149,14 +158,22 @@ class OpRegistry:
 
     def _scale(self, node, ctx, device):
         x = np.asarray(ctx.get(node["inputs"][0]).value, dtype=np.float32)
-        return _tv(node["outputs"][0], ops.scale(x, float(_need(node, "factor"))).astype(np.float32), device)
+        return _tv(
+            node["outputs"][0],
+            ops.scale(x, float(_need(node, "factor"))).astype(np.float32),
+            device,
+        )
 
     def _softmax(self, node, ctx, device):
         x = np.asarray(ctx.get(node["inputs"][0]).value, dtype=np.float32)
         if x.ndim != 4 or x.shape[2] != x.shape[3]:
-            raise ShapeMismatchError(f"{node['node_id']}: softmax expects square [B,H,S,S], got {x.shape}")
+            raise ShapeMismatchError(
+                f"{node['node_id']}: softmax expects square [B,H,S,S], got {x.shape}"
+            )
         if node.get("sliding_window") and self.config.strict_sliding:
-            raise UnsupportedConfigError(f"{node['node_id']}: sliding-window softmax not implemented (PHASE 4/9)")
+            raise UnsupportedConfigError(
+                f"{node['node_id']}: sliding-window softmax not implemented (PHASE 4/9)"
+            )
         return _tv(node["outputs"][0], ops.softmax_causal(x).astype(np.float32), device)
 
     def _mul(self, node, ctx, device):

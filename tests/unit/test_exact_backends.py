@@ -99,9 +99,7 @@ def test_numba_fp64_is_bit_identical(case):
 
 def test_auto_at_default_precision_is_bit_identical(case):
     ct, x = case
-    np.testing.assert_array_equal(
-        _bits(rail_linear_dispatch(x, ct)), _bits(rail_linear(x, ct))
-    )
+    np.testing.assert_array_equal(_bits(rail_linear_dispatch(x, ct)), _bits(rail_linear(x, ct)))
 
 
 @pytest.mark.skipif(not is_cpp_available(), reason="C++ kernel not buildable here")
@@ -161,8 +159,9 @@ def test_reference_matches_dense_float64_within_rounding():
 def test_auto_resolves_to_an_exact_backend():
     resolved = auto_backend("fp64")
     if is_cpp_available():
-        assert resolved == ("cpp" if is_cpp_exact() else ("numba" if is_numba_available()
-                                                           else "numpy"))
+        assert resolved == (
+            "cpp" if is_cpp_exact() else ("numba" if is_numba_available() else "numpy")
+        )
     assert auto_backend("fp64") in ("cpp", "numba", "numpy")
 
 
@@ -185,36 +184,53 @@ def test_model_forward_auto_equals_numpy_bit_for_bit(tmp_path):
     from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
     from railnet.runtime.transformer import RailNetModel
 
-    cfg = {"model_type": "gemma3_text", "hidden_size": 8, "intermediate_size": 16,
-           "num_hidden_layers": 1, "num_attention_heads": 2, "num_key_value_heads": 1,
-           "head_dim": 4, "vocab_size": 24, "rms_norm_eps": 1e-6,
-           "query_pre_attn_scalar": 4, "rope_local_base_freq": 10000.0,
-           "eos_token_id": [23]}
+    cfg = {
+        "model_type": "gemma3_text",
+        "hidden_size": 8,
+        "intermediate_size": 16,
+        "num_hidden_layers": 1,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 1,
+        "head_dim": 4,
+        "vocab_size": 24,
+        "rms_norm_eps": 1e-6,
+        "query_pre_attn_scalar": 4,
+        "rope_local_base_freq": 10000.0,
+        "eos_token_id": [23],
+    }
     rng = np.random.default_rng(9)
 
     def w(*shape):
         return (np.round(rng.standard_normal(shape) * 40.0) / 512.0).astype(np.float32)
 
     t = {"model.embed_tokens.weight": w(24, 8), "model.norm.weight": w(8)}
-    for n in ("input_layernorm", "post_attention_layernorm", "pre_feedforward_layernorm",
-              "post_feedforward_layernorm"):
+    for n in (
+        "input_layernorm",
+        "post_attention_layernorm",
+        "pre_feedforward_layernorm",
+        "post_feedforward_layernorm",
+    ):
         t[f"model.layers.0.{n}.weight"] = w(8)
-    t.update({
-        "model.layers.0.self_attn.q_proj.weight": w(8, 8),
-        "model.layers.0.self_attn.k_proj.weight": w(4, 8),
-        "model.layers.0.self_attn.v_proj.weight": w(4, 8),
-        "model.layers.0.self_attn.o_proj.weight": w(8, 8),
-        "model.layers.0.self_attn.q_norm.weight": w(4),
-        "model.layers.0.self_attn.k_norm.weight": w(4),
-        "model.layers.0.mlp.gate_proj.weight": w(16, 8),
-        "model.layers.0.mlp.up_proj.weight": w(16, 8),
-        "model.layers.0.mlp.down_proj.weight": w(8, 16),
-    })
+    t.update(
+        {
+            "model.layers.0.self_attn.q_proj.weight": w(8, 8),
+            "model.layers.0.self_attn.k_proj.weight": w(4, 8),
+            "model.layers.0.self_attn.v_proj.weight": w(4, 8),
+            "model.layers.0.self_attn.o_proj.weight": w(8, 8),
+            "model.layers.0.self_attn.q_norm.weight": w(4),
+            "model.layers.0.self_attn.k_norm.weight": w(4),
+            "model.layers.0.mlp.gate_proj.weight": w(16, 8),
+            "model.layers.0.mlp.up_proj.weight": w(16, 8),
+            "model.layers.0.mlp.down_proj.weight": w(8, 16),
+        }
+    )
     header, blob, off = {}, bytearray(), 0
     for name, arr in t.items():
         b = fp32_array_to_bf16_bits(arr).tobytes()
         header[name] = {
-            "dtype": "BF16", "shape": list(arr.shape), "data_offsets": [off, off + len(b)]
+            "dtype": "BF16",
+            "shape": list(arr.shape),
+            "data_offsets": [off, off + len(b)],
         }
         blob += b
         off += len(b)

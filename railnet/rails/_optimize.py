@@ -646,9 +646,7 @@ def _result(final, score, history, iteration, target_bits, counts):
     }
 
 
-def _finalize(
-    target_values, target_bits, counts, max_terms, rails, routes, signs, objective
-):
+def _finalize(target_values, target_bits, counts, max_terms, rails, routes, signs, objective):
     """Targeted exhaustive repair of the missing values (monotone best-so-far).
 
     Returns the repaired basis when it is at least as exact as the input, else

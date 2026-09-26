@@ -92,7 +92,9 @@ class ArtifactTensorStore:
     @staticmethod
     def _check_sha(record: dict, arr: np.ndarray) -> bool:
         raw = np.ascontiguousarray(arr).tobytes(order="C")
-        return hashlib.sha256(raw).hexdigest() == record.get("sha256_original", record.get("sha256"))
+        return hashlib.sha256(raw).hexdigest() == record.get(
+            "sha256_original", record.get("sha256")
+        )
 
     # -- public API ----------------------------------------------------------
     def get(self, tensor_id: int, *, dtype: str | None = None) -> np.ndarray:
@@ -109,8 +111,9 @@ class ArtifactTensorStore:
         rec = self._resolve_record(name)
         return self.get(int(rec["tensor_id"]), dtype=dtype)
 
-    def get_slice(self, tensor_id: int, start: int, end: int,
-                  *, dtype: str | None = None) -> np.ndarray:
+    def get_slice(
+        self, tensor_id: int, start: int, end: int, *, dtype: str | None = None
+    ) -> np.ndarray:
         """load_tensor_slice: yalnizca [start:end) araligini decode eder."""
         rec = self._record(tensor_id)
         blk = self._reader.decode_range(rec, int(start), int(end))

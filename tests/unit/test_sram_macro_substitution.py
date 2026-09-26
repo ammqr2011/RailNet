@@ -55,7 +55,18 @@ def test_macro_path_drives_both_ports():
     """Port 1 reads, port 0 writes: the 1RW1R macro is used as 1RW1R, not as
     two halves of one port."""
     rtl = _emit(num_tiles=1, sram_macro=True)
-    for port in ("clk0", "csb0", "web0", "wmask0", "addr0", "din0", "clk1", "csb1", "addr1", "dout1"):
+    for port in (
+        "clk0",
+        "csb0",
+        "web0",
+        "wmask0",
+        "addr0",
+        "din0",
+        "clk1",
+        "csb1",
+        "addr1",
+        "dout1",
+    ):
         assert f"connect \\{port}" in rtl, f"macro port {port} is not connected"
 
 

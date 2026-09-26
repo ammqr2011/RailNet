@@ -225,9 +225,7 @@ def test_migration_refuses_an_artifact_with_a_bad_checksum(tmp_path, compiled_on
     art.write_text(json.dumps(data), encoding="utf-8")
 
     with pytest.raises(ValueError, match="checksum mismatch"):
-        migrate_tensor_artifact(
-            art, out / "layers" / "layer_00" / "q_proj.routeids.npy", SHAPE
-        )
+        migrate_tensor_artifact(art, out / "layers" / "layer_00" / "q_proj.routeids.npy", SHAPE)
 
 
 def test_unused_routes_are_dropped_and_counted(tmp_path, compiled_once):

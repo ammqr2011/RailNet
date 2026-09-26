@@ -48,8 +48,25 @@ from hardware.rtl.cdc import AxiLiteCDCBridge, AxisCDCFIFO
 from hardware.rtl.int8_tile import ACC_W
 from hardware.rtl.resident import ResidentWeightTop
 
-_AXI = ("awaddr", "awvalid", "awready", "wdata", "wstrb", "wvalid", "wready", "bresp", "bvalid", "bready",
-        "araddr", "arvalid", "arready", "rdata", "rresp", "rvalid", "rready")
+_AXI = (
+    "awaddr",
+    "awvalid",
+    "awready",
+    "wdata",
+    "wstrb",
+    "wvalid",
+    "wready",
+    "bresp",
+    "bvalid",
+    "bready",
+    "araddr",
+    "arvalid",
+    "arready",
+    "rdata",
+    "rresp",
+    "rvalid",
+    "rready",
+)
 
 
 class RailNetCardTop(wiring.Component):
@@ -61,22 +78,46 @@ class RailNetCardTop(wiring.Component):
         self.act_w, self.load_w, self.word_w = self.core.act_w, self.core.load_w, self.core.word_w
         self.datapath, self.route_w = self.core.datapath, self.core.route_w
         ports = {
-            "s_axi_awaddr": In(12), "s_axi_awvalid": In(1), "s_axi_awready": Out(1),
-            "s_axi_wdata": In(32), "s_axi_wstrb": In(4), "s_axi_wvalid": In(1), "s_axi_wready": Out(1),
-            "s_axi_bresp": Out(2), "s_axi_bvalid": Out(1), "s_axi_bready": In(1),
-            "s_axi_araddr": In(12), "s_axi_arvalid": In(1), "s_axi_arready": Out(1),
-            "s_axi_rdata": Out(32), "s_axi_rresp": Out(2), "s_axi_rvalid": Out(1), "s_axi_rready": In(1),
+            "s_axi_awaddr": In(12),
+            "s_axi_awvalid": In(1),
+            "s_axi_awready": Out(1),
+            "s_axi_wdata": In(32),
+            "s_axi_wstrb": In(4),
+            "s_axi_wvalid": In(1),
+            "s_axi_wready": Out(1),
+            "s_axi_bresp": Out(2),
+            "s_axi_bvalid": Out(1),
+            "s_axi_bready": In(1),
+            "s_axi_araddr": In(12),
+            "s_axi_arvalid": In(1),
+            "s_axi_arready": Out(1),
+            "s_axi_rdata": Out(32),
+            "s_axi_rresp": Out(2),
+            "s_axi_rvalid": Out(1),
+            "s_axi_rready": In(1),
             "irq": Out(1),
-            "s_axis_tdata": In(32), "s_axis_tvalid": In(1), "s_axis_tready": Out(1), "s_axis_tlast": In(1),
-            "m_axis_tdata": Out(signed(ACC_W)), "m_axis_tvalid": Out(1), "m_axis_tready": In(1),
+            "s_axis_tdata": In(32),
+            "s_axis_tvalid": In(1),
+            "s_axis_tready": Out(1),
+            "s_axis_tlast": In(1),
+            "m_axis_tdata": Out(signed(ACC_W)),
+            "m_axis_tvalid": Out(1),
+            "m_axis_tready": In(1),
             "m_axis_tlast": Out(1),
-            "s_axis_load_tdata": In(self.load_w), "s_axis_load_tvalid": In(1), "s_axis_load_tready": Out(1),
+            "s_axis_load_tdata": In(self.load_w),
+            "s_axis_load_tvalid": In(1),
+            "s_axis_load_tready": Out(1),
         }
         if self.weight_port == "external":  # core domain, toward the DRAM controller
-            ports.update({
-                "w_req_addr": Out(32), "w_req_valid": Out(1), "w_req_ready": In(1),
-                "w_resp_data": In(self.word_w), "w_resp_valid": In(1),
-            })
+            ports.update(
+                {
+                    "w_req_addr": Out(32),
+                    "w_req_valid": Out(1),
+                    "w_req_ready": In(1),
+                    "w_resp_data": In(self.word_w),
+                    "w_resp_valid": In(1),
+                }
+            )
         super().__init__(ports)
 
     def elaborate(self, platform):
@@ -95,7 +136,16 @@ class RailNetCardTop(wiring.Component):
                 continue
             host, inner = getattr(self, f"s_axi_{name}"), getattr(self.core, f"s_axi_{name}")
             h, c = getattr(axi, f"h_{name}"), getattr(axi, f"c_{name}")
-            if name in ("awready", "wready", "bresp", "bvalid", "arready", "rdata", "rresp", "rvalid"):
+            if name in (
+                "awready",
+                "wready",
+                "bresp",
+                "bvalid",
+                "arready",
+                "rdata",
+                "rresp",
+                "rvalid",
+            ):
                 m.d.comb += [host.eq(h), c.eq(inner)]
             else:
                 m.d.comb += [h.eq(host), inner.eq(c)]
@@ -109,39 +159,54 @@ class RailNetCardTop(wiring.Component):
 
         # activations and model load: host -> core; results: core -> host
         def crossing(name, width, w_domain, r_domain):
-            fifo = AxisCDCFIFO(data_width=width, depth=self.fifo_depth, w_domain=w_domain, r_domain=r_domain)
+            fifo = AxisCDCFIFO(
+                data_width=width, depth=self.fifo_depth, w_domain=w_domain, r_domain=r_domain
+            )
             setattr(m.submodules, name, fifo)
             return fifo
 
         x = crossing("x_cdc", 32, "host", "core")
         m.d.comb += [
-            x.w_tdata.eq(self.s_axis_tdata), x.w_tvalid.eq(self.s_axis_tvalid), x.w_tlast.eq(self.s_axis_tlast),
+            x.w_tdata.eq(self.s_axis_tdata),
+            x.w_tvalid.eq(self.s_axis_tvalid),
+            x.w_tlast.eq(self.s_axis_tlast),
             self.s_axis_tready.eq(x.w_tready),
-            self.core.s_axis_tdata.eq(x.r_tdata), self.core.s_axis_tvalid.eq(x.r_tvalid),
-            self.core.s_axis_tlast.eq(x.r_tlast), x.r_tready.eq(self.core.s_axis_tready),
+            self.core.s_axis_tdata.eq(x.r_tdata),
+            self.core.s_axis_tvalid.eq(x.r_tvalid),
+            self.core.s_axis_tlast.eq(x.r_tlast),
+            x.r_tready.eq(self.core.s_axis_tready),
         ]
         ld = crossing("load_cdc", self.load_w, "host", "core")
         m.d.comb += [
-            ld.w_tdata.eq(self.s_axis_load_tdata), ld.w_tvalid.eq(self.s_axis_load_tvalid), ld.w_tlast.eq(0),
+            ld.w_tdata.eq(self.s_axis_load_tdata),
+            ld.w_tvalid.eq(self.s_axis_load_tvalid),
+            ld.w_tlast.eq(0),
             self.s_axis_load_tready.eq(ld.w_tready),
-            self.core.s_axis_load_tdata.eq(ld.r_tdata), self.core.s_axis_load_tvalid.eq(ld.r_tvalid),
+            self.core.s_axis_load_tdata.eq(ld.r_tdata),
+            self.core.s_axis_load_tvalid.eq(ld.r_tvalid),
             ld.r_tready.eq(self.core.s_axis_load_tready),
             load_pending.eq((ld.w_level != 0) | self.s_axis_load_tvalid),
         ]
         y = crossing("y_cdc", ACC_W, "core", "host")
         m.d.comb += [
-            y.w_tdata.eq(self.core.m_axis_tdata), y.w_tvalid.eq(self.core.m_axis_tvalid),
-            y.w_tlast.eq(self.core.m_axis_tlast), self.core.m_axis_tready.eq(y.w_tready),
-            self.m_axis_tdata.eq(y.r_tdata), self.m_axis_tvalid.eq(y.r_tvalid), self.m_axis_tlast.eq(y.r_tlast),
+            y.w_tdata.eq(self.core.m_axis_tdata),
+            y.w_tvalid.eq(self.core.m_axis_tvalid),
+            y.w_tlast.eq(self.core.m_axis_tlast),
+            self.core.m_axis_tready.eq(y.w_tready),
+            self.m_axis_tdata.eq(y.r_tdata),
+            self.m_axis_tvalid.eq(y.r_tvalid),
+            self.m_axis_tlast.eq(y.r_tlast),
             y.r_tready.eq(self.m_axis_tready),
         ]
         m.submodules.irq_sync = FFSynchronizer(self.core.irq, self.irq, o_domain="host")
 
         if self.weight_port == "external":
             m.d.comb += [
-                self.w_req_addr.eq(self.core.w_req_addr), self.w_req_valid.eq(self.core.w_req_valid),
+                self.w_req_addr.eq(self.core.w_req_addr),
+                self.w_req_valid.eq(self.core.w_req_valid),
                 self.core.w_req_ready.eq(self.w_req_ready),
-                self.core.w_resp_data.eq(self.w_resp_data), self.core.w_resp_valid.eq(self.w_resp_valid),
+                self.core.w_resp_data.eq(self.w_resp_data),
+                self.core.w_resp_valid.eq(self.w_resp_valid),
             ]
         return m
 

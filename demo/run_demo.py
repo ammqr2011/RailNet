@@ -53,7 +53,9 @@ def step(title: str, tier: str):
             print(f"    -> {result}   ({dt:.0f} s)", flush=True)
             ROWS.append((title, tier, result, dt))
             return result
+
         return run
+
     return wrap
 
 
@@ -68,12 +70,16 @@ def lossless(rnmodel: Path, model: Path) -> str:
     names = ["model.layers.0.self_attn.q_proj.weight", "model.layers.25.mlp.down_proj.weight"]
     weights = mismatches = 0
     for name in names:
-        got = fp32_array_to_bf16_bits(_decode_compiled_tensor(f.compiled_tensor(name)).astype(np.float32))
+        got = fp32_array_to_bf16_bits(
+            _decode_compiled_tensor(f.compiled_tensor(name)).astype(np.float32)
+        )
         want, _shape = read_tensor_raw(name, model_file=str(model))
         mismatches += int(np.count_nonzero(got.reshape(-1) != np.asarray(want).reshape(-1)))
         weights += got.size
-    return (f"{len(f.header['sections'])} sections checksummed; {weights:,} weights of 2 tensors decoded, "
-            f"{mismatches} BF16 bit mismatches")
+    return (
+        f"{len(f.header['sections'])} sections checksummed; {weights:,} weights of 2 tensors decoded, "
+        f"{mismatches} BF16 bit mismatches"
+    )
 
 
 @step("2. Exact inference (rail forward vs dense reference)", "Measured")
@@ -85,9 +91,13 @@ def exact_forward(rnmodel: Path, model: Path, prompt: str) -> str:
     m.lean = True  # stream the reference weights instead of caching them
     ids = list(m.get_tokenizer().encode(prompt).ids)
     r = verify_forward(m, ids, per_layer=True)
-    layers = "all" if r.get("all_layers_exact") else f"first divergent: {r.get('first_divergent_layer')}"
-    return (f"{r['logit_bf16_mismatch']} / {r['vocab']:,} logit bits differ; {layers} of "
-            f"{m.n_layers} layers exact; verdict {r['verdict']}")
+    layers = (
+        "all" if r.get("all_layers_exact") else f"first divergent: {r.get('first_divergent_layer')}"
+    )
+    return (
+        f"{r['logit_bf16_mismatch']} / {r['vocab']:,} logit bits differ; {layers} of "
+        f"{m.n_layers} layers exact; verdict {r['verdict']}"
+    )
 
 
 @step("3. Real weights through the PCIe driver into the RTL", "Simulated")
@@ -101,8 +111,11 @@ def rtl_slice(model: Path) -> str:
     raw, shape = read_tensor_raw("model.layers.0.mlp.gate_proj.weight", model_file=str(model))
     w = bf16_array_to_float32(raw).reshape(shape)[:16, :128].astype(np.float64)
     q, scale = quantize_to_int8(w)
-    ct = int8_compiled_tensor(compile_int8_tensor(raw=q, rails=32, max_terms=3, name="gate_slice",
-                                                  scale=scale, shape=w.shape))
+    ct = int8_compiled_tensor(
+        compile_int8_tensor(
+            raw=q, rails=32, max_terms=3, name="gate_slice", scale=scale, shape=w.shape
+        )
+    )
     x = np.random.default_rng(0).integers(-4096, 4097, 128)
     card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=1024, x_depth=128)
     try:
@@ -114,8 +127,10 @@ def rtl_slice(model: Path) -> str:
     finally:
         card.close()
     ok = np.array_equal(y, q.astype(np.int64) @ x)
-    return (f"16x128 slice of layer-0 gate_proj: RTL results {'EXACT' if ok else 'WRONG'} vs integer "
-            f"reference; {writes} register writes for the whole layer (engine + sequencer)")
+    return (
+        f"16x128 slice of layer-0 gate_proj: RTL results {'EXACT' if ok else 'WRONG'} vs integer "
+        f"reference; {writes} register writes for the whole layer (engine + sequencer)"
+    )
 
 
 @step("3b. The same slice with the exact BF16 weights (BF16-weight card)", "Simulated")
@@ -131,29 +146,45 @@ def rtl_slice_bf16w(model: Path) -> str:
     from railnet.safetensors_reader import read_tensor_raw
 
     name = "model.layers.0.mlp.gate_proj.weight"
-    data = json.loads((ROOT / "compiled" / "layers" / "layer_00" / "gate_proj.json").read_text(encoding="utf-8"))
+    data = json.loads(
+        (ROOT / "compiled" / "layers" / "layer_00" / "gate_proj.json").read_text(encoding="utf-8")
+    )
     ids = load_tensor_route_ids(ROOT / "compiled", name)[:8, :128]
     keys = sorted(int(k) for k in np.unique(ids))
     terms = [data["routes"][str(k)] for k in keys]
     ct = CompiledTensor.from_parts(
-        name=name, dtype="bf16", rail_count=data["rail_count"], max_terms=4,
-        rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
-        route_len=np.array([len(t) for t in terms]), route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
+        name=name,
+        dtype="bf16",
+        rail_count=data["rail_count"],
+        max_terms=4,
+        rails=np.asarray(data["rails"], dtype=np.uint16),
+        route_keys=np.arange(len(keys)),
+        route_len=np.array([len(t) for t in terms]),
+        route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
         route_neg=np.array([s < 0 for t in terms for _, s in t]),
-        route_ids=np.vectorize({k: i for i, k in enumerate(keys)}.get)(ids), shape=(8, 128),
+        route_ids=np.vectorize({k: i for i, k in enumerate(keys)}.get)(ids),
+        shape=(8, 128),
     )
     raw, shape = read_tensor_raw(name, model_file=str(model))
     w = bf16_array_to_float32(raw).reshape(shape)[:8, :128].astype(np.float64)
     x = MmapRowLookup(model_file=str(model)).rows_f64([9259])[0][:128]
-    card = RtlSimBridge(num_tiles=4, rails=int(data["rail_count"]), codebook_depth=128, route_depth=128,
-                        datapath="bf16w", lanes=4)
+    card = RtlSimBridge(
+        num_tiles=4,
+        rails=int(data["rail_count"]),
+        codebook_depth=128,
+        route_depth=128,
+        datapath="bf16w",
+        lanes=4,
+    )
     try:
         y = RailNetPCIeDriver(bridge=card).dispatch_linear(x, ct)
     finally:
         card.close()
     rel = float(np.linalg.norm(y - w @ x) / np.linalg.norm(w @ x))
-    return (f"8x128 of layer-0 gate_proj as BF16 rails + routes on the RTL card: {rel:.1e} relative error "
-            "against the checkpoint weights' product (the INT8 card: 1.9%)")
+    return (
+        f"8x128 of layer-0 gate_proj as BF16 rails + routes on the RTL card: {rel:.1e} relative error "
+        "against the checkpoint weights' product (the INT8 card: 1.9%)"
+    )
 
 
 @step("3c. A transformer generating on the card RTL (synthetic weights)", "Simulated")
@@ -165,9 +196,11 @@ def rtl_card_generation() -> str:
     if not (r["logits_bit_identical_to_emulator"] and r["tokens_identical"]):
         return f"MISMATCH against the emulator: {r['tokens_card_rtl']} vs {r['tokens_emulator']}"
     f = r["forward"]
-    return (f"{r['linears_on_card']} linears on the card top (DRAM weights + programs, two clocks, byte-level "
-            f"host interface): logits bit-identical to the emulator, tokens {r['tokens_card_rtl']} identical; "
-            f"{f['csr_writes'] // f['vectors']} register writes and 0 reads per linear")
+    return (
+        f"{r['linears_on_card']} linears on the card top (DRAM weights + programs, two clocks, byte-level "
+        f"host interface): logits bit-identical to the emulator, tokens {r['tokens_card_rtl']} identical; "
+        f"{f['csr_writes'] // f['vectors']} register writes and 0 reads per linear"
+    )
 
 
 @step("4. Text through the card's INT8 arithmetic", "Measured (emulator checked against RTL)")
@@ -206,7 +239,9 @@ def main() -> int:
     for title, tier, result, dt in ROWS:
         print(f"{title:58s} {tier:10.10s} {dt:6.0f} s\n    {result}")
     print("=" * 100)
-    print("Evidence tiers and every claim: python scripts/verify_all_claims.py ; brief: docs/INVESTOR_BRIEF.md")
+    print(
+        "Evidence tiers and every claim: python scripts/verify_all_claims.py ; brief: docs/INVESTOR_BRIEF.md"
+    )
     return 0 if not any(str(r[2]).startswith("FAILED") for r in ROWS) else 1
 
 

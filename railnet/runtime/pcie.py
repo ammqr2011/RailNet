@@ -52,20 +52,25 @@ REG_PROG_ADDR = 0x18
 REG_PROG_DATA = 0x1C
 REG_PROG_CTRL = 0x20
 REG_PROG_DATA_INC = 0x24  # program at the current address, then advance it
-PROG_BROADCAST_BIT = 11   # REG_PROG_ADDR: write every tile at once
+PROG_BROADCAST_BIT = 11  # REG_PROG_ADDR: write every tile at once
 # BF16-weight grids (RailNetTop(datapath="bf16w"), hardware/rtl/axi.py): bits
 # [32:40) of the next codebook entry, and the layer's smallest rail exponent.
 REG_PROG_DATA_HI = 0x28
 REG_RAIL_EXP_BASE = 0x2C
-BF16W_SHIFT_MAX = 47      # rail exponent range of the exact Stage B (bf16w_tile.SHIFT_MAX)
+BF16W_SHIFT_MAX = 47  # rail exponent range of the exact Stage B (bf16w_tile.SHIFT_MAX)
 
 # Hardware parameters the driver cannot read back: REG_STATUS reports only the
 # tile count. These are RailNetTop's defaults (hardware/rtl/top.py); a bridge may
 # publish its own (RtlSimBridge.hw_caps) and RailNetPCIeDriver(hw_caps=...) wins.
-DEFAULT_HW_CAPS = {"rails": 32, "codebook_depth": 64, "route_depth": 512, "max_terms": 3,
-                   # REG_PROG_DATA_INC + broadcast (hardware/rtl/axi.py). Off by default so
-                   # the behavioural mock bridges keep their per-entry register model.
-                   "prog_block": False}
+DEFAULT_HW_CAPS = {
+    "rails": 32,
+    "codebook_depth": 64,
+    "route_depth": 512,
+    "max_terms": 3,
+    # REG_PROG_DATA_INC + broadcast (hardware/rtl/axi.py). Off by default so
+    # the behavioural mock bridges keep their per-entry register model.
+    "prog_block": False,
+}
 
 # Resident-weight engine registers (hardware/rtl/resident.py ResidentWeightTop).
 REG_WEIGHT_BASE = 0x40
@@ -124,7 +129,7 @@ class MockPCIeBridge:
                 self.active_bank = 0
                 self.bank_ready = 0
                 self.auto_swap_en = 0
-                self.regs[REG_STATUS] = (self.num_tiles << 8)
+                self.regs[REG_STATUS] = self.num_tiles << 8
             else:
                 if value & 1:
                     # CTRL[start] asserted
@@ -291,10 +296,18 @@ class LitePCIeBridge:
         # Infer DMA paths if not provided: LitePCIe exposes separate DMA char devs
         if dma_writer_path is None:
             # Common naming: /dev/litepcie0_dma0 or /dev/litepcie0_dma_writer
-            candidates_w = [dev_path + "_dma0", dev_path + "_dma_writer", dev_path.replace("litepcie0", "litepcie0_dma_writer")]
+            candidates_w = [
+                dev_path + "_dma0",
+                dev_path + "_dma_writer",
+                dev_path.replace("litepcie0", "litepcie0_dma_writer"),
+            ]
             dma_writer_path = next((p for p in candidates_w if os.path.exists(p)), None)
         if dma_reader_path is None:
-            candidates_r = [dev_path + "_dma0", dev_path + "_dma_reader", dev_path.replace("litepcie0", "litepcie0_dma_reader")]
+            candidates_r = [
+                dev_path + "_dma0",
+                dev_path + "_dma_reader",
+                dev_path.replace("litepcie0", "litepcie0_dma_reader"),
+            ]
             dma_reader_path = next((p for p in candidates_r if os.path.exists(p)), None)
         self.dma_writer_path = dma_writer_path
         self.dma_reader_path = dma_reader_path
@@ -309,7 +322,13 @@ class LitePCIeBridge:
         self.is_connected = False
         self.is_dma_capable = False
         self.link_up = False
-        self.dma_stats: Dict[str, Any] = {"bytes_h2c": 0, "bytes_c2h": 0, "transfers": 0, "errors": 0, "retries": 0}
+        self.dma_stats: Dict[str, Any] = {
+            "bytes_h2c": 0,
+            "bytes_c2h": 0,
+            "transfers": 0,
+            "errors": 0,
+            "retries": 0,
+        }
         self._last_status: int = 0
 
         # Attempt to open control BAR
@@ -319,12 +338,21 @@ class LitePCIeBridge:
                 # Try mmap for zero-copy CSR
                 try:
                     import mmap as _mmap
-                    self._mmap = _mmap.mmap(self._fd_ctrl, self.bar_size, _mmap.MAP_SHARED, _mmap.PROT_READ | _mmap.PROT_WRITE, offset=0)
+
+                    self._mmap = _mmap.mmap(
+                        self._fd_ctrl,
+                        self.bar_size,
+                        _mmap.MAP_SHARED,
+                        _mmap.PROT_READ | _mmap.PROT_WRITE,
+                        offset=0,
+                    )
                 except Exception:
                     self._mmap = None
                 self.is_connected = True
                 if self.verbose:
-                    print(f"[LitePCIe] CTRL opened: {self.ctrl_path} mmap={'yes' if self._mmap else 'fallback lseek'}")
+                    print(
+                        f"[LitePCIe] CTRL opened: {self.ctrl_path} mmap={'yes' if self._mmap else 'fallback lseek'}"
+                    )
             except Exception as e:
                 if self.verbose:
                     print(f"[LitePCIe] CTRL open failed {self.ctrl_path}: {e}")
@@ -357,7 +385,9 @@ class LitePCIeBridge:
                 # Unified DMA over control fd is still considered DMA-capable via mmap descriptor
                 self.is_dma_capable = False  # strictly requires separate DMA
                 if self.verbose:
-                    print("[LitePCIe] No separate DMA nodes - CSR-only mode, DMA via bulk write fallback")
+                    print(
+                        "[LitePCIe] No separate DMA nodes - CSR-only mode, DMA via bulk write fallback"
+                    )
 
             # Link probe
             self.link_up = self._probe_link()
@@ -374,20 +404,24 @@ class LitePCIeBridge:
                 # Valid link: num_tiles 1..16 and not all 1s (bus error 0xFFFFFFFF) and not 0
                 if 1 <= num_tiles <= 16:
                     if self.verbose:
-                        print(f"[LitePCIe] Link probe OK: STATUS=0x{status:08x} num_tiles={num_tiles}")
+                        print(
+                            f"[LitePCIe] Link probe OK: STATUS=0x{status:08x} num_tiles={num_tiles}"
+                        )
                     return True
                 if status == 0xFFFFFFFF or status == 0x00000000:
                     # Bus error or uninitialized - retry
-                    time.sleep(0.01 * (2 ** attempt))
+                    time.sleep(0.01 * (2**attempt))
                     continue
                 # Accept even if num_tiles==0 but status readable (FPGA booting)
                 if self.verbose:
-                    print(f"[LitePCIe] Link probe status=0x{status:08x} num_tiles={num_tiles} attempt {attempt}")
+                    print(
+                        f"[LitePCIe] Link probe status=0x{status:08x} num_tiles={num_tiles} attempt {attempt}"
+                    )
                 return True
             except Exception as e:
                 if self.verbose:
                     print(f"[LitePCIe] Link probe attempt {attempt} failed: {e}")
-                time.sleep(0.01 * (2 ** attempt))
+                time.sleep(0.01 * (2**attempt))
         return False
 
     def get_link_status(self) -> Dict[str, Any]:
@@ -442,10 +476,12 @@ class LitePCIeBridge:
                 last_exc = e
                 self.dma_stats["retries"] += 1
                 if attempt < retries - 1:
-                    time.sleep(0.001 * (2 ** attempt))
+                    time.sleep(0.001 * (2**attempt))
                 else:
                     self.dma_stats["errors"] += 1
-                    raise RuntimeError(f"LitePCIe CSR write failed @0x{offset:02x} after {retries} retries: {e}") from e
+                    raise RuntimeError(
+                        f"LitePCIe CSR write failed @0x{offset:02x} after {retries} retries: {e}"
+                    ) from e
         if last_exc:
             raise last_exc
 
@@ -474,10 +510,12 @@ class LitePCIeBridge:
                 last_exc = e
                 self.dma_stats["retries"] += 1
                 if attempt < retries - 1:
-                    time.sleep(0.001 * (2 ** attempt))
+                    time.sleep(0.001 * (2**attempt))
                 else:
                     self.dma_stats["errors"] += 1
-                    raise RuntimeError(f"LitePCIe CSR read failed @0x{offset:02x} after {retries} retries: {e}") from e
+                    raise RuntimeError(
+                        f"LitePCIe CSR read failed @0x{offset:02x} after {retries} retries: {e}"
+                    ) from e
         raise RuntimeError(f"LitePCIe CSR read failed @0x{offset:02x}: {last_exc}") from last_exc  # type: ignore
 
     # ---- card contract: railnet.runtime.card_dma.DmaTransport -----------
@@ -538,7 +576,9 @@ class LitePCIeBridge:
                 except BlockingIOError:
                     if time.monotonic() - t0 > timeout:
                         self.dma_stats["errors"] += 1
-                        raise TimeoutError(f"LitePCIe H2C DMA timeout after {timeout}s at offset {offset}")
+                        raise TimeoutError(
+                            f"LitePCIe H2C DMA timeout after {timeout}s at offset {offset}"
+                        )
                     time.sleep(0.001)
                     continue
                 except Exception as e:
@@ -548,9 +588,13 @@ class LitePCIeBridge:
                     raise TimeoutError(f"LitePCIe H2C DMA timeout after {timeout}s")
             self.dma_stats["transfers"] += 1
 
-    def read_results(self, num_outputs: int, scale: float = 1.0, timeout: float = DEFAULT_DMA_TIMEOUT_S) -> np.ndarray:
+    def read_results(
+        self, num_outputs: int, scale: float = 1.0, timeout: float = DEFAULT_DMA_TIMEOUT_S
+    ) -> np.ndarray:
         """int32 results, 4 bytes each (the same bytes on both wrappers)."""
-        res = np.frombuffer(self._dma_read(num_outputs * 4, timeout), dtype=np.int32).astype(np.float64)
+        res = np.frombuffer(self._dma_read(num_outputs * 4, timeout), dtype=np.int32).astype(
+            np.float64
+        )
         return res * scale
 
     def _dma_read(self, expected_bytes: int, timeout: float) -> bytes:
@@ -569,7 +613,9 @@ class LitePCIeBridge:
                     if not chunk:
                         if time.monotonic() - t0 > timeout:
                             self.dma_stats["errors"] += 1
-                            raise TimeoutError(f"LitePCIe C2H DMA timeout after {timeout}s ({len(buf)}/{expected_bytes}B)")
+                            raise TimeoutError(
+                                f"LitePCIe C2H DMA timeout after {timeout}s ({len(buf)}/{expected_bytes}B)"
+                            )
                         time.sleep(0.001)
                         continue
                     buf.extend(chunk)
@@ -626,7 +672,13 @@ class FtdiUsbBridge:
     CMD_DMA_H2C = 0x03
     CMD_DMA_C2H = 0x04
 
-    def __init__(self, port_or_serial: str = "FTDI_SYNC_FIFO", baudrate: int = 3000000, timeout: float = 1.0, verbose: bool = False):
+    def __init__(
+        self,
+        port_or_serial: str = "FTDI_SYNC_FIFO",
+        baudrate: int = 3000000,
+        timeout: float = 1.0,
+        verbose: bool = False,
+    ):
         self.port_or_serial = port_or_serial
         self.baudrate = baudrate
         self.timeout = timeout
@@ -636,17 +688,25 @@ class FtdiUsbBridge:
         self.is_connected = False
         self._ser = None
         self._ftdi = None
-        self.dma_stats: Dict[str, Any] = {"bytes_h2c": 0, "bytes_c2h": 0, "transfers": 0, "errors": 0}
+        self.dma_stats: Dict[str, Any] = {
+            "bytes_h2c": 0,
+            "bytes_c2h": 0,
+            "transfers": 0,
+            "errors": 0,
+        }
         # Try pyserial
         try:
             import serial as _serial  # type: ignore
+
             # port_or_serial may be a device path like /dev/ttyUSB0 or a serial number
             # Try to open if path exists or looks like a port
             candidate_ports = [port_or_serial, "/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/railnet_ftdi"]
             for port in candidate_ports:
                 if os.path.exists(port) or port == port_or_serial:
                     try:
-                        self._ser = _serial.Serial(port, baudrate=baudrate, timeout=timeout, write_timeout=timeout)
+                        self._ser = _serial.Serial(
+                            port, baudrate=baudrate, timeout=timeout, write_timeout=timeout
+                        )
                         self.is_connected = True
                         if self.verbose:
                             print(f"[FTDI] pyserial opened: {port} @ {baudrate}")
@@ -660,6 +720,7 @@ class FtdiUsbBridge:
         if not self.is_connected:
             try:
                 from pyftdi.ftdi import Ftdi as _Ftdi  # type: ignore
+
                 # Probe FTDI devices with Sync FIFO capability
                 try:
                     ftdi = _Ftdi()
@@ -679,7 +740,9 @@ class FtdiUsbBridge:
             print(f"[FTDI] No FTDI device at {port_or_serial} - running in mock register mode")
 
     def _build_csr_write_packet(self, offset: int, value: int) -> bytes:
-        return bytes([self.CMD_WRITE_CSR, (offset >> 8) & 0xFF, offset & 0xFF]) + struct.pack("<I", value & 0xFFFFFFFF)
+        return bytes([self.CMD_WRITE_CSR, (offset >> 8) & 0xFF, offset & 0xFF]) + struct.pack(
+            "<I", value & 0xFFFFFFFF
+        )
 
     def _build_csr_read_packet(self, offset: int) -> bytes:
         return bytes([self.CMD_READ_CSR, (offset >> 8) & 0xFF, offset & 0xFF])
@@ -845,7 +908,11 @@ class RailNetPCIeDriver:
             raise ValueError(f"Unknown backend '{backend}'. Must be one of {valid_backends}")
 
         # Check candidate device paths
-        self.litepcie_paths = [Path(f"/dev/{device_name}"), Path("/dev/litepcie0"), Path("/dev/litepcie")]
+        self.litepcie_paths = [
+            Path(f"/dev/{device_name}"),
+            Path("/dev/litepcie0"),
+            Path("/dev/litepcie"),
+        ]
         self.litepcie_ctrl_paths = [Path(f"/dev/{device_name}_ctrl"), Path("/dev/litepcie0_ctrl")]
         self.dev_user_path = Path(f"/dev/{device_name}_user")
         self.dev_h2c_path = Path(f"/dev/{device_name}_h2c_0")
@@ -910,11 +977,15 @@ class RailNetPCIeDriver:
                         self.last_error = str(e)
                         continue
             if not connected:
-                raise RuntimeError("LitePCIe hardware device node not found or cannot be opened (link probe failed).")
+                raise RuntimeError(
+                    "LitePCIe hardware device node not found or cannot be opened (link probe failed)."
+                )
         elif backend == "xdma":
             # Legacy: CSR + activation/result streams in the route-table wrapper's
             # format; no model load. Not the card contract (module docstring).
-            user_path = self.dev_user_path if self.dev_user_path.exists() else self.xdma_user_fallback
+            user_path = (
+                self.dev_user_path if self.dev_user_path.exists() else self.xdma_user_fallback
+            )
             h2c_path = self.dev_h2c_path if self.dev_h2c_path.exists() else self.xdma_h2c_fallback
             c2h_path = self.dev_c2h_path if self.dev_c2h_path.exists() else self.xdma_c2h_fallback
             if user_path.exists() and h2c_path.exists():
@@ -939,7 +1010,9 @@ class RailNetPCIeDriver:
                             self.hardware_backend = "litepcie"
                             self.link_up = b.link_up
                             if verbose:
-                                print(f"[RailNetPCIeDriver] LitePCIe backend selected: {lp} link_up={self.link_up}")
+                                print(
+                                    f"[RailNetPCIeDriver] LitePCIe backend selected: {lp} link_up={self.link_up}"
+                                )
                             break
                     except Exception as e:
                         self.last_error = str(e)
@@ -961,7 +1034,9 @@ class RailNetPCIeDriver:
                             self.hardware_backend = "xdma"
                             self.link_up = self._xdma_probe_link()
                             if verbose:
-                                print(f"[RailNetPCIeDriver] XDMA backend selected: {user_cand} link_up={self.link_up}")
+                                print(
+                                    f"[RailNetPCIeDriver] XDMA backend selected: {user_cand} link_up={self.link_up}"
+                                )
                             break
                         except Exception as e:
                             self.last_error = str(e)
@@ -978,7 +1053,11 @@ class RailNetPCIeDriver:
                         break
 
             # 3. Check for FTDI USB bridge
-            if self.bridge is None and self._fd_user is None and (self.ftdi_path.exists() or os.environ.get("RAILNET_FTDI") == "1"):
+            if (
+                self.bridge is None
+                and self._fd_user is None
+                and (self.ftdi_path.exists() or os.environ.get("RAILNET_FTDI") == "1")
+            ):
                 b = FtdiUsbBridge(verbose=verbose)
                 # In auto mode, we accept FTDI even if not physically connected (mock fallback inside)
                 # but only select it if is_connected or explicit env flag
@@ -998,7 +1077,9 @@ class RailNetPCIeDriver:
         self.is_hardware = self.hardware_backend in ("litepcie", "xdma")
         # For FTDI, is_hardware depends on actual connection
         if self.hardware_backend == "ftdi":
-            self.is_hardware = self.bridge.is_connected if hasattr(self.bridge, "is_connected") else False
+            self.is_hardware = (
+                self.bridge.is_connected if hasattr(self.bridge, "is_connected") else False
+            )
 
     @property
     def _bridge_dma(self) -> bool:
@@ -1062,7 +1143,9 @@ class RailNetPCIeDriver:
             try:
                 os.lseek(self._fd_user, self.base_addr + REG_STATUS, os.SEEK_SET)
                 raw = os.read(self._fd_user, 4)
-                base["xdma_status_reg"] = hex(struct.unpack("<I", raw)[0]) if len(raw) == 4 else "read_failed"
+                base["xdma_status_reg"] = (
+                    hex(struct.unpack("<I", raw)[0]) if len(raw) == 4 else "read_failed"
+                )
             except Exception as e:
                 base["xdma_status_error"] = str(e)
         return base
@@ -1129,7 +1212,7 @@ class RailNetPCIeDriver:
                         last_exc = e
                         self.dma_stats["retries"] += 1
                         if attempt < self.max_retries - 1:
-                            time.sleep(0.001 * (2 ** attempt))
+                            time.sleep(0.001 * (2**attempt))
                         else:
                             self.dma_stats["errors"] += 1
                             self.last_error = str(e)
@@ -1161,7 +1244,7 @@ class RailNetPCIeDriver:
                         last_exc = e
                         self.dma_stats["retries"] += 1
                         if attempt < self.max_retries - 1:
-                            time.sleep(0.001 * (2 ** attempt))
+                            time.sleep(0.001 * (2**attempt))
                         else:
                             self.dma_stats["errors"] += 1
                             self.last_error = str(e)
@@ -1187,7 +1270,9 @@ class RailNetPCIeDriver:
         rails = self._hw_rails(compiled, caps)
         self._program_rails(rails, caps)
         rows = range(min(caps["num_tiles"], int(compiled.out_features)))
-        self._program_pass(compiled, rows, 0, min(int(compiled.in_features), caps["route_depth"]), caps)
+        self._program_pass(
+            compiled, rows, 0, min(int(compiled.in_features), caps["route_depth"]), caps
+        )
 
     # ---- hardware (INT8 W8A16 tile grid) programming and dispatch ----------
     #
@@ -1235,16 +1320,19 @@ class RailNetPCIeDriver:
         self.write_csr(REG_PROG_DATA, data & 0xFFFFFFFF)
         self.write_csr(REG_PROG_CTRL, 1)
 
-    def _write_prog_block(self, tile: Optional[int], mem_type: int, start: int, values,
-                          caps: Dict[str, int]) -> None:
+    def _write_prog_block(
+        self, tile: Optional[int], mem_type: int, start: int, values, caps: Dict[str, int]
+    ) -> None:
         """Entries ``start, start+1, ...`` of one tile's memory, or of every
         tile's when ``tile`` is None. With block programming that is one
         address write plus one REG_PROG_DATA_INC per entry, once for all tiles;
         without it, three writes per entry per tile."""
         if caps.get("prog_block"):
             bcast = (1 << PROG_BROADCAST_BIT) if tile is None else 0
-            self.write_csr(REG_PROG_ADDR,
-                           ((tile or 0) & 0xFF) | (mem_type << 8) | bcast | ((start & 0xFFFF) << 16))
+            self.write_csr(
+                REG_PROG_ADDR,
+                ((tile or 0) & 0xFF) | (mem_type << 8) | bcast | ((start & 0xFFFF) << 16),
+            )
             wide = caps.get("datapath", "int8") == "bf16w" and mem_type == 1
             hi = None  # REG_PROG_DATA_HI as last written in this block
             for v in values:
@@ -1254,7 +1342,7 @@ class RailNetPCIeDriver:
                     self.write_csr(REG_PROG_DATA_HI, hi)
                 self.write_csr(REG_PROG_DATA_INC, v & 0xFFFFFFFF)
             return
-        for t in (range(caps["num_tiles"]) if tile is None else [tile]):
+        for t in range(caps["num_tiles"]) if tile is None else [tile]:
             for i, v in enumerate(values):
                 self._write_prog(t, mem_type, start + i, int(v))
 
@@ -1264,7 +1352,9 @@ class RailNetPCIeDriver:
     def _cb_entry(self, compiled: Any, route: int, caps: Dict[str, int]) -> int:
         """Codebook word for this hardware's datapath."""
         if caps.get("datapath", "int8") == "bf16w":
-            return self._codebook_entry_bf16w(compiled, route, int(caps["lanes"]), int(caps["term_w"]))
+            return self._codebook_entry_bf16w(
+                compiled, route, int(caps["lanes"]), int(caps["term_w"])
+            )
         return self._codebook_entry(compiled, route, caps["max_terms"])
 
     @staticmethod
@@ -1273,7 +1363,9 @@ class RailNetPCIeDriver:
         ``lanes`` fields of ``term_w`` bits, rail | negative | active from the low bits."""
         active = np.flatnonzero(np.asarray(compiled.term_active[route]))
         if active.size > lanes:
-            raise ValueError(f"route {route} has {active.size} active terms; the tiles have {lanes} lanes")
+            raise ValueError(
+                f"route {route} has {active.size} active terms; the tiles have {lanes} lanes"
+            )
         word = 0
         for slot, t in enumerate(active):
             rail = int(compiled.term_rail[route, t])
@@ -1329,7 +1421,9 @@ class RailNetPCIeDriver:
             k1 = k0
             while k1 < in_f and k1 - k0 < caps["route_depth"]:
                 ids = [int(route_ids[j, k1]) for j in rows]
-                if any(len(sn) + (g not in sn) > caps["codebook_depth"] for sn, g in zip(seen, ids)):
+                if any(
+                    len(sn) + (g not in sn) > caps["codebook_depth"] for sn, g in zip(seen, ids)
+                ):
                     break
                 for sn, g in zip(seen, ids):
                     sn.add(g)
@@ -1388,8 +1482,9 @@ class RailNetPCIeDriver:
         self.last_dispatch = {"passes": passes, "output_groups": -(-out_f // caps["num_tiles"])}
         return y
 
-    def _hw_linear_streamed(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int],
-                            apply_scale: bool = True) -> np.ndarray:
+    def _hw_linear_streamed(
+        self, x16: np.ndarray, compiled: Any, caps: Dict[str, int], apply_scale: bool = True
+    ) -> np.ndarray:
         """Weight-stream hardware (RailNetTop(weight_stream=True)): each s_axis
         beat carries the activation and one route id per tile, so nothing per
         weight goes over CSR -- the weights are a DMA stream, as they would be
@@ -1472,7 +1567,9 @@ class RailNetPCIeDriver:
         bits = f32_to_bf16_bits(rails_f.astype(np.float32))
         back = ((bits.astype(np.uint32) << 16).view(np.float32)).astype(np.float64)
         if not np.all(np.isfinite(rails_f)) or not np.array_equal(back, rails_f):
-            raise ValueError(f"{name}: rails are not BF16 values; they would be rounded on the card")
+            raise ValueError(
+                f"{name}: rails are not BF16 values; they would be rounded on the card"
+            )
         if rails_f.size > caps["rails"] or rails_f.size > 1 << (int(caps["term_w"]) - 2):
             raise ValueError(f"{name}: {rails_f.size} rails, the tiles hold {caps['rails']}")
         base = rail_exp_base(bits)
@@ -1500,10 +1597,17 @@ class RailNetPCIeDriver:
                 self._write_prog_block(None, 2, 0, resident["rails"], caps)
                 self.write_csr(REG_RAIL_EXP_BASE, base)
             raw = self._hw_linear_resident(xq, compiled, caps, resident)
-            f32 = (raw.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32).view(np.float32).astype(np.float64)
+            f32 = (
+                (raw.astype(np.int64) & 0xFFFFFFFF)
+                .astype(np.uint32)
+                .view(np.float32)
+                .astype(np.float64)
+            )
             return f32 * 2.0 ** (base - 134) * x_scale
         if int(caps.get("resident_words", 0)):
-            raise RuntimeError("load_resident(compiled) first: this card fetches weights from its own memory")
+            raise RuntimeError(
+                "load_resident(compiled) first: this card fetches weights from its own memory"
+            )
         bits, base = self._hw_rails_bf16w(compiled, caps)
         self._write_prog_block(None, 2, 0, [int(b) for b in bits], caps)
         self.write_csr(REG_RAIL_EXP_BASE, base)
@@ -1514,7 +1618,12 @@ class RailNetPCIeDriver:
         if self.read_csr(REG_STATUS) & 0x10:
             raise RuntimeError("the card flagged a rail outside its exponent range (range_error)")
         # Results arrive as 32-bit words holding float32 bits.
-        f32 = (raw.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32).view(np.float32).astype(np.float64)
+        f32 = (
+            (raw.astype(np.int64) & 0xFFFFFFFF)
+            .astype(np.uint32)
+            .view(np.float32)
+            .astype(np.float64)
+        )
         return f32 * 2.0 ** (base - 134) * x_scale * float(getattr(compiled, "scale", 1.0))
 
     def load_resident(self, compiled: Any) -> Dict[str, Any]:
@@ -1537,14 +1646,29 @@ class RailNetPCIeDriver:
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         used = np.unique(route_ids)
         entries = [self._cb_entry(compiled, int(r), caps) for r in used]
-        handle = self._load_resident_parts(id(compiled), out_f, int(compiled.in_features),
-                                           np.searchsorted(used, route_ids), rails, entries, caps)
+        handle = self._load_resident_parts(
+            id(compiled),
+            out_f,
+            int(compiled.in_features),
+            np.searchsorted(used, route_ids),
+            rails,
+            entries,
+            caps,
+        )
         if bf16w:
             handle["rail_exp_base"] = int(exp_base)
         return handle
 
-    def _load_resident_parts(self, key: Any, out_f: int, in_f: int, local: np.ndarray,
-                             rails: np.ndarray, entries: list, caps: Dict[str, int]) -> Dict[str, Any]:
+    def _load_resident_parts(
+        self,
+        key: Any,
+        out_f: int,
+        in_f: int,
+        local: np.ndarray,
+        rails: np.ndarray,
+        entries: list,
+        caps: Dict[str, int],
+    ) -> Dict[str, Any]:
         """Load one layer given its codebook-local route index (out_f x in_f),
         integer rails and codebook words; ``key`` names it for dispatch."""
         capacity = int(caps.get("resident_words", 0))
@@ -1554,7 +1678,9 @@ class RailNetPCIeDriver:
                 "codebook; resident weights need the whole layer's routes in it"
             )
         if in_f > caps.get("x_depth", 0):
-            raise ValueError(f"{in_f} inputs exceed the {caps.get('x_depth')}-entry activation buffer")
+            raise ValueError(
+                f"{in_f} inputs exceed the {caps.get('x_depth')}-entry activation buffer"
+            )
         local = np.asarray(local, dtype=np.int64).reshape(out_f, in_f)
         tiles = caps["num_tiles"]
         rw = int(caps.get("route_w", 16))  # bits per route id in a weight word
@@ -1587,8 +1713,15 @@ class RailNetPCIeDriver:
                 words.append(word)
         self.write_csr(REG_LOAD_ADDR, base)
         self.bridge.load_words(words, timeout=self.timeout)
-        handle = {"base": base, "groups": groups, "in_features": in_f, "entries": list(entries),
-                  "rails": [int(r) for r in rails], "words": len(words), "prog": None}
+        handle = {
+            "base": base,
+            "groups": groups,
+            "in_features": in_f,
+            "entries": list(entries),
+            "rails": [int(r) for r in rails],
+            "words": len(words),
+            "prog": None,
+        }
         if caps.get("prog_engine"):
             # The layer's rails, then its codebook, in card program memory: at
             # inference the on-card engine programs the tiles from here.
@@ -1626,8 +1759,9 @@ class RailNetPCIeDriver:
         self._resident_next = next_free
         return handle
 
-    def _hw_linear_resident(self, x16: np.ndarray, compiled: Any, caps: Dict[str, int],
-                            handle: Dict[str, Any]) -> np.ndarray:
+    def _hw_linear_resident(
+        self, x16: np.ndarray, compiled: Any, caps: Dict[str, int], handle: Dict[str, Any]
+    ) -> np.ndarray:
         """Resident weights: codebook once, then per output group only a few
         CSR writes. The first group streams the activations and records them on
         the card; the rest replay them, so the host sends x once per layer."""
@@ -1639,8 +1773,12 @@ class RailNetPCIeDriver:
             # tile and holds off further writes until it is done.
             self.write_csr(REG_PLAYER_BASE, prog["base"])
             # bits [24:32]: the BF16-weight grid's rail exponent base (ignored by INT8 tiles)
-            self.write_csr(REG_PLAYER_GO, (prog["rails"] & 0xFF) | ((prog["codebook"] & 0xFFFF) << 8)
-                           | ((int(handle.get("rail_exp_base", 0)) & 0xFF) << 24))
+            self.write_csr(
+                REG_PLAYER_GO,
+                (prog["rails"] & 0xFF)
+                | ((prog["codebook"] & 0xFFFF) << 8)
+                | ((int(handle.get("rail_exp_base", 0)) & 0xFF) << 24),
+            )
         else:
             self._write_prog_block(None, 1, 0, handle["entries"], caps)
         groups = -(-out_f // tiles)
@@ -1656,9 +1794,13 @@ class RailNetPCIeDriver:
             self.write_csr(REG_SEQ_GO, 1)
             self.bridge.stream_activations(x16, timeout=self.timeout)
             y = self.bridge.read_results(out_f, scale=1.0, timeout=self.timeout)
-            self.last_dispatch = {"passes": groups, "output_groups": groups,
-                                  "codebook": "on-card engine" if prog is not None else "global",
-                                  "activations_sent_once": True, "sequencer": True}
+            self.last_dispatch = {
+                "passes": groups,
+                "output_groups": groups,
+                "codebook": "on-card engine" if prog is not None else "global",
+                "activations_sent_once": True,
+                "sequencer": True,
+            }
             return np.asarray(y, dtype=np.float64) * scale
 
         y = np.empty(out_f, dtype=np.float64)
@@ -1673,9 +1815,12 @@ class RailNetPCIeDriver:
             if g == 0:
                 self.stream_activations(x16)
             y[g0 : g0 + n] = self.read_results(n, scale=1.0)
-        self.last_dispatch = {"passes": -(-out_f // tiles), "output_groups": -(-out_f // tiles),
-                              "codebook": "on-card engine" if prog is not None else "global",
-                              "activations_sent_once": True}
+        self.last_dispatch = {
+            "passes": -(-out_f // tiles),
+            "output_groups": -(-out_f // tiles),
+            "codebook": "on-card engine" if prog is not None else "global",
+            "activations_sent_once": True,
+        }
         return y * scale
 
     # ---- card images (railnet.artifacts.card_image) ----------------------
@@ -1695,9 +1840,18 @@ class RailNetPCIeDriver:
         for name in image.names:
             layer = image.layer(name)
             if layer.rails.size > caps["rails"]:
-                raise ValueError(f"{name}: {layer.rails.size} rails, the palette holds {caps['rails']}")
-            self._load_resident_parts(name, layer.out_features, layer.in_features, layer.index,
-                                      layer.rails, [int(w) for w in layer.codebook], caps)
+                raise ValueError(
+                    f"{name}: {layer.rails.size} rails, the palette holds {caps['rails']}"
+                )
+            self._load_resident_parts(
+                name,
+                layer.out_features,
+                layer.in_features,
+                layer.index,
+                layer.rails,
+                [int(w) for w in layer.codebook],
+                caps,
+            )
             self._card_layers[name] = layer
         return image.names
 
@@ -1718,7 +1872,9 @@ class RailNetPCIeDriver:
             self._program_rails(np.asarray(handle["rails"]), caps)
         if dequantize:
             return self._hw_linear_resident(x_arr.astype(np.int16), layer, caps, handle)
-        unscaled = SimpleNamespace(out_features=layer.out_features, in_features=layer.in_features, scale=1.0)
+        unscaled = SimpleNamespace(
+            out_features=layer.out_features, in_features=layer.in_features, scale=1.0
+        )
         y = self._hw_linear_resident(x_arr.astype(np.int16), unscaled, caps, handle)
         return y.astype(np.int64)
 
@@ -1791,7 +1947,9 @@ class RailNetPCIeDriver:
                     break
                 if time.monotonic() - t0 > self.timeout:
                     self.soft_reset()
-                    raise TimeoutError(f"RailNet PCIe hardware execution timed out (>{self.timeout}s) - soft-reset issued")
+                    raise TimeoutError(
+                        f"RailNet PCIe hardware execution timed out (>{self.timeout}s) - soft-reset issued"
+                    )
                 time.sleep(0.001)
             try:
                 return self.bridge.read_results(num_outputs, scale=scale, timeout=self.timeout)
@@ -1809,7 +1967,9 @@ class RailNetPCIeDriver:
             if time.monotonic() - t0 > self.timeout:
                 self.soft_reset()
                 self.dma_stats["errors"] += 1
-                raise TimeoutError(f"RailNet PCIe hardware execution timed out (>{self.timeout}s) - soft-reset issued")
+                raise TimeoutError(
+                    f"RailNet PCIe hardware execution timed out (>{self.timeout}s) - soft-reset issued"
+                )
             time.sleep(0.001)
 
         if self._fd_c2h is None:
