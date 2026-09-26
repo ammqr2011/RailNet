@@ -17,6 +17,17 @@ import numpy as np
 from railnet.dtypes.bf16 import bf16_array_to_float32
 
 
+def _route_id_array(route_ids) -> np.ndarray:
+    """The route-id dtype a CompiledTensor keeps. uint16 ids (every Gemma3 1B tensor has
+    < 65,536 routes, and legacy raw BF16 bit patterns are 16-bit) stay uint16: half the
+    memory and memory traffic of int32, read directly by the branch-free C++ kernel.
+    Anything else becomes int32, as before."""
+    ids = np.asarray(route_ids)
+    if ids.dtype == np.uint16:
+        return ids
+    return ids.astype(np.int32, copy=False)
+
+
 class CompiledTensor:
     def __init__(self, artifact_path, raw_bits=None, shape=None):
         t0 = time.perf_counter()
@@ -63,15 +74,13 @@ class CompiledTensor:
         if "compressed_routes" in data:
             from railnet.artifacts.compression import decompress_route_ids
 
-            self.route_ids = (
-                decompress_route_ids(data["compressed_routes"]).astype(np.int32).reshape(shape)
-            )
+            self.route_ids = _route_id_array(decompress_route_ids(data["compressed_routes"])).reshape(shape)
         else:
             if raw_bits is None:
                 raise ValueError(
                     "raw_bits must be provided if compressed_routes is missing from artifact"
                 )
-            self.route_ids = raw_bits.astype(np.int32).reshape(shape)
+            self.route_ids = _route_id_array(raw_bits).reshape(shape)
 
         self.shape = tuple(shape)
         self.out_features = int(shape[0])
@@ -139,7 +148,7 @@ class CompiledTensor:
         ).astype(np.int8)
         self.term_active[row_of_term, pos_in_route] = True
 
-        self.route_ids = np.asarray(route_ids, dtype=np.int32).reshape(tuple(shape))  # no copy if int32
+        self.route_ids = _route_id_array(route_ids).reshape(tuple(shape))
         self.shape = tuple(int(d) for d in shape)
         self.out_features = int(self.shape[0])
         self.in_features = int(self.shape[1])
