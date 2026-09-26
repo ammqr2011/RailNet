@@ -16,10 +16,9 @@ from pathlib import Path
 
 import numpy as np
 
-from railnet.dtypes.bf16 import bf16_array_to_float32
-from railnet.embedding import MmapRowLookup
+from railnet.embedding import MmapRowLookup, _bits_to_f64
 from railnet.kernel import CompiledTensor, rail_linear
-from railnet.safetensors_reader import read_tensor_raw
+from railnet.safetensors_reader import read_tensor_bits
 from railnet.transformer import (
     block_forward,
     create_context,
@@ -27,10 +26,6 @@ from railnet.transformer import (
 )
 
 _ATTN_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj")
-
-
-def _bf16_bits_to_f64(bits: np.ndarray) -> np.ndarray:
-    return (bits.astype(np.uint32) << 16).view(np.float32).astype(np.float64)
 
 
 def _weight_name(layer: int, role: str) -> str:
@@ -133,7 +128,7 @@ class RailNetModel:
             self._lm_head = self._emb
 
         final_norm_name = consts.get("final_norm", "model.norm.weight")
-        self._final_norm = _bf16_bits_to_f64(self._raw_bits(final_norm_name))
+        self._final_norm = self._raw_f64(final_norm_name)
         self._norms: list[dict] = [self._load_layer_norms(b) for b in range(self.n_layers)]
         self._biases: list[dict] = [self._load_layer_biases(b) for b in range(self.n_layers)]
         self._linears: list[dict] = (
@@ -141,7 +136,7 @@ class RailNetModel:
             if lazy
             else [self._load_layer_linears(b) for b in range(self.n_layers)]
         )
-        self._dense_cache: dict[str, tuple[np.ndarray, tuple]] = {}
+        self._dense_cache: dict[str, tuple[np.ndarray, tuple, str]] = {}
         # memory-tight full-model runs: stream reference weights, and use the
         # non-prepared rail kernel (no ~12 GB of cached gather indices).
         self.lean = False
@@ -180,14 +175,16 @@ class RailNetModel:
                     return (base / rel).resolve()
         return cand
 
-    def _raw_bits(self, name: str) -> np.ndarray:
-        """A small non-compiled tensor's BF16 bits: from the .rnmodel if it
-        carries it, else from the source safetensors. KeyError if absent."""
+    def _raw_f64(self, name: str) -> np.ndarray:
+        """A small non-compiled tensor's values (float64), decoded in its own format
+        (BF16 or FP16): from the .rnmodel if it carries it, else from the source
+        safetensors. KeyError if absent."""
         if self._rn is not None and self._rn.has_raw(name):
-            return self._rn.raw_bits(name)
+            return _bits_to_f64(self._rn.raw_bits(name), self._rn.raw_format(name))
         if self.source_model is None:
             raise KeyError(name)
-        return read_tensor_raw(name, model_file=self.source_model)[0]
+        bits, _shape, fmt = read_tensor_bits(name, model_file=self.source_model)
+        return _bits_to_f64(bits, fmt)
 
     def _row_lookup(self, name: str):
         if self._rn is not None:
@@ -202,7 +199,7 @@ class RailNetModel:
             else:
                 name = f"model.layers.{b}.{key}.weight"
             try:
-                norms[key] = _bf16_bits_to_f64(self._raw_bits(name))
+                norms[key] = self._raw_f64(name)
             except KeyError:
                 pass
         return norms
@@ -212,7 +209,7 @@ class RailNetModel:
         for role in getattr(self.ctx, "bias_keys", ()):
             name = f"model.layers.{b}.self_attn.{role}.bias"
             try:
-                biases[role] = _bf16_bits_to_f64(self._raw_bits(name))
+                biases[role] = self._raw_f64(name)
             except KeyError:
                 pass
         return biases
@@ -380,7 +377,7 @@ class RailNetModel:
         return lin
 
     def _dense_weight(self, layer: int, role: str) -> np.ndarray:
-        """Reference only — the original BF16 weight streamed from the safetensors.
+        """Reference only — the original weight (BF16 or FP16) streamed from the safetensors.
 
         Caches the raw uint16 bits (a full 1B model is ~1.25 GB of them); the
         float64 view is rebuilt per call so the reference forward does not
@@ -389,12 +386,12 @@ class RailNetModel:
         name = _weight_name(layer, role)
         cached = self._dense_cache.get(name)
         if cached is None:
-            raw, shape = read_tensor_raw(name, model_file=self.source_model)
-            cached = (raw, tuple(shape))
+            raw, shape, fmt = read_tensor_bits(name, model_file=self.source_model)
+            cached = (raw, tuple(shape), fmt)
             if not self.lean:
                 self._dense_cache[name] = cached
-        raw, shape = cached
-        return bf16_array_to_float32(raw).astype(np.float64).reshape(shape)
+        raw, shape, fmt = cached
+        return _bits_to_f64(raw, fmt).reshape(shape)
 
     def _dense_backend(self, b: int):
         def lin(short: str, x: np.ndarray) -> np.ndarray:

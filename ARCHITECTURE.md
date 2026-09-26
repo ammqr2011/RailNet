@@ -27,7 +27,7 @@ Proven shared-multiply reduction ≥93% (full Gemma3 1B).
 
 ## 4. DType Abstraction
 
-`RailDType` interface (`encode/decode/quantize/exact_equal`). Registry: `bf16` PROVEN, `fp16` EXPERIMENTAL (compiles losslessly through the rail codec; no FP16 model run end to end yet), `fp32/int8/int16` READY, `int4` PLANNED.
+`RailDType` interface (`encode/decode/quantize/exact_equal`). Registry: `bf16` PROVEN, `fp16` EXPERIMENTAL (compiles losslessly through the rail codec; a synthetic FP16 model runs end to end bit-exact; no real FP16 checkpoint yet), `fp32/int8/int16` READY, `int4` PLANNED.
 
 ## 5. Compiler
 

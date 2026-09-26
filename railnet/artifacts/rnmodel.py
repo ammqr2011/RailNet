@@ -158,7 +158,7 @@ def pack_compiled_dir(
     a summary with the byte size of each part of the file.
     """
     from railnet.compiler.model import verify_compiled
-    from railnet.safetensors_reader import list_tensors, read_tensor_raw, tensor_metadata
+    from railnet.safetensors_reader import list_tensors, read_tensor_bits, tensor_metadata
     from railnet.verification.source import resolve_source_model
 
     cdir = Path(compiled_dir)
@@ -236,15 +236,11 @@ def pack_compiled_dir(
 
             raw: dict[str, dict] = {}
             for name in raw_names:
+                bits, shape, _fmt = read_tensor_bits(name, model_file=src)  # BF16 or F16
                 meta = tensor_metadata(name, model_file=src)
-                if meta["dtype"] != "BF16":
-                    raise ValueError(
-                        f"{name}: only BF16 source tensors are supported, got {meta['dtype']}"
-                    )
-                bits, shape = read_tensor_raw(name, model_file=src)
                 before = w.pos
                 raw[name] = {
-                    "dtype": "BF16",
+                    "dtype": meta["dtype"],
                     "shape": list(shape),
                     "section": w.add(f"raw.{name}", bits.reshape(shape)),
                 }
@@ -261,7 +257,7 @@ def pack_compiled_dir(
                     "source_name": src.name,
                 }
                 if include_embedding:
-                    bits, shape = read_tensor_raw(name, model_file=src)
+                    bits, shape, _fmt = read_tensor_bits(name, model_file=src)
                     before = w.pos
                     record["section"] = w.add(f"lookup.{name}", bits.reshape(shape))
                     sizes["lookups"] += w.pos - before
@@ -452,6 +448,12 @@ class RnModelFile:
     def raw_bits(self, name: str) -> np.ndarray:
         return np.array(self.section(self.header["raw"][name]["section"]))
 
+    def raw_format(self, name: str) -> str:
+        """A raw tensor's float format, "bf16" or "fp16" (files before F16 support: BF16)."""
+        from railnet.safetensors_reader import FLOAT16_FORMATS
+
+        return FLOAT16_FORMATS[self.header["raw"][name].get("dtype", "BF16")]
+
     def route_ids(self, name: str) -> np.ndarray:
         t = self.header["tensors"][name]
         packed = self.section(t["sections"]["route_map"])
@@ -496,7 +498,10 @@ class RnModelFile:
 
         rec = self.header["lookups"][name]
         if rec["included"]:
-            return _ArrayRowLookup(name, self.section(rec["section"]))
+            from railnet.safetensors_reader import FLOAT16_FORMATS
+
+            fmt = FLOAT16_FORMATS[rec.get("dtype", "BF16")]
+            return _ArrayRowLookup(name, self.section(rec["section"]), fmt)
         if source_model is None:
             raise FileNotFoundError(f"{name} is referenced, not included: pass the source model")
         if check_hash:
@@ -524,8 +529,9 @@ class RnModelFile:
 class _ArrayRowLookup:
     """MmapRowLookup's interface over a (vocab, hidden) uint16 array."""
 
-    def __init__(self, name: str, rows: np.ndarray):
+    def __init__(self, name: str, rows: np.ndarray, fmt: str = "bf16"):
         self.name = name
+        self.fmt = fmt
         self._rows: np.ndarray | None = rows
         self.vocab, self.hidden = rows.shape
 
@@ -540,12 +546,12 @@ class _ArrayRowLookup:
         ids = np.asarray(token_ids, dtype=np.int64)
         if ids.size and (ids.min() < 0 or ids.max() >= self.vocab):
             raise IndexError(f"token id out of vocab [0, {self.vocab})")
-        return _bits_to_f64(self._table()[ids])
+        return _bits_to_f64(self._table()[ids], self.fmt)
 
     def logits_chunked(self, h_last, chunk_rows=None) -> np.ndarray:
         from railnet.embedding import LOGITS_CHUNK_ROWS, tied_logits
 
-        return tied_logits(self._table(), h_last, chunk_rows or LOGITS_CHUNK_ROWS)
+        return tied_logits(self._table(), h_last, chunk_rows or LOGITS_CHUNK_ROWS, self.fmt)
 
     def close(self) -> None:
         self._rows = None

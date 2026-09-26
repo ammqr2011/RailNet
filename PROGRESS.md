@@ -42,8 +42,12 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Testler:** `tests/unit/test_fp16_compile.py` (12): codec'ler, tam mantisli fp16 tensör,
   F16 checkpoint'ten `compile_model` + kaynağa karşı bit-bit doğrulama, 1 ulp rail bozulması
   yakalanıyor, fp16 tensörde v3/v2 çekirdekleri referansla bit-bit aynı, biçim uyuşmazlığı hataları.
-- **Yapılmadı:** FP16 *model* uçtan uca (transformer ve `.rnmodel` norm/embedding'i hâlâ BF16
-  okuyor, F16'yı reddediyor), F16'dan int8/karma hassasiyet, gerçek bir FP16 checkpoint.
+- **FP16 model uçtan uca (aynı tur, sonra):** `MmapRowLookup`, `tied_logits`, `.rnmodel` (ham
+  tensörün biçimini kaydeder) ve `RailNetModel` norm, embedding, LM head ve dense referansı her
+  tensörün kendi biçiminde çözüyor. Tüm tensörleri F16 olan sentetik Gemma3 modelinde rail forward
+  dense ile katman katman bit-bit aynı (BF16 ve fp16 ayrıntısında); dizinden, başvurulu ve kendi
+  içinde tam `.rnmodel`'den (`tests/unit/test_fp16_model.py`, 5 test).
+- **Yapılmadı:** F16'dan int8/karma hassasiyet, gerçek bir FP16 checkpoint.
 
 ## YENİ: Kesin CPU çekirdeği v3 (rail-major) — v2'den 3.7×, v1'den 14× hızlı, bit-bit aynı; main'deki kırık CI düzeltildi (2026-09-26, kırk ikinci tur)
 

@@ -1,5 +1,6 @@
 """FP16 dtype — EXPERIMENTAL: compiles losslessly (rails are fp16 values, see
-railnet/rails/codec.py); no FP16 model has been run end to end yet."""
+railnet/rails/codec.py) and a synthetic FP16 model runs end to end bit-exact
+(tests/unit/test_fp16_model.py); no real FP16 checkpoint has been compiled yet."""
 
 from __future__ import annotations
 

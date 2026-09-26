@@ -318,10 +318,13 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (`railnet/rails/codec.py`), so an F16 checkpoint compiles with fp16 rails and every weight's
   route reconstructs its fp16 value exactly (`tests/unit/test_fp16_compile.py`: `compile_model`
   on an F16 checkpoint, verified bit for bit against the source; the kernels on a compiled fp16
-  tensor). Not yet done: running an FP16 *model* end to end (the transformer runtime and the
-  `.rnmodel` container still read norms and embeddings as BF16, and refuse F16 ones with an
-  error), and no real FP16 checkpoint has been compiled — only Gemma3 1B weights rebuilt with
-  full fp16 mantissas (`research/fp16_compile_study.py`). FP32 compile is `PLANNED`
+  tensor), and an FP16 *model* runs end to end: norms, embedding, tied LM head and the dense
+  reference are decoded in each tensor's own format, and the rail forward pass equals the dense
+  one bit for bit, layer by layer, from a compiled directory or a `.rnmodel`
+  (`tests/unit/test_fp16_model.py`, a synthetic Gemma3-architecture model with full fp16
+  mantissas). No real FP16 checkpoint has been compiled — only Gemma3 1B weights rebuilt with
+  full fp16 mantissas (`research/fp16_compile_study.py`: 13,799 distinct values lossless at 96
+  rails). FP32 compile is `PLANNED`
   (`compile_tensor` raises `NotImplementedError`). **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
   (`compile_tensor(..., dtype="int8", exact=True)` now verifies every route reconstructs its
   target value and raises otherwise — it did not before 2026-09-14) but via a separate
