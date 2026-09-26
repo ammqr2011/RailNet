@@ -72,7 +72,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **SwiGLU** activation (`silu(gate) * up -> down`), standard RMSNorm ($w$) and Gemma centered RMSNorm ($1+w$).
 * **Meta Llama-3 RoPE frequency scaling** (`factor=32.0`, `high/low freq factors`) and Qwen QKV attention bias vectors.
 * **Preallocated $O(1)$ `KVCache`** buffer eliminating $O(N^2)$ memory reallocation bottlenecks during generation.
-* **735 / 735 unit/exactness/hardware tests passing, 0 failures, 0 errors, 0 skipped** (`python -m pytest tests/ hardware/rtl/ -q`, reconfirmed 2026-09-25).
+* **878 unit/exactness/hardware tests passing, 0 failures, 0 errors** (`python -m pytest tests/ hardware/rtl/`: 811 + 67, 2026-09-26, fresh Linux clone with `pip install -e ".[dev,rtl]"`). 11 skipped there, each for an optional package not installed (numba: 10, tokenizers: 1); the previous count, 735 with 0 skipped, was on the author's desktop with those installed (2026-09-25).
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
