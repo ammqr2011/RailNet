@@ -72,10 +72,12 @@ def pack_card_image(
 
         header = json.loads(_read_st_header(src))
         pat = re.compile(r"model\.layers\.(\d+)\.(self_attn|mlp)\.(\w+)\.weight$")
-        names = sorted(
-            (n for n in header if (m := pat.match(n)) and m.group(3) in ATTN_ROLES + MLP_ROLES),
-            key=lambda n: (int(pat.match(n).group(1)), n),
-        )
+        layer_of = {
+            n: int(m.group(1))
+            for n in header
+            if (m := pat.match(n)) and m.group(3) in ATTN_ROLES + MLP_ROLES
+        }
+        names = sorted(layer_of, key=lambda n: (layer_of[n], n))
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

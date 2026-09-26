@@ -65,7 +65,7 @@ def exact_linear_f32(w_bits: np.ndarray, q: np.ndarray) -> tuple[np.ndarray, int
         for xh, sh in halves:
             part = xh @ wb.T  # exact: |terms| < 2^39, at most 2^13 of them
             total = total + (part.astype(np.int64).astype(object) * (1 << (lo - e0 + sh)))
-    bits = _to_f32_bits(total).astype(np.uint32)
+    bits = np.asarray(_to_f32_bits(total), dtype=np.uint32)
     return bits.view(np.float32), e0
 
 

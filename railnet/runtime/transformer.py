@@ -136,10 +136,11 @@ class RailNetModel:
         self._final_norm = _bf16_bits_to_f64(self._raw_bits(final_norm_name))
         self._norms: list[dict] = [self._load_layer_norms(b) for b in range(self.n_layers)]
         self._biases: list[dict] = [self._load_layer_biases(b) for b in range(self.n_layers)]
-        if lazy:
-            self._linears: list[dict] = _LazyLinearsList(self._load_layer_linears, self.n_layers)
-        else:
-            self._linears: list[dict] = [self._load_layer_linears(b) for b in range(self.n_layers)]
+        self._linears: list[dict] = (
+            _LazyLinearsList(self._load_layer_linears, self.n_layers)
+            if lazy
+            else [self._load_layer_linears(b) for b in range(self.n_layers)]
+        )
         self._dense_cache: dict[str, tuple[np.ndarray, tuple]] = {}
         # memory-tight full-model runs: stream reference weights, and use the
         # non-prepared rail kernel (no ~12 GB of cached gather indices).

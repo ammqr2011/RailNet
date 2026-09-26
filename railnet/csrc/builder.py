@@ -309,7 +309,7 @@ def get_native_kernel(force_rebuild: bool = False):
             dll.railnet_linear_fp64_batch.restype = ctypes.c_int
 
         # branch-free exact fp64 kernels (absent from libraries built before them)
-        v2_args = [
+        v2_args: list[type] = [
             ctypes.c_void_p,  # const double* x
             ctypes.c_void_p,  # const void* route_ids
             ctypes.c_int32,  # route_bytes (2 or 4)

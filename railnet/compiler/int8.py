@@ -200,7 +200,7 @@ def compile_int8_routes(
         if not found:
             # Fallback to closest 3-term approximation if outside basis bounds
             best_diff = 999999
-            best_route = ()
+            best_route: tuple[tuple[int, int], ...] = ()
             for i, r1 in enumerate(rail_list):
                 for j in range(i, n_rails):
                     r2 = rail_list[j]
