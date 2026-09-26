@@ -83,12 +83,18 @@ def test_parallel_compile_resumes_like_serial(source, tmp_path):
     assert again["tensors"] == first["tensors"]
 
 
+# Bound at import, before any monkeypatch. Under the ``fork`` start method
+# (Linux default) workers inherit the patched ``model_mod._compile_one``, so
+# looking it up at call time would call this wrapper again and recurse forever.
+_REAL_COMPILE_ONE = model_mod._compile_one
+
+
 def _die_once_then_compile(spec):
     """Pool worker: the first call anywhere kills its process, the rest compile."""
     try:
         fd = os.open(os.environ["RAILNET_TEST_DIE_MARKER"], os.O_CREAT | os.O_EXCL)
     except FileExistsError:
-        return model_mod._compile_one(spec)
+        return _REAL_COMPILE_ONE(spec)
     os.close(fd)
     os._exit(1)
 

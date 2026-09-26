@@ -115,9 +115,9 @@ class MockPCIeBridge:
             REG_PROG_CTRL: 0,
         }
         self.programmed_weights = {0: None, 1: None, "compiled": None}
-        self.bram_routes = {0: {}, 1: {}}
-        self.bram_rails = {0: {}, 1: {}}
-        self.bram_cb = {0: {}, 1: {}}
+        self.bram_routes: dict[int, dict[tuple[int, int], int]] = {0: {}, 1: {}}
+        self.bram_rails: dict[int, dict[tuple[int, int], int]] = {0: {}, 1: {}}
+        self.bram_cb: dict[int, dict[tuple[int, int], int]] = {0: {}, 1: {}}
         self.dma_stats = {"bytes_h2c": 0, "bytes_c2h": 0, "transfers": 0, "errors": 0}
         self._last_activations: Optional[np.ndarray] = None
 
@@ -933,6 +933,12 @@ class RailNetPCIeDriver:
         self.dma_stats: Dict[str, Any] = {"ops": 0, "retries": 0, "errors": 0}
         self._hw_caps_override: Dict[str, int] = dict(hw_caps or {})
         self._injected_bridge = False
+        # How the last linear was dispatched (passes, codebook placement, ...).
+        self.last_dispatch: Dict[str, Any] = {}
+        # Background layer prefetch; created on first use.
+        self._prefetch_queue: Optional[queue.Queue] = None
+        self._prefetch_stop: Optional[threading.Event] = None
+        self._prefetch_thread: Optional[threading.Thread] = None
 
         if bridge is not None:
             # A simulated card runs far slower than wall-clock hardware; let the
@@ -1058,13 +1064,13 @@ class RailNetPCIeDriver:
                 and self._fd_user is None
                 and (self.ftdi_path.exists() or os.environ.get("RAILNET_FTDI") == "1")
             ):
-                b = FtdiUsbBridge(verbose=verbose)
+                ftdi = FtdiUsbBridge(verbose=verbose)
                 # In auto mode, we accept FTDI even if not physically connected (mock fallback inside)
                 # but only select it if is_connected or explicit env flag
-                if b.is_connected or os.environ.get("RAILNET_FTDI") == "1":
-                    self.bridge = b
+                if ftdi.is_connected or os.environ.get("RAILNET_FTDI") == "1":
+                    self.bridge = ftdi
                     self.hardware_backend = "ftdi"
-                    self.link_up = b.is_connected
+                    self.link_up = ftdi.is_connected
 
             # 4. Fallback to Mock simulation bridge
             if self.bridge is None and self._fd_user is None:
@@ -1417,7 +1423,7 @@ class RailNetPCIeDriver:
         the route table, sets the chunk length."""
         chunks, k0 = [], 0
         while k0 < in_f:
-            seen = [set() for _ in rows]
+            seen: list[set[int]] = [set() for _ in rows]
             k1 = k0
             while k1 < in_f and k1 - k0 < caps["route_depth"]:
                 ids = [int(route_ids[j, k1]) for j in rows]
@@ -2051,27 +2057,31 @@ class RailNetPCIeDriver:
 
     def start_prefetch_worker(self) -> None:
         """Launch background worker thread for asynchronous layer prefetching."""
-        if hasattr(self, "_prefetch_thread") and self._prefetch_thread.is_alive():
+        if self._prefetch_thread is not None and self._prefetch_thread.is_alive():
             return
-        self._prefetch_queue: queue.Queue = queue.Queue()
+        self._prefetch_queue = queue.Queue()
         self._prefetch_stop = threading.Event()
         self._prefetch_thread = threading.Thread(
-            target=self._prefetch_worker_loop, daemon=True, name="RailNetPrefetchWorker"
+            target=self._prefetch_worker_loop,
+            args=(self._prefetch_queue, self._prefetch_stop),
+            daemon=True,
+            name="RailNetPrefetchWorker",
         )
         self._prefetch_thread.start()
 
     def queue_prefetch(self, compiled: Any) -> None:
         """Enqueue next layer tensor for background preloading."""
-        if not hasattr(self, "_prefetch_queue"):
+        if self._prefetch_queue is None:
             self.start_prefetch_worker()
+        assert self._prefetch_queue is not None
         self._prefetch_queue.put(compiled)
 
-    def _prefetch_worker_loop(self) -> None:
-        while not self._prefetch_stop.is_set():
+    def _prefetch_worker_loop(self, jobs: queue.Queue, stop: threading.Event) -> None:
+        while not stop.is_set():
             try:
-                compiled = self._prefetch_queue.get(timeout=0.05)
+                compiled = jobs.get(timeout=0.05)
                 self.prefetch_layer(compiled)
-                self._prefetch_queue.task_done()
+                jobs.task_done()
             except queue.Empty:
                 continue
             except Exception as e:
@@ -2081,9 +2091,9 @@ class RailNetPCIeDriver:
 
     def stop_prefetch_worker(self) -> None:
         """Terminate the background prefetch thread."""
-        if hasattr(self, "_prefetch_stop"):
+        if self._prefetch_stop is not None:
             self._prefetch_stop.set()
-        if hasattr(self, "_prefetch_thread") and self._prefetch_thread.is_alive():
+        if self._prefetch_thread is not None and self._prefetch_thread.is_alive():
             self._prefetch_thread.join(timeout=1.0)
 
     def close(self):

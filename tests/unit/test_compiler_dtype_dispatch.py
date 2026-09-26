@@ -43,3 +43,14 @@ def test_compile_tensor_unsupported_dtype_raises_clear_error():
         RailNetCompiler().compile_tensor(
             np.zeros(4, dtype=np.uint16), dtype="fp16", name="t", shape=(4,)
         )
+
+
+def test_compile_tensor_without_dtype_uses_the_compiler_default():
+    """dtype=None is the signature's default; it used to reach ``None.lower()``."""
+    bits = fp32_array_to_bf16_bits(np.array([0.5, -0.25, 1.0, 0.0], dtype=np.float32))
+
+    tensor = RailNetCompiler(default_dtype="bf16").compile_tensor(
+        bits, rails=8, max_terms=2, name="t", shape=(4,)
+    )
+
+    assert tensor.dtype == "bf16"
