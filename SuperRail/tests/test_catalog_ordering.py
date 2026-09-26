@@ -13,13 +13,21 @@ def test_norm_roles_are_distinct():
     assert infer_role("model.layers.2.self_attn.q_norm.weight") == "self_attn.q_norm"
     assert infer_role("model.layers.2.self_attn.k_norm.weight") == "self_attn.k_norm"
     assert infer_role("model.layers.2.input_layernorm.weight") == "input_layernorm"
-    assert infer_role("model.layers.2.post_attention_layernorm.weight") == "post_attention_layernorm"
+    assert (
+        infer_role("model.layers.2.post_attention_layernorm.weight") == "post_attention_layernorm"
+    )
     assert infer_role("model.norm.weight") == "norm"
 
 
 def test_logical_order_q_norm_before_o_proj():
-    order = ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj",
-             "self_attn.q_norm", "self_attn.k_norm", "self_attn.o_proj"]
+    order = [
+        "self_attn.q_proj",
+        "self_attn.k_proj",
+        "self_attn.v_proj",
+        "self_attn.q_norm",
+        "self_attn.k_norm",
+        "self_attn.o_proj",
+    ]
     ranks = [role_order(r) for r in order]
     assert ranks == sorted(ranks), ranks
 

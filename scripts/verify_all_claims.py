@@ -12,7 +12,6 @@ Usage:
 """
 
 import json
-import os
 import subprocess
 import sys
 import time
@@ -34,7 +33,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (Academic Literature Projection)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY (DOWNGRADED FROM VERIFIED)",
-        "notes": "Academic crossbar papers omit sense amplifiers, charge pumps, and decoders (macro efficiency 48%)."
+        "notes": "Academic crossbar papers omit sense amplifiers, charge pumps, and decoders (macro efficiency 48%).",
     },
     {
         "claim_id": "CLM-02",
@@ -48,7 +47,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SILICON-MEASURED (Commercial Foundry IP Specifications)",
         "hardware_verified": True,
         "status": "FOUNDRY_IP_SPEC_VERIFIED",
-        "notes": "Proves monolithic die for 1B+ models exceeds reticle limits; multi-chiplet packaging is mandatory."
+        "notes": "Proves monolithic die for 1B+ models exceeds reticle limits; multi-chiplet packaging is mandatory.",
     },
     {
         "claim_id": "CLM-03",
@@ -62,7 +61,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SILICON-MEASURED (Commercial Foundry IP)",
         "hardware_verified": True,
         "status": "FOUNDRY_IP_SPEC_VERIFIED",
-        "notes": "Academic 0.20 pJ/bit is an assumption; 0.55 pJ/bit is silicon-proven reality."
+        "notes": "Academic 0.20 pJ/bit is an assumption; 0.55 pJ/bit is silicon-proven reality.",
     },
     {
         "claim_id": "CLM-04",
@@ -76,7 +75,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "THEORETICAL (ARCHITECTURAL ESTIMATE / SDC TARGET)",
         "hardware_verified": False,
         "status": "UNVERIFIED_TARGET (DOWNGRADED FROM VERIFIED)",
-        "notes": "130nm planar CMOS wire RC delays across multi-tile grid require post-route CTS verification."
+        "notes": "130nm planar CMOS wire RC delays across multi-tile grid require post-route CTS verification.",
     },
     {
         "claim_id": "CLM-05",
@@ -90,7 +89,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "PLACED & ROUTED via a pin-light harness (nextpnr-ecp5 static timing on a device model; no physical board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_PNR (4-tile grid, small config, harness; not on a board, AXI/PCIe path not included)",
-        "notes": "The grid's AXI ports are internal interfaces to railnet_pcie_wrapper.v, not chip pins, so a standalone pinned P&R of the grid is the wrong target. Either constrain the AXI pins, or run it out-of-context with --lpf-allow-unconstrained and label the result an internal-block estimate. Resolved 2026-09-24 the second way, with a harness instead of the override flag: the override would leave ~190 inputs undriven and let synthesis prune the logic behind them. Scope of the harness result: fit, placement, routing and static timing of the grid at the small test configuration; not the production-size tile, not the PCIe wrapper, not a programmed board."
+        "notes": "The grid's AXI ports are internal interfaces to railnet_pcie_wrapper.v, not chip pins, so a standalone pinned P&R of the grid is the wrong target. Either constrain the AXI pins, or run it out-of-context with --lpf-allow-unconstrained and label the result an internal-block estimate. Resolved 2026-09-24 the second way, with a harness instead of the override flag: the override would leave ~190 inputs undriven and let synthesis prune the logic behind them. Scope of the harness result: fit, placement, routing and static timing of the grid at the small test configuration; not the production-size tile, not the PCIe wrapper, not a programmed board.",
     },
     {
         "claim_id": "CLM-06",
@@ -104,7 +103,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SYNTHESIZED (STD-CELL / FPGA TECH-MAPPED)",
         "hardware_verified": True,
         "status": "VERIFIED_IN_SYNTHESIS",
-        "notes": "Core mathematical transformation verified: Fubini distributive gather eliminates multipliers."
+        "notes": "Core mathematical transformation verified: Fubini distributive gather eliminates multipliers.",
     },
     {
         "claim_id": "CLM-07",
@@ -118,7 +117,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "THEORETICAL (ANALYTICAL MATHEMATICAL MODEL)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY (DOWNGRADED FROM HARDWARE MEASURED)",
-        "notes": "Requires physical PCIe endpoint card, XDMA IP, and Linux kernel driver to measure real throughput."
+        "notes": "Requires physical PCIe endpoint card, XDMA IP, and Linux kernel driver to measure real throughput.",
     },
     {
         "claim_id": "CLM-08",
@@ -132,7 +131,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Software Mock Bridge)",
         "hardware_verified": False,
         "status": "MOCK_ONLY_NO_HARDWARE",
-        "notes": "MockPCIeBridge is a software test double; it provides zero physical hardware evidence. UPDATE 2026-09-24: the driver's hardware code path now also runs against the RTL (not a model of it) through hardware.rtl.cosim.RtlSimBridge -- see CLM-24. That is still simulation: this claim (a physical endpoint over MMIO/DMA) stays unverified until a card exists."
+        "notes": "MockPCIeBridge is a software test double; it provides zero physical hardware evidence. UPDATE 2026-09-24: the driver's hardware code path now also runs against the RTL (not a model of it) through hardware.rtl.cosim.RtlSimBridge -- see CLM-24. That is still simulation: this claim (a physical endpoint over MMIO/DMA) stays unverified until a card exists.",
     },
     {
         "claim_id": "CLM-09",
@@ -146,7 +145,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "FOUNDRY ARTIFACTS PRESENT (not instantiated)",
         "hardware_verified": False,
         "status": "OPEN (macro/RTL shape mismatch, not missing files)",
-        "notes": "The blocker changed shape: the artifacts exist, but the design never instantiates them and the inferred memory geometries do not tile onto the PDK macros. Small arrays such as 32b x 32 are cheaper as flip-flops than as a 32x256 macro. Sizing is now measured (hardware/asic/gate4_memory_area.json): synthesising railnet_top with memories as flip-flops instead of $mem_v2 grows it from 39,706 cells / 245,247.712 um2 to 317,850 cells / 2,309,721.456 um2, so the memories are 9.4x the entire logic area and real macros would displace about 2.06 mm2. The 16b x 1024 route memories are the only clean fit (two 8x1024 macros each) and also carry most of that area."
+        "notes": "The blocker changed shape: the artifacts exist, but the design never instantiates them and the inferred memory geometries do not tile onto the PDK macros. Small arrays such as 32b x 32 are cheaper as flip-flops than as a 32x256 macro. Sizing is now measured (hardware/asic/gate4_memory_area.json): synthesising railnet_top with memories as flip-flops instead of $mem_v2 grows it from 39,706 cells / 245,247.712 um2 to 317,850 cells / 2,309,721.456 um2, so the memories are 9.4x the entire logic area and real macros would displace about 2.06 mm2. The 16b x 1024 route memories are the only clean fit (two 8x1024 macros each) and also carry most of that area.",
     },
     {
         "claim_id": "CLM-10",
@@ -160,7 +159,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SYNTHESIZED (STD-CELL TECH-MAPPED, pre-layout)",
         "hardware_verified": False,
         "status": "TECH_MAPPED (logic only; memories are Gate 4)",
-        "notes": "Area is logic only and pre-layout: no placement, no routing, no parasitics. Memories stay as $mem_v2 because mapping them to flip-flops would report an area no real chip would have."
+        "notes": "Area is logic only and pre-layout: no placement, no routing, no parasitics. Memories stay as $mem_v2 because mapping them to flip-flops would report an area no real chip would have.",
     },
     {
         "claim_id": "CLM-11",
@@ -174,7 +173,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Cycle-Accurate Hardware Simulation)",
         "hardware_verified": True,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "Cycle-accurate hardware contracts verified; zero bit error against CPU golden model."
+        "notes": "Cycle-accurate hardware contracts verified; zero bit error against CPU golden model.",
     },
     {
         "claim_id": "CLM-12",
@@ -188,7 +187,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (CDC RTL Verification)",
         "hardware_verified": True,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "Physical hold violations and CTS skew must be verified during physical P&R."
+        "notes": "Physical hold violations and CTS skew must be verified during physical P&R.",
     },
     {
         "claim_id": "CLM-13",
@@ -202,7 +201,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (Commercial Silicon Density Basis)",
         "hardware_verified": False,
         "status": "MODELLED_AND_VERIFIED",
-        "notes": "Proves multi-chiplet packaging is a mandatory architectural requirement for RailNet."
+        "notes": "Proves multi-chiplet packaging is a mandatory architectural requirement for RailNet.",
     },
     {
         "claim_id": "CLM-14",
@@ -216,7 +215,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "THEORETICAL (SYSTEM THROUGHPUT TARGET)",
         "hardware_verified": False,
         "status": "ASSUMPTION_DOWNGRADED",
-        "notes": "Real token throughput requires measured memory bandwidth on physical silicon or FPGA."
+        "notes": "Real token throughput requires measured memory bandwidth on physical silicon or FPGA.",
     },
     {
         "claim_id": "CLM-15",
@@ -230,7 +229,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (Financial NRE / TCO Model)",
         "hardware_verified": False,
         "status": "MODELLED_AND_VERIFIED",
-        "notes": "Mathematical proof of the reprogramming thesis: amortizing NRE across multiple models."
+        "notes": "Mathematical proof of the reprogramming thesis: amortizing NRE across multiple models.",
     },
     {
         "claim_id": "CLM-16",
@@ -244,7 +243,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Monte Carlo Distribution Simulation)",
         "hardware_verified": True,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "Symmetric clamping protects against sign-inversion overflow while preserving exact dynamic range."
+        "notes": "Symmetric clamping protects against sign-inversion overflow while preserving exact dynamic range.",
     },
     {
         "claim_id": "CLM-17",
@@ -258,7 +257,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SYNTHESIZED/P&R (tool output, not hardware-verified; both the original run5 and the new signoff2 run completed the full flow to '[SUCCESS]: Flow complete.' without interruption)",
         "hardware_verified": False,
         "status": "PARTIALLY_VERIFIED (routing-congestion hypothesis confirmed; DRC fixed to 14 violations of one unrelated rule via macro black-boxing; LVS device/net gap cut ~95% via a corrected filler-cell exclusion, but LVS still does NOT match -- the remaining gap is traced (2026-09-25) to 85 cells with unconnected n-wells beside the SRAM macros; the fix, PL_MACRO_HALO 10 10, is being run)",
-        "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- DRC is now very close to clean (14 violations, one simple metal-spacing rule, trivially fixable) but LVS is still an open failure, and the 4-tile grid has still never been attempted. Config diff for the fix: hardware/asic/openlane/railnet_top_1tile_sram_signoff/config.json sets MAGIC_DRC_USE_GDS=0 and NETGEN_SETUP_FILE to the local netgen_setup_railnet.tcl copy; PROGRESS.md documents the reasoning. results/sky130_sram_1tile_pnr.json is kept as the ORIGINAL (unfixed) run for comparison; results/sky130_signoff_1tile.json is the new, fixed run."
+        "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- DRC is now very close to clean (14 violations, one simple metal-spacing rule, trivially fixable) but LVS is still an open failure, and the 4-tile grid has still never been attempted. Config diff for the fix: hardware/asic/openlane/railnet_top_1tile_sram_signoff/config.json sets MAGIC_DRC_USE_GDS=0 and NETGEN_SETUP_FILE to the local netgen_setup_railnet.tcl copy; PROGRESS.md documents the reasoning. results/sky130_sram_1tile_pnr.json is kept as the ORIGINAL (unfixed) run for comparison; results/sky130_signoff_1tile.json is the new, fixed run.",
     },
     {
         "claim_id": "CLM-18",
@@ -272,7 +271,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (real checkpoint, software only, no hardware/Docker involved)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Before this session, precision='fp64' was implemented and unit-tested at the kernel level (rail_linear_dispatch) but unreachable from RailNetModel.load() or the railnet CLI -- generate/run did not even expose --backend, only the RAILNET_BACKEND env var. Wired precision through RailNetModel and added --backend/--precision to `railnet run`/`railnet generate` this session (railnet/runtime/transformer.py, railnet/cli.py). This replaces the previous README claim of 'auto is a different numeric path that has not been proven bit-exact -- measured at 42 hidden-bit mismatches on a synthetic model' with a real, reproducible measurement on the actual production checkpoint."
+        "notes": "Before this session, precision='fp64' was implemented and unit-tested at the kernel level (rail_linear_dispatch) but unreachable from RailNetModel.load() or the railnet CLI -- generate/run did not even expose --backend, only the RAILNET_BACKEND env var. Wired precision through RailNetModel and added --backend/--precision to `railnet run`/`railnet generate` this session (railnet/runtime/transformer.py, railnet/cli.py). This replaces the previous README claim of 'auto is a different numeric path that has not been proven bit-exact -- measured at 42 hidden-bit mismatches on a synthetic model' with a real, reproducible measurement on the actual production checkpoint.",
     },
     {
         "claim_id": "CLM-19",
@@ -286,7 +285,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (real checkpoint, every weight, on-disk artifact -- software only)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "IMPORTANT SCOPE: the compact-encoded artifact this verifies was produced by MIGRATING the existing legacy artifact (`railnet migrate`), not by a fresh from-scratch recompile -- compaction is a relabeling of an already-solved routing table, so the expensive rail-basis search is deliberately not re-run (it takes ~31 min per tensor; 182 tensors is a multi-day job). What this therefore proves is that the ENCODING is lossless at full scale on real data, which is exactly the claim the encoding change makes. It does NOT re-derive the rail bases, so it is not a substitute for a from-scratch recompile if the basis-learning code itself changes. Complementary evidence: research/reproduce_gemma.py re-runs the full forward pass against the same migrated artifact (rail vs dense, 0/262144 logit bits), and tests/unit/test_artifact_migration.py proves migration is bit-identical to the legacy path on a synthetic tensor. This check is encoding-agnostic (railnet/verification/source.py reads route ids through load_route_ids), so the same command verifies a legacy directory too."
+        "notes": "IMPORTANT SCOPE: the compact-encoded artifact this verifies was produced by MIGRATING the existing legacy artifact (`railnet migrate`), not by a fresh from-scratch recompile -- compaction is a relabeling of an already-solved routing table, so the expensive rail-basis search is deliberately not re-run (it takes ~31 min per tensor; 182 tensors is a multi-day job). What this therefore proves is that the ENCODING is lossless at full scale on real data, which is exactly the claim the encoding change makes. It does NOT re-derive the rail bases, so it is not a substitute for a from-scratch recompile if the basis-learning code itself changes. Complementary evidence: research/reproduce_gemma.py re-runs the full forward pass against the same migrated artifact (rail vs dense, 0/262144 logit bits), and tests/unit/test_artifact_migration.py proves migration is bit-identical to the legacy path on a synthetic tensor. This check is encoding-agnostic (railnet/verification/source.py reads route ids through load_route_ids), so the same command verifies a legacy directory too.",
     },
     {
         "claim_id": "CLM-20",
@@ -300,7 +299,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (real checkpoint, one tensor, software only)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Scope: ONE tensor, not the model -- recompiling all 182 is a multi-day job. The compiler is deterministic run-to-run on one host and revision (tests/unit/test_route_exactness_properties.py::test_compilation_is_deterministic), and git records no change to railnet/rails/_optimize.py or _analysis.py since the 2026-08-29 compile, so the basis difference is neither randomness nor a recorded code change; the migrated artifact was compiled on another machine (macOS source path in its manifest), so platform numerics is the leading hypothesis, UNVERIFIED. The exact-in-float64 property holds by construction (_build_pair_sum_table keys routes by exact float64 sum) and is pinned by tests/unit/test_route_exactness_properties.py with a fixture that forces multi-term routes."
+        "notes": "Scope: ONE tensor, not the model -- recompiling all 182 is a multi-day job. The compiler is deterministic run-to-run on one host and revision (tests/unit/test_route_exactness_properties.py::test_compilation_is_deterministic), and git records no change to railnet/rails/_optimize.py or _analysis.py since the 2026-08-29 compile, so the basis difference is neither randomness nor a recorded code change; the migrated artifact was compiled on another machine (macOS source path in its manifest), so platform numerics is the leading hypothesis, UNVERIFIED. The exact-in-float64 property holds by construction (_build_pair_sum_table keys routes by exact float64 sum) and is pinned by tests/unit/test_route_exactness_properties.py with a fixture that forces multi-term routes.",
     },
     {
         "claim_id": "CLM-21",
@@ -314,7 +313,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (real checkpoint, sampled tensors, software only)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Scope: sampled tensors (every layer-0 role plus the seven tensors the shipped artifact escalated above 96 rails), not a full-model recompile. The exact-stop fix is not what lets shipped-escalated tensors compile at 96 rails on this host: the old loop does that here too for both tensors checked (results/control_layer3_q_proj_old_path.json, learn_basis_curve_8_down_proj.json); the shipped escalations came from the machine the August artifact was compiled on, cause unknown. Timings are single-host wall clock with other work on the machine at times (upper bounds). Full write-up: docs/research/COMPILER_EXACT_STOP_2026-09-22.md."
+        "notes": "Scope: sampled tensors (every layer-0 role plus the seven tensors the shipped artifact escalated above 96 rails), not a full-model recompile. The exact-stop fix is not what lets shipped-escalated tensors compile at 96 rails on this host: the old loop does that here too for both tensors checked (results/control_layer3_q_proj_old_path.json, learn_basis_curve_8_down_proj.json); the shipped escalations came from the machine the August artifact was compiled on, cause unknown. Timings are single-host wall clock with other work on the machine at times (upper bounds). Full write-up: docs/research/COMPILER_EXACT_STOP_2026-09-22.md.",
     },
     {
         "claim_id": "CLM-22",
@@ -328,7 +327,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (real checkpoint, whole model, software only)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "The file inherits the compiled directory's forward-pass results (CLM-19, 0/262,144 logit bits) BECAUSE the runtime objects it builds are identical -- that equivalence is what is measured here, not a second forward pass. Storage note: 0.804x counts the compiled linears (route maps + binary routing table); the whole file also holds norms, config and the tokenizer, and by default REFERENCES the 604 MB embedding (hash-pinned) rather than containing it -- with --include-embedding the file grows by that much and needs nothing else. Packing refuses a directory that does not verify."
+        "notes": "The file inherits the compiled directory's forward-pass results (CLM-19, 0/262,144 logit bits) BECAUSE the runtime objects it builds are identical -- that equivalence is what is measured here, not a second forward pass. Storage note: 0.804x counts the compiled linears (route maps + binary routing table); the whole file also holds norms, config and the tokenizer, and by default REFERENCES the 604 MB embedding (hash-pinned) rather than containing it -- with --include-embedding the file grows by that much and needs nothing else. Packing refuses a directory that does not verify.",
     },
     {
         "claim_id": "CLM-23",
@@ -342,7 +341,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (unit-level synthetic tensors + synthetic model, and one full Gemma3 1B forward + generation with --backend auto; single host)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "SCOPE: bit-identity is proven at kernel and synthetic-model level, and the full Gemma3 1B forward pass was re-run with backend=auto on 2026-09-24 (results/gemma_repro_auto.json: 0 / 262,144 logit bits vs dense, 26 / 26 layers exact). Single host, one prompt. --precision fp32 remains NOT exact (~3e-5 max abs logit error): it is the fast SIMD path. 'auto' uses the C++ kernel only when the loaded library reports railnet_exact_order_version == 1, so a stale build falls back to numba/numpy instead of silently using a different order."
+        "notes": "SCOPE: bit-identity is proven at kernel and synthetic-model level, and the full Gemma3 1B forward pass was re-run with backend=auto on 2026-09-24 (results/gemma_repro_auto.json: 0 / 262,144 logit bits vs dense, 26 / 26 layers exact). Single host, one prompt. --precision fp32 remains NOT exact (~3e-5 max abs logit error): it is the fast SIMD path. 'auto' uses the C++ kernel only when the loaded library reports railnet_exact_order_version == 1, so a stale build falls back to numba/numpy instead of silently using a different order.",
     },
     {
         "claim_id": "CLM-24",
@@ -356,7 +355,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL simulation of RailNetTop; no PCIe link, DMA engine, clock crossing or board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The tile grid is INT8 W8A16 (int8 rails, int16 activations, int32 results, up to 3 terms per route). The BF16 Gemma3 1B model does not run on it; the driver now says so instead of truncating. Hardware parameters the RTL cannot report (codebook depth, route depth, rail count) must be given to the driver (DEFAULT_HW_CAPS / bridge.hw_caps)."
+        "notes": "The tile grid is INT8 W8A16 (int8 rails, int16 activations, int32 results, up to 3 terms per route). The BF16 Gemma3 1B model does not run on it; the driver now says so instead of truncating. Hardware parameters the RTL cannot report (codebook depth, route depth, rail count) must be given to the driver (DEFAULT_HW_CAPS / bridge.hw_caps).",
     },
     {
         "claim_id": "CLM-25",
@@ -370,7 +369,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL simulation) + PLACED & ROUTED (nextpnr static timing, no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The host builds the 80-bit beats (activation + 4 route ids). A card needs on-card memory holding the route ids and a DMA engine that interleaves them with activations -- neither is designed yet. LitePCIe/XDMA backends raise NotImplementedError for streamed beats rather than guess a packing."
+        "notes": "The host builds the 80-bit beats (activation + 4 route ids). A card needs on-card memory holding the route ids and a DMA engine that interleaves them with activations -- neither is designed yet. LitePCIe/XDMA backends raise NotImplementedError for streamed beats rather than guess a packing.",
     },
     {
         "claim_id": "CLM-26",
@@ -384,7 +383,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL simulation; on-chip memories stand in for card DRAM)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "Remaining CSR traffic is rails + codebook re-programmed per layer per token. Card DRAM, its controller and the PCIe DMA engine are not designed and depend on the board; resident mode needs a layer's distinct routes to fit the tile codebook (true for INT8 with 256 entries)."
+        "notes": "Remaining CSR traffic is rails + codebook re-programmed per layer per token. Card DRAM, its controller and the PCIe DMA engine are not designed and depend on the board; resident mode needs a layer's distinct routes to fit the tile codebook (true for INT8 with 256 entries).",
     },
     {
         "claim_id": "CLM-27",
@@ -398,7 +397,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (measured cycle and resource inputs; tile counts, memory bandwidth and MMIO cost assumed)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
-        "notes": "INT8 W8A16 path only (not the lossless BF16 path); LM head and attention not included; clock above 8 tiles assumed equal to the measured minimum; the 64/256-tile LUT estimates exceed ECP5 and assume a much larger FPGA; no board has run any of it."
+        "notes": "INT8 W8A16 path only (not the lossless BF16 path); LM head and attention not included; clock above 8 tiles assumed equal to the measured minimum; the 64/256-tile LUT estimates exceed ECP5 and assume a much larger FPGA; no board has run any of it.",
     },
     {
         "claim_id": "CLM-28",
@@ -412,7 +411,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL; on-chip memories stand in for card DRAM)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "INT8 W8A16 path; the dequantized result is 0.024 relative L2 from the BF16 product (quantization, not RailNet's lossless BF16 path). No PCIe link, DMA engine, DRAM or board involved."
+        "notes": "INT8 W8A16 path; the dequantized result is 0.024 relative L2 from the BF16 product (quantization, not RailNet's lossless BF16 path). No PCIe link, DMA engine, DRAM or board involved.",
     },
     {
         "claim_id": "CLM-29",
@@ -426,7 +425,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED on CPU (emulation of the card's integer arithmetic; few prompts)",
         "hardware_verified": False,
         "status": "VERIFIED_ON_SMALL_SAMPLE",
-        "notes": "Not a perplexity or benchmark evaluation. Applies to the INT8 hardware path; RailNet's BF16 path is lossless and not affected."
+        "notes": "Not a perplexity or benchmark evaluation. Applies to the INT8 hardware path; RailNet's BF16 path is lossless and not affected.",
     },
     {
         "claim_id": "CLM-30",
@@ -440,7 +439,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (file format, full model) + SIMULATED (loading and running on the RTL card)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "The full Gemma image has not been loaded into the simulated card (the on-chip memory stand-in is far smaller); CLM-28 ran one full real tensor through the same load/dispatch path."
+        "notes": "The full Gemma image has not been loaded into the simulated card (the on-chip memory stand-in is far smaller); CLM-28 ran one full real tensor through the same load/dispatch path.",
     },
     {
         "claim_id": "CLM-31",
@@ -454,7 +453,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED/MEASURED (emulator checked against the RTL; generation run on CPU)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The emulator is only as good as its equality with the RTL, which the test checks on a synthetic model; the full Gemma card image is too large for the RTL simulation's memories."
+        "notes": "The emulator is only as good as its equality with the RTL, which the test checks on a synthetic model; the full Gemma card image is too large for the RTL simulation's memories.",
     },
     {
         "claim_id": "CLM-32",
@@ -468,7 +467,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL; behavioural DRAM model)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The port is a generic in-order request/response interface, the shape of a DRAM controller's read port (LiteDRAM native port, or an AXI4 read bridge); no DRAM controller or board is involved. The on-chip mode is the same fetch path with a 1-cycle responder."
+        "notes": "The port is a generic in-order request/response interface, the shape of a DRAM controller's read port (LiteDRAM native port, or an AXI4 read bridge); no DRAM controller or board is involved. The on-chip mode is the same fetch path with a 1-cycle responder.",
     },
     {
         "claim_id": "CLM-33",
@@ -482,7 +481,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (numpy bit-accurate datapath models on real activations) + SIMULATED (RTL tile vs golden model)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "One prompt, 6 tokens, 3 of 26 layers; the float32 tile models ran on the last 2 tokens of each tensor. Fraction of outputs whose (truncated) BF16 bits differ is a strict metric: most differences are one ulp. Activations were rounded to BF16 with round to nearest even (railnet.dtypes' converter truncates, and is only used to compare results)."
+        "notes": "One prompt, 6 tokens, 3 of 26 layers; the float32 tile models ran on the last 2 tokens of each tensor. Fraction of outputs whose (truncated) BF16 bits differ is a strict metric: most differences are one ulp. Activations were rounded to BF16 with round to nearest even (railnet.dtypes' converter truncates, and is only used to compare results).",
     },
     {
         "claim_id": "CLM-34",
@@ -496,7 +495,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL vs golden model) + PLACED & ROUTED (nextpnr static timing, ports as pins, no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The tile alone; CLM-35 wires it into the grid, top and driver. Non-zero rails must lie within 47 binades of each other (Gemma3 1B layers: at most 36; zero rails are ignored since 2026-09-25 -- before, any +0/-0 rail in a palette raised range_error; no Gemma compile has one); the tile flags range_error otherwise."
+        "notes": "The tile alone; CLM-35 wires it into the grid, top and driver. Non-zero rails must lie within 47 binades of each other (Gemma3 1B layers: at most 36; zero rails are ignored since 2026-09-25 -- before, any +0/-0 rail in a palette raised range_error; no Gemma compile has one); the tile flags range_error otherwise.",
     },
     {
         "claim_id": "CLM-35",
@@ -510,7 +509,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL simulation through the real driver code path; no PCIe link, DMA engine or board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "UPDATE 2026-09-25: ResidentWeightTop(datapath='bf16w') runs it from card memory with the on-card engine and layer sequencer -- exact, 6 writes and 0 reads per layer, the rail exponent base carried in REG_PLAYER_GO[24:32] (tests/hardware/test_bf16w_card_cosim.py, incl. real gate_proj weights). Resident mode needs a layer's whole route set per tile codebook: 2,676-4,780 distinct routes per BF16 Gemma linear; with a 4,096-entry codebook the 4-tile grid routes at 66.76 MHz with 100 EBR (25 per tile, ~8 tiles on ECP5-85F; results/fpga_grid4_bf16w_cb4096_harness_pnr.json). The float32 results carry one rounding; the host applies the power-of-two scales. FPGA: the 4-tile BF16-weight grid (96 rails, 256-entry codebook, 4 lanes, weight stream) places and routes on ECP5-85F at 67.55 MHz post-route, 17,046 LUT4 / 72 EBR / 12 DSP (results/fpga_grid4_bf16w_stream_harness_pnr.json); ~18 EBR per tile bounded it to about 11 tiles. UPDATE 2026-09-25: with the lanes' accumulators sharing one read port, 64.98 MHz, 16,001 LUT4 / 40 EBR; about 18 tiles fit, LUT-bound."
+        "notes": "UPDATE 2026-09-25: ResidentWeightTop(datapath='bf16w') runs it from card memory with the on-card engine and layer sequencer -- exact, 6 writes and 0 reads per layer, the rail exponent base carried in REG_PLAYER_GO[24:32] (tests/hardware/test_bf16w_card_cosim.py, incl. real gate_proj weights). Resident mode needs a layer's whole route set per tile codebook: 2,676-4,780 distinct routes per BF16 Gemma linear; with a 4,096-entry codebook the 4-tile grid routes at 66.76 MHz with 100 EBR (25 per tile, ~8 tiles on ECP5-85F; results/fpga_grid4_bf16w_cb4096_harness_pnr.json). The float32 results carry one rounding; the host applies the power-of-two scales. FPGA: the 4-tile BF16-weight grid (96 rails, 256-entry codebook, 4 lanes, weight stream) places and routes on ECP5-85F at 67.55 MHz post-route, 17,046 LUT4 / 72 EBR / 12 DSP (results/fpga_grid4_bf16w_stream_harness_pnr.json); ~18 EBR per tile bounded it to about 11 tiles. UPDATE 2026-09-25: with the lanes' accumulators sharing one read port, 64.98 MHz, 16,001 LUT4 / 40 EBR; about 18 tiles fit, LUT-bound.",
     },
     {
         "claim_id": "CLM-36",
@@ -524,7 +523,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED on CPU (bit-exact emulation of the card's arithmetic; the emulator is checked against the golden model the RTL matches)",
         "hardware_verified": False,
         "status": "VERIFIED_ON_SMALL_SAMPLE",
-        "notes": "Three prompts: an indication, not a benchmark. The emulator computes from the checkpoint's BF16 weights, which the card's rails and routes reproduce exactly (0 of 697,761,792 differ); norms, attention, embedding and LM head run in float64 on the host, as with a card."
+        "notes": "Three prompts: an indication, not a benchmark. The emulator computes from the checkpoint's BF16 weights, which the card's rails and routes reproduce exactly (0 of 697,761,792 differ); norms, attention, embedding and LM head run in float64 on the host, as with a card.",
     },
     {
         "claim_id": "CLM-37",
@@ -538,7 +537,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (measured cycle, resource and route-count inputs; tile counts, memory bandwidth and MMIO cost assumed)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
-        "notes": "Linears only (no LM head or attention). The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap."
+        "notes": "Linears only (no LM head or attention). The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
     },
     {
         "claim_id": "CLM-38",
@@ -552,7 +551,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Amaranth co-simulation with two clocks) + PLACED & ROUTED (nextpnr-ecp5 per-clock static timing; no physical board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "No PCIe hard IP, DMA engine or DRAM controller is included (board-dependent), and no board has been programmed. The P&R harness drives the card's ports from LFSRs: it times the logic, not the protocol."
+        "notes": "No PCIe hard IP, DMA engine or DRAM controller is included (board-dependent), and no board has been programmed. The P&R harness drives the card's ports from LFSRs: it times the logic, not the protocol.",
     },
     {
         "claim_id": "CLM-39",
@@ -566,7 +565,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL co-simulation, behavioural DRAM model) + PLACED & ROUTED (nextpnr-ecp5, no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The engine only reads while the weight fetch is idle, which the driver's order guarantees (results are read before the next layer's PLAYER_GO); a real card's DRAM controller must also accept the host's DMA writes (a second port), which is board integration."
+        "notes": "The engine only reads while the weight fetch is idle, which the driver's order guarantees (results are read before the next layer's PLAYER_GO); a real card's DRAM controller must also accept the host's DMA writes (a second port), which is board integration.",
     },
     {
         "claim_id": "CLM-40",
@@ -580,7 +579,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (driver -> bytes -> cycle-accurate RTL; no DMA engine or board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The byte formats and the driver side are what this pins down. LitePCIeBridge implements the CSR, activation and result methods of the DmaTransport on the device nodes it assumes (not checked against the LitePCIe kernel driver; tests/unit/test_litepcie_card_transport.py) and refuses model load; model load, and any XDMA transport, are board integration. The route-table wrapper and the driver paths written for it are marked legacy."
+        "notes": "The byte formats and the driver side are what this pins down. LitePCIeBridge implements the CSR, activation and result methods of the DmaTransport on the device nodes it assumes (not checked against the LitePCIe kernel driver; tests/unit/test_litepcie_card_transport.py) and refuses model load; model load, and any XDMA transport, are board integration. The route-table wrapper and the driver paths written for it are marked legacy.",
     },
     {
         "claim_id": "CLM-41",
@@ -595,7 +594,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL of the card top with two clocks and a behavioural DRAM; synthetic weights; no board)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The RTL simulation runs a few thousand cycles per second, so a 1B-parameter model is not simulated end to end; Gemma3 1B ran through the CPU emulator (CLM-31), whose integers equal the RTL's layer by layer. The same CardDevice runs over a board's DmaTransport."
+        "notes": "The RTL simulation runs a few thousand cycles per second, so a 1B-parameter model is not simulated end to end; Gemma3 1B ran through the CPU emulator (CLM-31), whose integers equal the RTL's layer by layer. The same CardDevice runs over a board's DmaTransport.",
     },
     {
         "claim_id": "CLM-42",
@@ -609,8 +608,8 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (wall clock on a shared desktop, single host)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Absolute seconds depend on host load (the same eager load measured 6.2-11.6 s across runs of the day); the before/after pairs were run back to back. First-logits time includes unpacking every layer's route ids and the first forward pass; later tokens do not repeat the unpacking."
-    }
+        "notes": "Absolute seconds depend on host load (the same eager load measured 6.2-11.6 s across runs of the day); the before/after pairs were run back to back. First-logits time includes unpacking every layer's route ids and the first forward pass; later tokens do not repeat the unpacking.",
+    },
 ]
 
 
@@ -628,7 +627,7 @@ def run_reproduction(cmd: str, timeout: float = DEFAULT_REPRODUCTION_TIMEOUT_S) 
         if parts[0] == "python":
             if parts[1] == "-c":
                 # python -c "code"
-                code_str = cmd[cmd.find("-c") + 2:].strip().strip('"').strip("'")
+                code_str = cmd[cmd.find("-c") + 2 :].strip().strip('"').strip("'")
                 args = [sys.executable, "-c", code_str]
             elif parts[1] == "-m":
                 args = [sys.executable] + parts[1:]
@@ -646,7 +645,7 @@ def run_reproduction(cmd: str, timeout: float = DEFAULT_REPRODUCTION_TIMEOUT_S) 
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            timeout=timeout
+            timeout=timeout,
         )
         return proc.returncode, proc.stdout.strip()
     except subprocess.TimeoutExpired:
@@ -658,7 +657,9 @@ def run_reproduction(cmd: str, timeout: float = DEFAULT_REPRODUCTION_TIMEOUT_S) 
 def run_full_verification_matrix():
     print("=" * 110)
     print("  RAILNET CLAIM-TO-EVIDENCE VERIFICATION & REPRODUCIBILITY AUDIT")
-    print("  Standard: Strict 7-Tier Evidence Hierarchy (CLAIM -> EVIDENCE -> REPRODUCTION -> RESULT -> TIER -> STATUS)")
+    print(
+        "  Standard: Strict 7-Tier Evidence Hierarchy (CLAIM -> EVIDENCE -> REPRODUCTION -> RESULT -> TIER -> STATUS)"
+    )
     print("=" * 110)
 
     results_table = []
@@ -679,7 +680,9 @@ def run_full_verification_matrix():
         out = ""
         if cmd and not cmd.startswith("None") and not cmd.startswith("cat"):
             t0 = time.time()
-            rc, out = run_reproduction(cmd, float(item.get("reproduction_timeout_s", DEFAULT_REPRODUCTION_TIMEOUT_S)))
+            rc, out = run_reproduction(
+                cmd, float(item.get("reproduction_timeout_s", DEFAULT_REPRODUCTION_TIMEOUT_S))
+            )
             elapsed = time.time() - t0
             exec_status = "PASS" if rc == 0 else f"FAIL (code {rc})"
             print(f"  Execution:        {exec_status} ({elapsed:.2f}s)")
@@ -699,7 +702,9 @@ def run_full_verification_matrix():
             observed = "NOT RUN (no executable reproduction command)"
         elif rc_now == 0:
             item["reproduced"] = True
-            observed = out.strip().splitlines()[-1] if out.strip() else "(command produced no output)"
+            observed = (
+                out.strip().splitlines()[-1] if out.strip() else "(command produced no output)"
+            )
         else:
             item["reproduced"] = False
             tail = out.strip().splitlines()[-1] if out.strip() else "(no output)"

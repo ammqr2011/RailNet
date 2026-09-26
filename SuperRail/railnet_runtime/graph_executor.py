@@ -5,6 +5,7 @@
 - use_cache=True / attention_mask destegi henuz yok (PHASE 4/9) — sessizce
   yoksaymak yerine hata yukseltir.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -28,8 +29,9 @@ class GraphExecutor:
         if node_ids != sched_ids:
             raise _RE("schedule/node list mismatch: executor call sirasini IR'dan alir")
 
-    def forward(self, input_ids, attention_mask=None, position_ids=None,
-                use_cache=False, return_trace=False) -> dict:
+    def forward(
+        self, input_ids, attention_mask=None, position_ids=None, use_cache=False, return_trace=False
+    ) -> dict:
         if use_cache:
             raise NotImplementedError("KV cache PHASE 9'da (use_cache=True desteklenmiyor)")
         if attention_mask is not None:
@@ -40,35 +42,54 @@ class GraphExecutor:
         if ids.ndim != 2:
             raise _RE(f"input_ids rank 2 olmali [B,S], got {ids.shape}")
         B, S = ids.shape
-        pos = (np.asarray(position_ids).reshape(-1) if position_ids is not None
-               else np.arange(S, dtype=np.int64))
+        pos = (
+            np.asarray(position_ids).reshape(-1)
+            if position_ids is not None
+            else np.arange(S, dtype=np.int64)
+        )
         if pos.shape != (S,):
             raise _RE(f"position_ids shape {pos.shape} != ({S},)")
 
         ctx = RuntimeContext()
         ctx.position_ids = pos
-        ctx.set("token_ids", TensorValue("token_ids", ids, tuple(ids.shape), "int64", self.config.device))
-        ctx.set("position_ids", TensorValue("position_ids", pos, tuple(pos.shape), "int64", self.config.device))
+        ctx.set(
+            "token_ids",
+            TensorValue("token_ids", ids, tuple(ids.shape), "int64", self.config.device),
+        )
+        ctx.set(
+            "position_ids",
+            TensorValue("position_ids", pos, tuple(pos.shape), "int64", self.config.device),
+        )
 
         by_id = {n["node_id"]: n for n in self.nodes}
         for step in self.schedule:
             node = by_id[step["node_id"]]
             if node.get("op") != step["op"]:
                 raise _RE(f"op mismatch at {node['node_id']}")
-            in_shapes = {k: tuple(ctx.get(k).shape) for k in node.get("inputs", []) if k in ctx.values}
+            in_shapes = {
+                k: tuple(ctx.get(k).shape) for k in node.get("inputs", []) if k in ctx.values
+            }
             out = self.registry.run(node, ctx, self.config.device)
             if len(node.get("outputs", [])) != 1:
                 raise _RE(f"{node['node_id']}: single-output contract violated")
             out_name = node["outputs"][0]
             if out_name not in ("token_ids", "position_ids"):
-                ctx.set(out_name, TensorValue(out_name, out.value, out.shape, out.dtype, self.config.device))
+                ctx.set(
+                    out_name,
+                    TensorValue(out_name, out.value, out.shape, out.dtype, self.config.device),
+                )
             entry = {
-                "order": step["sequence"], "node_id": node["node_id"], "op": node["op"],
+                "order": step["sequence"],
+                "node_id": node["node_id"],
+                "op": node["op"],
                 "input_shapes": {k: list(v) for k, v in in_shapes.items()},
-                "output_shape": list(out.shape), "dtype": out.dtype,
+                "output_shape": list(out.shape),
+                "dtype": out.dtype,
             }
             if node.get("op") == "softmax" and node.get("sliding_window"):
-                entry["mask_applied"] = f"causal-full (sliding window {node['sliding_window']} pending PHASE 4/9)"
+                entry["mask_applied"] = (
+                    f"causal-full (sliding window {node['sliding_window']} pending PHASE 4/9)"
+                )
             ctx.trace.append(entry)
 
         result = {

@@ -46,13 +46,15 @@ def information_budget(manifest: dict, src: Path) -> dict:
             continue
         raw, _ = read_tensor_raw(name, model_file=src)
         h = entropy_bits(raw)
-        rows.append({
-            "tensor": name,
-            "weights": int(raw.size),
-            "distinct_bf16": int(np.unique(raw).size),
-            "entropy_bits_per_weight": round(h, 3),
-            "rails": entry["rails"],
-        })
+        rows.append(
+            {
+                "tensor": name,
+                "weights": int(raw.size),
+                "distinct_bf16": int(np.unique(raw).size),
+                "entropy_bits_per_weight": round(h, 3),
+                "rails": entry["rails"],
+            }
+        )
         total_weights += raw.size
         total_bits += h * raw.size
     return {
@@ -126,7 +128,9 @@ def main() -> int:
 
     vocab = int(model.config["vocab_size"])
     rng = np.random.default_rng(args.seed)
-    prompts = [[int(t) for t in rng.integers(3, vocab, args.prompt_len)] for _ in range(args.prompts)]
+    prompts = [
+        [int(t) for t in rng.integers(3, vocab, args.prompt_len)] for _ in range(args.prompts)
+    ]
     report["prompts"] = prompts
 
     report["backend"] = args.backend

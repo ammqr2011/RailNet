@@ -5,6 +5,7 @@ GQA: kv head sayisi q head sayisinden azsa (bu modelde 1'e 4) kv tekrarlanir.
 Bu, model config'inden gelen gercek semantik; head sayilari IR node attr'larindan
 veya agirlik sekillerinden degil, calisma anindaki tensor sekillerinden turetilir.
 """
+
 from __future__ import annotations
 
 import numpy as np

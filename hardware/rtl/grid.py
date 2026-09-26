@@ -7,7 +7,7 @@ Provides:
   BF16 rails, 32-bit block-fixed activations, exact integer Stage B.
 """
 
-from amaranth import Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, ClockSignal, Const, Instance, Module, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -15,7 +15,6 @@ from amaranth.lib.wiring import In, Out
 from hardware.rtl.int8_tile import (
     ACC_W,
     ACT_W,
-    CODEBOOK_DEPTH,
     RAIL_W,
     RAILS_DEFAULT,
     RailNetInt8Tile,
@@ -158,7 +157,7 @@ class RailNetGrid(wiring.Component):
                             i_web0=~route_wr_en,
                             i_wmask0=Const(1, 1),
                             i_addr0=route_wr_addr,
-                            i_din0=route_wr_data[lo:lo + 8],
+                            i_din0=route_wr_data[lo : lo + 8],
                             o_dout0=Signal(8, name=f"route_dout0_{i}_{half}"),
                             i_clk1=ClockSignal("sync"),
                             i_csb1=Const(0, 1),
@@ -166,9 +165,13 @@ class RailNetGrid(wiring.Component):
                             o_dout1=dout,
                         ),
                     )
-                    m.d.comb += route_rd_data[lo:lo + 8].eq(dout)
+                    m.d.comb += route_rd_data[lo : lo + 8].eq(dout)
             else:
-                route_mem = Memory(shape=unsigned(16), depth=2 * self.route_depth, init=[0] * (2 * self.route_depth))
+                route_mem = Memory(
+                    shape=unsigned(16),
+                    depth=2 * self.route_depth,
+                    init=[0] * (2 * self.route_depth),
+                )
                 setattr(m.submodules, f"route_mem_{i}", route_mem)
 
                 route_rd = route_mem.read_port(domain="sync")
@@ -225,9 +228,15 @@ class RailNetGrid(wiring.Component):
             if self.datapath == "int8":
                 tile = RailNetInt8Tile(rails=self.rails, codebook_depth=self.codebook_depth)
             else:
-                tile = RailNetBf16wTile(rails=self.rails, codebook_depth=self.codebook_depth, act_w=self.act_w,
-                                        acc_w=BF16W_ACC_W, lanes=self.lanes, stage_b="exact",
-                                        codebook_banks=self.codebook_banks)
+                tile = RailNetBf16wTile(
+                    rails=self.rails,
+                    codebook_depth=self.codebook_depth,
+                    act_w=self.act_w,
+                    acc_w=BF16W_ACC_W,
+                    lanes=self.lanes,
+                    stage_b="exact",
+                    codebook_banks=self.codebook_banks,
+                )
                 m.d.comb += tile.rail_exp_base.eq(self.rail_exp_base)
                 range_errors.append(tile.range_error)
             setattr(m.submodules, f"tile_{i}", tile)

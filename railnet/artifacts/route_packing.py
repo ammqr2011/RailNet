@@ -96,8 +96,12 @@ def _numba_unpacker():
                 bit = 0
                 for i in range(count):
                     b = bit >> 3
-                    word = ((padded[b] << 24) | (padded[b + 1] << 16) | (padded[b + 2] << 8)
-                            | padded[b + 3])
+                    word = (
+                        (padded[b] << 24)
+                        | (padded[b + 1] << 16)
+                        | (padded[b + 2] << 8)
+                        | padded[b + 3]
+                    )
                     out[i] = (word >> (32 - w - (bit & 7))) & mask
                     bit += w
 
@@ -105,8 +109,9 @@ def _numba_unpacker():
     return _NUMBA_UNPACK[0]
 
 
-def unpack_route_ids(packed: bytes, bit_width: int, count: int, dtype=np.int64,
-                     engine: str = "auto") -> np.ndarray:
+def unpack_route_ids(
+    packed: bytes | np.ndarray, bit_width: int, count: int, dtype=np.int64, engine: str = "auto"
+) -> np.ndarray:
     """Inverse of pack_route_ids -- returns the exact original compact-index array.
 
     Each id is read from the four bytes it starts in (MSB first) with one shift and one
@@ -123,7 +128,13 @@ def unpack_route_ids(packed: bytes, bit_width: int, count: int, dtype=np.int64,
         return _unpack_route_ids_bitwise(packed, bit_width, count).astype(dtype, copy=False)
     w = int(bit_width)
     need = (count * w + 7) // 8
-    buf = np.frombuffer(packed, dtype=np.uint8)
+    # `packed` is bytes from pack_route_ids, but RnModelFile.section() hands us
+    # a memmap view instead of copying (no tobytes() per tensor on a 697M-id
+    # model). Accept both without a copy when already uint8-contiguous.
+    if isinstance(packed, np.ndarray):
+        buf = np.ascontiguousarray(packed, dtype=np.uint8).reshape(-1)
+    else:
+        buf = np.frombuffer(packed, dtype=np.uint8)
     if buf.size < need:
         raise ValueError(f"{buf.size} bytes cannot hold {count} ids of {w} bits")
     rows = -(-count // 8)
@@ -138,27 +149,36 @@ def unpack_route_ids(packed: bytes, bit_width: int, count: int, dtype=np.int64,
             kernel(padded, w, count, out)
             return out
     # numpy: row r = the w bytes of ids 8r..8r+7, plus 4 bytes of the next row (overlapping view)
-    view = np.lib.stride_tricks.as_strided(padded, shape=(rows, w + 4), strides=(w, 1), writeable=False)
+    view = np.lib.stride_tricks.as_strided(
+        padded, shape=(rows, w + 4), strides=(w, 1), writeable=False
+    )
     out = np.empty((rows, 8), dtype=dtype)
     mask = np.uint32((1 << w) - 1)
     for lo in range(0, rows, _UNPACK_CHUNK):
         blk = view[lo : lo + _UNPACK_CHUNK]
         for j in range(8):
             k, bit = (j * w) >> 3, (j * w) & 7
-            word = (blk[:, k].astype(np.uint32) << 24) | (blk[:, k + 1].astype(np.uint32) << 16) \
-                | (blk[:, k + 2].astype(np.uint32) << 8) | blk[:, k + 3].astype(np.uint32)
+            word = (
+                (blk[:, k].astype(np.uint32) << 24)
+                | (blk[:, k + 1].astype(np.uint32) << 16)
+                | (blk[:, k + 2].astype(np.uint32) << 8)
+                | blk[:, k + 3].astype(np.uint32)
+            )
             out[lo : lo + _UNPACK_CHUNK, j] = (word >> np.uint32(32 - w - bit)) & mask
     return out.reshape(-1)[:count]
 
 
-def _unpack_route_ids_bitwise(packed: bytes, bit_width: int, count: int) -> np.ndarray:
+def _unpack_route_ids_bitwise(packed: bytes | np.ndarray, bit_width: int, count: int) -> np.ndarray:
     """The original bit-by-bit unpacker (np.unpackbits): slow, memory-hungry, obviously right."""
     if count == 0:
         return np.zeros(0, dtype=np.int64)
-    buf = np.frombuffer(packed, dtype=np.uint8)
+    if isinstance(packed, np.ndarray):
+        buf = np.ascontiguousarray(packed, dtype=np.uint8).reshape(-1)
+    else:
+        buf = np.frombuffer(packed, dtype=np.uint8)
     total_bits = count * bit_width
     bits = np.unpackbits(buf, count=total_bits).reshape(count, bit_width).astype(np.int64)
-    weights = (1 << np.arange(bit_width - 1, -1, -1, dtype=np.int64))
+    weights = 1 << np.arange(bit_width - 1, -1, -1, dtype=np.int64)
     return bits @ weights
 
 

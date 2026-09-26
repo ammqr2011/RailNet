@@ -28,7 +28,9 @@ from pathlib import Path
 import numpy as np
 
 
-def _avg_terms(artifact_path: Path, entry: dict, compiled_dir: Path) -> tuple[float, int, int, int, int]:
+def _avg_terms(
+    artifact_path: Path, entry: dict, compiled_dir: Path
+) -> tuple[float, int, int, int, int]:
     from railnet.artifacts.route_packing import load_route_ids
 
     art = json.loads(artifact_path.read_text())

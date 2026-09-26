@@ -74,7 +74,9 @@ class CompiledTensor:
         if "compressed_routes" in data:
             from railnet.artifacts.compression import decompress_route_ids
 
-            self.route_ids = _route_id_array(decompress_route_ids(data["compressed_routes"])).reshape(shape)
+            self.route_ids = _route_id_array(
+                decompress_route_ids(data["compressed_routes"])
+            ).reshape(shape)
         else:
             if raw_bits is None:
                 raise ValueError(

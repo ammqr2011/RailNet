@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import struct
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -65,8 +64,12 @@ def model_dir(tmp_path_factory):
     root = tmp_path_factory.mktemp("compact_route_model")
     rng = np.random.default_rng(99)
 
-    H, I, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
-    N_HEADS, KV_HEADS, HEAD_DIM = CFG["num_attention_heads"], CFG["num_key_value_heads"], CFG["head_dim"]
+    H, FFN, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
+    N_HEADS, KV_HEADS, HEAD_DIM = (
+        CFG["num_attention_heads"],
+        CFG["num_key_value_heads"],
+        CFG["head_dim"],
+    )
     Q_DIM = N_HEADS * HEAD_DIM
     KV_DIM = KV_HEADS * HEAD_DIM
 
@@ -93,9 +96,9 @@ def model_dir(tmp_path_factory):
         tensors[f"model.layers.{b}.self_attn.o_proj.weight"] = w(H, Q_DIM)
         tensors[f"model.layers.{b}.self_attn.q_norm.weight"] = w(HEAD_DIM)
         tensors[f"model.layers.{b}.self_attn.k_norm.weight"] = w(HEAD_DIM)
-        tensors[f"model.layers.{b}.mlp.gate_proj.weight"] = w(I, H)
-        tensors[f"model.layers.{b}.mlp.up_proj.weight"] = w(I, H)
-        tensors[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, I)
+        tensors[f"model.layers.{b}.mlp.gate_proj.weight"] = w(FFN, H)
+        tensors[f"model.layers.{b}.mlp.up_proj.weight"] = w(FFN, H)
+        tensors[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, FFN)
 
     st_path = root / "model.safetensors"
     _write_safetensors(st_path, tensors)
@@ -162,10 +165,18 @@ def test_resume_recognizes_compact_artifacts_without_recompiling(tmp_path):
     (tmp_path / "config.json").write_text(json.dumps(CFG))
 
     out = tmp_path / "compiled"
-    compile_model(str(st_path), out_dir=str(out), dtype="bf16", rails=96, max_terms=4, verbose=False)
+    compile_model(
+        str(st_path), out_dir=str(out), dtype="bf16", rails=96, max_terms=4, verbose=False
+    )
 
     manifest2 = compile_model(
-        str(st_path), out_dir=str(out), dtype="bf16", rails=96, max_terms=4, resume=True, verbose=False
+        str(st_path),
+        out_dir=str(out),
+        dtype="bf16",
+        rails=96,
+        max_terms=4,
+        resume=True,
+        verbose=False,
     )
     entry = next(iter(manifest2["tensors"].values()))
     assert entry["status"] == "PASS"

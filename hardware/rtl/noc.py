@@ -7,7 +7,7 @@ Provides:
   results from completed tiles and streams them sequentially onto AXI4-Stream.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
+from amaranth import Module, Signal, signed
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 

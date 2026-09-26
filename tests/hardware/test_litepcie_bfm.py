@@ -71,13 +71,17 @@ class LitePCIeHostBFM:
         # Inject transient fault for retry test
         if self.inject_csr_faults > 0 and self._csr_fault_counter < self.inject_csr_faults:
             self._csr_fault_counter += 1
-            raise BlockingIOError(f"Injected CSR fault {self._csr_fault_counter}/{self.inject_csr_faults}")
+            raise BlockingIOError(
+                f"Injected CSR fault {self._csr_fault_counter}/{self.inject_csr_faults}"
+            )
         self.mock.write_csr(offset, value)
 
     def read_csr(self, offset: int) -> int:
         if self.inject_csr_faults > 0 and self._csr_fault_counter < self.inject_csr_faults:
             self._csr_fault_counter += 1
-            raise BlockingIOError(f"Injected CSR fault {self._csr_fault_counter}/{self.inject_csr_faults}")
+            raise BlockingIOError(
+                f"Injected CSR fault {self._csr_fault_counter}/{self.inject_csr_faults}"
+            )
         return self.mock.read_csr(offset)
 
     def dma_write_h2c(self, payload: bytes) -> int:
@@ -205,7 +209,7 @@ def test_litepcie_bfm_csr_basic_and_link_probe():
             break
         except BlockingIOError:
             retries += 1
-            time.sleep(0.001 * (2 ** attempt))
+            time.sleep(0.001 * (2**attempt))
     assert retries == 2
     assert bfm_faulty.read_csr(REG_TILE_MASK) == 0x0F
 
@@ -317,7 +321,7 @@ def test_litepcie_bfm_in_band_program_layer():
     driver.read_csr = bfm.mock.read_csr  # type: ignore
     driver.bridge = bfm.mock
     # Mock status to report 4 tiles
-    bfm.mock.regs[REG_STATUS] = (4 << 8)
+    bfm.mock.regs[REG_STATUS] = 4 << 8
     # Now call hardware program_layer path
     # Need to ensure compiled has required fields for program_layer
     c.rails_int32 = np.arange(8, dtype=np.int32)
@@ -335,11 +339,19 @@ def test_litepcie_bfm_in_band_program_layer():
     # Verify BFM received rails, codebook, routes via CSR in-band
     # Check rails: at least one per tile
     for t in range(4):
-        assert (t, 0) in bfm.mock.bram_rails[0] or (t, 0) in bfm.mock.bram_rails[1] or any(k[0] == t for k in bfm.mock.bram_rails[0].keys())
+        assert (
+            (t, 0) in bfm.mock.bram_rails[0]
+            or (t, 0) in bfm.mock.bram_rails[1]
+            or any(k[0] == t for k in bfm.mock.bram_rails[0].keys())
+        )
     # Routes: check (t, 0) exists
     for t in range(4):
         # Routes are stored per tile, addr 0..15
-        assert (t, 0) in bfm.mock.bram_routes[0] or (t, 0) in bfm.mock.bram_routes[1] or any(k[0] == t for k in bfm.mock.bram_routes[0].keys())
+        assert (
+            (t, 0) in bfm.mock.bram_routes[0]
+            or (t, 0) in bfm.mock.bram_routes[1]
+            or any(k[0] == t for k in bfm.mock.bram_routes[0].keys())
+        )
     # At least one codebook entry
     assert len(bfm.mock.bram_cb[0]) > 0 or len(bfm.mock.bram_cb[1]) > 0
     # Verify CSR writes included prog strobe (REG_PROG_CTRL)

@@ -39,9 +39,7 @@ def _synth_ecp5(name: str) -> Path:
     log_rel = log.relative_to(ROOT).as_posix()
 
     ys_content = (
-        f"read_rtlil {il_rel}\n"
-        f"hierarchy -top {name}\n"
-        f"synth_ecp5 -top {name} -json {json_rel}\n"
+        f"read_rtlil {il_rel}\nhierarchy -top {name}\nsynth_ecp5 -top {name} -json {json_rel}\n"
     )
     with open(ys, "w", encoding="utf-8", newline="\n") as f:
         f.write(ys_content)
@@ -59,11 +57,16 @@ def _pnr_ecp5(name: str, json_path: Path, target_freq_mhz: float = 100.0) -> dic
     # Arguments for nextpnr-ecp5
     args = [
         "--85k",
-        "--package", "CABGA381",
-        "--speed", "8",
-        "--freq", str(target_freq_mhz),
-        "--json", json_rel,
-        "-l", log_rel,
+        "--package",
+        "CABGA381",
+        "--speed",
+        "8",
+        "--freq",
+        str(target_freq_mhz),
+        "--json",
+        json_rel,
+        "-l",
+        log_rel,
         "-q",
     ]
 
@@ -138,17 +141,21 @@ def main() -> int:
         print(f"[{name}] nextpnr-ecp5 place & route...")
         res = _pnr_ecp5(name, json_path, target_freq_mhz=100.0)
         report["tiles"][name] = res
-        print(f"[{name}] Fmax: {res['achieved_fmax_mhz']} MHz | Critical delay: {res['critical_path_ns']} ns\n")
+        print(
+            f"[{name}] Fmax: {res['achieved_fmax_mhz']} MHz | Critical delay: {res['critical_path_ns']} ns\n"
+        )
 
     (ROOT / "results").mkdir(exist_ok=True)
-    (ROOT / "results" / "rtl_timing.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (ROOT / "results" / "rtl_timing.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
 
     print("\n" + "=" * 70)
     print(f"{'tile':18s} {'Fmax (MHz)':>11} {'Crit Path (ns)':>15} {'LUT':>6} {'FF':>6} {'DSP':>5}")
     print("=" * 70)
     for name, r in report["tiles"].items():
-        fmax_str = f"{r['achieved_fmax_mhz']:.2f}" if r['achieved_fmax_mhz'] else "N/A"
-        crit_str = f"{r['critical_path_ns']:.3f}" if r['critical_path_ns'] else "N/A"
+        fmax_str = f"{r['achieved_fmax_mhz']:.2f}" if r["achieved_fmax_mhz"] else "N/A"
+        crit_str = f"{r['critical_path_ns']:.3f}" if r["critical_path_ns"] else "N/A"
         print(
             f"{name:18s} {fmax_str:>11} {crit_str:>15} {r['ecp5_lut']:>6} {r['ecp5_ff']:>6} {r['ecp5_dsp']:>5}"
         )

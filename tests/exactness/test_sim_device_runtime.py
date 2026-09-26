@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import struct
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -53,7 +52,7 @@ def compiled_sim_model(tmp_path_factory):
     root = tmp_path_factory.mktemp("sim_model")
     rng = np.random.default_rng(2026)
 
-    H, I, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
+    H, FFN, V = CFG["hidden_size"], CFG["intermediate_size"], CFG["vocab_size"]
     N_HEADS, KV_HEADS, HEAD_DIM = (
         CFG["num_attention_heads"],
         CFG["num_key_value_heads"],
@@ -83,9 +82,9 @@ def compiled_sim_model(tmp_path_factory):
         tensors[f"model.layers.{b}.self_attn.q_norm.weight"] = w(HEAD_DIM)
         tensors[f"model.layers.{b}.self_attn.k_norm.weight"] = w(HEAD_DIM)
 
-        tensors[f"model.layers.{b}.mlp.gate_proj.weight"] = w(I, H)
-        tensors[f"model.layers.{b}.mlp.up_proj.weight"] = w(I, H)
-        tensors[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, I)
+        tensors[f"model.layers.{b}.mlp.gate_proj.weight"] = w(FFN, H)
+        tensors[f"model.layers.{b}.mlp.up_proj.weight"] = w(FFN, H)
+        tensors[f"model.layers.{b}.mlp.down_proj.weight"] = w(H, FFN)
 
     st_path = root / "model.safetensors"
     _write_safetensors(st_path, tensors)

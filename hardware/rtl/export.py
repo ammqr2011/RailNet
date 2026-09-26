@@ -10,9 +10,7 @@ import argparse
 import contextlib
 from pathlib import Path
 import re
-import sys
 
-from amaranth.back import verilog
 
 from hardware.rtl.top import RailNetTop
 
@@ -114,7 +112,9 @@ def export_verilog(
                 v_code,
             )
             out_file.write_text(v_code, encoding="utf-8")
-        print(f"Successfully generated synthesizable Verilog: {out_file.resolve()} ({len(v_code):,} chars, {v_code.count(chr(10))} lines)")
+        print(
+            f"Successfully generated synthesizable Verilog: {out_file.resolve()} ({len(v_code):,} chars, {v_code.count(chr(10))} lines)"
+        )
         return out_file
     raise RuntimeError(f"Failed to generate {out_file}")
 
@@ -132,32 +132,64 @@ def export_dual_clock_verilog(
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
     dut = RailNetDualClockTop(
-        num_tiles=num_tiles, rails=rails,
-        codebook_depth=64, route_depth=512, fifo_depth=32,
+        num_tiles=num_tiles,
+        rails=rails,
+        codebook_depth=64,
+        route_depth=512,
+        fifo_depth=32,
     )
 
     ports = [
         # Clock and Reset (exported as top-level ports)
-        ClockSignal("host"), ResetSignal("host"),
-        ClockSignal("core"), ResetSignal("core"),
+        ClockSignal("host"),
+        ResetSignal("host"),
+        ClockSignal("core"),
+        ResetSignal("core"),
         # AXI4-Lite
-        dut.s_axi_awaddr, dut.s_axi_awvalid, dut.s_axi_awready,
-        dut.s_axi_wdata, dut.s_axi_wstrb, dut.s_axi_wvalid, dut.s_axi_wready,
-        dut.s_axi_bresp, dut.s_axi_bvalid, dut.s_axi_bready,
-        dut.s_axi_araddr, dut.s_axi_arvalid, dut.s_axi_arready,
-        dut.s_axi_rdata, dut.s_axi_rresp, dut.s_axi_rvalid, dut.s_axi_rready,
+        dut.s_axi_awaddr,
+        dut.s_axi_awvalid,
+        dut.s_axi_awready,
+        dut.s_axi_wdata,
+        dut.s_axi_wstrb,
+        dut.s_axi_wvalid,
+        dut.s_axi_wready,
+        dut.s_axi_bresp,
+        dut.s_axi_bvalid,
+        dut.s_axi_bready,
+        dut.s_axi_araddr,
+        dut.s_axi_arvalid,
+        dut.s_axi_arready,
+        dut.s_axi_rdata,
+        dut.s_axi_rresp,
+        dut.s_axi_rvalid,
+        dut.s_axi_rready,
         dut.irq,
         # AXI4-Stream
-        dut.s_axis_tdata, dut.s_axis_tvalid, dut.s_axis_tready, dut.s_axis_tlast,
-        dut.m_axis_tdata, dut.m_axis_tvalid, dut.m_axis_tready, dut.m_axis_tlast,
+        dut.s_axis_tdata,
+        dut.s_axis_tvalid,
+        dut.s_axis_tready,
+        dut.s_axis_tlast,
+        dut.m_axis_tdata,
+        dut.m_axis_tvalid,
+        dut.m_axis_tready,
+        dut.m_axis_tlast,
         # Programming
-        dut.prog_tile_idx, dut.prog_route_en, dut.prog_route_addr, dut.prog_route_data,
-        dut.prog_cb_en, dut.prog_cb_addr, dut.prog_cb_data,
-        dut.prog_rail_en, dut.prog_rail_addr, dut.prog_rail_data,
+        dut.prog_tile_idx,
+        dut.prog_route_en,
+        dut.prog_route_addr,
+        dut.prog_route_data,
+        dut.prog_cb_en,
+        dut.prog_cb_addr,
+        dut.prog_cb_data,
+        dut.prog_rail_en,
+        dut.prog_rail_addr,
+        dut.prog_rail_data,
     ]
 
     top_name = "railnet_dual_clk_top"
-    print(f"Converting RailNetDualClockTop ({num_tiles} tiles, {rails} rails, dual-clock) to RTLIL...")
+    print(
+        f"Converting RailNetDualClockTop ({num_tiles} tiles, {rails} rails, dual-clock) to RTLIL..."
+    )
     from amaranth.back import rtlil
     from yowasp_yosys import run_yosys
 
@@ -187,7 +219,9 @@ def export_dual_clock_verilog(
 
     if out_file.exists():
         v_code = out_file.read_text(encoding="utf-8")
-        print(f"Successfully generated dual-clock Verilog: {out_file.resolve()} ({len(v_code):,} chars, {v_code.count(chr(10))} lines)")
+        print(
+            f"Successfully generated dual-clock Verilog: {out_file.resolve()} ({len(v_code):,} chars, {v_code.count(chr(10))} lines)"
+        )
         return out_file
     raise RuntimeError(f"Failed to generate {out_file}")
 
@@ -219,24 +253,36 @@ def export_card_verilog(
 
     from amaranth import ClockSignal, ResetSignal
     from amaranth.back import rtlil
-    from amaranth.lib import wiring
     from yowasp_yosys import run_yosys
 
     from hardware.rtl.card import RailNetCardTop
 
     out_file = Path(out_path)
     out_file.parent.mkdir(parents=True, exist_ok=True)
-    dut = RailNetCardTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
-                         weight_words=weight_words, x_depth=x_depth, prog_words=prog_words,
-                         weight_port="external", fifo_depth=fifo_depth, datapath=datapath, lanes=lanes,
-                         codebook_banks=codebook_banks, route_w=route_w, prog_port=prog_port)
+    dut = RailNetCardTop(
+        num_tiles=num_tiles,
+        rails=rails,
+        codebook_depth=codebook_depth,
+        weight_words=weight_words,
+        x_depth=x_depth,
+        prog_words=prog_words,
+        weight_port="external",
+        fifo_depth=fifo_depth,
+        datapath=datapath,
+        lanes=lanes,
+        codebook_banks=codebook_banks,
+        route_w=route_w,
+        prog_port=prog_port,
+    )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
 
     top_name = "railnet_card_top"
     print(f"Converting RailNetCardTop ({datapath}, {num_tiles} tiles, {rails} rails) to RTLIL...")
     il_file = out_file.with_suffix(".il")
-    il_file.write_text(rtlil.convert(dut, name=top_name, ports=ports), encoding="utf-8", newline="\n")
+    il_file.write_text(
+        rtlil.convert(dut, name=top_name, ports=ports), encoding="utf-8", newline="\n"
+    )
     ys_file = out_file.with_suffix(".ys")
     ys_file.write_text(
         f"read_rtlil {il_file.name}\n"
@@ -244,7 +290,9 @@ def export_card_verilog(
         f"proc\n"
         f"opt\n"
         f"write_verilog -noattr {out_file.name}\n",
-        encoding="utf-8", newline="\n")
+        encoding="utf-8",
+        newline="\n",
+    )
     out_file.unlink(missing_ok=True)  # never report a stale file as this run's output
     with contextlib.chdir(out_file.parent):  # yowasp-yosys sees only the working directory
         run_yosys(["-q", "-s", ys_file.name])
@@ -255,15 +303,27 @@ def export_card_verilog(
         "LOAD_W": dut.load_w,
         "WORD_W": dut.word_w,
         "RESULT_W": len(dut.m_axis_tdata),
-        "config": {"num_tiles": num_tiles, "rails": rails, "codebook_depth": codebook_depth,
-                   "weight_words": weight_words, "x_depth": x_depth, "prog_words": prog_words,
-                   "datapath": datapath, "lanes": lanes, "codebook_banks": codebook_banks,
-                   "route_w": route_w, "fifo_depth": fifo_depth, "prog_port": prog_port},
+        "config": {
+            "num_tiles": num_tiles,
+            "rails": rails,
+            "codebook_depth": codebook_depth,
+            "weight_words": weight_words,
+            "x_depth": x_depth,
+            "prog_words": prog_words,
+            "datapath": datapath,
+            "lanes": lanes,
+            "codebook_banks": codebook_banks,
+            "route_w": route_w,
+            "fifo_depth": fifo_depth,
+            "prog_port": prog_port,
+        },
     }
     out_file.with_suffix(".json").write_text(json.dumps(params, indent=2), encoding="utf-8")
     v_code = out_file.read_text(encoding="utf-8")
-    print(f"Generated {out_file.resolve()} ({v_code.count(chr(10))} lines); wrapper parameters: "
-          f"LOAD_W={params['LOAD_W']} WORD_W={params['WORD_W']} RESULT_W={params['RESULT_W']}")
+    print(
+        f"Generated {out_file.resolve()} ({v_code.count(chr(10))} lines); wrapper parameters: "
+        f"LOAD_W={params['LOAD_W']} WORD_W={params['WORD_W']} RESULT_W={params['RESULT_W']}"
+    )
     return params
 
 
@@ -293,7 +353,9 @@ def elaborate_card_wrapper(workdir, params: dict, wrapper=CARD_WRAPPER_V) -> dic
         "proc\n"
         "opt_clean\n"
         "check -assert\n",
-        encoding="utf-8", newline="\n")
+        encoding="utf-8",
+        newline="\n",
+    )
     log_file = workdir / "card_wrapper_check.log"
     log_file.unlink(missing_ok=True)
     with contextlib.chdir(workdir):  # yowasp-yosys sees only the working directory
@@ -306,30 +368,52 @@ def elaborate_card_wrapper(workdir, params: dict, wrapper=CARD_WRAPPER_V) -> dic
 def main():
     parser = argparse.ArgumentParser(description="Export RailNetTop to Verilog")
     parser.add_argument("--tiles", type=int, default=4, help="Number of compute tiles (default: 4)")
-    parser.add_argument("--rails", type=int, default=32, help="Number of shared rails (default: 32)")
+    parser.add_argument(
+        "--rails", type=int, default=32, help="Number of shared rails (default: 32)"
+    )
     parser.add_argument("--out", type=str, default=None, help="Output file path")
     parser.add_argument("--dual-clock", action="store_true", help="Export dual-clock CDC version")
-    parser.add_argument("--sram-macro", action="store_true", help="Instantiate sky130 SRAM macros instead of flip-flops")
-    parser.add_argument("--card", action="store_true",
-                        help="Export RailNetCardTop (resident weights, DRAM port, CDC) for railnet_card_wrapper.v")
-    parser.add_argument("--datapath", choices=("int8", "bf16w"), default="int8", help="--card: tile datapath")
+    parser.add_argument(
+        "--sram-macro",
+        action="store_true",
+        help="Instantiate sky130 SRAM macros instead of flip-flops",
+    )
+    parser.add_argument(
+        "--card",
+        action="store_true",
+        help="Export RailNetCardTop (resident weights, DRAM port, CDC) for railnet_card_wrapper.v",
+    )
+    parser.add_argument(
+        "--datapath", choices=("int8", "bf16w"), default="int8", help="--card: tile datapath"
+    )
     parser.add_argument("--lanes", type=int, default=3, help="--card: route terms per weight")
-    parser.add_argument("--codebook-depth", type=int, default=256, help="--card: codebook entries per tile")
-    parser.add_argument("--route-w", type=int, default=16, help="--card: route-id bits per tile in a weight word")
+    parser.add_argument(
+        "--codebook-depth", type=int, default=256, help="--card: codebook entries per tile"
+    )
+    parser.add_argument(
+        "--route-w", type=int, default=16, help="--card: route-id bits per tile in a weight word"
+    )
     args = parser.parse_args()
 
     if args.card:
-        export_card_verilog(out_path=args.out or "hardware/rtl/build/railnet_card_top.v", num_tiles=args.tiles,
-                            rails=args.rails, codebook_depth=args.codebook_depth, datapath=args.datapath,
-                            lanes=args.lanes, route_w=args.route_w)
+        export_card_verilog(
+            out_path=args.out or "hardware/rtl/build/railnet_card_top.v",
+            num_tiles=args.tiles,
+            rails=args.rails,
+            codebook_depth=args.codebook_depth,
+            datapath=args.datapath,
+            lanes=args.lanes,
+            route_w=args.route_w,
+        )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"
         export_dual_clock_verilog(num_tiles=args.tiles, rails=args.rails, out_path=out)
     else:
         out = args.out or "hardware/rtl/build/railnet_top.v"
-        export_verilog(num_tiles=args.tiles, rails=args.rails, sram_macro=args.sram_macro, out_path=out)
+        export_verilog(
+            num_tiles=args.tiles, rails=args.rails, sram_macro=args.sram_macro, out_path=out
+        )
 
 
 if __name__ == "__main__":
     main()
-

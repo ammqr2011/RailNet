@@ -4,7 +4,6 @@ import ctypes
 import os
 import platform
 import subprocess
-import sys
 from pathlib import Path
 from typing import Optional
 
@@ -94,7 +93,9 @@ def compile_with_gcc_clang(compiler: str, out_path: Path) -> bool:
         env["PATH"] = f"{c_parent};{env.get('PATH', '')}"
 
     try:
-        res = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        res = subprocess.run(
+            cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
         return res.returncode == 0 and out_path.exists()
     except Exception:
         return False
@@ -115,7 +116,9 @@ def compile_with_msvc(cl_path: str, out_path: Path) -> bool:
         f"/Fe:{out_path}",
     ]
     try:
-        res = subprocess.run(cmd, cwd=str(CSRC_DIR), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        res = subprocess.run(
+            cmd, cwd=str(CSRC_DIR), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
         return res.returncode == 0 and out_path.exists()
     except Exception:
         return False
@@ -187,7 +190,12 @@ def _build_to(out_path: Path) -> Optional[Path]:
             c_parent = str(Path(cc).parent)
             if c_parent and c_parent not in env.get("PATH", ""):
                 env["PATH"] = f"{c_parent};{env.get('PATH', '')}"
-            if subprocess.run([cc, "--version"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            if (
+                subprocess.run(
+                    [cc, "--version"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                ).returncode
+                == 0
+            ):
                 if compile_with_gcc_clang(cc, out_path):
                     return out_path
         except Exception:
@@ -258,11 +266,11 @@ def get_native_kernel(force_rebuild: bool = False):
             ctypes.c_void_p,  # const int8_t* term_sign
             ctypes.c_void_p,  # const float* rails
             ctypes.c_void_p,  # float* y
-            ctypes.c_int64,   # out_features
-            ctypes.c_int64,   # in_features
-            ctypes.c_int32,   # rail_count
-            ctypes.c_int32,   # max_terms
-            ctypes.c_int32,   # num_threads
+            ctypes.c_int64,  # out_features
+            ctypes.c_int64,  # in_features
+            ctypes.c_int32,  # rail_count
+            ctypes.c_int32,  # max_terms
+            ctypes.c_int32,  # num_threads
         ]
         dll.railnet_linear_fp32.restype = ctypes.c_int
 
@@ -274,11 +282,11 @@ def get_native_kernel(force_rebuild: bool = False):
             ctypes.c_void_p,  # const int8_t* term_sign
             ctypes.c_void_p,  # const double* rails
             ctypes.c_void_p,  # double* y
-            ctypes.c_int64,   # out_features
-            ctypes.c_int64,   # in_features
-            ctypes.c_int32,   # rail_count
-            ctypes.c_int32,   # max_terms
-            ctypes.c_int32,   # num_threads
+            ctypes.c_int64,  # out_features
+            ctypes.c_int64,  # in_features
+            ctypes.c_int32,  # rail_count
+            ctypes.c_int32,  # max_terms
+            ctypes.c_int32,  # num_threads
         ]
         dll.railnet_linear_fp64.restype = ctypes.c_int
 
@@ -291,12 +299,12 @@ def get_native_kernel(force_rebuild: bool = False):
                 ctypes.c_void_p,  # const int8_t* term_sign
                 ctypes.c_void_p,  # const double* rails
                 ctypes.c_void_p,  # double* y [n_tokens, out]
-                ctypes.c_int64,   # n_tokens
-                ctypes.c_int64,   # out_features
-                ctypes.c_int64,   # in_features
-                ctypes.c_int32,   # rail_count
-                ctypes.c_int32,   # max_terms
-                ctypes.c_int32,   # num_threads
+                ctypes.c_int64,  # n_tokens
+                ctypes.c_int64,  # out_features
+                ctypes.c_int64,  # in_features
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # max_terms
+                ctypes.c_int32,  # num_threads
             ]
             dll.railnet_linear_fp64_batch.restype = ctypes.c_int
 
@@ -304,30 +312,30 @@ def get_native_kernel(force_rebuild: bool = False):
         v2_args = [
             ctypes.c_void_p,  # const double* x
             ctypes.c_void_p,  # const void* route_ids
-            ctypes.c_int32,   # route_bytes (2 or 4)
+            ctypes.c_int32,  # route_bytes (2 or 4)
             ctypes.c_void_p,  # const int32_t* term_rail
             ctypes.c_void_p,  # const int8_t* term_sign
-            ctypes.c_int64,   # n_routes
+            ctypes.c_int64,  # n_routes
             ctypes.c_void_p,  # const double* rails
             ctypes.c_void_p,  # double* y
         ]
         if hasattr(dll, "railnet_linear_fp64_v2"):
             dll.railnet_linear_fp64_v2.argtypes = v2_args + [
-                ctypes.c_int64,   # out_features
-                ctypes.c_int64,   # in_features
-                ctypes.c_int32,   # rail_count
-                ctypes.c_int32,   # max_terms
-                ctypes.c_int32,   # num_threads
+                ctypes.c_int64,  # out_features
+                ctypes.c_int64,  # in_features
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # max_terms
+                ctypes.c_int32,  # num_threads
             ]
             dll.railnet_linear_fp64_v2.restype = ctypes.c_int
         if hasattr(dll, "railnet_linear_fp64_batch_v2"):
             dll.railnet_linear_fp64_batch_v2.argtypes = v2_args + [
-                ctypes.c_int64,   # n_tokens
-                ctypes.c_int64,   # out_features
-                ctypes.c_int64,   # in_features
-                ctypes.c_int32,   # rail_count
-                ctypes.c_int32,   # max_terms
-                ctypes.c_int32,   # num_threads
+                ctypes.c_int64,  # n_tokens
+                ctypes.c_int64,  # out_features
+                ctypes.c_int64,  # in_features
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # max_terms
+                ctypes.c_int32,  # num_threads
             ]
             dll.railnet_linear_fp64_batch_v2.restype = ctypes.c_int
 
@@ -339,12 +347,12 @@ def get_native_kernel(force_rebuild: bool = False):
             ctypes.c_void_p,  # const int8_t* term_sign
             ctypes.c_void_p,  # const int32_t* rails
             ctypes.c_void_p,  # float* y
-            ctypes.c_float,   # float scale
-            ctypes.c_int64,   # out_features
-            ctypes.c_int64,   # in_features
-            ctypes.c_int32,   # rail_count
-            ctypes.c_int32,   # max_terms
-            ctypes.c_int32,   # num_threads
+            ctypes.c_float,  # float scale
+            ctypes.c_int64,  # out_features
+            ctypes.c_int64,  # in_features
+            ctypes.c_int32,  # rail_count
+            ctypes.c_int32,  # max_terms
+            ctypes.c_int32,  # num_threads
         ]
         dll.railnet_linear_int8_w8a_float.restype = ctypes.c_int
 
@@ -356,15 +364,15 @@ def get_native_kernel(force_rebuild: bool = False):
             ctypes.c_void_p,  # const int8_t* term_sign
             ctypes.c_void_p,  # const int32_t* rails
             ctypes.c_void_p,  # int32_t* y
-            ctypes.c_int64,   # out_features
-            ctypes.c_int64,   # in_features
-            ctypes.c_int32,   # rail_count
-            ctypes.c_int32,   # max_terms
-            ctypes.c_int32,   # num_threads
+            ctypes.c_int64,  # out_features
+            ctypes.c_int64,  # in_features
+            ctypes.c_int32,  # rail_count
+            ctypes.c_int32,  # max_terms
+            ctypes.c_int32,  # num_threads
         ]
         dll.railnet_linear_int8_w8a16.restype = ctypes.c_int
 
         _LOADED_LIB = dll
         return dll
-    except Exception as e:
+    except Exception:
         return None

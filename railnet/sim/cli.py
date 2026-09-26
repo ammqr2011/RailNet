@@ -6,12 +6,13 @@ from pathlib import Path
 
 from railnet.runtime.engine import RailNetDevice
 from railnet.runtime.transformer import RailNetModel
-from railnet.sim.accelerator import HardwareConfig
 
 
 def main():
     parser = argparse.ArgumentParser(description="RailNet Cycle-Accurate Accelerator Simulator")
-    parser.add_argument("--model", type=str, required=True, help="Path to compiled RailNet model directory")
+    parser.add_argument(
+        "--model", type=str, required=True, help="Path to compiled RailNet model directory"
+    )
     parser.add_argument(
         "--profile",
         type=str,

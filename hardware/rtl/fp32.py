@@ -72,7 +72,9 @@ class Fp32ToBf16(wiring.Component):
             # input was NaN so it can never collapse to Infinity's encoding.
             is_nan = self.fp32[0:23] != 0
             out_mant = Signal(7)
-            m.d.comb += out_mant.eq(Mux(is_nan, self.fp32[16:23] | Const(0x40, 7), self.fp32[16:23]))
+            m.d.comb += out_mant.eq(
+                Mux(is_nan, self.fp32[16:23] | Const(0x40, 7), self.fp32[16:23])
+            )
             m.d.comb += self.bf16.eq(Cat(out_mant, Const(0xFF, 8), self.fp32[31]))
         # If exponent overflows (becomes 0xFF with non-zero mantissa), clamp to max normal or inf
         with m.Elif(rounded[7:15] == 0xFF):  # Exponent in upper 16 is bits 7..14
@@ -86,8 +88,6 @@ class Fp32ToBf16(wiring.Component):
 
 def _leading_zeros_26(sig):
     """Combinatorial priority encoder to count leading zeros of a 26-bit signal."""
-    lz = Signal(range(27))
-    cases = []
     # Test from bit 25 down to bit 0
     curr = Const(26, 5)
     for bit_idx in range(26):
@@ -158,7 +158,6 @@ class PipelinedFp32Adder(wiring.Component):
 
         # Shift smaller mantissa right (extended with 3 guard/round bits: 24+3 = 27 bits)
         large_mant_ext = Signal(27)
-        small_mant_ext = Signal(27)
         large_exp = Signal(8)
         large_sign = Signal()
         eff_sub = Signal()
@@ -170,7 +169,9 @@ class PipelinedFp32Adder(wiring.Component):
             large_sign.eq(Mux(a_greater, sign_a, effective_sign_b)),
             eff_sub.eq(sign_a ^ effective_sign_b),
             large_exp.eq(Mux(a_greater, exp_a, exp_b)),
-            large_mant_ext.eq(Mux(a_greater, Cat(Const(0, 3), full_mant_a), Cat(Const(0, 3), full_mant_a))),
+            large_mant_ext.eq(
+                Mux(a_greater, Cat(Const(0, 3), full_mant_a), Cat(Const(0, 3), full_mant_a))
+            ),
         ]
         with m.If(a_greater):
             m.d.comb += [
@@ -258,9 +259,17 @@ class PipelinedFp32Adder(wiring.Component):
         with m.If(r1_zero_a & r1_zero_b):
             m.d.comb += [norm_exp.eq(0), norm_mant.eq(0), final_sign.eq(0)]
         with m.Elif(r1_zero_a):
-            m.d.comb += [norm_exp.eq(r1_b_eff[23:31]), norm_mant.eq(r1_b_eff[0:23]), final_sign.eq(r1_b_eff[31])]
+            m.d.comb += [
+                norm_exp.eq(r1_b_eff[23:31]),
+                norm_mant.eq(r1_b_eff[0:23]),
+                final_sign.eq(r1_b_eff[31]),
+            ]
         with m.Elif(r1_zero_b):
-            m.d.comb += [norm_exp.eq(r1_a_val[23:31]), norm_mant.eq(r1_a_val[0:23]), final_sign.eq(r1_a_val[31])]
+            m.d.comb += [
+                norm_exp.eq(r1_a_val[23:31]),
+                norm_mant.eq(r1_a_val[0:23]),
+                final_sign.eq(r1_a_val[31]),
+            ]
         with m.Elif(mant_result == 0):
             m.d.comb += [norm_exp.eq(0), norm_mant.eq(0), final_sign.eq(0)]
         with m.Else():
@@ -600,4 +609,3 @@ __all__ = [
     "Fp32ToBf16",
     "PipelinedFp32Adder",
 ]
-

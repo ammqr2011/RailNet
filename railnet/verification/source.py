@@ -173,8 +173,11 @@ def verify_rnmodel_against_source(
     manifest = rn.manifest(source_model)
     src = resolve_source_model(manifest, Path(rnmodel_path).parent, source_model)
     if src is None:
-        return {"ok": False, "error": "source checkpoint not found",
-                "hint": "pass --source /path/to/model.safetensors"}
+        return {
+            "ok": False,
+            "error": "source checkpoint not found",
+            "hint": "pass --source /path/to/model.safetensors",
+        }
 
     per_tensor: dict[str, dict] = {}
     total_weights = total_mismatches = 0
@@ -193,8 +196,11 @@ def verify_rnmodel_against_source(
         if not ok:
             failed.append(name)
         if verbose and (i + 1) % 20 == 0:
-            print(f"  [{i + 1}/{len(names)}] {total_weights:,} weights checked, "
-                  f"{total_mismatches} mismatches", flush=True)
+            print(
+                f"  [{i + 1}/{len(names)}] {total_weights:,} weights checked, "
+                f"{total_mismatches} mismatches",
+                flush=True,
+            )
 
     return {
         "ok": not failed,

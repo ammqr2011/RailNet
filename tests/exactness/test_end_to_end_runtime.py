@@ -63,7 +63,7 @@ def _write_safetensors(path, tensors: dict[str, np.ndarray]) -> None:
 
 
 def _build_model(rng, tmp_path):
-    H, I = CFG["hidden_size"], CFG["intermediate_size"]
+    H, FFN = CFG["hidden_size"], CFG["intermediate_size"]
     nh, nkv, hd = (
         CFG["num_attention_heads"],
         CFG["num_key_value_heads"],
@@ -88,9 +88,9 @@ def _build_model(rng, tmp_path):
                 f"{p}.self_attn.o_proj.weight": w(H, nh * hd),
                 f"{p}.self_attn.q_norm.weight": w(hd),
                 f"{p}.self_attn.k_norm.weight": w(hd),
-                f"{p}.mlp.gate_proj.weight": w(I, H),
-                f"{p}.mlp.up_proj.weight": w(I, H),
-                f"{p}.mlp.down_proj.weight": w(H, I),
+                f"{p}.mlp.gate_proj.weight": w(FFN, H),
+                f"{p}.mlp.up_proj.weight": w(FFN, H),
+                f"{p}.mlp.down_proj.weight": w(H, FFN),
                 f"{p}.input_layernorm.weight": w(H),
                 f"{p}.post_attention_layernorm.weight": w(H),
                 f"{p}.pre_feedforward_layernorm.weight": w(H),

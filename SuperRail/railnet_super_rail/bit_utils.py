@@ -7,11 +7,14 @@ except ImportError:
 
 import numpy as np
 
+
 def as_contiguous_bytes(array: np.ndarray) -> bytes:
     return np.ascontiguousarray(array).tobytes(order="C")
 
+
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
 
 def dtype_descriptor(dtype: np.dtype) -> dict:
     dtype = np.dtype(dtype)
@@ -22,6 +25,7 @@ def dtype_descriptor(dtype: np.dtype) -> dict:
         "bit_width": int(dtype.itemsize * 8),
         "byteorder": dtype.byteorder,
     }
+
 
 def raw_uint_view(array: np.ndarray) -> np.ndarray:
     array = np.ascontiguousarray(array)
@@ -35,9 +39,11 @@ def raw_uint_view(array: np.ndarray) -> np.ndarray:
         return array.view(np.uint64)
     return array.view(np.uint8)
 
+
 def pack_bits(bits: np.ndarray) -> bytes:
     bits = np.asarray(bits, dtype=np.uint8)
     return np.packbits(bits, bitorder="little").tobytes()
+
 
 def unpack_bits(data: bytes, count: int) -> np.ndarray:
     raw = np.frombuffer(data, dtype=np.uint8)

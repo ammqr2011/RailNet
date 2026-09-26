@@ -8,7 +8,7 @@ Implements high-frequency, low-area integer inference in Amaranth 0.5:
 - RailNetInt8Tile: Top-level integrated INT8 hardware karo with control FSM.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -91,13 +91,13 @@ class RouteDecoderInt8(wiring.Component):
         m.d.sync += v_in.eq(self.valid_in)
 
         m.d.comb += [
-            self.t0_rail.eq(entry[0:self.ridx_w]),
+            self.t0_rail.eq(entry[0 : self.ridx_w]),
             self.t0_sign.eq(entry[7]),
             self.t0_valid.eq(entry[8] & v_in),
-            self.t1_rail.eq(entry[9:9 + self.ridx_w]),
+            self.t1_rail.eq(entry[9 : 9 + self.ridx_w]),
             self.t1_sign.eq(entry[16]),
             self.t1_valid.eq(entry[17] & v_in),
-            self.t2_rail.eq(entry[18:18 + self.ridx_w]),
+            self.t2_rail.eq(entry[18 : 18 + self.ridx_w]),
             self.t2_sign.eq(entry[25]),
             self.t2_valid.eq(entry[26] & v_in),
         ]
@@ -113,8 +113,13 @@ class StageAInt8Bram(wiring.Component):
     execute with zero pipeline bubbles.
     """
 
-    def __init__(self, rails: int = RAILS_DEFAULT, act_w: int = ACT_W, acc_w: int = ACC_W,
-                 shared_read_port: bool = False):
+    def __init__(
+        self,
+        rails: int = RAILS_DEFAULT,
+        act_w: int = ACT_W,
+        acc_w: int = ACC_W,
+        shared_read_port: bool = False,
+    ):
         self.rails = rails
         self.ridx_w = max(1, (rails - 1).bit_length())
         # Widths are parameters so the BF16-weight tile (bf16w_tile.py) can reuse
@@ -280,7 +285,7 @@ class StageBInt8(wiring.Component):
 
         m.d.comb += [
             r_wr.en.eq(self.rail_prog_en),
-            r_wr.addr.eq(Cat(self.rail_prog_addr[:self.ridx_w], self.prog_bank)),
+            r_wr.addr.eq(Cat(self.rail_prog_addr[: self.ridx_w], self.prog_bank)),
             r_wr.data.eq(self.rail_prog_data),
         ]
 
@@ -307,8 +312,8 @@ class StageBInt8(wiring.Component):
             m.d.comb += saturated_y.eq(accum[0:ACC_W])
 
         m.d.comb += [
-            self.g_addr.eq(issue_idx[:self.ridx_w]),
-            r_rd.addr.eq(Cat(issue_idx[:self.ridx_w], self.active_bank)),
+            self.g_addr.eq(issue_idx[: self.ridx_w]),
+            r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank)),
             self.busy.eq(issuing | p1_valid | p2_valid | done_sig),
             self.done.eq(done_sig),
             self.y_out.eq(saturated_y),
@@ -456,19 +461,16 @@ class RailNetInt8Tile(wiring.Component):
             lane0.sign.eq(dec.t0_sign),
             lane0.valid.eq(dec.t0_valid),
             lane0.flush.eq(self.flush),
-
             lane1.x.eq(x_d),
             lane1.rail.eq(dec.t1_rail),
             lane1.sign.eq(dec.t1_sign),
             lane1.valid.eq(dec.t1_valid),
             lane1.flush.eq(self.flush),
-
             lane2.x.eq(x_d),
             lane2.rail.eq(dec.t2_rail),
             lane2.sign.eq(dec.t2_sign),
             lane2.valid.eq(dec.t2_valid),
             lane2.flush.eq(self.flush),
-
             self.flushing.eq(lane0.flushing | lane1.flushing | lane2.flushing),
         ]
 

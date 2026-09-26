@@ -7,11 +7,9 @@ Amaranth built-in Simulator testbenches verifying:
 """
 
 import numpy as np
-import pytest
 from amaranth.sim import Simulator
 
 from hardware.rtl.int8_tile import (
-    RouteDecoderInt8,
     StageAInt8Bram,
     StageBInt8,
     RailNetInt8Tile,

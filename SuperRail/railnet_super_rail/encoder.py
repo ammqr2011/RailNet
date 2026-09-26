@@ -31,7 +31,9 @@ def encode_model(input_dir: Path, output_dir: Path, block_elements: int = 65536)
     for item in catalog:
         item["block_elements"] = int(block_elements)
         item["encoding_policy"] = (
-            "raw_small_tensor" if should_use_small_path(item["original_bytes"]) else "adaptive_lossless"
+            "raw_small_tensor"
+            if should_use_small_path(item["original_bytes"])
+            else "adaptive_lossless"
         )
 
     writer = ContainerWriter(
@@ -41,7 +43,11 @@ def encode_model(input_dir: Path, output_dir: Path, block_elements: int = 65536)
             "config": discovery.get("config", {}),
             "source_format": "safetensors",
             "ordering_version": catalog[0].get("ordering_version") if catalog else None,
-            "ordering_is_execution_verified": catalog[0].get("ordering_is_execution_verified", False) if catalog else False,
+            "ordering_is_execution_verified": catalog[0].get(
+                "ordering_is_execution_verified", False
+            )
+            if catalog
+            else False,
         },
         catalog=catalog,
     )
@@ -71,7 +77,9 @@ def encode_model(input_dir: Path, output_dir: Path, block_elements: int = 65536)
                 dtype = np.dtype(tensor_info["dtype"])
             itemsize = int(dtype.itemsize)
             small_path = should_use_small_path(tensor_info["original_bytes"])
-            block_count = (total_elements + block_elements - 1) // block_elements if total_elements else 0
+            block_count = (
+                (total_elements + block_elements - 1) // block_elements if total_elements else 0
+            )
 
             print(
                 f"[{index:04d}/{len(catalog)}] {name} "
@@ -96,9 +104,7 @@ def encode_model(input_dir: Path, output_dir: Path, block_elements: int = 65536)
                 decoded = decode_candidate(result, dtype, ((end - start),))
 
                 if as_contiguous_bytes(decoded) != as_contiguous_bytes(block):
-                    raise RuntimeError(
-                        f"Block verification failed: {name}, elements {start}:{end}"
-                    )
+                    raise RuntimeError(f"Block verification failed: {name}, elements {start}:{end}")
 
                 result["element_start"] = int(start)
                 result["element_count"] = int(end - start)
@@ -118,12 +124,14 @@ def encode_model(input_dir: Path, output_dir: Path, block_elements: int = 65536)
                 sha_hex=sha.hexdigest(),
             )
 
-            progress["completed_tensors"].append({
-                "sequence_id": tensor_info["sequence_id"],
-                "execution_sequence": tensor_info.get("execution_sequence"),
-                "storage_sequence": tensor_info.get("storage_sequence"),
-                "name": name,
-            })
+            progress["completed_tensors"].append(
+                {
+                    "sequence_id": tensor_info["sequence_id"],
+                    "execution_sequence": tensor_info.get("execution_sequence"),
+                    "storage_sequence": tensor_info.get("storage_sequence"),
+                    "name": name,
+                }
+            )
             progress_path.write_text(
                 json.dumps(progress, indent=2, ensure_ascii=False),
                 encoding="utf-8",

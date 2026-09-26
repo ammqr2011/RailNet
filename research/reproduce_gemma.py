@@ -47,7 +47,9 @@ def main() -> int:
     # "auto" picks the C++ SIMD kernel at float32 when it is built, and its
     # rounding reaches BF16 bits of small hidden values. Exactness is a claim
     # about the rail representation, so it is measured with the float64 kernel.
-    ap.add_argument("--backend", default="numpy", help="rail linear kernel: numpy (float64), cpp, numba, auto")
+    ap.add_argument(
+        "--backend", default="numpy", help="rail linear kernel: numpy (float64), cpp, numba, auto"
+    )
     ap.add_argument("--prompt", default="Hello")
     ap.add_argument("--max-new-tokens", type=int, default=8)
     ap.add_argument(

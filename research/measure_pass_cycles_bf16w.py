@@ -35,8 +35,15 @@ def main() -> int:
     lengths = (32, 128, 512, 1024)
     rng = np.random.default_rng(0)
     rows = []
-    card = RtlSimBridge(num_tiles=tiles, rails=rails, codebook_depth=64, route_depth=16,
-                        weight_stream=True, datapath="bf16w", lanes=4)
+    card = RtlSimBridge(
+        num_tiles=tiles,
+        rails=rails,
+        codebook_depth=64,
+        route_depth=16,
+        weight_stream=True,
+        datapath="bf16w",
+        lanes=4,
+    )
     try:
         for in_f in lengths:
             ct = bf16_tensor(rng, tiles, in_f, rails=rails, routes=48)
@@ -54,8 +61,12 @@ def main() -> int:
     report = {
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
-        "design": {"top": "RailNetTop(datapath='bf16w', weight_stream=True)", "tiles": tiles, "rails": rails,
-                   "lanes": 4},
+        "design": {
+            "top": "RailNetTop(datapath='bf16w', weight_stream=True)",
+            "tiles": tiles,
+            "rails": rails,
+            "lanes": 4,
+        },
         "counter": "REG_CYCLE_COUNT (start to done; CSR programming excluded)",
         "passes": rows,
         "fit": {"cycles_per_input": round(float(a), 4), "fixed_cycles": round(float(b), 1)},

@@ -138,8 +138,10 @@ def main() -> int:
 
     total = sum(t.size for t in tensors.values())
     linear = sum(t.size for n, t in tensors.items() if t.ndim == 2 and "embed" not in n)
-    print(f"seed={args.seed} tensors={len(tensors)} parameters={total:,} "
-          f"(linear {linear:,}, embedding {tensors['model.embed_tokens.weight'].size:,})")
+    print(
+        f"seed={args.seed} tensors={len(tensors)} parameters={total:,} "
+        f"(linear {linear:,}, embedding {tensors['model.embed_tokens.weight'].size:,})"
+    )
     print(f"-> {out / 'model.safetensors'}")
     return 0
 

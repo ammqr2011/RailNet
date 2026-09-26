@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import ctypes
 import os
-from typing import List, Optional
+from typing import List
 
 import numpy as np
 
@@ -35,6 +35,7 @@ from railnet.runtime.numba_kernel import is_numba_available, numba_rail_linear
 def _load_cpp_module():
     try:
         from railnet.csrc.builder import get_native_kernel
+
         return get_native_kernel()
     except Exception:
         return None
@@ -322,7 +323,12 @@ def rail_linear_batch(
         if scale != 1.0:
             y *= scale
         return y
-    if n > 1 and precision == "fp64" and batch_fn is not None and getattr(c, "dtype", "bf16") != "int8":
+    if (
+        n > 1
+        and precision == "fp64"
+        and batch_fn is not None
+        and getattr(c, "dtype", "bf16") != "int8"
+    ):
         x_cast = np.ascontiguousarray(x, dtype=np.float64)
         routes = _routes_int32(c)
         term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
@@ -387,9 +393,7 @@ def rail_linear_dispatch(
         return rail_linear_fast(x, compiled)
 
     else:
-        raise ValueError(
-            f"Unknown backend '{backend}'. Available: {get_available_backends()}"
-        )
+        raise ValueError(f"Unknown backend '{backend}'. Available: {get_available_backends()}")
 
 
 __all__ = [

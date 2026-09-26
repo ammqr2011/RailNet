@@ -73,36 +73,61 @@ from hardware.rtl.top import STREAM_FIELD_W, RailNetTop
 REG_WEIGHT_BASE = 0x40
 REG_LOAD_ADDR = 0x44
 REG_X_MODE = 0x48
-REG_LOAD_TARGET = 0x4C   # 0: weight memory, 1: program memory
-REG_PLAYER_BASE = 0x50   # program-memory address of a layer's rails, then its codebook
-REG_PLAYER_GO = 0x54     # n_rails [0:8] | n_codebook [8:24]; starts the engine
-REG_SEQ_SHAPE = 0x58     # output groups [0:16] | rows in the last group [16:24]
-REG_SEQ_GO = 0x5C        # runs every group of the layer from REG_WEIGHT_BASE
+REG_LOAD_TARGET = 0x4C  # 0: weight memory, 1: program memory
+REG_PLAYER_BASE = 0x50  # program-memory address of a layer's rails, then its codebook
+REG_PLAYER_GO = 0x54  # n_rails [0:8] | n_codebook [8:24]; starts the engine
+REG_SEQ_SHAPE = 0x58  # output groups [0:16] | rows in the last group [16:24]
+REG_SEQ_GO = 0x5C  # runs every group of the layer from REG_WEIGHT_BASE
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
-PROG_WORD_W = 27         # a codebook entry; a rail uses the low 8 bits
+PROG_WORD_W = 27  # a codebook entry; a rail uses the low 8 bits
 
 _AXI_LITE = {
-    "s_axi_awaddr": In(12), "s_axi_awvalid": In(1), "s_axi_awready": Out(1),
-    "s_axi_wdata": In(32), "s_axi_wstrb": In(4), "s_axi_wvalid": In(1), "s_axi_wready": Out(1),
-    "s_axi_bresp": Out(2), "s_axi_bvalid": Out(1), "s_axi_bready": In(1),
-    "s_axi_araddr": In(12), "s_axi_arvalid": In(1), "s_axi_arready": Out(1),
-    "s_axi_rdata": Out(32), "s_axi_rresp": Out(2), "s_axi_rvalid": Out(1), "s_axi_rready": In(1),
+    "s_axi_awaddr": In(12),
+    "s_axi_awvalid": In(1),
+    "s_axi_awready": Out(1),
+    "s_axi_wdata": In(32),
+    "s_axi_wstrb": In(4),
+    "s_axi_wvalid": In(1),
+    "s_axi_wready": Out(1),
+    "s_axi_bresp": Out(2),
+    "s_axi_bvalid": Out(1),
+    "s_axi_bready": In(1),
+    "s_axi_araddr": In(12),
+    "s_axi_arvalid": In(1),
+    "s_axi_arready": Out(1),
+    "s_axi_rdata": Out(32),
+    "s_axi_rresp": Out(2),
+    "s_axi_rvalid": Out(1),
+    "s_axi_rready": In(1),
     "irq": Out(1),
 }
 
 
 class ResidentWeightTop(wiring.Component):
-    def __init__(self, num_tiles: int = 4, rails: int = 32, codebook_depth: int = 64,
-                 weight_words: int = 4096, x_depth: int = 2048, prog_words: int = 1024,
-                 weight_port: str = "onchip", fifo_depth: int = 16, datapath: str = "int8",
-                 lanes: int = 3, codebook_banks: int = 2, route_w: int = STREAM_FIELD_W,
-                 prog_port: str = "onchip"):
+    def __init__(
+        self,
+        num_tiles: int = 4,
+        rails: int = 32,
+        codebook_depth: int = 64,
+        weight_words: int = 4096,
+        x_depth: int = 2048,
+        prog_words: int = 1024,
+        weight_port: str = "onchip",
+        fifo_depth: int = 16,
+        datapath: str = "int8",
+        lanes: int = 3,
+        codebook_banks: int = 2,
+        route_w: int = STREAM_FIELD_W,
+        prog_port: str = "onchip",
+    ):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
         if prog_port not in ("onchip", "external"):
             raise ValueError("prog_port must be 'onchip' or 'external'")
         if prog_port == "external" and weight_port != "external":
-            raise ValueError("prog_port='external' reads program words through the external weight port")
+            raise ValueError(
+                "prog_port='external' reads program words through the external weight port"
+            )
         self.weight_port = weight_port
         self.prog_port = prog_port
         self.fifo_depth = fifo_depth
@@ -111,11 +136,21 @@ class ResidentWeightTop(wiring.Component):
         self.weight_words = weight_words
         self.x_depth = x_depth
         self.route_w = route_w
-        self.word_w = route_w * num_tiles  # one route id per tile: card-memory bits per weight x tiles
+        self.word_w = (
+            route_w * num_tiles
+        )  # one route id per tile: card-memory bits per weight x tiles
         self.datapath = datapath
-        self.core = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=codebook_depth,
-                               route_depth=16, weight_stream=True, datapath=datapath, lanes=lanes,
-                               codebook_banks=codebook_banks, route_w=route_w)
+        self.core = RailNetTop(
+            num_tiles=num_tiles,
+            rails=rails,
+            codebook_depth=codebook_depth,
+            route_depth=16,
+            weight_stream=True,
+            datapath=datapath,
+            lanes=lanes,
+            codebook_banks=codebook_banks,
+            route_w=route_w,
+        )
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
@@ -126,19 +161,31 @@ class ResidentWeightTop(wiring.Component):
                 f"route_w={route_w} x {num_tiles} tiles) to be read through the weight port"
             )
         ports = dict(_AXI_LITE)
-        ports.update({
-            "s_axis_tdata": In(32), "s_axis_tvalid": In(1), "s_axis_tready": Out(1),
-            "s_axis_tlast": In(1),
-            "m_axis_tdata": Out(signed(ACC_W)), "m_axis_tvalid": Out(1),
-            "m_axis_tready": In(1), "m_axis_tlast": Out(1),
-            "s_axis_load_tdata": In(self.load_w), "s_axis_load_tvalid": In(1),
-            "s_axis_load_tready": Out(1),
-        })
+        ports.update(
+            {
+                "s_axis_tdata": In(32),
+                "s_axis_tvalid": In(1),
+                "s_axis_tready": Out(1),
+                "s_axis_tlast": In(1),
+                "m_axis_tdata": Out(signed(ACC_W)),
+                "m_axis_tvalid": Out(1),
+                "m_axis_tready": In(1),
+                "m_axis_tlast": Out(1),
+                "s_axis_load_tdata": In(self.load_w),
+                "s_axis_load_tvalid": In(1),
+                "s_axis_load_tready": Out(1),
+            }
+        )
         if weight_port == "external":
-            ports.update({
-                "w_req_addr": Out(32), "w_req_valid": Out(1), "w_req_ready": In(1),
-                "w_resp_data": In(self.word_w), "w_resp_valid": In(1),
-            })
+            ports.update(
+                {
+                    "w_req_addr": Out(32),
+                    "w_req_valid": Out(1),
+                    "w_req_ready": In(1),
+                    "w_resp_data": In(self.word_w),
+                    "w_resp_valid": In(1),
+                }
+            )
         super().__init__(ports)
 
     def elaborate(self, platform):
@@ -199,8 +246,8 @@ class ResidentWeightTop(wiring.Component):
         # the groups' words are consecutive in memory, so the next group's words
         # stream into the FIFO while the current pass is still running and a
         # DRAM's latency is paid once per layer, not once per group).
-        req_idx = Signal(32)          # next word of the stream to request
-        req_limit = Signal(32)        # words in the stream
+        req_idx = Signal(32)  # next word of the stream to request
+        req_limit = Signal(32)  # words in the stream
         stream_base = Signal(32)
         armed = Signal()
         outstanding = Signal(range(self.fifo_depth + 2))
@@ -268,10 +315,10 @@ class ResidentWeightTop(wiring.Component):
         p_addr_w = max(1, (self.prog_words - 1).bit_length())
         prog_ext = self.prog_port == "external"
         player_base = Signal(32 if prog_ext else p_addr_w)
-        eng_idx = Signal(16)       # next entry to read
+        eng_idx = Signal(16)  # next entry to read
         eng_total = Signal(16)
         eng_rails = Signal(8)
-        q_valid = Signal()         # an entry for the tiles this cycle
+        q_valid = Signal()  # an entry for the tiles this cycle
         q_idx = Signal(16)
         q_data = Signal(self.prog_w)
         if not prog_ext:
@@ -346,7 +393,9 @@ class ResidentWeightTop(wiring.Component):
         src_x = Signal(self.act_w)
         src_last = Signal()
         m.d.comb += [
-            src_valid.eq(~seq_setup & Mux(replaying, 1, self.s_axis_tvalid & (x_mode != X_MODE_REPLAY))),
+            src_valid.eq(
+                ~seq_setup & Mux(replaying, 1, self.s_axis_tvalid & (x_mode != X_MODE_REPLAY))
+            ),
             src_x.eq(self.s_axis_tdata[0 : self.act_w]),
             src_last.eq(Mux(replaying, k + 1 >= in_features, self.s_axis_tlast)),
         ]
@@ -364,7 +413,9 @@ class ResidentWeightTop(wiring.Component):
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
             take.eq(load & src_valid & w_ok),
-            self.s_axis_tready.eq(load & w_ok & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)),
+            self.s_axis_tready.eq(
+                load & w_ok & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)
+            ),
             fifo.r_en.eq(take),
             x_rd.en.eq(load),
             x_rd.addr.eq(k[:x_addr_w]),
@@ -390,7 +441,7 @@ class ResidentWeightTop(wiring.Component):
 
         # ---- layer sequencer ----
         seq_active = Signal()
-        seq_running = Signal()     # 0: start the next group's pass, 1: wait for it
+        seq_running = Signal()  # 0: start the next group's pass, 1: wait for it
         seq_g = Signal(16)
         seq_groups = Signal(16)
         seq_last_n = Signal(8)

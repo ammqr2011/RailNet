@@ -9,7 +9,7 @@ Combines:
 - Hardware Performance Cycle Counter
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -70,7 +70,9 @@ class RailNetTop(wiring.Component):
         # every bit here is card-memory traffic per weight.
         cb_bits = max(1, (codebook_depth - 1).bit_length())
         if weight_stream and not cb_bits <= route_w <= 16:
-            raise ValueError(f"route_w must hold a {codebook_depth}-entry codebook address (>= {cb_bits}) and be <= 16")
+            raise ValueError(
+                f"route_w must hold a {codebook_depth}-entry codebook address (>= {cb_bits}) and be <= 16"
+            )
         self.route_w = route_w
         self.stream_w = self.act_w + route_w * num_tiles if weight_stream else max(32, self.act_w)
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
@@ -192,9 +194,9 @@ class RailNetTop(wiring.Component):
 
         # 3. Connect Programming Ports to Grid (OR direct external pins with CSR in-band strobe)
         in_band_prog = csr.prog_strobe
-        is_route = (csr.prog_mem_type == 0)
-        is_cb = (csr.prog_mem_type == 1)
-        is_rail = (csr.prog_mem_type == 2)
+        is_route = csr.prog_mem_type == 0
+        is_cb = csr.prog_mem_type == 1
+        is_rail = csr.prog_mem_type == 2
 
         route_addr_w = max(1, (self.route_depth - 1).bit_length())
         rail_addr_w = max(1, (self.rails - 1).bit_length())
@@ -203,18 +205,37 @@ class RailNetTop(wiring.Component):
             grid.prog_tile_idx.eq(Mux(in_band_prog, csr.prog_tile_idx, self.prog_tile_idx)),
             grid.prog_broadcast.eq(Mux(in_band_prog, csr.prog_broadcast, self.prog_broadcast)),
             grid.prog_route_en.eq(self.prog_route_en | (in_band_prog & is_route)),
-            grid.prog_route_addr.eq(Mux(in_band_prog & is_route, csr.prog_addr[0:route_addr_w], self.prog_route_addr)),
-            grid.prog_route_data.eq(Mux(in_band_prog & is_route, csr.prog_data[0:16], self.prog_route_data)),
+            grid.prog_route_addr.eq(
+                Mux(in_band_prog & is_route, csr.prog_addr[0:route_addr_w], self.prog_route_addr)
+            ),
+            grid.prog_route_data.eq(
+                Mux(in_band_prog & is_route, csr.prog_data[0:16], self.prog_route_data)
+            ),
             grid.prog_cb_en.eq(self.prog_cb_en | (in_band_prog & is_cb)),
             grid.prog_cb_addr.eq(Mux(in_band_prog & is_cb, csr.prog_addr, self.prog_cb_addr)),
-            grid.prog_cb_data.eq(Mux(in_band_prog & is_cb, Cat(csr.prog_data, csr.prog_data_hi)[0:self.cb_w],
-                                     self.prog_cb_data)),
+            grid.prog_cb_data.eq(
+                Mux(
+                    in_band_prog & is_cb,
+                    Cat(csr.prog_data, csr.prog_data_hi)[0 : self.cb_w],
+                    self.prog_cb_data,
+                )
+            ),
             grid.prog_rail_en.eq(self.prog_rail_en | (in_band_prog & is_rail)),
-            grid.prog_rail_addr.eq(Mux(in_band_prog & is_rail, csr.prog_addr[0:rail_addr_w], self.prog_rail_addr)),
-            grid.prog_rail_data.eq(Mux(in_band_prog & is_rail,
-                                       csr.prog_data[0:8].as_signed() if self.datapath == "int8" else csr.prog_data[0:16],
-                                       self.prog_rail_data)),
-            grid.rail_exp_base.eq(Mux(self.ext_rail_exp_base_en, self.ext_rail_exp_base, csr.rail_exp_base)),
+            grid.prog_rail_addr.eq(
+                Mux(in_band_prog & is_rail, csr.prog_addr[0:rail_addr_w], self.prog_rail_addr)
+            ),
+            grid.prog_rail_data.eq(
+                Mux(
+                    in_band_prog & is_rail,
+                    csr.prog_data[0:8].as_signed()
+                    if self.datapath == "int8"
+                    else csr.prog_data[0:16],
+                    self.prog_rail_data,
+                )
+            ),
+            grid.rail_exp_base.eq(
+                Mux(self.ext_rail_exp_base_en, self.ext_rail_exp_base, csr.rail_exp_base)
+            ),
             csr.status_range_error.eq(grid.range_error),
             grid.active_bank.eq(csr.active_bank),
             grid.prog_bank.eq(csr.prog_bank),
@@ -303,7 +324,7 @@ class RailNetTop(wiring.Component):
             broadcaster.in_valid.eq(0),
             broadcaster.in_flush.eq(0),
             broadcaster.in_start_reduction.eq(0),
-            broadcaster.in_x.eq(self.s_axis_tdata[0:self.act_w].as_signed()),
+            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
             gather.start_gather.eq(0),
             self.s_axis_tready.eq(0),
             csr.hw_bank_swap.eq(0),
@@ -376,7 +397,7 @@ class RailNetTop(wiring.Component):
                         # Broadcast activation token element to all tiles
                         m.d.comb += [
                             broadcaster.in_valid.eq(1),
-                            broadcaster.in_x.eq(self.s_axis_tdata[0:self.act_w].as_signed()),
+                            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
                         ]
                         m.d.sync += input_counter.eq(input_counter + 1)
 

@@ -34,7 +34,9 @@ def main() -> int:
     ap.add_argument("--weight-stream", action="store_true")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    args.out = args.out or str(ROOT / "results" / f"rtl_cosim_bf16w_slice{'_stream' if args.weight_stream else ''}.json")
+    args.out = args.out or str(
+        ROOT / "results" / f"rtl_cosim_bf16w_slice{'_stream' if args.weight_stream else ''}.json"
+    )
 
     from hardware.rtl.cosim import RtlSimBridge
     from railnet.artifacts.route_packing import load_tensor_route_ids
@@ -53,29 +55,48 @@ def main() -> int:
     remap = {k: i for i, k in enumerate(keys)}
     terms = [data["routes"][str(k)] for k in keys]
     ct = CompiledTensor.from_parts(
-        name="model.layers.0.mlp.gate_proj.weight[slice]", dtype="bf16", rail_count=data["rail_count"],
-        max_terms=4, rails=np.asarray(data["rails"], dtype=np.uint16), route_keys=np.arange(len(keys)),
+        name="model.layers.0.mlp.gate_proj.weight[slice]",
+        dtype="bf16",
+        rail_count=data["rail_count"],
+        max_terms=4,
+        rails=np.asarray(data["rails"], dtype=np.uint16),
+        route_keys=np.arange(len(keys)),
         route_len=np.array([len(t) for t in terms]),
         route_rail=np.array([r for t in terms for r, _ in t], dtype=np.uint8),
         route_neg=np.array([s < 0 for t in terms for _, s in t]),
-        route_ids=np.vectorize(remap.get)(ids), shape=(args.rows, args.cols),
+        route_ids=np.vectorize(remap.get)(ids),
+        shape=(args.rows, args.cols),
     )
 
     raw, shape = read_tensor_raw("model.layers.0.mlp.gate_proj.weight", model_file=args.model)
     w = bf16_array_to_float32(raw).reshape(shape)[: args.rows, : args.cols].astype(np.float64)
     rails = bf16_array_to_float32(np.asarray(data["rails"], dtype=np.uint16)).astype(np.float64)
-    rec = np.array([[sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in row] for row in ids])
+    rec = np.array(
+        [[sum(s * rails[r] for r, s in data["routes"][str(int(k))]) for k in row] for row in ids]
+    )
     if not np.array_equal(rec, w):
         raise SystemExit("the slice's route ids do not reproduce the checkpoint weights")
     x = MmapRowLookup(model_file=args.model).rows_f64([args.token])[0][: args.cols]
 
-    bridge = RtlSimBridge(num_tiles=4, rails=int(data["rail_count"]), codebook_depth=128, route_depth=128,
-                          weight_stream=args.weight_stream, datapath="bf16w", lanes=4)
+    bridge = RtlSimBridge(
+        num_tiles=4,
+        rails=int(data["rail_count"]),
+        codebook_depth=128,
+        route_depth=128,
+        weight_stream=args.weight_stream,
+        datapath="bf16w",
+        lanes=4,
+    )
     t0 = time.perf_counter()
     try:
         driver = RailNetPCIeDriver(bridge=bridge)
         y = driver.dispatch_linear(x, ct)
-        cycles, csr_writes, beats, caps = bridge.cycles, bridge.csr_writes, bridge.beats_in, bridge.hw_caps
+        cycles, csr_writes, beats, caps = (
+            bridge.cycles,
+            bridge.csr_writes,
+            bridge.beats_in,
+            bridge.hw_caps,
+        )
         passes = dict(driver.last_dispatch)
     finally:
         bridge.close()
@@ -85,8 +106,12 @@ def main() -> int:
     ref = w @ x  # float64 product of the checkpoint's BF16 weights
     ref_rail = rail_linear(x, ct)  # the CPU runtime's exact path
     rel_l2 = float(np.linalg.norm(y - ref) / np.linalg.norm(ref))
-    bf16_same = int(np.count_nonzero(fp32_array_to_bf16_bits(y.astype(np.float32))
-                                     == fp32_array_to_bf16_bits(ref_rail.astype(np.float32))))
+    bf16_same = int(
+        np.count_nonzero(
+            fp32_array_to_bf16_bits(y.astype(np.float32))
+            == fp32_array_to_bf16_bits(ref_rail.astype(np.float32))
+        )
+    )
     report = {
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
@@ -110,7 +135,12 @@ def main() -> int:
         "evidence_tier": "SIMULATED (RTL simulation; no PCIe link, DMA engine or board)",
     }
     Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items() if k not in ("card_outputs", "hardware_config")}, indent=2))
+    print(
+        json.dumps(
+            {k: v for k, v in report.items() if k not in ("card_outputs", "hardware_config")},
+            indent=2,
+        )
+    )
     return 0 if report["bit_exact_vs_golden_model"] else 1
 
 

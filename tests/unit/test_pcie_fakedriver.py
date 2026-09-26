@@ -19,19 +19,13 @@ Evidence tier: SIMULATED (injected FD), no hardware required.
 
 import os
 import struct
-from pathlib import Path
-from unittest import mock
 
-import numpy as np
-import pytest
 
 from railnet.runtime.pcie import (
     LitePCIeBridge,
-    MockPCIeBridge,
     RailNetPCIeDriver,
     REG_TILE_MASK,
     REG_STATUS,
-    REG_CTRL,
 )
 
 
@@ -61,7 +55,7 @@ class FakeMmap:
     def read(self, n: int) -> bytes:
         val = self.regs.get(self._pos, 0)
         if self._pos == REG_STATUS and val == 0:
-            val = (4 << 8)
+            val = 4 << 8
         self._pos += n
         return struct.pack("<I", val & 0xFFFFFFFF)[:n]
 
@@ -89,12 +83,12 @@ def test_driver_litepcie_retry():
     bridge.verbose = False
     bridge._fd_ctrl = 999
     bridge._mmap = FakeMmap()
-    bridge._mmap.regs[REG_STATUS] = (4 << 8)
+    bridge._mmap.regs[REG_STATUS] = 4 << 8
     bridge.is_connected = True
     bridge.is_dma_capable = False
     bridge.link_up = True
     bridge.dma_stats = {"bytes_h2c": 0, "bytes_c2h": 0, "transfers": 0, "errors": 0, "retries": 0}
-    bridge._last_status = (4 << 8)
+    bridge._last_status = 4 << 8
     import threading
 
     bridge._lock = threading.RLock()
@@ -213,12 +207,12 @@ def test_driver_get_link_status():
     bridge.verbose = False
     bridge._fd_ctrl = 999
     bridge._mmap = FakeMmap()
-    bridge._mmap.regs[REG_STATUS] = (4 << 8)
+    bridge._mmap.regs[REG_STATUS] = 4 << 8
     bridge.is_connected = True
     bridge.is_dma_capable = True
     bridge.link_up = True
     bridge.dma_stats = {"bytes_h2c": 0, "bytes_c2h": 0, "transfers": 0, "errors": 0, "retries": 0}
-    bridge._last_status = (4 << 8)
+    bridge._last_status = 4 << 8
     import threading
 
     bridge._lock = threading.RLock()
@@ -258,7 +252,7 @@ def test_driver_run_self_test():
 
     # LitePCIe fake hardware self-test via direct bridge
     fake_mmap2 = FakeMmap()
-    fake_mmap2.regs[REG_STATUS] = (4 << 8)
+    fake_mmap2.regs[REG_STATUS] = 4 << 8
     fake_mmap2.regs[REG_TILE_MASK] = 0x00
 
     bridge = LitePCIeBridge.__new__(LitePCIeBridge)
@@ -273,7 +267,7 @@ def test_driver_run_self_test():
     bridge.is_dma_capable = False
     bridge.link_up = True
     bridge.dma_stats = {"bytes_h2c": 0, "bytes_c2h": 0, "transfers": 0, "errors": 0, "retries": 0}
-    bridge._last_status = (4 << 8)
+    bridge._last_status = 4 << 8
     import threading
 
     bridge._lock = threading.RLock()

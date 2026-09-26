@@ -1,7 +1,5 @@
 """Functional verification of RailNetTop multi-tile grid with AXI-Lite and AXI-Stream."""
 
-import numpy as np
-import pytest
 from amaranth.sim import Simulator
 
 from hardware.rtl.axi import (
@@ -272,4 +270,3 @@ def test_top_grid_tile_masking():
     assert len(collected_y) == 1
     assert collected_y[0] == 270
     assert collected_last[0] == 1  # Since it's the only active tile, last is 1
-

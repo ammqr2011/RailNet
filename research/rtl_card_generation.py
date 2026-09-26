@@ -31,8 +31,20 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-CARD = dict(card_top=True, core_period=1.3e-8, num_tiles=4, rails=32, codebook_depth=256, resident_words=8192,
-            x_depth=64, route_w=8, weight_port="external", prog_port="external", dram_latency=12, fifo_depth=32)
+CARD = dict(
+    card_top=True,
+    core_period=1.3e-8,
+    num_tiles=4,
+    rails=32,
+    codebook_depth=256,
+    resident_words=8192,
+    x_depth=64,
+    route_w=8,
+    weight_port="external",
+    prog_port="external",
+    dram_latency=12,
+    fifo_depth=32,
+)
 # 4 lanes (the compile allows 4-term routes), 36-bit codebook words in 9-bit x 4-tile card-memory words
 CARD_BF16W = dict(CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9)
 
@@ -43,7 +55,9 @@ def _bf16_bits(a: np.ndarray) -> np.ndarray:
     return fp32_array_to_bf16_bits(np.asarray(a, dtype=np.float32))
 
 
-def run(prompt=(3, 1, 4, 1, 5), tokens: int = 4, datapath: str = "int8", workdir: Path | None = None) -> dict:
+def run(
+    prompt=(3, 1, 4, 1, 5), tokens: int = 4, datapath: str = "int8", workdir: Path | None = None
+) -> dict:
     from hardware.rtl.cosim import RtlDmaTransport, RtlSimBridge
     from railnet.runtime.card_dma import CardDmaBridge
     from railnet.runtime.pcie import RailNetPCIeDriver
@@ -77,10 +91,19 @@ def run(prompt=(3, 1, 4, 1, 5), tokens: int = 4, datapath: str = "int8", workdir
             from railnet.runtime.card_device import ExactCardDevice
 
             t0 = time.perf_counter()
-            manifest = compile_model(str(src), out_dir=str(root / "compiled"), rails=32, max_terms=4, max_iters=8,
-                                     verbose=False)
-            extra["compile"] = {"verdict": manifest["verdict"], "linears": manifest["pass_count"],
-                                "s": round(time.perf_counter() - t0, 1)}
+            manifest = compile_model(
+                str(src),
+                out_dir=str(root / "compiled"),
+                rails=32,
+                max_terms=4,
+                max_iters=8,
+                verbose=False,
+            )
+            extra["compile"] = {
+                "verdict": manifest["verdict"],
+                "linears": manifest["pass_count"],
+                "s": round(time.perf_counter() - t0, 1),
+            }
             card_cfg = CARD_BF16W
             emulated = RailNetModel.load(str(root / "compiled"))
             emulated.attach_card(Bf16wCardEmulator(str(src)))
@@ -101,15 +124,30 @@ def run(prompt=(3, 1, 4, 1, 5), tokens: int = 4, datapath: str = "int8", workdir
         try:
             t0 = time.perf_counter()
             device = make_device(RailNetPCIeDriver(bridge=bridge))
-            load = {"s": round(time.perf_counter() - t0, 2), "card_memory_bytes": bridge.bytes_card_mem,
-                    "csr_writes": rtl.csr_writes}
+            load = {
+                "s": round(time.perf_counter() - t0, 2),
+                "card_memory_bytes": bridge.bytes_card_mem,
+                "csr_writes": rtl.csr_writes,
+            }
             on_card.attach_card(device)
-            w0, r0, c0, h0, d0 = rtl.csr_writes, rtl.csr_reads, rtl.cycles, bridge.bytes_h2c, bridge.bytes_c2h
+            w0, r0, c0, h0, d0 = (
+                rtl.csr_writes,
+                rtl.csr_reads,
+                rtl.cycles,
+                bridge.bytes_h2c,
+                bridge.bytes_c2h,
+            )
             t0 = time.perf_counter()
             logits = on_card.forward(list(prompt), backend="card")
-            fwd = {"vectors": device.vectors, "csr_writes": rtl.csr_writes - w0, "csr_reads": rtl.csr_reads - r0,
-                   "host_cycles": rtl.cycles - c0, "h2c_bytes": bridge.bytes_h2c - h0,
-                   "c2h_bytes": bridge.bytes_c2h - d0, "s": round(time.perf_counter() - t0, 2)}
+            fwd = {
+                "vectors": device.vectors,
+                "csr_writes": rtl.csr_writes - w0,
+                "csr_reads": rtl.csr_reads - r0,
+                "host_cycles": rtl.cycles - c0,
+                "h2c_bytes": bridge.bytes_h2c - h0,
+                "c2h_bytes": bridge.bytes_c2h - d0,
+                "s": round(time.perf_counter() - t0, 2),
+            }
             v0 = device.vectors
             t0 = time.perf_counter()
             out = on_card.generate(list(prompt), max_new_tokens=tokens, backend="card")
@@ -121,18 +159,33 @@ def run(prompt=(3, 1, 4, 1, 5), tokens: int = 4, datapath: str = "int8", workdir
             exact = emulated.forward(list(prompt), backend="rail")  # the lossless CPU path, float64
             extra["vs_exact_cpu_rail_path"] = {
                 "max_rel_logit_diff": float(np.max(np.abs(logits - exact)) / np.max(np.abs(exact))),
-                "logits_on_different_bf16_bits": int(np.count_nonzero(_bf16_bits(logits) != _bf16_bits(exact))),
+                "logits_on_different_bf16_bits": int(
+                    np.count_nonzero(_bf16_bits(logits) != _bf16_bits(exact))
+                ),
                 "logits": int(np.asarray(logits).size),
-                "greedy_tokens_rail": emulated.generate(list(prompt), max_new_tokens=tokens, backend="rail")["tokens"],
+                "greedy_tokens_rail": emulated.generate(
+                    list(prompt), max_new_tokens=tokens, backend="rail"
+                )["tokens"],
             }
         return {
             "description": __doc__.split("\n\n")[0],
             "datapath": datapath,
             "evidence_tier": "SIMULATED (cycle-accurate RTL of the card top, two clocks, behavioural DRAM; "
-                             "synthetic weights; no board)",
+            "synthetic weights; no board)",
             "measured": time.strftime("%Y-%m-%d"),
-            "model": {k: CFG[k] for k in ("model_type", "hidden_size", "intermediate_size", "num_hidden_layers",
-                                          "num_attention_heads", "num_key_value_heads", "head_dim", "vocab_size")},
+            "model": {
+                k: CFG[k]
+                for k in (
+                    "model_type",
+                    "hidden_size",
+                    "intermediate_size",
+                    "num_hidden_layers",
+                    "num_attention_heads",
+                    "num_key_value_heads",
+                    "head_dim",
+                    "vocab_size",
+                )
+            },
             "card": {k: v for k, v in card_cfg.items() if k != "card_top"},
             "linears_on_card": len(device.names),
             "prompt": list(prompt),
@@ -162,7 +215,13 @@ def main() -> int:
     out = args.out or str(ROOT / "results" / f"rtl_card_generation{suffix}.json")
     res = run(tokens=args.tokens, datapath=args.datapath)
     Path(out).write_text(json.dumps(res, indent=2), encoding="utf-8")
-    keys = ["logits_bit_identical_to_emulator", "tokens_card_rtl", "tokens_emulator", "forward", "generate"]
+    keys = [
+        "logits_bit_identical_to_emulator",
+        "tokens_card_rtl",
+        "tokens_emulator",
+        "forward",
+        "generate",
+    ]
     keys += ["vs_exact_cpu_rail_path"] if args.datapath == "bf16w" else []
     print(json.dumps({k: res[k] for k in keys}, indent=2))
     print(f"-> {out}")

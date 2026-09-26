@@ -51,7 +51,9 @@ def test_two_resident_layers_and_a_batch(card):
     assert hb["base"] >= ha["base"] + ha["words"]  # separate regions
     xs = rng.integers(-60, 61, (2, 24))
     xb = rng.integers(-60, 61, 33)
-    np.testing.assert_array_equal(driver.dispatch_linear(xs, a), np.stack([exact_product(a, r) for r in xs]))
+    np.testing.assert_array_equal(
+        driver.dispatch_linear(xs, a), np.stack([exact_product(a, r) for r in xs])
+    )
     np.testing.assert_array_equal(driver.dispatch_linear(xb, b), exact_product(b, xb))
     np.testing.assert_array_equal(driver.dispatch_linear(xs[1], a), exact_product(a, xs[1]))
 
@@ -60,15 +62,19 @@ def test_two_resident_layers_and_a_batch(card):
 def test_resident_int8_compiler_output(route_w):
     """Also with 8-bit route ids in the weight words (INT8's 256-entry codebook needs no
     more): half the card-memory traffic per weight."""
-    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=256, x_depth=64,
-                        route_w=route_w)
+    card = RtlSimBridge(
+        num_tiles=4, rails=32, codebook_depth=256, resident_words=256, x_depth=64, route_w=route_w
+    )
     try:
         assert card.dut.word_w == 4 * route_w
         rng = np.random.default_rng(3)
         w = rng.normal(0, 0.02, (6, 48))
         int8_w, scale = quantize_to_int8(w)
-        ct = int8_compiled_tensor(compile_int8_tensor(raw=int8_w, rails=32, max_terms=3,
-                                                      name="w", scale=scale, shape=w.shape))
+        ct = int8_compiled_tensor(
+            compile_int8_tensor(
+                raw=int8_w, rails=32, max_terms=3, name="w", scale=scale, shape=w.shape
+            )
+        )
         driver = RailNetPCIeDriver(bridge=card)
         driver.load_resident(ct)
         x = rng.integers(-400, 401, 48)
@@ -83,8 +89,9 @@ def test_on_card_engine_programs_layers_with_two_writes():
     host REG_PLAYER_BASE + REG_PLAYER_GO, and the engine stalls the next
     writes until the tiles are programmed. A 200-route codebook keeps the
     engine busy for ~230 cycles, longer than the writes that follow it."""
-    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=2048,
-                        x_depth=128, prog_words=1024)
+    card = RtlSimBridge(
+        num_tiles=4, rails=32, codebook_depth=256, resident_words=2048, x_depth=128, prog_words=1024
+    )
     try:
         rng = np.random.default_rng(5)
         a = int8_tensor(rng, out_f=9, in_f=64, rails=24, routes=200)

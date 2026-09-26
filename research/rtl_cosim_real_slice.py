@@ -36,10 +36,16 @@ def main() -> int:
     ap.add_argument("--rows", type=int, default=8)
     ap.add_argument("--cols", type=int, default=128)
     ap.add_argument("--token", type=int, default=9259, help="token id whose embedding is the input")
-    ap.add_argument("--weight-stream", action="store_true",
-                    help="RailNetTop(weight_stream=True): route ids streamed with activations")
-    ap.add_argument("--resident", action="store_true",
-                    help="ResidentWeightTop: route ids in card memory, activations sent once")
+    ap.add_argument(
+        "--weight-stream",
+        action="store_true",
+        help="RailNetTop(weight_stream=True): route ids streamed with activations",
+    )
+    ap.add_argument(
+        "--resident",
+        action="store_true",
+        help="ResidentWeightTop: route ids in card memory, activations sent once",
+    )
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     suffix = "_resident" if args.resident else "_stream" if args.weight_stream else ""
@@ -59,8 +65,9 @@ def main() -> int:
 
     int8_w, w_scale = quantize_to_int8(w)
     t0 = time.perf_counter()
-    rt = compile_int8_tensor(raw=int8_w, rails=32, max_terms=3, name=name, scale=w_scale,
-                             shape=w.shape, exact=True)
+    rt = compile_int8_tensor(
+        raw=int8_w, rails=32, max_terms=3, name=name, scale=w_scale, shape=w.shape, exact=True
+    )
     compile_s = time.perf_counter() - t0
     ct = int8_compiled_tensor(rt)
 
@@ -71,10 +78,15 @@ def main() -> int:
 
     # Weight streaming: a 256-entry codebook holds every int8 route (one per value).
     wide_cb = args.weight_stream or args.resident
-    bridge = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256 if wide_cb else 64,
-                          route_depth=64, weight_stream=args.weight_stream,
-                          resident_words=4096 if args.resident else 0,
-                          x_depth=max(64, args.cols))
+    bridge = RtlSimBridge(
+        num_tiles=4,
+        rails=32,
+        codebook_depth=256 if wide_cb else 64,
+        route_depth=64,
+        weight_stream=args.weight_stream,
+        resident_words=4096 if args.resident else 0,
+        x_depth=max(64, args.cols),
+    )
     driver = RailNetPCIeDriver(bridge=bridge)
     load_words = 0
     if args.resident:  # once per model load, not per inference
@@ -89,8 +101,10 @@ def main() -> int:
     bridge.close()
 
     y_int = int8_w.astype(np.int64) @ x16  # exact reference in integers
-    exact = bool(np.array_equal(np.rint(y_hw_int).astype(np.int64), y_int)
-                 and np.allclose(y_hw_int, np.rint(y_hw_int), rtol=0, atol=1e-6))
+    exact = bool(
+        np.array_equal(np.rint(y_hw_int).astype(np.int64), y_int)
+        and np.allclose(y_hw_int, np.rint(y_hw_int), rtol=0, atol=1e-6)
+    )
     y_deq = y_hw_int * w_scale * x_scale
     y_bf16 = w @ x
     rel = float(np.linalg.norm(y_deq - y_bf16) / np.linalg.norm(y_bf16))
@@ -101,16 +115,26 @@ def main() -> int:
         "tensor": name,
         "slice": {"rows": args.rows, "cols": args.cols},
         "input": f"embedding row of token {args.token}, first {args.cols} dims",
-        "int8_compile": {"rails": int(rt.rail_count), "max_rail": int(np.max(np.abs(rt.rails_bits))),
-                         "distinct_values": len(rt.routes), "seconds": round(compile_s, 3)},
+        "int8_compile": {
+            "rails": int(rt.rail_count),
+            "max_rail": int(np.max(np.abs(rt.rails_bits))),
+            "distinct_values": len(rt.routes),
+            "seconds": round(compile_s, 3),
+        },
         "hardware_config": bridge.hw_caps,
         "passes": driver.last_dispatch,
         "simulated_cycles": cycles,
         "csr_writes": csr_writes,
         "csr_writes_per_weight": csr_writes / (args.rows * args.cols),
         "host_activation_beats": host_beats,
-        "mode": "resident" if args.resident else "weight_stream" if args.weight_stream else "route_table",
-        "model_load": {"weight_words": load_words, "cycles": load_cycles} if args.resident else None,
+        "mode": "resident"
+        if args.resident
+        else "weight_stream"
+        if args.weight_stream
+        else "route_table",
+        "model_load": {"weight_words": load_words, "cycles": load_cycles}
+        if args.resident
+        else None,
         "simulation_wall_s": round(sim_s, 1),
         "exact_integer_match": exact,
         "rtl_int32_outputs": [int(v) for v in np.rint(y_hw_int)],
@@ -126,11 +150,26 @@ def main() -> int:
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps({k: report[k] for k in ("exact_integer_match", "passes", "simulated_cycles",
-                                              "csr_writes", "csr_writes_per_weight",
-                                              "host_activation_beats", "mode",
-                                              "simulation_wall_s", "w8a16_relative_error_vs_bf16",
-                                              "int8_compile")}, indent=2))
+    print(
+        json.dumps(
+            {
+                k: report[k]
+                for k in (
+                    "exact_integer_match",
+                    "passes",
+                    "simulated_cycles",
+                    "csr_writes",
+                    "csr_writes_per_weight",
+                    "host_activation_beats",
+                    "mode",
+                    "simulation_wall_s",
+                    "w8a16_relative_error_vs_bf16",
+                    "int8_compile",
+                )
+            },
+            indent=2,
+        )
+    )
     print(f"-> {out}")
     return 0 if exact else 1
 

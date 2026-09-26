@@ -36,19 +36,19 @@ import subprocess
 import sys
 import time
 
-from amaranth.back import rtlil, verilog
+from amaranth.back import rtlil
 
 try:
     from yowasp_nextpnr_ecp5 import run_nextpnr_ecp5
     from yowasp_yosys import run_yosys
+
     HAVE_YOWASP = True
 except ImportError:
     HAVE_YOWASP = False
 
-from hardware.rtl.bf16_tile import RailNetFullTile
 from hardware.rtl.cdc import RailNetDualClockTop
 from hardware.rtl.int8_tile import RailNetInt8Tile, StageBInt8
-from hardware.rtl.tiles import DenseInner, StageABram
+from hardware.rtl.tiles import StageABram
 from hardware.rtl.top import RailNetTop
 
 BUILD = Path(__file__).resolve().parent / "build"
@@ -56,7 +56,9 @@ ROOT = Path(__file__).resolve().parents[2]
 XDC_ARTIX7 = Path(__file__).resolve().parent / "qmtech_artix7_pcie.xdc"
 LPF_ECP5 = Path(__file__).resolve().parent / "ecp5_versa.lpf"
 CARD_WRAPPER_V = Path(__file__).resolve().parent / "railnet_card_wrapper.v"
-LEGACY_WRAPPER_V = Path(__file__).resolve().parent / "railnet_pcie_wrapper.v"  # route-table top; legacy
+LEGACY_WRAPPER_V = (
+    Path(__file__).resolve().parent / "railnet_pcie_wrapper.v"
+)  # route-table top; legacy
 WRAPPER_V = CARD_WRAPPER_V
 PLL_ECP5_V = Path(__file__).resolve().parent / "pll_ecp5.v"
 CLK_WIZ_ARTIX7_V = Path(__file__).resolve().parent / "clk_wiz_artix7.v"
@@ -94,7 +96,9 @@ def parse_nextpnr_clocks(log_text: str) -> dict[str, dict]:
         clocks[name]["post_placement_mhz"] = float(mhz)
     for name, mhz, verdict, target in re.findall(pattern, tail) if sep else []:
         clocks.setdefault(name, {"post_placement_mhz": None})
-        clocks[name].update(post_route_mhz=float(mhz), constraint_mhz=float(target), **{"pass": verdict == "PASS"})
+        clocks[name].update(
+            post_route_mhz=float(mhz), constraint_mhz=float(target), **{"pass": verdict == "PASS"}
+        )
     return clocks
 
 
@@ -112,7 +116,14 @@ def _derive_pnr_status(pnr_exit_code: int, pnr_errors: list[str], routed_success
 
 def _validate_xdc(xdc_path: Path) -> dict:
     """Validate XDC contains required PCIe constraints (PERST, REFCLK, CDC)."""
-    res = {"exists": xdc_path.exists(), "has_perst": False, "has_refclk": False, "has_cdc": False, "has_sys_clk": False, "warnings": []}
+    res = {
+        "exists": xdc_path.exists(),
+        "has_perst": False,
+        "has_refclk": False,
+        "has_cdc": False,
+        "has_sys_clk": False,
+        "warnings": [],
+    }
     if not res["exists"]:
         res["warnings"].append(f"XDC not found: {xdc_path}")
         return res
@@ -180,7 +191,9 @@ def _validate_pll() -> dict:
 def _xilinx_stat(log_text: str) -> dict:
     """7-series cell counts from a Yosys ``stat`` report (the last one in the log)."""
     counts: dict = {}
-    for m in re.finditer(r"^\s*(?:(\d+)\s+([A-Z][A-Z0-9_]+)|([A-Z][A-Z0-9_]+)\s+(\d+))\s*$", log_text, re.M):
+    for m in re.finditer(
+        r"^\s*(?:(\d+)\s+([A-Z][A-Z0-9_]+)|([A-Z][A-Z0-9_]+)\s+(\d+))\s*$", log_text, re.M
+    ):
         cell, n = (m.group(2), m.group(1)) if m.group(1) else (m.group(3), m.group(4))
         counts[cell] = int(n)
     return {
@@ -190,7 +203,9 @@ def _xilinx_stat(log_text: str) -> dict:
         "ramb18e1": counts.get("RAMB18E1", 0),
         "ramb36e1": counts.get("RAMB36E1", 0),
         # distributed (LUT) RAM and shift registers, as cells: not included in "lut"
-        "lutram_cells": {k: v for k, v in counts.items() if re.fullmatch(r"RAM\d+(M|X1[SD])|SRLC?\d+E", k)},
+        "lutram_cells": {
+            k: v for k, v in counts.items() if re.fullmatch(r"RAM\d+(M|X1[SD])|SRLC?\d+E", k)
+        },
     }
 
 
@@ -199,8 +214,14 @@ def _check_card_wrapper(card_kwargs: dict | None = None) -> dict:
     around it in Yosys: every connection must name a real port at its real width."""
     from hardware.rtl.export import elaborate_card_wrapper, export_card_verilog
 
-    res = {"wrapper": CARD_WRAPPER_V.as_posix(), "exists": CARD_WRAPPER_V.exists(), "syntax_ok": False,
-           "width_mismatches": [], "params": None, "warnings": []}
+    res = {
+        "wrapper": CARD_WRAPPER_V.as_posix(),
+        "exists": CARD_WRAPPER_V.exists(),
+        "syntax_ok": False,
+        "width_mismatches": [],
+        "params": None,
+        "warnings": [],
+    }
     if not res["exists"]:
         res["warnings"].append(f"Wrapper not found: {CARD_WRAPPER_V}")
         return res
@@ -210,8 +231,12 @@ def _check_card_wrapper(card_kwargs: dict | None = None) -> dict:
     BUILD.mkdir(parents=True, exist_ok=True)
     params = export_card_verilog(out_path=str(BUILD / "railnet_card_top.v"), **(card_kwargs or {}))
     check = elaborate_card_wrapper(BUILD, params, CARD_WRAPPER_V)
-    res.update(syntax_ok=check["ok"], width_mismatches=check["width_mismatches"],
-               params={k: params[k] for k in ("LOAD_W", "WORD_W", "RESULT_W")}, config=params["config"])
+    res.update(
+        syntax_ok=check["ok"],
+        width_mismatches=check["width_mismatches"],
+        params={k: params[k] for k in ("LOAD_W", "WORD_W", "RESULT_W")},
+        config=params["config"],
+    )
     if check["rc"] != 0:
         res["warnings"].append("Yosys could not elaborate the wrapper around railnet_card_top")
     return res
@@ -290,14 +315,21 @@ def synth_and_pnr_ecp5(
     if not json_path.exists():
         raise RuntimeError(f"Yosys synthesis failed for {name}. See {synth_log}")
 
-    print(f"[{name} - ECP5] 3. Running nextpnr-ecp5 P&R (target: {target_freq_mhz} MHz, device: {device})...")
+    print(
+        f"[{name} - ECP5] 3. Running nextpnr-ecp5 P&R (target: {target_freq_mhz} MHz, device: {device})..."
+    )
     pnr_args = [
         f"--{device}",
-        "--package", package,
-        "--speed", speed,
-        "--freq", str(target_freq_mhz),
-        "--json", json_rel,
-        "-l", pnr_log_rel,
+        "--package",
+        package,
+        "--speed",
+        speed,
+        "--freq",
+        str(target_freq_mhz),
+        "--json",
+        json_rel,
+        "-l",
+        pnr_log_rel,
         "-q",
     ]
     # Only top-level grids need LPF; tiles use default auto placement
@@ -400,7 +432,9 @@ def synth_and_pnr_ecp5(
         detail = pnr_errors[0] if pnr_errors else "design did not route"
         print(f"[{name} - ECP5] P&R FAILED (exit {pnr_exit_code}) -> {detail} | log: {pnr_log}\n")
     else:
-        print(f"[{name} - ECP5] Done -> Fmax: {fmax} MHz | Crit Delay: {crit_delay} ns | LUT: {lut_count}, FF: {ff_count}, DSP: {dsp_count}\n")
+        print(
+            f"[{name} - ECP5] Done -> Fmax: {fmax} MHz | Crit Delay: {crit_delay} ns | LUT: {lut_count}, FF: {ff_count}, DSP: {dsp_count}\n"
+        )
     return res
 
 
@@ -461,7 +495,11 @@ def synth_and_pnr_artix7(
             "status": "DRY_RUN_SCRIPTS_GENERATED",
             "evidence_tier": "SIMULATED (Dry-run)",
             "xdc_validation": xdc_info,
-            "generated_files": [str(tcl_path), str(il_path), str(v_path) + " (pending Yosys conversion)"],
+            "generated_files": [
+                str(tcl_path),
+                str(il_path),
+                str(v_path) + " (pending Yosys conversion)",
+            ],
             "vivado_found": vivado_bin is not None,
         }
 
@@ -469,10 +507,16 @@ def synth_and_pnr_artix7(
     stats = {"lut": 0, "ff": 0, "dsp48e1": 0, "ramb18e1": 0, "ramb36e1": 0}
     t0 = time.perf_counter()
     if vivado_bin:
-        print(f"[{name} - Artix-7] 2. Converting RTLIL to Verilog, then Vivado batch P&R ({vivado_bin})...")
+        print(
+            f"[{name} - Artix-7] 2. Converting RTLIL to Verilog, then Vivado batch P&R ({vivado_bin})..."
+        )
         run_yosys(["-p", f"read_rtlil {il_rel}; write_verilog {v_rel}"])
-        res = subprocess.run([vivado_bin, "-mode", "batch", "-source", str(tcl_path)], cwd=str(BUILD),
-                             capture_output=True, text=True)
+        res = subprocess.run(
+            [vivado_bin, "-mode", "batch", "-source", str(tcl_path)],
+            cwd=str(BUILD),
+            capture_output=True,
+            text=True,
+        )
         log_path.write_text(res.stdout + "\n" + res.stderr, encoding="utf-8")
         # Static timing of a routed design on a device model -- not a measurement on a board.
         evidence_tier = "PLACED & ROUTED (Vivado static timing, out of context; no physical board)"
@@ -482,7 +526,9 @@ def synth_and_pnr_artix7(
             wns = float(wns_m.group(1))
             fmax = round(1000.0 / (period - wns), 2)
     else:
-        print(f"[{name} - Artix-7] 2. Vivado not found. Running Yosys synth_xilinx technology mapping...")
+        print(
+            f"[{name} - Artix-7] 2. Vivado not found. Running Yosys synth_xilinx technology mapping..."
+        )
         ys_content = (
             f"read_rtlil {il_rel}\n"
             f"hierarchy -top {name}\n"
@@ -493,7 +539,15 @@ def synth_and_pnr_artix7(
             f.write(ys_content)
         log_path.unlink(missing_ok=True)
         try:
-            run_yosys(["-q", "-s", ys_path.relative_to(ROOT).as_posix(), "-l", log_path.relative_to(ROOT).as_posix()])
+            run_yosys(
+                [
+                    "-q",
+                    "-s",
+                    ys_path.relative_to(ROOT).as_posix(),
+                    "-l",
+                    log_path.relative_to(ROOT).as_posix(),
+                ]
+            )
         except SystemExit:
             pass
         # Technology mapping only: no placement, no routing, no timing analysis.
@@ -521,8 +575,13 @@ def synth_and_pnr_artix7(
     return res_dict
 
 
-def card_wrapper_artix7(part: str = "xc7a35tcsg324-1", host_mhz: float = 100.0, core_mhz: float = 75.0,
-                        dry_run: bool = False, card_kwargs: dict | None = None) -> dict:
+def card_wrapper_artix7(
+    part: str = "xc7a35tcsg324-1",
+    host_mhz: float = 100.0,
+    core_mhz: float = 75.0,
+    dry_run: bool = False,
+    card_kwargs: dict | None = None,
+) -> dict:
     """The card's board-facing Verilog on Artix-7: railnet_card_wrapper.v around the
     exported RailNetCardTop, elaborated in Yosys (port widths checked), then a Vivado TCL
     that synthesizes, places and routes it out of context with two asynchronous clocks
@@ -534,10 +593,18 @@ def card_wrapper_artix7(part: str = "xc7a35tcsg324-1", host_mhz: float = 100.0, 
     """
     name = "railnet_card_wrapper"
     check = _check_card_wrapper(card_kwargs)
-    res = {"module": name, "platform": "Xilinx Artix-7", "target_device": part,
-           "clocks_mhz": {"pcie_clk": host_mhz, "core_clk": core_mhz}, "wrapper_validation": check}
+    res = {
+        "module": name,
+        "platform": "Xilinx Artix-7",
+        "target_device": part,
+        "clocks_mhz": {"pcie_clk": host_mhz, "core_clk": core_mhz},
+        "wrapper_validation": check,
+    }
     if not check["syntax_ok"]:
-        res.update(status="WRAPPER_CHECK_FAILED", evidence_tier="NONE (the wrapper does not match the card top)")
+        res.update(
+            status="WRAPPER_CHECK_FAILED",
+            evidence_tier="NONE (the wrapper does not match the card top)",
+        )
         return res
     params = check["params"]
     xdc_path = BUILD / f"{name}_artix7.xdc"
@@ -545,7 +612,9 @@ def card_wrapper_artix7(part: str = "xc7a35tcsg324-1", host_mhz: float = 100.0, 
         f"create_clock -period {1000.0 / host_mhz:.3f} -name pcie_clk [get_ports pcie_clk]\n"
         f"create_clock -period {1000.0 / core_mhz:.3f} -name core_clk [get_ports core_clk]\n"
         "set_clock_groups -asynchronous -group [get_clocks pcie_clk] -group [get_clocks core_clk]\n",
-        encoding="utf-8", newline="\n")
+        encoding="utf-8",
+        newline="\n",
+    )
     generics = " ".join(f"-generic {k}={v}" for k, v in params.items())
     tcl_path = BUILD / f"{name}_artix7.tcl"
     tcl_path.write_text(
@@ -562,42 +631,68 @@ def card_wrapper_artix7(part: str = "xc7a35tcsg324-1", host_mhz: float = 100.0, 
         f"report_clock_interaction -file {(BUILD / f'{name}_clock_interaction.rpt').as_posix()}\n"
         f"report_utilization -file {(BUILD / f'{name}_utilization.rpt').as_posix()}\n"
         f"write_checkpoint -force {(BUILD / f'{name}_routed.dcp').as_posix()}\n",
-        encoding="utf-8", newline="\n")
-    res["generated_files"] = [tcl_path.as_posix(), xdc_path.as_posix(), (BUILD / "railnet_card_top.v").as_posix()]
+        encoding="utf-8",
+        newline="\n",
+    )
+    res["generated_files"] = [
+        tcl_path.as_posix(),
+        xdc_path.as_posix(),
+        (BUILD / "railnet_card_top.v").as_posix(),
+    ]
     vivado_bin = shutil.which("vivado")
     res["vivado_found"] = vivado_bin is not None
     if dry_run:
-        res.update(status="DRY_RUN_SCRIPTS_GENERATED", evidence_tier="SIMULATED (Dry-run; wrapper elaborated)")
+        res.update(
+            status="DRY_RUN_SCRIPTS_GENERATED",
+            evidence_tier="SIMULATED (Dry-run; wrapper elaborated)",
+        )
         return res
     t0 = time.perf_counter()
     log_path = BUILD / f"{name}_artix7.log"
     log_path.unlink(missing_ok=True)
     if vivado_bin:
-        out = subprocess.run([vivado_bin, "-mode", "batch", "-source", str(tcl_path)], cwd=str(BUILD),
-                             capture_output=True, text=True)
+        out = subprocess.run(
+            [vivado_bin, "-mode", "batch", "-source", str(tcl_path)],
+            cwd=str(BUILD),
+            capture_output=True,
+            text=True,
+        )
         log_path.write_text(out.stdout + "\n" + out.stderr, encoding="utf-8")
-        res.update(status="VIVADO_RUN" if out.returncode == 0 else "VIVADO_FAILED",
-                   evidence_tier="PLACED & ROUTED (Vivado static timing, out of context; no physical board)",
-                   timing_report=(BUILD / f"{name}_timing.rpt").as_posix())
+        res.update(
+            status="VIVADO_RUN" if out.returncode == 0 else "VIVADO_FAILED",
+            evidence_tier="PLACED & ROUTED (Vivado static timing, out of context; no physical board)",
+            timing_report=(BUILD / f"{name}_timing.rpt").as_posix(),
+        )
     else:
         import contextlib
 
         chparam = " ".join(f"-set {k} {v}" for k, v in params.items())
         ys = BUILD / f"{name}_artix7.ys"
-        ys.write_text("read_verilog railnet_card_top.v\n"
-                      f"read_verilog {CARD_WRAPPER_V.name}\n"
-                      f"chparam {chparam} {name}\n"
-                      f"synth_xilinx -family xc7 -top {name} -noiopad\n"  # out of context: no I/O buffers
-                      "stat\n", encoding="utf-8", newline="\n")
+        ys.write_text(
+            "read_verilog railnet_card_top.v\n"
+            f"read_verilog {CARD_WRAPPER_V.name}\n"
+            f"chparam {chparam} {name}\n"
+            f"synth_xilinx -family xc7 -top {name} -noiopad\n"  # out of context: no I/O buffers
+            "stat\n",
+            encoding="utf-8",
+            newline="\n",
+        )
         with contextlib.chdir(BUILD):  # yowasp-yosys sees only the working directory
             try:
                 run_yosys(["-q", "-l", log_path.name, "-s", ys.name])
             except SystemExit:
                 pass
-        stats = _xilinx_stat(log_path.read_text(encoding="utf-8", errors="replace")) if log_path.exists() else None
-        res.update(status="SYNTHESIZED" if stats and stats["lut"] else "SYNTH_FAILED",
-                   evidence_tier="SYNTHESIZED (Xilinx 7-series tech-mapped; no timing analysis)",
-                   resources=stats, achieved_fmax_mhz=None)
+        stats = (
+            _xilinx_stat(log_path.read_text(encoding="utf-8", errors="replace"))
+            if log_path.exists()
+            else None
+        )
+        res.update(
+            status="SYNTHESIZED" if stats and stats["lut"] else "SYNTH_FAILED",
+            evidence_tier="SYNTHESIZED (Xilinx 7-series tech-mapped; no timing analysis)",
+            resources=stats,
+            achieved_fmax_mhz=None,
+        )
     res["build_wall_s"] = round(time.perf_counter() - t0, 2)
     return res
 
@@ -624,13 +719,22 @@ def get_default_targets(with_dual_clock: bool = False) -> dict:
     }
     if with_dual_clock:  # legacy: the route-table top behind the CDC bridges
         targets["railnet_dual_clk_top"] = (
-            RailNetDualClockTop(num_tiles=4, rails=32, codebook_depth=64, route_depth=512, fifo_depth=32),
+            RailNetDualClockTop(
+                num_tiles=4, rails=32, codebook_depth=64, route_depth=512, fifo_depth=32
+            ),
             25.0,
         )
     return targets
 
 
-def build_fpga(target_platform: str = "ecp5", dry_run: bool = False, device_override: str | None = None, with_wrapper: bool = False, with_dual_clock: bool = False, results_path: Path | None = None) -> dict:
+def build_fpga(
+    target_platform: str = "ecp5",
+    dry_run: bool = False,
+    device_override: str | None = None,
+    with_wrapper: bool = False,
+    with_dual_clock: bool = False,
+    results_path: Path | None = None,
+) -> dict:
     """Execute automated build for selected platform(s)."""
     targets = get_default_targets(with_dual_clock=with_dual_clock)
     # Filter: if with_wrapper without dual_clock, still include dual for wrapper sanity
@@ -643,7 +747,9 @@ def build_fpga(target_platform: str = "ecp5", dry_run: bool = False, device_over
         "wrapper_path": CARD_WRAPPER_V.as_posix() if with_wrapper else None,
         "pll_ecp5_path": PLL_ECP5_V.as_posix() if PLL_ECP5_V.exists() else None,
         "clk_wiz_artix7_path": CLK_WIZ_ARTIX7_V.as_posix() if CLK_WIZ_ARTIX7_V.exists() else None,
-        "xdc_validation": _validate_xdc(XDC_ARTIX7) if target_platform in ("artix7", "all") else None,
+        "xdc_validation": _validate_xdc(XDC_ARTIX7)
+        if target_platform in ("artix7", "all")
+        else None,
         "lpf_validation": _validate_lpf(LPF_ECP5) if target_platform in ("ecp5", "all") else None,
         "wrapper_validation": None,
         "pll_validation": _validate_pll() if with_wrapper else None,
@@ -652,7 +758,9 @@ def build_fpga(target_platform: str = "ecp5", dry_run: bool = False, device_over
 
     if target_platform in ("ecp5", "all"):
         dev = device_override or "85k"
-        print(f"\n>>> Building Targets for Lattice ECP5 (Device: {dev}) WrapperCheck={with_wrapper} <<<\n")
+        print(
+            f"\n>>> Building Targets for Lattice ECP5 (Device: {dev}) WrapperCheck={with_wrapper} <<<\n"
+        )
         for name, (mod, freq) in targets.items():
             # Skip dual clock for ECP5 if not requested (ECP5 dual uses same wrapper but LPF needs both clocks)
             if name == "railnet_dual_clk_top" and not with_dual_clock:
@@ -662,7 +770,9 @@ def build_fpga(target_platform: str = "ecp5", dry_run: bool = False, device_over
 
     if target_platform in ("artix7", "all"):
         part = device_override or "xc7a35tcsg324-1"
-        print(f"\n>>> Building Targets for QMTech Xilinx Artix-7 (Part: {part}) Wrapper={with_wrapper} <<<\n")
+        print(
+            f"\n>>> Building Targets for QMTech Xilinx Artix-7 (Part: {part}) Wrapper={with_wrapper} <<<\n"
+        )
         for name, (mod, freq) in targets.items():
             res = synth_and_pnr_artix7(name, mod, target_freq_mhz=freq, part=part, dry_run=dry_run)
             results["targets"][f"{name}_artix7"] = res
@@ -676,11 +786,17 @@ def build_fpga(target_platform: str = "ecp5", dry_run: bool = False, device_over
             results["wrapper_validation"] = _check_card_wrapper()
         # On ECP5 the card's ports are internal interfaces too; it is placed with LFSR
         # stimulus and its two real clocks by the P&R harness.
-        results["card_pnr"] = ("python -m hardware.fpga.pnr_harness --card "
-                               "(results/fpga_railnet_card4_pnr.json, results/fpga_railnet_card4_bf16w_pnr.json)")
+        results["card_pnr"] = (
+            "python -m hardware.fpga.pnr_harness --card "
+            "(results/fpga_railnet_card4_pnr.json, results/fpga_railnet_card4_bf16w_pnr.json)"
+        )
 
-    failed_targets = [k for k, v in results["targets"].items()
-                      if v.get("status") in ("PNR_FAILED", "WRAPPER_CHECK_FAILED", "SYNTH_FAILED", "VIVADO_FAILED")]
+    failed_targets = [
+        k
+        for k, v in results["targets"].items()
+        if v.get("status")
+        in ("PNR_FAILED", "WRAPPER_CHECK_FAILED", "SYNTH_FAILED", "VIVADO_FAILED")
+    ]
     results["failed_targets"] = failed_targets
     results["build_status"] = "FAILED" if failed_targets else "OK"
 
@@ -703,7 +819,9 @@ def build_fpga(target_platform: str = "ecp5", dry_run: bool = False, device_over
 
 
 def main():
-    parser = argparse.ArgumentParser(description="RailNet Multi-Target FPGA Build & Sign-off Engine (Gate 2 Hardened)")
+    parser = argparse.ArgumentParser(
+        description="RailNet Multi-Target FPGA Build & Sign-off Engine (Gate 2 Hardened)"
+    )
     parser.add_argument(
         "--target",
         choices=["ecp5", "artix7", "all"],
@@ -725,7 +843,7 @@ def main():
         "--with-wrapper",
         action="store_true",
         help="Card wrapper (railnet_card_wrapper.v around the exported RailNetCardTop): Yosys port-width "
-             "check; on Artix-7 an out-of-context Vivado TCL, or synth_xilinx without Vivado",
+        "check; on Artix-7 an out-of-context Vivado TCL, or synth_xilinx without Vivado",
     )
     parser.add_argument(
         "--with-dual-clock",
@@ -734,7 +852,13 @@ def main():
     )
     args = parser.parse_args()
 
-    results = build_fpga(target_platform=args.target, dry_run=args.dry_run, device_override=args.device, with_wrapper=args.with_wrapper, with_dual_clock=args.with_dual_clock)
+    results = build_fpga(
+        target_platform=args.target,
+        dry_run=args.dry_run,
+        device_override=args.device,
+        with_wrapper=args.with_wrapper,
+        with_dual_clock=args.with_dual_clock,
+    )
     # Exit non-zero when a target did not route, otherwise a failed P&R passes
     # silently through CI.
     if results.get("build_status") == "FAILED":
