@@ -25,6 +25,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Dürüst not:** SAYISAL DEĞİŞİKLİK — bugünden önce kaydedilen tüm logitler dgemv ile üretildi; son
   bitleri bugünkülerden farklı (<1e-15 bağıl). Ray-yoğun eşitliği etkilenmez (tüm backend'ler aynı
   LM head'i kullanıyor).
+- **İlk token süresi (TTFT) 31.4 → 18.0 s:** profil — rota kimliklerini numpy ile açmak 13.1 s (numba
+  yok), 182 v3 planını kurmak 11.1 s. `railnet_unpack_route_ids` (tüm çekirdeklerde, doğrudan uint16;
+  1–25 bit genişlikte bit-bit referansla aynı) ve planlayıcının rota başına etkin terim tablosu (katman
+  başına ~0.41 → ~0.28 s). Ortam notu: bu VM'de numpy'nin varsayılan huge-page madvise'ı büyük dizilerin
+  ilk dokunuşunu ~10× yavaşlatıyor (huge page de alınamıyor); `NUMPY_MADVISE_HUGEPAGE=0` ile 15.6 s.
 
 ## YENİ: v3 planı şerit-zamanlamalı — %16 daha az bellek, doğrusallar ~1.3× hızlı, bitler aynı (2026-09-26, kırk yedinci tur)
 

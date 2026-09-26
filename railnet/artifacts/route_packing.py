@@ -77,6 +77,20 @@ def pack_route_ids(compact_ids: np.ndarray, bit_width: int | None = None) -> tup
 
 _UNPACK_CHUNK = 1 << 20  # rows of 8 ids per step: bounds the numpy path's temporaries
 
+_NATIVE_OUT_BYTES = {np.dtype(np.uint16): 2, np.dtype(np.int32): 4, np.dtype(np.int64): 8}
+
+
+def _native_unpacker():
+    """``railnet_unpack_route_ids`` from the native library, or None."""
+    try:
+        from railnet.runtime.linear import _load_cpp_module
+
+        dll = _load_cpp_module()
+    except Exception:  # pragma: no cover - no library
+        return None
+    return getattr(dll, "railnet_unpack_route_ids", None) if dll is not None else None
+
+
 _NUMBA_UNPACK: list = []  # [kernel or None], filled on first use
 
 
@@ -115,8 +129,10 @@ def unpack_route_ids(
     """Inverse of pack_route_ids -- returns the exact original compact-index array.
 
     Each id is read from the four bytes it starts in (MSB first) with one shift and one
-    mask: a compiled loop when numba is present (``engine="numba"``), else numpy over
-    rows of eight ids (eight ``bit_width``-bit ids fill exactly ``bit_width`` bytes, so id
+    mask: in the native library on every core when it is built (``engine="native"``, the
+    first choice of ``"auto"``; ~13 s -> well under a second for Gemma3 1B's 697,761,792
+    ids on 4 vCPUs), a compiled loop when numba is present (``engine="numba"``), else numpy
+    over rows of eight ids (eight ``bit_width``-bit ids fill exactly ``bit_width`` bytes, so id
     ``j`` of every row sits at the same byte and bit offset). The previous version expanded
     every id into ``bit_width`` separate bytes and then into int64 (~100 bytes of
     temporaries per id): ~27 s of Gemma3 1B's 39 s eager load
@@ -137,6 +153,21 @@ def unpack_route_ids(
         buf = np.frombuffer(packed, dtype=np.uint8)
     if buf.size < need:
         raise ValueError(f"{buf.size} bytes cannot hold {count} ids of {w} bits")
+    out_bytes = _NATIVE_OUT_BYTES.get(np.dtype(dtype))
+    if engine in ("auto", "native") and out_bytes is not None and (out_bytes > 2 or w <= 16):
+        native = _native_unpacker()
+        if native is None and engine == "native":
+            raise RuntimeError("the native library is not available")
+        if native is not None:
+            out = np.empty(count, dtype=dtype)
+            status = native(buf.ctypes.data, buf.size, w, count, out_bytes, out.ctypes.data, 0)
+            if status != 0:
+                raise RuntimeError(f"railnet_unpack_route_ids returned error code {status}")
+            return out
+    elif engine == "native":
+        raise ValueError(
+            f"the native unpacker writes uint16 (<= 16 bits), int32 or int64, not {dtype}"
+        )
     rows = -(-count // 8)
     padded = np.zeros(rows * w + 4, dtype=np.uint8)
     padded[:need] = buf[:need]
@@ -208,7 +239,7 @@ def load_route_ids(compiled_dir, entry: dict) -> np.ndarray:
         n *= int(d)
     # uint16 when the ids fit (the dtype CompiledTensor keeps), so no conversion follows
     dtype = np.uint16 if int(bit_width) <= 16 else np.int64
-    return unpack_route_ids(packed.tobytes(), bit_width, n, dtype=dtype).reshape(shape)
+    return unpack_route_ids(packed, bit_width, n, dtype=dtype).reshape(shape)
 
 
 def load_tensor_route_ids(compiled_dir, name: str) -> np.ndarray:

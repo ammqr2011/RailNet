@@ -265,6 +265,22 @@ RAILNET_API int railnet_u16_to_f64_lut(
 );
 
 /**
+ * Unpacks `count` bit-packed route ids of `width` bits (1-25, MSB first; the
+ * format of railnet/artifacts/route_packing.py) from `nbytes` bytes into `out`
+ * as uint16 (out_bytes 2, width <= 16), int32 (4) or int64 (8). Multithreaded.
+ * Returns -1 for a null pointer, -2 for arguments out of range.
+ */
+RAILNET_API int railnet_unpack_route_ids(
+    const uint8_t* packed,
+    int64_t nbytes,
+    int32_t width,
+    int64_t count,
+    int32_t out_bytes,
+    void* out,
+    int32_t num_threads
+);
+
+/**
  * LM head in a defined order (version 1): out[v] = sum_i E[v, i] * h[i] for a
  * (vocab, hidden) row-major table of 16-bit float patterns, as eight partial sums
  * over i mod 8 (each from +0.0, in increasing i, product and sum rounded

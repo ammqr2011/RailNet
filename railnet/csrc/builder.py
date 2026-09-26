@@ -424,6 +424,19 @@ def get_native_kernel(force_rebuild: bool = False):
             ]
             dll.railnet_u16_to_f64_lut.restype = ctypes.c_int
 
+        # bit-packed route ids (absent from older libraries)
+        if hasattr(dll, "railnet_unpack_route_ids"):
+            dll.railnet_unpack_route_ids.argtypes = [
+                ctypes.c_void_p,  # const uint8_t* packed
+                ctypes.c_int64,  # nbytes
+                ctypes.c_int32,  # width
+                ctypes.c_int64,  # count
+                ctypes.c_int32,  # out_bytes: 2, 4 or 8
+                ctypes.c_void_p,  # out
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_unpack_route_ids.restype = ctypes.c_int
+
         # the LM head in a defined order (absent from older libraries)
         if hasattr(dll, "railnet_lm_head_fp64"):
             dll.railnet_lm_head_order_version.argtypes = []

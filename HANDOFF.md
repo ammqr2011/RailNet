@@ -44,12 +44,13 @@
 
 Token başına ~355 ms: v3 doğrusallar ~270 ms (komut sınırlı: soğuk 271 / sıcak 221 ms, iş
 parçacığıyla ölçekleniyor — plan bant genişliği sınırlı DEĞİL), LM head ~33 ms, gelu ~25 ms, geri
-kalan ~25 ms. TTFT ~30 s: 182 v3 planını kurmak + tüm katmanların rotalarını yüklemek.
+kalan ~25 ms. TTFT 18 s (31 s idi): plan kurma ~8–10 s, rota yükleme ~3–4 s, CompiledTensor ~3 s.
+Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sıkıştırması takılıyor).
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
-1. **TTFT / plan kurulumu** (~30 s ilk token): planları paralel ve tembel değil önden kurmak, ya da
-   `.rnmodel`'e isteğe bağlı plan önbelleği (dosya büyür — ölç, karar ver).
+1. **TTFT kalanı** (18 s): plan kurmada boyutlandırma ve doldurma iki kez zamanlıyor; CompiledTensor
+   JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
 2. **v3 adım başına komut sayısı:** 9 giriş için 3 yükleme + 16 çıkarma işlemi + 9 yükleme + 9 toplama;
    14-bit paketleme (9 × 14 = 126 bit → 2 yükleme) ya da çıkarmasız düzen; önce mikro ölçüm.
 3. Açgözlü yönlendirici hâlâ derleme süresinin ~%60'ı; algoritmik adım.

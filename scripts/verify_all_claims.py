@@ -608,7 +608,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (wall clock on a shared desktop, single host)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Absolute seconds depend on host load (the same eager load measured 6.2-11.6 s across runs of the day); the before/after pairs were run back to back. First-logits time includes unpacking every layer's route ids and the first forward pass; later tokens do not repeat the unpacking.",
+        "notes": "Absolute seconds depend on host load (the same eager load measured 6.2-11.6 s across runs of the day); the before/after pairs were run back to back. First-logits time includes unpacking every layer's route ids and the first forward pass; later tokens do not repeat the unpacking. UPDATE 2026-09-26 (4-vCPU cloud VM, compiled directory of this host's full compile, numba not installed): time to the first exact token was 28.9 s, of which 13.1 s unpacking route ids in numpy and 11.1 s building the 182 v3 plans; a native unpacker (railnet_unpack_route_ids, every core, straight into uint16; checked against the bit-by-bit reference for widths 1-25 and exact-size buffers) and a planner that visits only a route's active terms brought it to 18.5 s (benchmarks/benchmark_inference_speed.py TTFT 31.4 -> 18.0 s, results/inference_speed_benchmark_v3_ttft.json). On this VM numpy's default huge-page madvise makes first-touch of large arrays ~10x slower without obtaining huge pages; NUMPY_MADVISE_HUGEPAGE=0 gave 15.6 s -- an environment setting, not changed by the code.",
     },
     {
         "claim_id": "CLM-43",

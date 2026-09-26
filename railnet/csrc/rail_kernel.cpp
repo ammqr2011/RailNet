@@ -862,20 +862,45 @@ RAILNET_API int railnet_linear_fp64_batch_v2(
 #define RN3_SNAP_DEN 2
 #endif
 
+// A route's active terms, once per tensor: the planner visits ~2.4 terms per weight
+// instead of max_terms slots with their range and sign checks. code = rail * 2 + neg.
+struct Rn3Terms {
+    std::vector<uint8_t> n;       // [n_routes]: active terms
+    std::vector<int32_t> code;    // [n_routes * max_terms]: the first n[g] in term order
+    int32_t max_terms = 0;
+};
+
+static void rn3_terms(const int32_t* term_rail, const int8_t* term_sign, int64_t n_routes,
+                      int32_t rail_count, int32_t max_terms, Rn3Terms& T) {
+    T.max_terms = max_terms;
+    T.n.assign((size_t)n_routes, 0);
+    T.code.assign((size_t)(n_routes * max_terms), 0);
+    for (int64_t g = 0; g < n_routes; ++g) {
+        uint8_t k = 0;
+        for (int32_t t = 0; t < max_terms; ++t) {
+            const int32_t r = term_rail[g * max_terms + t];
+            const int8_t sg = term_sign[g * max_terms + t];
+            if (sg != 0 && r >= 0 && r < rail_count) {
+                T.code[(size_t)(g * max_terms + k++)] = r * 2 + (sg < 0 ? 1 : 0);
+            }
+        }
+        T.n[(size_t)g] = k;
+    }
+}
+
 template <typename R>
-static int rn3_count(const R* row, const int32_t* term_rail, const int8_t* term_sign, int64_t n_routes,
-                     int64_t in_features, int32_t rail_count, int32_t max_terms, int32_t* counts) {
+static int rn3_count(const R* row, const Rn3Terms& T, int64_t n_routes, int64_t in_features,
+                     int32_t rail_count, int32_t* counts) {
     memset(counts, 0, (size_t)rail_count * sizeof(int32_t));
+    const int32_t mt = T.max_terms;
     for (int64_t i = 0; i < in_features; ++i) {
         const int64_t g = (int64_t)row[i];
         if (g < 0 || g >= n_routes) {
             return -2;
         }
-        for (int32_t t = 0; t < max_terms; ++t) {
-            const int32_t r = term_rail[g * max_terms + t];
-            if (term_sign[g * max_terms + t] != 0 && r >= 0 && r < rail_count) {
-                ++counts[r];
-            }
+        const int32_t* code = T.code.data() + g * mt;
+        for (int k = 0; k < T.n[(size_t)g]; ++k) {
+            ++counts[code[k] >> 1];
         }
     }
     return 0;
@@ -903,16 +928,16 @@ struct Rn3Work {
 
 // Counts, orders and schedules one block's rails; returns its plan words (< 0: error).
 template <typename R>
-static int64_t rn3_schedule(const R* routes, const int32_t* term_rail, const int8_t* term_sign,
-                            int64_t n_routes, int64_t in_features, int32_t rail_count,
-                            int32_t max_terms, int64_t j0, int nb, Rn3Work& W) {
+static int64_t rn3_schedule(const R* routes, const Rn3Terms& T, int64_t n_routes,
+                            int64_t in_features, int32_t rail_count, int64_t j0, int nb,
+                            Rn3Work& W) {
     const size_t rc = (size_t)rail_count;
     W.len.clear();
     W.slot.clear();
     for (int b = 0; b < nb; ++b) {
         int32_t* counts = W.counts.data() + b * rc;
-        const int st = rn3_count(routes + (j0 + b) * in_features, term_rail, term_sign, n_routes,
-                                 in_features, rail_count, max_terms, counts);
+        const int st =
+            rn3_count(routes + (j0 + b) * in_features, T, n_routes, in_features, rail_count, counts);
         if (st != 0) {
             return st;
         }
@@ -1000,9 +1025,8 @@ static int64_t rn3_schedule(const R* routes, const int32_t* term_rail, const int
 
 // Writes the block scheduled in W to w.
 template <typename R>
-static void rn3_fill(const R* routes, const int32_t* term_rail, const int8_t* term_sign,
-                     int64_t in_features, int32_t rail_count, int32_t max_terms, int64_t j0, int nb,
-                     Rn3Work& W, uint16_t* w) {
+static void rn3_fill(const R* routes, const Rn3Terms& T, int64_t in_features, int32_t rail_count,
+                     int64_t j0, int nb, Rn3Work& W, uint16_t* w) {
     const uint16_t pad = (uint16_t)in_features;  // the +0.0 slot
     const uint32_t n_groups = (uint32_t)W.groups.size();
     w[0] = (uint16_t)(n_groups & 0xFFFF);
@@ -1033,20 +1057,20 @@ static void rn3_fill(const R* routes, const int32_t* term_rail, const int8_t* te
         const int32_t b = sl / (rail_count + 1), r = sl % (rail_count + 1);
         W.item_of[(size_t)b * rc + (size_t)r] = (int32_t)it;
     }
+    const int32_t mt = T.max_terms;
+    const int64_t* step_pos = W.step_pos.data();
+    int64_t* next = W.next.data();
+    const int32_t* lane = W.lane.data();
     for (int b = 0; b < nb; ++b) {
         const R* row = routes + (j0 + b) * in_features;
         const int32_t* item_of = W.item_of.data() + (size_t)b * rc;
         for (int64_t i = 0; i < in_features; ++i) {
             const int64_t gid = (int64_t)row[i];
-            for (int32_t t = 0; t < max_terms; ++t) {
-                const int32_t r = term_rail[gid * max_terms + t];
-                const int8_t sg = term_sign[gid * max_terms + t];
-                if (sg == 0 || r < 0 || r >= rail_count) {
-                    continue;
-                }
-                const int32_t it = item_of[r];
-                w[W.step_pos[(size_t)W.next[(size_t)it]++] + W.lane[(size_t)it]] =
-                    (uint16_t)(sg < 0 ? in_features + 1 + i : i);
+            const int32_t* code = T.code.data() + gid * mt;
+            for (int k = 0; k < T.n[(size_t)gid]; ++k) {
+                const int32_t it = item_of[code[k] >> 1];
+                w[step_pos[next[it]++] + lane[it]] =
+                    (uint16_t)((code[k] & 1) ? in_features + 1 + i : i);
             }
         }
     }
@@ -1057,6 +1081,12 @@ static int64_t rn3_plan(const R* routes, const int32_t* term_rail, const int8_t*
                         int64_t n_routes, int64_t out_features, int64_t in_features,
                         int32_t rail_count, int32_t max_terms, int64_t* row_offsets, uint16_t* plan) {
     const int64_t n_blocks = (out_features + RN3_ROWS - 1) / RN3_ROWS;
+    Rn3Terms T;
+    try {
+        rn3_terms(term_rail, term_sign, n_routes, rail_count, max_terms, T);
+    } catch (...) {
+        return -3;
+    }
     int status = 0;
     #pragma omp parallel
     {
@@ -1079,11 +1109,9 @@ static int64_t rn3_plan(const R* routes, const int32_t* term_rail, const int8_t*
             const int nb = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
             int64_t words;
             try {
-                words = rn3_schedule(routes, term_rail, term_sign, n_routes, in_features, rail_count,
-                                     max_terms, j0, nb, W);
+                words = rn3_schedule(routes, T, n_routes, in_features, rail_count, j0, nb, W);
                 if (words > 0 && plan != NULL) {
-                    rn3_fill(routes, term_rail, term_sign, in_features, rail_count, max_terms, j0, nb,
-                             W, plan + row_offsets[j0]);
+                    rn3_fill(routes, T, in_features, rail_count, j0, nb, W, plan + row_offsets[j0]);
                 }
             } catch (...) {
                 words = -3;
@@ -2070,6 +2098,86 @@ RAILNET_API int railnet_lm_head_fp64(
             }
             rn_lmh_row_scalar(rows + (v0 + r) * hidden, i0, hidden, h, fmt, table, p[r]);
             out[v0 + r] = rn_lmh_combine(p[r]);
+        }
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Bit-packed route ids (railnet/artifacts/route_packing.py: pack_route_ids)
+//
+// `count` ids of `width` bits (1-25), MSB first, back to back from bit 0. Id i
+// starts at bit i * width and lies within the four bytes from byte (i*w) >> 3
+// (width + 7 <= 32). Eight ids fill exactly `width` bytes, so a row of eight
+// starts on a byte and rows unpack in parallel. Bytes past `nbytes` read as 0
+// (only the last ids of a buffer packed without slack reach them). out_bytes: 2
+// (uint16, width <= 16), 4 (int32) or 8 (int64).
+// ---------------------------------------------------------------------------
+
+RAILNET_API int railnet_unpack_route_ids(
+    const uint8_t* packed,
+    int64_t nbytes,
+    int32_t width,
+    int64_t count,
+    int32_t out_bytes,
+    void* out,
+    int32_t num_threads
+) {
+    if (width < 1 || width > 25 || count < 0 || nbytes < 0 ||
+        (out_bytes != 2 && out_bytes != 4 && out_bytes != 8) || (out_bytes == 2 && width > 16)) {
+        return -2;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    if (!packed || !out) {
+        return -1;
+    }
+    if (nbytes < (count * (int64_t)width + 7) / 8) {
+        return -2;  // the ids do not fit the buffer
+    }
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+    const uint32_t mask = (uint32_t)((1u << width) - 1u);
+    const int64_t rows = (count + 7) / 8;
+    const int64_t per_block = 1 << 13;  // rows per work item
+    const int64_t n_blocks = (rows + per_block - 1) / per_block;
+    #pragma omp parallel for schedule(static)
+    for (int64_t blk = 0; blk < n_blocks; ++blk) {
+        const int64_t i0 = blk * per_block * 8;
+        const int64_t i1 = (blk + 1) * per_block * 8 < count ? (blk + 1) * per_block * 8 : count;
+        for (int64_t i = i0; i < i1; ++i) {
+            const int64_t bit = i * (int64_t)width;
+            const int64_t b = bit >> 3;
+            uint32_t word;
+            if (b + 4 <= nbytes) {
+                word = ((uint32_t)packed[b] << 24) | ((uint32_t)packed[b + 1] << 16) |
+                       ((uint32_t)packed[b + 2] << 8) | (uint32_t)packed[b + 3];
+            } else {
+                word = 0;
+                for (int k = 0; k < 4; ++k) {
+                    word = (word << 8) | (b + k < nbytes ? (uint32_t)packed[b + k] : 0u);
+                }
+            }
+            const uint32_t v = (word >> (32 - width - (int)(bit & 7))) & mask;
+            if (out_bytes == 2) {
+                ((uint16_t*)out)[i] = (uint16_t)v;
+            } else if (out_bytes == 4) {
+                ((int32_t*)out)[i] = (int32_t)v;
+            } else {
+                ((int64_t*)out)[i] = (int64_t)v;
+            }
         }
     }
 #if defined(_OPENMP)

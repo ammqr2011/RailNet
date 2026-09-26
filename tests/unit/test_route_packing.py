@@ -116,8 +116,39 @@ def test_fast_unpack_equals_the_bitwise_reference(bit_width, monkeypatch):
         ref = rp._unpack_route_ids_bitwise(packed, bit_width, count)
         np.testing.assert_array_equal(ref, ids)
         engines = ["numpy"] + (["numba"] if rp._numba_unpacker() is not None else [])
+        engines += ["native"] if rp._native_unpacker() is not None else []
+        dtypes = (np.int64, np.int32) + ((np.uint16,) if bit_width <= 16 else ())
         for engine in engines:
-            for dtype in (np.int64, np.int32):
+            for dtype in dtypes:
+                if dtype is np.uint16 and engine != "native":
+                    continue
                 got = rp.unpack_route_ids(packed, bit_width, count, dtype=dtype, engine=engine)
                 assert got.dtype == dtype
                 np.testing.assert_array_equal(got, ids, err_msg=engine)
+            # exactly the bytes the ids need, no slack: the last ids end at the buffer's end
+            exact = np.frombuffer(packed, dtype=np.uint8)[: (count * bit_width + 7) // 8]
+            got = rp.unpack_route_ids(exact.copy(), bit_width, count, engine=engine)
+            np.testing.assert_array_equal(got, ids, err_msg=engine)
+
+
+def test_native_unpacker_threads_and_bad_arguments():
+    import railnet.artifacts.route_packing as rp
+
+    native = rp._native_unpacker()
+    if native is None:
+        pytest.skip("native library not buildable here")
+    rng = np.random.default_rng(7)
+    ids = rng.integers(0, 1 << 13, 300_001, dtype=np.int64)  # several parallel blocks
+    packed, width, n = rp.pack_route_ids(ids, 13)
+    buf = np.frombuffer(packed, dtype=np.uint8)
+    for threads in (1, 2, 3, 8):
+        out = np.empty(n, dtype=np.uint16)
+        assert native(buf.ctypes.data, buf.size, 13, n, 2, out.ctypes.data, threads) == 0
+        np.testing.assert_array_equal(out, ids)
+    out = np.empty(n, dtype=np.int64)
+    assert native(buf.ctypes.data, buf.size, 26, n, 8, out.ctypes.data, 0) == -2  # width
+    assert native(buf.ctypes.data, buf.size, 17, n, 2, out.ctypes.data, 0) == -2  # uint16
+    assert native(buf.ctypes.data, buf.size - 1, 13, n, 8, out.ctypes.data, 0) == -2  # short
+    assert native(buf.ctypes.data, buf.size, 13, n, 3, out.ctypes.data, 0) == -2
+    with pytest.raises(ValueError):
+        rp.unpack_route_ids(packed, 13, n, dtype=np.int16, engine="native")
