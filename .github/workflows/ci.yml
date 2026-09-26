@@ -8,7 +8,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]"
+      # rtl: the hardware tests import amaranth (Yosys comes with it; no nextpnr needed)
+      - run: pip install -e ".[dev,rtl]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy railnet
