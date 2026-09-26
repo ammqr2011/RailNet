@@ -252,6 +252,19 @@ RAILNET_API int railnet_exhaustive_routes(
 );
 
 /**
+ * dst[i] = lut[src[i]] for i < n: 16-bit float patterns to float64 through a
+ * caller-built 65,536-entry table (so the result is the caller's decoder's, bit
+ * for bit). Multithreaded. Returns -1 for a null pointer (n > 0), -2 for n < 0.
+ */
+RAILNET_API int railnet_u16_to_f64_lut(
+    const uint16_t* src,
+    int64_t n,
+    const double* lut,
+    double* dst,
+    int32_t num_threads
+);
+
+/**
  * RailNet INT8 inference with float activations (W8A_Float).
  * Dequantizes on-the-fly via scale factor: y = scale * sum(G[r] * rails[r]).
  */

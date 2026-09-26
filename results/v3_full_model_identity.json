@@ -1,0 +1,20 @@
+{
+  "description": "The whole model's float64 logits with the v3 kernel equal the v2 kernel's, bit for bit.",
+  "measured": "2026-09-26",
+  "artifact": "/home/user/RailNet/compiled",
+  "tokens": [
+    2,
+    9259,
+    506,
+    861
+  ],
+  "logits": 262144,
+  "differing_float64_logits": 0,
+  "fp64_bit_identical": true,
+  "v3_plans_built": 182,
+  "v2_run_plans_built": 0,
+  "forward_seconds_including_setup": {
+    "v3": 36.8,
+    "v2": 15.9
+  }
+}

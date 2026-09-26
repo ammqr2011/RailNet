@@ -1,0 +1,59 @@
+{
+  "cpp_avx2_fp32": {
+    "prompt": "The capital of France is",
+    "prompt_tokens_count": 6,
+    "generated_tokens_count": 8,
+    "generated_text": " Paris.\n\nThe largest city in France",
+    "ttft_ms": 55221.37,
+    "mean_decode_step_ms": 6614.38,
+    "decode_tokens_per_sec": 0.15,
+    "total_time_sec": 101.522,
+    "step_times_ms": [
+      6695.1,
+      7056.3,
+      6637.0,
+      7135.09,
+      5937.48,
+      5879.01,
+      6960.7
+    ]
+  },
+  "cpp_avx2_fp64": {
+    "prompt": "The capital of France is",
+    "prompt_tokens_count": 6,
+    "generated_tokens_count": 8,
+    "generated_text": " Paris.\n\nThe largest city in France",
+    "ttft_ms": 28295.45,
+    "mean_decode_step_ms": 1539.4,
+    "decode_tokens_per_sec": 0.65,
+    "total_time_sec": 39.071,
+    "step_times_ms": [
+      1376.67,
+      1111.1,
+      1091.06,
+      1140.89,
+      1683.25,
+      1971.57,
+      2401.23
+    ]
+  },
+  "dense_reference": {
+    "prompt": "The capital of France is",
+    "prompt_tokens_count": 6,
+    "generated_tokens_count": 8,
+    "generated_text": " Paris.\n\nThe largest city in France",
+    "ttft_ms": 5957.17,
+    "mean_decode_step_ms": 4680.21,
+    "decode_tokens_per_sec": 0.21,
+    "total_time_sec": 38.719,
+    "step_times_ms": [
+      5014.85,
+      4329.23,
+      4487.06,
+      4765.01,
+      4607.63,
+      4806.21,
+      4751.49
+    ]
+  }
+}

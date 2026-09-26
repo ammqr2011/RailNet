@@ -534,6 +534,7 @@ class _ArrayRowLookup:
         self.fmt = fmt
         self._rows: np.ndarray | None = rows
         self.vocab, self.hidden = rows.shape
+        self._logits_buffer: np.ndarray | None = None  # the LM head's chunk buffer
 
     def _table(self) -> np.ndarray:
         if self._rows is None:
@@ -551,7 +552,13 @@ class _ArrayRowLookup:
     def logits_chunked(self, h_last, chunk_rows=None) -> np.ndarray:
         from railnet.embedding import LOGITS_CHUNK_ROWS, tied_logits
 
-        return tied_logits(self._table(), h_last, chunk_rows or LOGITS_CHUNK_ROWS, self.fmt)
+        chunk = chunk_rows or LOGITS_CHUNK_ROWS
+        n = min(chunk, self.vocab)
+        buf = self._logits_buffer
+        if buf is None or buf.shape[0] != n:
+            buf = self._logits_buffer = np.empty((n, self.hidden), dtype=np.float64)
+        return tied_logits(self._table(), h_last, chunk, self.fmt, buffer=buf)
 
     def close(self) -> None:
         self._rows = None
+        self._logits_buffer = None

@@ -3,6 +3,25 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: v3 tüm modelde uçtan uca + kesin decode 2.2× hızlı (LM head yerel) (2026-09-26, kırk altıncı tur)
+
+- **Tam derleme bitti:** 182/182 tensör PASS (bu makinede, yeni derleyiciyle). `reproduce_gemma.py
+  --backend auto` (lean değil → tüm doğrusal katmanlar v3): 0 / 262,144 logit biti farklı, 26/26
+  katman, 8 açgözlü token aynı, 182 v3 planı (4.50 GB) → `results/gemma_repro_v3.json`.
+  `research/v3_full_model_identity.py`: tüm modelin float64 logitleri v3 ve v2'de bit-bit aynı
+  (0 / 262,144) → `results/v3_full_model_identity.json`.
+- **Profil:** bir kesin decode adımı ≈ doğrusallar ~370 ms + LM head 640–800 ms; LM head'in ~%90'ı
+  numpy'nin 262,144 × 1,152 BF16 gömme tablosunu tek çekirdekte float64'e çevirmesi (dgemv parça
+  başına ~7 ms).
+- **Çözüm:** `railnet_u16_to_f64_lut` — numpy çözücüsünün kurduğu 65,536 girişli tablo üzerinden,
+  tüm çekirdeklerde; dgemv aynı double'ları alır → logitler yapı gereği ve testle bit-bit aynı
+  (65,536 desenin tümü, iki biçim, NaN yükleri dahil; gerçek tabloda da). 302 MB parça tamponu
+  token'lar arasında tutuluyor. `_bits_to_f64` büyük dizilerde aynı yolu kullanıyor.
+- **Ölçüm (aynı VM, 8 token):** kesin fp64 **1,539 → 706 ms/token** (0.65 → 1.42 tok/s), fp32
+  6,614 → 4,339, yoğun referans 4,680 → 3,118; metin her seferinde aynı. LM head tek başına
+  (numpy yedek yolu 2,115 ms) → 322 ms; decode içinde ~280 ms. OMP_WAIT_POLICY=passive LM head'e
+  ~40 ms kazandırıp doğrusalları ~50 ms yavaşlattığı için ayarlanmadı (CLM-47).
+
 ## YENİ: Kesin kart FP16 rail'leri de çalıştırıyor (2026-09-26, kırk beşinci tur)
 
 - **Sorun:** FP16 modeller CPU'da uçtan uca kayıpsız çalışıyordu ama kesin kart (bf16w) yalnız BF16

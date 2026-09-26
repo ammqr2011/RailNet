@@ -309,6 +309,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   bits (CLM-43); v2 on the author's 12-thread desktop measured 7.6× slower than BLAS
   (`results/linear_vs_blas_benchmark.json`). v3 needs a per-tensor plan built at first use,
   ~6.6 bytes per weight in RAM (~4.6 GB for all linears; a `lean` model skips it and runs v2).
+  On the whole model (a fresh compile of all 182 tensors, same VM) every linear runs v3 and the
+  float64 logits equal v2's bit for bit (`research/v3_full_model_identity.py`); an exact decode
+  token takes **~0.7 s** (1.42 tok/s: linears ~0.39 s, tied LM head ~0.28 s; it was 1.54 s before
+  the LM head's BF16 decode went native, with the same logits — CLM-47,
+  `benchmarks/benchmark_inference_speed.py`, `benchmarks/benchmark_lm_head.py`).
   The CPU path is the exactness reference and a software model of the rail datapath. An
   earlier "2.4× faster than dense" figure compared against the `dense` *verification*
   backend, which re-decodes every weight on every call, and is withdrawn.

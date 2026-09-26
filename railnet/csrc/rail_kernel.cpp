@@ -1790,6 +1790,59 @@ RAILNET_API int railnet_exhaustive_routes(
     return 0;
 }
 
+// ---------------------------------------------------------------------------
+// 16-bit float patterns to float64 through a 65,536-entry table
+//
+// dst[i] = lut[src[i]]. The caller builds lut with its own reference decoder
+// (railnet/embedding.py: numpy, BF16 or FP16), so the result is that decoder's,
+// bit for bit, for every pattern -- NaN payloads included -- and no ISA detail
+// (F16C, sNaN quieting) can make it differ. It exists for the tied LM head,
+// which decodes the whole (vocab, hidden) embedding every token: numpy does it on
+// one core through a uint32 temporary; this is one read and one write per value
+// on every core. The table is 512 KB, and a model's values use a small part of it.
+// ---------------------------------------------------------------------------
+
+RAILNET_API int railnet_u16_to_f64_lut(
+    const uint16_t* src,
+    int64_t n,
+    const double* lut,
+    double* dst,
+    int32_t num_threads
+) {
+    if (n < 0) {
+        return -2;
+    }
+    if (n == 0) {
+        return 0;
+    }
+    if (!src || !lut || !dst) {
+        return -1;
+    }
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+    const int64_t block = 1 << 14;
+    const int64_t n_blocks = (n + block - 1) / block;
+    #pragma omp parallel for schedule(static)
+    for (int64_t b = 0; b < n_blocks; ++b) {
+        const int64_t i1 = (b + 1) * block < n ? (b + 1) * block : n;
+        for (int64_t i = b * block; i < i1; ++i) {
+            dst[i] = lut[src[i]];
+        }
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+    return 0;
+}
+
 RAILNET_API int railnet_linear_int8_w8a_float(
     const float* x,
     const int32_t* route_ids,

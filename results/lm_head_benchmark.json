@@ -1,0 +1,41 @@
+{
+  "description": "The tied LM head on the real Gemma3 1B embedding: native table decode vs numpy.",
+  "measured": "2026-09-26",
+  "table": {
+    "vocab": 262144,
+    "hidden": 1152,
+    "format": "bf16"
+  },
+  "chunk_rows": 32768,
+  "logits_bit_identical": true,
+  "method": "emb.logits_chunked(h) on the mmap'd table, one warm-up then 5 timed calls per decoder (each checked equal to the first); numpy decoder first",
+  "lm_head_ms": {
+    "numpy_decode_median": 2115.5,
+    "native_decode_median": 322.5,
+    "numpy_decode_all": [
+      2066.8,
+      2115.5,
+      2695.6,
+      1459.7,
+      2148.3
+    ],
+    "native_decode_all": [
+      331.8,
+      315.3,
+      337.4,
+      308.1,
+      322.5
+    ]
+  },
+  "speedup": 6.56,
+  "one_chunk_ms": {
+    "native_decode": 46.7,
+    "dgemv": 10.3
+  },
+  "machine": {
+    "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
+    "cpu_count": 4,
+    "numpy": "2.4.6",
+    "note": "4-vCPU cloud Xeon, idle apart from this run"
+  }
+}

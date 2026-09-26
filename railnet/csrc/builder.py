@@ -413,6 +413,17 @@ def get_native_kernel(force_rebuild: bool = False):
             ]
             dll.railnet_exhaustive_routes.restype = ctypes.c_int
 
+        # 16-bit float patterns -> float64 through a table (the tied LM head's decode)
+        if hasattr(dll, "railnet_u16_to_f64_lut"):
+            dll.railnet_u16_to_f64_lut.argtypes = [
+                ctypes.c_void_p,  # const uint16_t* src
+                ctypes.c_int64,  # n
+                ctypes.c_void_p,  # const double* lut [65536]
+                ctypes.c_void_p,  # double* dst
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_u16_to_f64_lut.restype = ctypes.c_int
+
         # railnet_linear_int8_w8a_float
         dll.railnet_linear_int8_w8a_float.argtypes = [
             ctypes.c_void_p,  # const float* x
