@@ -1,0 +1,251 @@
+{
+  "description": "Per-linear CPU cost: RailNet rail kernel vs an in-memory dense BLAS matmul.",
+  "measured": "2026-09-26",
+  "artifact": "../../../../../../home/user/RailNet/compiled",
+  "layer": 0,
+  "machine": {
+    "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "cpu_count": 4,
+    "numpy": "2.4.6",
+    "note": "cloud VM, 4 vCPU Intel Xeon @ 2.80GHz (library built with -mavx2), idle; layer 0 of this host's full compile of the LFS checkpoint (sha256 3d4ef8d7...); baseline: the v3 plan before lane scheduling (fixed groups of 8 + a row-long companion), commit 1d17f1f in a worktree, run back to back with the next"
+  },
+  "method": "median of 7 timed calls after 2 warm-up calls per kernel; dense weights pre-decoded to fp32/fp64 and resident in RAM; rail kernel is the C++ library (exact fp64 order version 1), v3 kernels, route ids uint16; every timed fp64 kernel is checked bit-identical to v1 first, one token and batched; the v3 plan is built once per tensor before timing (v3_plan_build_ms); prefill = 16 tokens through the batched exact kernel at fp64 (as the runtime does) and one call per token at fp32",
+  "fp64_kernel": "v3",
+  "v3_plan_bytes_per_weight": 6.57,
+  "per_linear": [
+    {
+      "role": "q_proj",
+      "shape": [
+        1024,
+        1152
+      ],
+      "weights": 1179648,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 5.92,
+      "v3_plan_build_ms": 29.5,
+      "decode_ms": {
+        "dense_blas_fp32": 0.032126999940373935,
+        "dense_blas_fp64": 0.0798740002210252,
+        "rail_cpp_fp32": 6.810610999309574,
+        "rail_cpp_fp64_exact": 0.6534160002047429,
+        "rail_cpp_fp64_exact_v2": 1.6274829995381879,
+        "rail_cpp_fp64_exact_v1": 6.387506000464782
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 0.46789699990767986,
+        "dense_blas_fp64": 0.5483969998749672,
+        "rail_cpp_fp32": 89.90611899935175,
+        "rail_cpp_fp64_exact": 1.969250999536598,
+        "rail_cpp_fp64_exact_v2": 4.714208000223152,
+        "rail_cpp_fp64_exact_v1": 7.461483999577467
+      }
+    },
+    {
+      "role": "k_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "weights": 294912,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 5.38,
+      "v3_plan_build_ms": 2.9,
+      "decode_ms": {
+        "dense_blas_fp32": 0.023795999368303455,
+        "dense_blas_fp64": 0.07539299986092374,
+        "rail_cpp_fp32": 1.405139000780764,
+        "rail_cpp_fp64_exact": 0.08144700041157193,
+        "rail_cpp_fp64_exact_v2": 0.4367180008557625,
+        "rail_cpp_fp64_exact_v1": 1.43822099926183
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 0.08537600115232635,
+        "dense_blas_fp64": 0.13404399942373857,
+        "rail_cpp_fp32": 23.336110998570803,
+        "rail_cpp_fp64_exact": 0.4950259990437189,
+        "rail_cpp_fp64_exact_v2": 1.1759480003092904,
+        "rail_cpp_fp64_exact_v1": 1.5321009996114299
+      }
+    },
+    {
+      "role": "v_proj",
+      "shape": [
+        256,
+        1152
+      ],
+      "weights": 294912,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 5.5,
+      "v3_plan_build_ms": 2.6,
+      "decode_ms": {
+        "dense_blas_fp32": 0.023534999854746275,
+        "dense_blas_fp64": 0.07493200064345729,
+        "rail_cpp_fp32": 1.538004999019904,
+        "rail_cpp_fp64_exact": 0.13131800005794503,
+        "rail_cpp_fp64_exact_v2": 0.4124589995626593,
+        "rail_cpp_fp64_exact_v1": 1.372708000417333
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 0.08355299905815627,
+        "dense_blas_fp64": 0.12714399963442702,
+        "rail_cpp_fp32": 23.036497999783023,
+        "rail_cpp_fp64_exact": 0.5675749998772517,
+        "rail_cpp_fp64_exact_v2": 1.1568469999474473,
+        "rail_cpp_fp64_exact_v1": 1.68412399943918
+      }
+    },
+    {
+      "role": "o_proj",
+      "shape": [
+        1152,
+        1024
+      ],
+      "weights": 1179648,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 6.03,
+      "v3_plan_build_ms": 31.8,
+      "decode_ms": {
+        "dense_blas_fp32": 0.05048800085205585,
+        "dense_blas_fp64": 0.08944900037022308,
+        "rail_cpp_fp32": 9.889861999909044,
+        "rail_cpp_fp64_exact": 0.3386589996807743,
+        "rail_cpp_fp64_exact_v2": 1.647224000407732,
+        "rail_cpp_fp64_exact_v1": 5.875146000107634
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 0.4341969997767592,
+        "dense_blas_fp64": 0.4738299994642148,
+        "rail_cpp_fp32": 94.92505099842674,
+        "rail_cpp_fp64_exact": 2.124638998793671,
+        "rail_cpp_fp64_exact_v2": 4.62443499964138,
+        "rail_cpp_fp64_exact_v1": 6.623152999964077
+      }
+    },
+    {
+      "role": "gate_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "weights": 7962624,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 6.64,
+      "v3_plan_build_ms": 158.8,
+      "decode_ms": {
+        "dense_blas_fp32": 0.29777500094496645,
+        "dense_blas_fp64": 0.8489619995089015,
+        "rail_cpp_fp32": 44.78583499985689,
+        "rail_cpp_fp64_exact": 3.092542001468246,
+        "rail_cpp_fp64_exact_v2": 15.180729000348947,
+        "rail_cpp_fp64_exact_v1": 42.25775099985185
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 2.291601998877013,
+        "dense_blas_fp64": 3.0385970003408147,
+        "rail_cpp_fp32": 726.3804340000206,
+        "rail_cpp_fp64_exact": 14.288029000454117,
+        "rail_cpp_fp64_exact_v2": 35.262966999653145,
+        "rail_cpp_fp64_exact_v1": 49.217871001019375
+      }
+    },
+    {
+      "role": "up_proj",
+      "shape": [
+        6912,
+        1152
+      ],
+      "weights": 7962624,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 6.92,
+      "v3_plan_build_ms": 152.0,
+      "decode_ms": {
+        "dense_blas_fp32": 0.35392300014791545,
+        "dense_blas_fp64": 1.047597999786376,
+        "rail_cpp_fp32": 44.204890000401065,
+        "rail_cpp_fp64_exact": 3.026917000170215,
+        "rail_cpp_fp64_exact_v2": 9.963008000340778,
+        "rail_cpp_fp64_exact_v1": 43.556610000450746
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 2.2641850009677,
+        "dense_blas_fp64": 2.7946330010308884,
+        "rail_cpp_fp32": 707.4391130008735,
+        "rail_cpp_fp64_exact": 14.945647000786266,
+        "rail_cpp_fp64_exact_v2": 32.597544999589445,
+        "rail_cpp_fp64_exact_v1": 47.99555300087377
+      }
+    },
+    {
+      "role": "down_proj",
+      "shape": [
+        1152,
+        6912
+      ],
+      "weights": 7962624,
+      "rails": 96,
+      "max_terms": 4,
+      "route_id_dtype": "uint16",
+      "v3_plan_bytes_per_weight": 6.41,
+      "v3_plan_build_ms": 149.6,
+      "decode_ms": {
+        "dense_blas_fp32": 0.3581990004022373,
+        "dense_blas_fp64": 1.0845669985428685,
+        "rail_cpp_fp32": 43.30298100103391,
+        "rail_cpp_fp64_exact": 3.0763259983359603,
+        "rail_cpp_fp64_exact_v2": 10.02191499901528,
+        "rail_cpp_fp64_exact_v1": 41.715948998898966
+      },
+      "prefill_ms": {
+        "dense_blas_fp32": 2.4880259989004117,
+        "dense_blas_fp64": 3.2718040001782356,
+        "rail_cpp_fp32": 693.4133790000487,
+        "rail_cpp_fp64_exact": 14.079541999308276,
+        "rail_cpp_fp64_exact_v2": 29.821801001162385,
+        "rail_cpp_fp64_exact_v1": 50.42691600101534
+      }
+    }
+  ],
+  "projected_linears_per_token_ms": {
+    "decode": {
+      "dense_blas_fp32": 29.6,
+      "dense_blas_fp64": 85.8,
+      "rail_cpp_fp32": 3950.4,
+      "rail_cpp_fp64_exact": 270.4,
+      "rail_cpp_fp64_exact_v2": 1021.5,
+      "rail_cpp_fp64_exact_v1": 3707.7
+    },
+    "prefill_16_tokens": {
+      "dense_blas_fp32": 211.0,
+      "dense_blas_fp64": 270.1,
+      "rail_cpp_fp32": 61319.4,
+      "rail_cpp_fp64_exact": 1260.2,
+      "rail_cpp_fp64_exact_v2": 2843.2,
+      "rail_cpp_fp64_exact_v1": 4288.5
+    },
+    "note": "26 layers x sum of the 7 linears above (all layers share these shapes)"
+  },
+  "lm_head_ms_shared": 264.0,
+  "ratios": {
+    "rail_fp64_exact_vs_blas_fp64_decode": 3.2,
+    "rail_fp32_vs_blas_fp32_decode": 133.5,
+    "rail_fp64_exact_speedup_vs_v1_decode": 13.71,
+    "rail_fp64_exact_speedup_vs_v2_decode": 3.78,
+    "rail_fp64_exact_speedup_vs_v2_prefill_16": 2.26,
+    "rail_fp64_exact_speedup_vs_v1_prefill_16": 3.4,
+    "rail_fp64_exact_vs_blas_fp64_prefill_16": 4.7
+  },
+  "interpretation": "Ratios > 1 mean the rail kernel is that many times SLOWER than an in-memory dense BLAS matmul on this CPU. The CPU runtime is the exactness reference and software emulator of the rail datapath; any hardware speed or energy advantage comes from replacing per-weight multipliers with rail selection + adders in silicon and is modeled, not measured on a CPU."
+}

@@ -3,6 +3,25 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: v3 planı şerit-zamanlamalı — %16 daha az bellek, doğrusallar ~1.3× hızlı, bitler aynı (2026-09-26, kırk yedinci tur)
+
+- **Sorun:** v3 planı sabit 8'li gruplar (grup en uzun rail'ine dolduruluyordu) + satır boyu bir
+  eşlik şeridi kullanıyordu: Gemma3 1B'de planın %25.6'sı dolgu; satırın baskın rail'i (terimlerin
+  ~1/7'si) diğer şeritleri boşta bırakıyordu.
+- **Çözüm:** 9 şerit rail'lerini gruplar boyunca art arda çalıştırır; grup sonunda şerit
+  akümülatörünü yazar ve +0.0'dan yeniden başlar ya da dokunulmadan sürer (tamamı-0/tamamı-1
+  maskeyle bit düzeyinde AND → her iki durumda da bitler kesin). Satırlar ikişerli blok: bir
+  satırın baskın rail'i diğer satırın işinin yanında koşar. Rail'ler en uzun önce liste-zamanlanır;
+  grup, kalan en kısa rail bitince biter ve 3/2 içindeki şeritleri de alır (5/4, 2/1, 1/1 ölçüldü,
+  daha yavaş).
+- **Ölçüm (boş VM, art arda, katman 0 × 26):** plan 6.57 → **5.50 bayt/ağırlık** (182 plan 4.50 →
+  3.81 GB); decode 270.4 → **201.2 ms** (ikinci koşu 210.0); 16 token prefill 1,260 → 1,030 ms.
+  65,535 adımdan uzun bir liste (eskiden v2'ye düşüyordu) artık gruplara yayılıyor.
+- **Doğrulama:** v1 ile bit-bit (saldırgan terim tabloları, tek sayıda satır, 32,766 rail = en büyük
+  16-bit yuva, tekli ve toplu çekirdek); tüm model float64 logitleri v2 ile aynı, yoğun referansa
+  karşı 0 / 262,144. Uçtan uca decode 705 → 678 ms/token: tüm planlar soğukken doğrusallar token
+  başına akıttıkları 3.8 GB ile sınırlı — sıradaki kaldıraç plan baytı.
+
 ## YENİ: v3 tüm modelde uçtan uca + kesin decode 2.2× hızlı (LM head yerel) (2026-09-26, kırk altıncı tur)
 
 - **Tam derleme bitti:** 182/182 tensör PASS (bu makinede, yeni derleyiciyle). `reproduce_gemma.py

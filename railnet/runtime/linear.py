@@ -292,7 +292,7 @@ def _v3_fits(c) -> bool:
     return (
         getattr(c, "dtype", "bf16") != "int8"
         and int(c.in_features) <= _V3_MAX_IN
-        and int(c.rail_count) <= 65_535
+        and int(c.rail_count) <= 32_766  # a plan block's store slots fit 16 bits
     )
 
 
@@ -301,11 +301,11 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
 
     Built by the C++ library on first use and kept on the tensor (``c._v3_plan``).
     For every row it lists each rail's signed input indices in exact-order-version-1
-    order, eight rails interleaved: about 5.4-6.9 bytes per weight on Gemma3 1B
-    (route ids are 2), i.e. ~4.6 GB for all 182 linears -- a runtime cache derived
-    from the artifact, never stored in it. Returns None, and the caller falls back
-    to v2 (same bits), if the library has no v3, the tensor does not fit, one rail's
-    list is too long to encode, or ``build`` is False and no plan is cached.
+    order, nine lanes running the rails of two rows back to back: about 4.9-5.7 bytes
+    per weight on Gemma3 1B (route ids are 2), 3.8 GB for all 182 linears -- a runtime
+    cache derived from the artifact, never stored in it. Returns None, and the caller
+    falls back to v2 (same bits), if the library has no v3, the tensor does not fit
+    (``_v3_fits``), the plan cannot be encoded, or ``build`` is False and no plan is cached.
     """
     out_f = int(c.out_features)
     cached = getattr(c, "_v3_plan", None)
@@ -334,7 +334,7 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
         row_offsets.ctypes.data_as(ctypes.c_void_p),
     )
     words = int(fn(*head, None, ctypes.c_int64(0), ctypes.c_int32(0)))
-    if words == -4:  # a rail's list longer than 65,535 terms: v2 runs this tensor
+    if words == -4:  # more groups than the plan header encodes: v2 runs this tensor
         return None
     if words < 0:
         raise RuntimeError(f"railnet_fp64_v3_plan returned error code {words}")

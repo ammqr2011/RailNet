@@ -2,15 +2,18 @@
 to the v1 kernels, which tests/unit/test_exact_backends.py ties to the numpy reference.
 
 v3 reorders the work, never the additions any accumulator sees: a per-tensor plan lists
-each row's rails with their signed input indices in v1's (input, term) order, eight rails
-interleaved step by step and summed in registers, the row's longest rail in a companion
-lane that spans the row. Lists are padded with an index of a +0.0 slot; a padded add is a
-no-op because no accumulator is ever -0.0. Negative terms index a pre-negated copy of x.
+each rail of a row with its signed input indices in v1's (input, term) order, and nine
+lanes run the rails of two rows at a time, each lane's rails one after another across
+groups of steps, summed in registers. At a group's end a lane stores its accumulator and
+restarts from +0.0 (a bitwise AND) or goes on untouched. Lists are padded with an index
+of a +0.0 slot; a padded add is a no-op because no accumulator is ever -0.0. Negative
+terms index a pre-negated copy of x.
 
 Each of those is checked against v1, bit for bit: signed zeros and infinities, values ~80
 binary orders apart, rails out of range, zero signs, a rail repeated inside one route,
-every max_terms 1-6, rows whose only rail is the companion, rows with no active term, a
-companion longer than all groups together, and batches that split into several passes.
+every max_terms 1-6, odd row counts (a last block of one row), rows with one rail or
+none, one rail much longer than all others, a list longer than a group's step count,
+32,766 rails (the largest store slot), and batches that split into several passes.
 """
 
 from __future__ import annotations
@@ -165,9 +168,9 @@ def test_v3_thread_count_does_not_change_bits(dll, threads):
 
 
 def test_rows_with_one_rail_or_none(dll):
-    """Row 0: every weight takes one term on one rail -- the companion lane is the whole
-    row and outlasts the (empty) groups. Row 1: no active term at all. Row 2: one rail
-    much longer than the rest, so the companion spans every group."""
+    """Row 0: every weight takes one term on one rail -- one lane runs the whole row while
+    the others idle. Row 1: no active term at all. Row 2: one rail much longer than the
+    rest, so its lane goes on across many groups."""
     in_f, R, T = 200, 16, 3
     tr = np.array([[5, 0, 0], [2, 7, 9], [1, 2, 3], [5, 11, 4]], dtype=np.int32).reshape(-1)
     ts = np.array([[-1, 0, 0], [0, 0, 0], [1, -1, 1], [1, 1, -1]], dtype=np.int8).reshape(-1)
@@ -204,6 +207,33 @@ def test_plan_rejects_what_it_cannot_encode(dll):
     assert words > 0
     short = np.empty(words, dtype=np.uint16)
     assert dll.railnet_fp64_v3_plan(_ptr(r32), 4, *args, _ptr(short), words - 1, 0) == -5
+    # 32,767 rails: the second row's store slots would not fit 16 bits
+    many = (_ptr(tr), _ptr(ts), tr.size // T, out_f, in_f, 32_767, T, _ptr(off))
+    assert dll.railnet_fp64_v3_plan(_ptr(r32), 4, *many, None, 0, 0) == -2
+    y = np.empty(out_f)
+    rails = np.zeros(32_767)
+    head = (_ptr(x), _ptr(short), _ptr(off), _ptr(rails), _ptr(y))
+    assert dll.railnet_linear_fp64_v3(*head, out_f, in_f, 32_767, 0) == -2
+
+
+def test_the_largest_store_slot(dll):
+    """32,766 rails, two rows per block: the second row's slots reach 65,533 of 16 bits."""
+    rng = np.random.default_rng(21)
+    R, T, G, out_f, in_f = 32_766, 3, 60, 5, 90
+    tr = rng.integers(R - 200, R, (G, T)).astype(np.int32).reshape(-1)
+    tr[::7] = rng.integers(0, R, tr[::7].size)
+    ts = rng.choice(np.array([-1, 1], dtype=np.int8), G * T)
+    rails = rng.standard_normal(R)
+    routes = rng.integers(0, G, (out_f, in_f)).astype(np.uint16)
+    x = rng.standard_normal(in_f)
+    X = rng.standard_normal((6, in_f))
+    plan, off = _plan(dll, routes, tr, ts, out_f, in_f, R, T)
+    np.testing.assert_array_equal(
+        _bits(_v3(dll, x, plan, off, rails, out_f, in_f, R)),
+        _bits(_v1(dll, x, routes, tr, ts, rails, out_f, in_f, R, T)),
+    )
+    want = np.stack([_v1(dll, row, routes, tr, ts, rails, out_f, in_f, R, T) for row in X])
+    np.testing.assert_array_equal(_bits(_b3(dll, X, plan, off, rails, out_f, in_f, R)), _bits(want))
 
 
 def _tensor(rng, out_f, in_f, routes=700, route_dtype=np.uint16):
@@ -264,9 +294,10 @@ def test_plan_false_builds_nothing_and_keeps_the_bits(dll):
     np.testing.assert_array_equal(_bits(yb), _bits(np.stack([rail_linear(r, ct) for r in X])))
 
 
-def test_a_list_too_long_to_encode_falls_back_to_v2(dll):
-    """One rail taking every term of 32,767 inputs x 3 repeats (98,301 > 65,535 steps)
-    cannot be planned: v3_plan says so and the wrapper runs v2, with v1's bits."""
+def test_a_list_longer_than_a_group(dll):
+    """One rail taking every term of 32,767 inputs x 3 repeats: 98,301 entries, more than
+    one group's 65,535 steps, so the lane goes on into a second group. (The kernel before
+    lane scheduling could not plan it and ran v2.)"""
     in_f = 32_767
     ct = CompiledTensor.from_parts(
         name="t",
@@ -282,8 +313,29 @@ def test_a_list_too_long_to_encode_falls_back_to_v2(dll):
         shape=(1, in_f),
         scale=1.0,
     )
-    assert v3_plan(ct) is None
-    x = np.random.default_rng(1).standard_normal(in_f)
+    plan = v3_plan(ct)
+    assert plan is not None
+    assert int(plan[0][0]) + (int(plan[0][1]) << 16) == 2  # two groups
+    rng = np.random.default_rng(1)
+    x = rng.standard_normal(in_f) * 2.0 ** rng.integers(-30, 30, in_f)
     np.testing.assert_array_equal(
         _bits(cpp_rail_linear(x, ct, precision="fp64")), _bits(rail_linear(x, ct))
     )
+    X = np.stack([x, -x, x * 3.0])
+    np.testing.assert_array_equal(
+        _bits(rail_linear_batch(X, ct, backend="cpp", precision="fp64")),
+        _bits(np.stack([rail_linear(r, ct) for r in X])),
+    )
+
+
+def test_a_rail_count_past_the_slot_limit_runs_v2():
+    from railnet.runtime.linear import _v3_fits
+
+    class T:
+        dtype, in_features = "bf16", 1152
+
+    t = T()
+    t.rail_count = 32_766
+    assert _v3_fits(t)
+    t.rail_count = 32_767
+    assert not _v3_fits(t)

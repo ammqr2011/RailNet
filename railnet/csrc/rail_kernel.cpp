@@ -806,44 +806,61 @@ RAILNET_API int railnet_linear_fp64_batch_v2(
 // scatters each term into acc[] in memory, so a busy rail is a serial
 // load-add-store chain through the store buffer.
 //
-// v3 walks the row rail-major. A plan, built once per tensor, lists for every
-// row and rail the signed input indices that rail receives, in exactly that
-// (i, t) order. Summing one rail's list left to right is the same sequence of
-// additions as v1, so acc[r] is the same double. The lists of RN3_LANES rails
-// are interleaved step by step and summed in registers, one independent chain
-// per lane: no memory round trip, and the lanes overlap in the pipeline.
+// v3 walks rows rail-major. A plan, built once per tensor, lists for every rail
+// of a row the signed input indices it receives, in exactly that (i, t) order.
+// Summing one rail's list left to right is the same sequence of additions as
+// v1, so the rail's accumulator is the same double. RN3_STEP lists run at a
+// time, one per lane, interleaved step by step and summed in registers: one
+// independent chain per lane, no memory round trip, the lanes overlapping in
+// the pipeline.
 //
 // An entry indexes xx = [x_0 .. x_{n-1}, +0.0, -x_0 .. -x_{n-1}] (n = in_features):
 // i for a positive term, n + 1 + i for a negative one. -x is exact IEEE negation
 // (the same double as v1's -xi), so each term is one load and one add.
 //
-// Lists are padded with entry n, the +0.0 slot. An accumulator starts at +0.0,
+// Lanes are scheduled, not grouped. The plan is a sequence of groups, each a
+// number of steps, and a lane runs its rails one after another across them. At
+// the end of a group every lane stores its accumulator -- to its rail's slot if
+// the rail ends there, else to a scratch slot -- and is ANDed with an all-zeros
+// mask (the rail ended: the next one starts from +0.0) or all-ones (it goes on,
+// its bits untouched, NaN included). A rail that ends inside a group is padded
+// to the group's end with entry n, the +0.0 slot: an accumulator starts at +0.0
 // and a round-to-nearest sum is -0.0 only when both addends are -0.0, so no
 // accumulator is ever -0.0 and adding +0.0 leaves it unchanged (Inf and NaN
-// included) wherever the padding sits. Rails are grouped by descending list
-// length, which keeps the padding small -- except that a row's longest rail is
-// often several times longer than the next (the rail most routes share), and
-// it would pad its whole group to its length. So the longest RN3_COMP rails do
-// not join a group: each runs in a companion lane that takes one entry per step
-// across all of the row's groups.
+// included).
 //
-// Plan layout for row j, in uint16 words from row_offsets[j]:
-//   n_groups, RN3_COMP companion rail ids,
-//   per group: len, RN3_LANES lane rail ids, len steps of (RN3_LANES + RN3_COMP) entries.
-// A rail id of rail_count marks an unused lane; its sum goes to a slot Stage B
-// never reads. Stage B is unchanged.
+// The schedule is list scheduling, longest rail first, onto the lanes. A group
+// ends when the lane with the least left finishes and takes along every lane
+// within RN3_SNAP_NUM / RN3_SNAP_DEN of that (their rails padded): fewer, longer
+// groups for a little padding. Rows go RN3_ROWS to a block, because one rail
+// often takes about 1/7 of a row's terms -- a chain longer than a ninth of the
+// row would idle the other lanes -- and beside a second row's rails it no longer
+// does. On Gemma3 1B layer 0 this is ~2.74 plan words per weight, against 3.28
+// for one row at a time in fixed groups of eight lanes plus a row-long companion.
+//
+// Plan layout of a block (rows j0 .. j0 + RN3_ROWS - 1), in uint16 words:
+//   n_groups (two words, low first),
+//   per group: len, keep mask (bit k: lane k's rail goes on), RN3_STEP store
+//   slots, len steps of RN3_STEP entries.
+// A slot is row_in_block * (rail_count + 1) + rail. A lane whose rail goes on, or
+// an idle one, stores to slot rail_count, which Stage B never reads.
+// row_offsets[j] is the first word of row j's block; row_offsets[out] the total.
+// Stage B is unchanged: each row's rails in order, rounded once each.
 // ---------------------------------------------------------------------------
 
-#define RN3_LANES 8
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 #error "the v3 kernel reads plan entries four to a little-endian 64-bit word"
 #endif
-#ifndef RN3_COMP  // overridable to measure: 0, 2 and 3 pad more on Gemma3 1B and run no faster
-#define RN3_COMP 1
+#define RN3_STEP 9           // lanes: eight read as two 64-bit words, and one more
+#define RN3_ROWS 2           // rows per plan block
+#define RN3_HDR (2 + RN3_STEP)  // group header: len, keep mask, store slots
+#define RN3_MAX_IN 32767     // entries index 2 * in_features + 1 doubles with 16 bits
+#define RN3_MAX_LEN 65535    // a group's step count is stored in one word
+#define RN3_MAX_RAILS (65535 / RN3_ROWS - 1)  // every slot of a block fits 16 bits
+#ifndef RN3_SNAP_NUM         // a group takes along lanes within 3/2 of the shortest
+#define RN3_SNAP_NUM 3
+#define RN3_SNAP_DEN 2
 #endif
-#define RN3_STEP (RN3_LANES + RN3_COMP)
-#define RN3_MAX_IN 32767   // entries index 2 * in_features + 1 doubles with 16 bits
-#define RN3_MAX_LEN 65535  // a group's step count is stored in one word
 
 template <typename R>
 static int rn3_count(const R* row, const int32_t* term_rail, const int8_t* term_sign, int64_t n_routes,
@@ -864,110 +881,172 @@ static int rn3_count(const R* row, const int32_t* term_rail, const int8_t* term_
     return 0;
 }
 
-// How a row is laid out: which rails run in companion lanes, how the rest are grouped.
-struct Rn3Row {
-    int32_t nz;         // rails with a non-empty list
-    int32_t n_comp;     // companion lanes in use (<= RN3_COMP)
-    int32_t n_regular;  // rails in groups
-    int32_t n_groups;   // including a padding-only group when a companion outlasts the rest
-    int64_t steps;      // total steps over all groups
-    int64_t words;
+struct Rn3Group {
+    int32_t len;
+    uint16_t keep;
+    uint16_t slot[RN3_STEP];
 };
 
-// order: rails with a non-empty list, longest first (ties by rail id: the plan is
-// deterministic). The first n_comp are the companions.
-static int rn3_layout(const int32_t* counts, int32_t rail_count, int32_t* order, Rn3Row* L) {
-    int32_t nz = 0;
-    for (int32_t r = 0; r < rail_count; ++r) {
-        if (counts[r] > 0) {
-            order[nz++] = r;
-        }
-    }
-    std::stable_sort(order, order + nz, [counts](int32_t a, int32_t b) { return counts[a] > counts[b]; });
-    L->nz = nz;
-    L->n_comp = nz < RN3_COMP ? nz : RN3_COMP;
-    L->n_regular = nz - L->n_comp;
-    L->n_groups = (L->n_regular + RN3_LANES - 1) / RN3_LANES;
+// One thread's scratch for planning blocks (reused block to block).
+struct Rn3Work {
+    std::vector<int32_t> counts;     // [RN3_ROWS * rail_count]
+    std::vector<int32_t> len;        // per rail with a non-empty list: its length
+    std::vector<int32_t> slot;       //   its store slot
+    std::vector<int32_t> order;      //   indices, longest first
+    std::vector<int32_t> item_of;    // [RN3_ROWS * rail_count]: item index, or -1
+    std::vector<int32_t> lane;       // per item: its lane
+    std::vector<int64_t> next;       // per item: the step of its next entry
+    std::vector<Rn3Group> groups;
+    std::vector<int64_t> step_pos;   // per step: the word its entries start at
     int64_t steps = 0;
-    for (int32_t g0 = L->n_comp; g0 < nz; g0 += RN3_LANES) {
-        steps += counts[order[g0]];
-    }
-    const int64_t comp_len = L->n_comp > 0 ? counts[order[0]] : 0;
-    if (comp_len > steps) {  // the companion outlasts the groups: one more, padding-only group
-        L->n_groups += 1;
-        if (comp_len - steps > RN3_MAX_LEN) {
-            return -4;
+};
+
+// Counts, orders and schedules one block's rails; returns its plan words (< 0: error).
+template <typename R>
+static int64_t rn3_schedule(const R* routes, const int32_t* term_rail, const int8_t* term_sign,
+                            int64_t n_routes, int64_t in_features, int32_t rail_count,
+                            int32_t max_terms, int64_t j0, int nb, Rn3Work& W) {
+    const size_t rc = (size_t)rail_count;
+    W.len.clear();
+    W.slot.clear();
+    for (int b = 0; b < nb; ++b) {
+        int32_t* counts = W.counts.data() + b * rc;
+        const int st = rn3_count(routes + (j0 + b) * in_features, term_rail, term_sign, n_routes,
+                                 in_features, rail_count, max_terms, counts);
+        if (st != 0) {
+            return st;
         }
-        steps = comp_len;
+        for (int32_t r = 0; r < rail_count; ++r) {
+            if (counts[r] > 0) {
+                W.len.push_back(counts[r]);
+                W.slot.push_back(b * (rail_count + 1) + r);
+            }
+        }
     }
-    if (L->n_groups > RN3_MAX_LEN) {
+    const int32_t n_items = (int32_t)W.len.size();
+    W.order.resize((size_t)n_items);
+    for (int32_t q = 0; q < n_items; ++q) {
+        W.order[(size_t)q] = q;
+    }
+    // longest first; ties in slot order, so the plan is deterministic
+    const int32_t* len = W.len.data();
+    std::stable_sort(W.order.begin(), W.order.end(),
+                     [len](int32_t a, int32_t b) { return len[a] > len[b]; });
+    W.lane.assign((size_t)n_items, 0);
+    W.next.assign((size_t)n_items, 0);
+    W.groups.clear();
+
+    int32_t lane_item[RN3_STEP];
+    int64_t rem[RN3_STEP];
+    for (int k = 0; k < RN3_STEP; ++k) {
+        lane_item[k] = -1;
+        rem[k] = 0;
+    }
+    int64_t steps = 0;
+    int32_t q = 0;
+    for (;;) {
+        for (int k = 0; k < RN3_STEP; ++k) {
+            if (lane_item[k] < 0 && q < n_items) {
+                const int32_t it = W.order[(size_t)q++];
+                lane_item[k] = it;
+                rem[k] = len[it];
+                W.lane[(size_t)it] = k;
+                W.next[(size_t)it] = steps;  // its first entry's step
+            }
+        }
+        int64_t rmin = -1;
+        for (int k = 0; k < RN3_STEP; ++k) {
+            if (lane_item[k] >= 0 && (rmin < 0 || rem[k] < rmin)) {
+                rmin = rem[k];
+            }
+        }
+        if (rmin < 0) {
+            break;  // every rail placed and finished
+        }
+        int64_t glen = rmin;
+        for (int k = 0; k < RN3_STEP; ++k) {
+            if (lane_item[k] >= 0 && rem[k] * RN3_SNAP_DEN <= rmin * RN3_SNAP_NUM && rem[k] > glen) {
+                glen = rem[k];
+            }
+        }
+        if (glen > RN3_MAX_LEN) {
+            glen = RN3_MAX_LEN;
+        }
+        Rn3Group g;
+        g.len = (int32_t)glen;
+        g.keep = 0;
+        for (int k = 0; k < RN3_STEP; ++k) {
+            g.slot[k] = (uint16_t)rail_count;  // scratch
+            if (lane_item[k] < 0) {
+                continue;  // idle: pads only
+            }
+            if (rem[k] <= glen) {
+                g.slot[k] = (uint16_t)W.slot[(size_t)lane_item[k]];
+                lane_item[k] = -1;
+            } else {
+                rem[k] -= glen;
+                g.keep |= (uint16_t)(1u << k);
+            }
+        }
+        W.groups.push_back(g);
+        steps += glen;
+    }
+    if (W.groups.size() > 0xFFFFFFFFu) {
         return -4;
     }
-    for (int32_t g0 = L->n_comp; g0 < nz; g0 += RN3_LANES) {
-        if (counts[order[g0]] > RN3_MAX_LEN) {
-            return -4;
-        }
-    }
-    L->steps = steps;
-    L->words = 1 + RN3_COMP + (int64_t)L->n_groups * (1 + RN3_LANES) + steps * RN3_STEP;
-    return 0;
+    W.steps = steps;
+    return 2 + (int64_t)W.groups.size() * RN3_HDR + steps * RN3_STEP;
 }
 
+// Writes the block scheduled in W to w.
 template <typename R>
-static void rn3_fill_row(const R* row, const int32_t* term_rail, const int8_t* term_sign,
-                         int64_t in_features, int32_t rail_count, int32_t max_terms,
-                         const int32_t* counts, const int32_t* order, const Rn3Row* L,
-                         int64_t* slot, int64_t* stride, int64_t* step_pos, uint16_t* w) {
+static void rn3_fill(const R* routes, const int32_t* term_rail, const int8_t* term_sign,
+                     int64_t in_features, int32_t rail_count, int32_t max_terms, int64_t j0, int nb,
+                     Rn3Work& W, uint16_t* w) {
     const uint16_t pad = (uint16_t)in_features;  // the +0.0 slot
-    w[0] = (uint16_t)L->n_groups;
-    for (int32_t c = 0; c < RN3_COMP; ++c) {
-        w[1 + c] = (uint16_t)(c < L->n_comp ? order[c] : rail_count);
-    }
-    // Group headers; step_pos[s] is the word where step s's entries start.
-    int64_t pos = 1 + RN3_COMP, s = 0;
-    for (int32_t g = 0; g < L->n_groups; ++g) {
-        const int32_t g0 = L->n_comp + g * RN3_LANES;
-        const int32_t len = g0 < L->nz ? counts[order[g0]] : (int32_t)(L->steps - s);
-        w[pos] = (uint16_t)len;
-        const int64_t first = pos + 1 + RN3_LANES;
-        for (int32_t k = 0; k < RN3_LANES; ++k) {
-            const int32_t idx = g0 + k;
-            const int32_t r = idx < L->nz ? order[idx] : rail_count;
-            w[pos + 1 + k] = (uint16_t)r;
-            if (idx < L->nz) {
-                slot[r] = first + k;  // step 0 of lane k
-                stride[r] = RN3_STEP;
-            }
+    const uint32_t n_groups = (uint32_t)W.groups.size();
+    w[0] = (uint16_t)(n_groups & 0xFFFF);
+    w[1] = (uint16_t)(n_groups >> 16);
+    W.step_pos.resize((size_t)W.steps);
+    int64_t pos = 2, s = 0;
+    for (const Rn3Group& g : W.groups) {
+        w[pos] = (uint16_t)g.len;
+        w[pos + 1] = g.keep;
+        for (int k = 0; k < RN3_STEP; ++k) {
+            w[pos + 2 + k] = g.slot[k];
         }
-        for (int32_t t = 0; t < len; ++t) {
-            step_pos[s + t] = first + (int64_t)t * RN3_STEP;
+        const int64_t first = pos + RN3_HDR;
+        for (int32_t t = 0; t < g.len; ++t) {
+            W.step_pos[(size_t)(s + t)] = first + (int64_t)t * RN3_STEP;
         }
-        for (int64_t e = first; e < first + (int64_t)len * RN3_STEP; ++e) {
+        for (int64_t e = first; e < first + (int64_t)g.len * RN3_STEP; ++e) {
             w[e] = pad;
         }
-        s += len;
-        pos = first + (int64_t)len * RN3_STEP;
+        s += g.len;
+        pos = first + (int64_t)g.len * RN3_STEP;
     }
-    // A companion's k-th entry sits in step k, wherever that step's group is.
-    int64_t comp_next[RN3_COMP > 0 ? RN3_COMP : 1] = {0};
-    for (int64_t i = 0; i < in_features; ++i) {
-        const int64_t g = (int64_t)row[i];
-        for (int32_t t = 0; t < max_terms; ++t) {
-            const int32_t r = term_rail[g * max_terms + t];
-            const int8_t sg = term_sign[g * max_terms + t];
-            if (sg == 0 || r < 0 || r >= rail_count) {
-                continue;
-            }
-            const uint16_t e = (uint16_t)(sg < 0 ? in_features + 1 + i : i);
-            int32_t c = 0;
-            while (c < L->n_comp && order[c] != r) {
-                ++c;
-            }
-            if (c < L->n_comp) {
-                w[step_pos[comp_next[c]++] + RN3_LANES + c] = e;
-            } else {
-                w[slot[r]] = e;
-                slot[r] += stride[r];
+    // item of (row in block, rail)
+    const size_t rc = (size_t)rail_count;
+    std::fill(W.item_of.begin(), W.item_of.begin() + (size_t)nb * rc, -1);
+    for (size_t it = 0; it < W.slot.size(); ++it) {
+        const int32_t sl = W.slot[it];
+        const int32_t b = sl / (rail_count + 1), r = sl % (rail_count + 1);
+        W.item_of[(size_t)b * rc + (size_t)r] = (int32_t)it;
+    }
+    for (int b = 0; b < nb; ++b) {
+        const R* row = routes + (j0 + b) * in_features;
+        const int32_t* item_of = W.item_of.data() + (size_t)b * rc;
+        for (int64_t i = 0; i < in_features; ++i) {
+            const int64_t gid = (int64_t)row[i];
+            for (int32_t t = 0; t < max_terms; ++t) {
+                const int32_t r = term_rail[gid * max_terms + t];
+                const int8_t sg = term_sign[gid * max_terms + t];
+                if (sg == 0 || r < 0 || r >= rail_count) {
+                    continue;
+                }
+                const int32_t it = item_of[r];
+                w[W.step_pos[(size_t)W.next[(size_t)it]++] + W.lane[(size_t)it]] =
+                    (uint16_t)(sg < 0 ? in_features + 1 + i : i);
             }
         }
     }
@@ -977,59 +1056,62 @@ template <typename R>
 static int64_t rn3_plan(const R* routes, const int32_t* term_rail, const int8_t* term_sign,
                         int64_t n_routes, int64_t out_features, int64_t in_features,
                         int32_t rail_count, int32_t max_terms, int64_t* row_offsets, uint16_t* plan) {
+    const int64_t n_blocks = (out_features + RN3_ROWS - 1) / RN3_ROWS;
     int status = 0;
     #pragma omp parallel
     {
-        const size_t rc = (size_t)rail_count;
-        int32_t* counts = (int32_t*)malloc(rc * sizeof(int32_t));
-        int32_t* order = (int32_t*)malloc(rc * sizeof(int32_t));
-        int64_t* slot = (int64_t*)malloc(rc * sizeof(int64_t));
-        int64_t* stride = (int64_t*)malloc(rc * sizeof(int64_t));
-        // a row has at most in_features * max_terms entries, so at most that many steps
-        int64_t* step_pos = (int64_t*)malloc((size_t)(in_features * max_terms + 1) * sizeof(int64_t));
-        const bool ok = counts && order && slot && stride && step_pos;
-        if (!ok) {
+        Rn3Work W;
+        bool ok = true;
+        try {
+            W.counts.resize((size_t)RN3_ROWS * (size_t)rail_count);
+            W.item_of.resize((size_t)RN3_ROWS * (size_t)rail_count);
+        } catch (...) {
+            ok = false;
             #pragma omp atomic write
             status = -3;
         }
-        #pragma omp for schedule(static)
-        for (int64_t j = 0; j < out_features; ++j) {
+        #pragma omp for schedule(dynamic, 8)
+        for (int64_t blk = 0; blk < n_blocks; ++blk) {
             if (!ok) {
                 continue;
             }
-            const R* row = routes + j * in_features;
-            Rn3Row L;
-            int st = rn3_count(row, term_rail, term_sign, n_routes, in_features, rail_count, max_terms,
-                               counts);
-            if (st == 0) {
-                st = rn3_layout(counts, rail_count, order, &L);
+            const int64_t j0 = blk * RN3_ROWS;
+            const int nb = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
+            int64_t words;
+            try {
+                words = rn3_schedule(routes, term_rail, term_sign, n_routes, in_features, rail_count,
+                                     max_terms, j0, nb, W);
+                if (words > 0 && plan != NULL) {
+                    rn3_fill(routes, term_rail, term_sign, in_features, rail_count, max_terms, j0, nb,
+                             W, plan + row_offsets[j0]);
+                }
+            } catch (...) {
+                words = -3;
             }
-            if (st != 0) {
+            if (words < 0) {
                 #pragma omp atomic write
-                status = st;
+                status = (int)words;
                 continue;
             }
             if (plan == NULL) {
-                row_offsets[j + 1] = L.words;  // sizes; prefix sum below
-            } else {
-                rn3_fill_row(row, term_rail, term_sign, in_features, rail_count, max_terms, counts,
-                             order, &L, slot, stride, step_pos, plan + row_offsets[j]);
+                row_offsets[j0 + 1] = words;  // sizes; prefix sum below (j0 + 1 <= out)
             }
         }
-        free(counts);
-        free(order);
-        free(slot);
-        free(stride);
-        free(step_pos);
     }
     if (status != 0) {
         return status;
     }
     if (plan == NULL) {
-        row_offsets[0] = 0;
-        for (int64_t j = 0; j < out_features; ++j) {
-            row_offsets[j + 1] += row_offsets[j];
+        int64_t total = 0;
+        for (int64_t blk = 0; blk < n_blocks; ++blk) {
+            const int64_t j0 = blk * RN3_ROWS;
+            const int64_t words = row_offsets[j0 + 1];
+            for (int64_t j = j0; j < j0 + RN3_ROWS && j < out_features; ++j) {
+                row_offsets[j] = total;
+            }
+            total += words;
         }
+        row_offsets[out_features] = total;
     }
     return row_offsets[out_features];
 }
@@ -1053,7 +1135,7 @@ RAILNET_API int64_t railnet_fp64_v3_plan(
         return -1;
     }
     if (out_features <= 0 || in_features <= 0 || in_features > RN3_MAX_IN || n_routes <= 0 ||
-        rail_count <= 0 || rail_count > 65535 || max_terms <= 0 ||
+        rail_count <= 0 || rail_count > RN3_MAX_RAILS || max_terms <= 0 ||
         (route_bytes != 2 && route_bytes != 4)) {
         return -2;
     }
@@ -1084,22 +1166,30 @@ RAILNET_API int64_t railnet_fp64_v3_plan(
     return words;
 }
 
-// One row: every lane's accumulator ends as the sum of its rail's list, stored to acc.
-static inline void rn3_row(const uint16_t* p, const double* xx, double* acc) {
-    const int32_t n_groups = *p++;
-    const uint16_t* comp = p;
-    p += RN3_COMP;
-    double c[RN3_COMP > 0 ? RN3_COMP : 1] = {0.0};
-    for (int32_t g = 0; g < n_groups; ++g) {
-        const int32_t len = *p++;
-        const uint16_t* lanes = p;
-        p += RN3_LANES;
-        double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0, a4 = 0.0, a5 = 0.0, a6 = 0.0, a7 = 0.0;
-        static_assert(RN3_LANES == 8, "eight named lane accumulators");
+// a with its bits kept (lane k's bit set in keep) or cleared to +0.0: exact either way.
+static inline double rn3_keep(double a, unsigned keep, int k) {
+    uint64_t u;
+    memcpy(&u, &a, sizeof u);
+    u &= (uint64_t)0 - (uint64_t)((keep >> k) & 1u);
+    memcpy(&a, &u, sizeof u);
+    return a;
+}
+
+// One block: every rail's accumulator ends as the sum of its list, stored to its slot.
+static inline void rn3_block(const uint16_t* p, const double* xx, double* acc) {
+    const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
+    p += 2;
+    double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0, a4 = 0.0, a5 = 0.0, a6 = 0.0, a7 = 0.0,
+           a8 = 0.0;
+    static_assert(RN3_STEP == 9, "nine named lane accumulators");
+    for (uint32_t g = 0; g < n_groups; ++g) {
+        const int32_t len = p[0];
+        const unsigned keep = p[1];
+        const uint16_t* slot = p + 2;
+        p += RN3_HDR;
         for (int32_t s = 0; s < len; ++s, p += RN3_STEP) {
-            // The eight lane entries as two 64-bit loads (little-endian: entry k is
-            // bits 16k..16k+15), unpacked by shifts: 3 loads for the step's entries
-            // instead of 9, the loads that bound this loop. ~10-18% on Gemma3 1B.
+            // Lanes 0-7 as two 64-bit loads (little-endian: entry k is bits
+            // 16k..16k+15), unpacked by shifts: the loads bound this loop.
             uint64_t w0, w1;
             memcpy(&w0, p, 8);
             memcpy(&w1, p + 4, 8);
@@ -1111,22 +1201,42 @@ static inline void rn3_row(const uint16_t* p, const double* xx, double* acc) {
             a5 += xx[(w1 >> 16) & 0xFFFF];
             a6 += xx[(w1 >> 32) & 0xFFFF];
             a7 += xx[w1 >> 48];
-            for (int k = 0; k < RN3_COMP; ++k) {
-                c[k] += xx[p[RN3_LANES + k]];
-            }
+            a8 += xx[p[8]];
         }
-        acc[lanes[0]] = a0;  // rail_count: an unused lane
-        acc[lanes[1]] = a1;
-        acc[lanes[2]] = a2;
-        acc[lanes[3]] = a3;
-        acc[lanes[4]] = a4;
-        acc[lanes[5]] = a5;
-        acc[lanes[6]] = a6;
-        acc[lanes[7]] = a7;
+        acc[slot[0]] = a0;
+        acc[slot[1]] = a1;
+        acc[slot[2]] = a2;
+        acc[slot[3]] = a3;
+        acc[slot[4]] = a4;
+        acc[slot[5]] = a5;
+        acc[slot[6]] = a6;
+        acc[slot[7]] = a7;
+        acc[slot[8]] = a8;
+        a0 = rn3_keep(a0, keep, 0);
+        a1 = rn3_keep(a1, keep, 1);
+        a2 = rn3_keep(a2, keep, 2);
+        a3 = rn3_keep(a3, keep, 3);
+        a4 = rn3_keep(a4, keep, 4);
+        a5 = rn3_keep(a5, keep, 5);
+        a6 = rn3_keep(a6, keep, 6);
+        a7 = rn3_keep(a7, keep, 7);
+        a8 = rn3_keep(a8, keep, 8);
     }
-    for (int k = 0; k < RN3_COMP; ++k) {
-        acc[comp[k]] = c[k];
+}
+
+// Stage B of two rows at once: two independent chains, each rn_stage_b's sequence.
+static inline void rn_stage_b2(const double* acc0, const double* acc1, const double* rails,
+                               int32_t rail_count, int64_t stride, double* y0, double* y1) {
+    double s0 = acc0[0] * rails[0];
+    double s1 = acc1[0] * rails[0];
+    for (int32_t r = 1; r < rail_count; ++r) {
+        volatile double p0 = acc0[(int64_t)r * stride] * rails[r];  // keep mul and add separate
+        volatile double p1 = acc1[(int64_t)r * stride] * rails[r];
+        s0 += p0;
+        s1 += p1;
     }
+    *y0 = s0;
+    *y1 = s1;
 }
 
 // xx = [x, +0.0, -x]: the table plan entries index.
@@ -1153,7 +1263,7 @@ RAILNET_API int railnet_linear_fp64_v3(
         return -1;
     }
     if (out_features <= 0 || in_features <= 0 || in_features > RN3_MAX_IN || rail_count <= 0 ||
-        rail_count > 65535) {
+        rail_count > RN3_MAX_RAILS) {
         return -2;
     }
     double* xx = (double*)malloc((size_t)(2 * in_features + 1) * sizeof(double));
@@ -1161,6 +1271,8 @@ RAILNET_API int railnet_linear_fp64_v3(
         return -3;
     }
     rn3_signed_table(x, in_features, xx);
+    const int64_t n_blocks = (out_features + RN3_ROWS - 1) / RN3_ROWS;
+    const int64_t width = rail_count + 1;
     int status = 0;
 #if defined(_OPENMP)
     int orig_threads = omp_get_max_threads();
@@ -1172,19 +1284,25 @@ RAILNET_API int railnet_linear_fp64_v3(
 #endif
     #pragma omp parallel
     {
-        double* acc = (double*)malloc((size_t)(rail_count + 1) * sizeof(double));
+        double* acc = (double*)malloc((size_t)(RN3_ROWS * width) * sizeof(double));
         if (!acc) {
             #pragma omp atomic write
             status = -3;
         }
         #pragma omp for schedule(static)
-        for (int64_t j = 0; j < out_features; ++j) {
+        for (int64_t blk = 0; blk < n_blocks; ++blk) {
             if (!acc) {
                 continue;
             }
-            memset(acc, 0, (size_t)(rail_count + 1) * sizeof(double));
-            rn3_row(plan + row_offsets[j], xx, acc);
-            y[j] = rn_stage_b(acc, rails, rail_count, 1);
+            const int64_t j0 = blk * RN3_ROWS;
+            memset(acc, 0, (size_t)(RN3_ROWS * width) * sizeof(double));
+            rn3_block(plan + row_offsets[j0], xx, acc);
+            static_assert(RN3_ROWS == 2, "Stage B takes the block's rows in pairs");
+            if (j0 + 1 < out_features) {
+                rn_stage_b2(acc, acc + width, rails, rail_count, 1, &y[j0], &y[j0 + 1]);
+            } else {
+                y[j0] = rn_stage_b(acc, rails, rail_count, 1);
+            }
         }
         free(acc);
     }
@@ -1199,74 +1317,64 @@ RAILNET_API int railnet_linear_fp64_v3(
 
 // Batched v3: RN3_TB tokens at a time, each lane's accumulator a vector over the
 // block's tokens. Lane-wise vector adds (no FMA) are the scalar sequence for every
-// token, so each token's result is bit-identical to a railnet_linear_fp64_v3 call.
-// A row's plan is read once per block while it is still in cache.
+// token, and the keep mask is the same bitwise AND on every token, so each token's
+// result is bit-identical to a railnet_linear_fp64_v3 call. A block's plan is read
+// once per token block while it is still in cache.
 #define RN3_TB 4
 #define RN3_TABLE_BUDGET (512 * 1024)  // bytes of token tables per pass over the rows
 
-// xxb[e * RN3_TB + b] = entry e of token b's signed table.
-static void rn3_row_block(const uint16_t* p, const double* xxb, double* acc) {
-    const int32_t n_groups = *p++;
-    const uint16_t* comp = p;
-    p += RN3_COMP;
+// xxb[e * RN3_TB + b] = entry e of token b's signed table; acc[slot * RN3_TB + b].
+static void rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
+    const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
+    p += 2;
 #if defined(__AVX2__)
     static_assert(RN3_TB == 4, "one AVX2 register per lane");
-    __m256d c[RN3_COMP > 0 ? RN3_COMP : 1];
-    for (int k = 0; k < RN3_COMP; ++k) {
-        c[k] = _mm256_setzero_pd();
+    __m256d a[RN3_STEP];
+    for (int k = 0; k < RN3_STEP; ++k) {
+        a[k] = _mm256_setzero_pd();
     }
-    for (int32_t g = 0; g < n_groups; ++g) {
-        const int32_t len = *p++;
-        const uint16_t* lanes = p;
-        p += RN3_LANES;
-        __m256d a[RN3_LANES];
-        for (int k = 0; k < RN3_LANES; ++k) {
-            a[k] = _mm256_setzero_pd();
-        }
+    for (uint32_t g = 0; g < n_groups; ++g) {
+        const int32_t len = p[0];
+        const unsigned keep = p[1];
+        const uint16_t* slot = p + 2;
+        p += RN3_HDR;
         for (int32_t s = 0; s < len; ++s, p += RN3_STEP) {
-            uint64_t w[2];  // the eight lane entries in two loads, as in rn3_row
+            uint64_t w[2];  // lanes 0-7 in two loads, as in rn3_block
             memcpy(w, p, 16);
-            for (int k = 0; k < RN3_LANES; ++k) {
+            for (int k = 0; k < 8; ++k) {
                 const size_t e = (size_t)((w[k >> 2] >> (16 * (k & 3))) & 0xFFFF);
                 // aligned: the table is 64-byte aligned and an entry is 32 bytes
                 a[k] = _mm256_add_pd(a[k], _mm256_load_pd(xxb + e * RN3_TB));
             }
-            for (int k = 0; k < RN3_COMP; ++k) {
-                c[k] = _mm256_add_pd(c[k], _mm256_loadu_pd(xxb + (size_t)p[RN3_LANES + k] * RN3_TB));
-            }
+            a[8] = _mm256_add_pd(a[8], _mm256_load_pd(xxb + (size_t)p[8] * RN3_TB));
         }
-        for (int k = 0; k < RN3_LANES; ++k) {
-            _mm256_storeu_pd(acc + (size_t)lanes[k] * RN3_TB, a[k]);
+        for (int k = 0; k < RN3_STEP; ++k) {
+            _mm256_storeu_pd(acc + (size_t)slot[k] * RN3_TB, a[k]);
+            const __m256d m =
+                _mm256_castsi256_pd(_mm256_set1_epi64x(-(int64_t)((keep >> k) & 1u)));
+            a[k] = _mm256_and_pd(a[k], m);
         }
-    }
-    for (int k = 0; k < RN3_COMP; ++k) {
-        _mm256_storeu_pd(acc + (size_t)comp[k] * RN3_TB, c[k]);
     }
 #else
-    double c[RN3_COMP > 0 ? RN3_COMP : 1][RN3_TB] = {{0.0}};
-    for (int32_t g = 0; g < n_groups; ++g) {
-        const int32_t len = *p++;
-        const uint16_t* lanes = p;
-        p += RN3_LANES;
-        double a[RN3_LANES][RN3_TB] = {{0.0}};
+    double a[RN3_STEP][RN3_TB] = {{0.0}};
+    for (uint32_t g = 0; g < n_groups; ++g) {
+        const int32_t len = p[0];
+        const unsigned keep = p[1];
+        const uint16_t* slot = p + 2;
+        p += RN3_HDR;
         for (int32_t s = 0; s < len; ++s, p += RN3_STEP) {
-            for (int k = 0; k < RN3_LANES; ++k) {
+            for (int k = 0; k < RN3_STEP; ++k) {
                 for (int b = 0; b < RN3_TB; ++b) {
                     a[k][b] += xxb[(size_t)p[k] * RN3_TB + b];
                 }
             }
-            for (int k = 0; k < RN3_COMP; ++k) {
-                for (int b = 0; b < RN3_TB; ++b) {
-                    c[k][b] += xxb[(size_t)p[RN3_LANES + k] * RN3_TB + b];
-                }
+        }
+        for (int k = 0; k < RN3_STEP; ++k) {
+            memcpy(acc + (size_t)slot[k] * RN3_TB, a[k], sizeof a[k]);
+            for (int b = 0; b < RN3_TB; ++b) {
+                a[k][b] = rn3_keep(a[k][b], keep, k);
             }
         }
-        for (int k = 0; k < RN3_LANES; ++k) {
-            memcpy(acc + (size_t)lanes[k] * RN3_TB, a[k], sizeof a[k]);
-        }
-    }
-    for (int k = 0; k < RN3_COMP; ++k) {
-        memcpy(acc + (size_t)comp[k] * RN3_TB, c[k], sizeof c[k]);
     }
 #endif
 }
@@ -1287,22 +1395,22 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
         return -1;
     }
     if (n_tokens <= 0 || out_features <= 0 || in_features <= 0 || in_features > RN3_MAX_IN ||
-        rail_count <= 0 || rail_count > 65535) {
+        rail_count <= 0 || rail_count > RN3_MAX_RAILS) {
         return -2;
     }
-    const int64_t n_blocks = (n_tokens + RN3_TB - 1) / RN3_TB;
+    const int64_t n_tblocks = (n_tokens + RN3_TB - 1) / RN3_TB;
     const int64_t table = 2 * in_features + 1;
-    // Per block: the signed tables of its tokens, interleaved token-minor. Aligned to
-    // a cache line, so no entry's RN3_TB doubles straddle two lines.
-    void* xxb_mem = malloc((size_t)(n_blocks * table * RN3_TB) * sizeof(double) + 64);
+    // Per token block: the signed tables of its tokens, interleaved token-minor.
+    // Aligned to a cache line, so no entry's RN3_TB doubles straddle two lines.
+    void* xxb_mem = malloc((size_t)(n_tblocks * table * RN3_TB) * sizeof(double) + 64);
     if (!xxb_mem) {
         return -3;
     }
     double* xxb = (double*)(((uintptr_t)xxb_mem + 63) & ~(uintptr_t)63);
-    for (int64_t blk = 0; blk < n_blocks; ++blk) {
-        double* dst = xxb + blk * table * RN3_TB;
+    for (int64_t tb = 0; tb < n_tblocks; ++tb) {
+        double* dst = xxb + tb * table * RN3_TB;
         for (int64_t b = 0; b < RN3_TB; ++b) {
-            const int64_t tok = blk * RN3_TB + b;
+            const int64_t tok = tb * RN3_TB + b;
             for (int64_t i = 0; i < in_features; ++i) {
                 const double v = tok < n_tokens ? x[tok * in_features + i] : 0.0;
                 dst[i * RN3_TB + b] = v;
@@ -1311,6 +1419,8 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
             dst[in_features * RN3_TB + b] = 0.0;
         }
     }
+    const int64_t n_blocks = (out_features + RN3_ROWS - 1) / RN3_ROWS;
+    const int64_t width = rail_count + 1;
     int status = 0;
 #if defined(_OPENMP)
     int orig_threads = omp_get_max_threads();
@@ -1320,38 +1430,44 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
 #else
     (void)num_threads;
 #endif
-    // Blocks go in groups whose tables fit in about half a core's L2 (the entries
-    // hit them at random): within a group every row runs all its blocks while the
-    // row's plan is in L1, and the plan is streamed once per group.
-    const int64_t block_bytes = table * RN3_TB * (int64_t)sizeof(double);
-    int64_t group = RN3_TABLE_BUDGET / block_bytes;
+    // Token blocks go in groups whose tables fit in about half a core's L2 (the
+    // entries hit them at random): within a group every row block runs all its
+    // token blocks while its plan is in L1, and the plan is streamed once per group.
+    const int64_t tblock_bytes = table * RN3_TB * (int64_t)sizeof(double);
+    int64_t group = RN3_TABLE_BUDGET / tblock_bytes;
     if (group < 1) {
         group = 1;
     }
     #pragma omp parallel
     {
-        double* acc = (double*)malloc((size_t)((rail_count + 1) * RN3_TB) * sizeof(double));
+        double* acc = (double*)malloc((size_t)(RN3_ROWS * width * RN3_TB) * sizeof(double));
         if (!acc) {
             #pragma omp atomic write
             status = -3;
         }
-        for (int64_t b0 = 0; b0 < n_blocks; b0 += group) {
-            const int64_t b1 = b0 + group < n_blocks ? b0 + group : n_blocks;
+        for (int64_t t0 = 0; t0 < n_tblocks; t0 += group) {
+            const int64_t t1 = t0 + group < n_tblocks ? t0 + group : n_tblocks;
             #pragma omp for schedule(static)
-            for (int64_t j = 0; j < out_features; ++j) {
+            for (int64_t blk = 0; blk < n_blocks; ++blk) {
                 if (!acc) {
                     continue;
                 }
-                for (int64_t blk = b0; blk < b1; ++blk) {
-                    memset(acc, 0, (size_t)((rail_count + 1) * RN3_TB) * sizeof(double));
-                    rn3_row_block(plan + row_offsets[j], xxb + blk * table * RN3_TB, acc);
-                    int64_t nb = n_tokens - blk * RN3_TB;
+                const int64_t j0 = blk * RN3_ROWS;
+                for (int64_t tb = t0; tb < t1; ++tb) {
+                    memset(acc, 0, (size_t)(RN3_ROWS * width * RN3_TB) * sizeof(double));
+                    rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc);
+                    int64_t nb = n_tokens - tb * RN3_TB;
                     if (nb > RN3_TB) {
                         nb = RN3_TB;
                     }
                     for (int64_t b = 0; b < nb; ++b) {
-                        y[(blk * RN3_TB + b) * out_features + j] =
-                            rn_stage_b(acc + b, rails, rail_count, RN3_TB);
+                        double* yt = y + (tb * RN3_TB + b) * out_features;
+                        if (j0 + 1 < out_features) {
+                            rn_stage_b2(acc + b, acc + width * RN3_TB + b, rails, rail_count, RN3_TB,
+                                        &yt[j0], &yt[j0 + 1]);
+                        } else {
+                            yt[j0] = rn_stage_b(acc + b, rails, rail_count, RN3_TB);
+                        }
                     }
                 }
             }
