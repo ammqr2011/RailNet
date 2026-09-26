@@ -111,6 +111,17 @@ def test_pack_summary_and_header(packed):
     assert not rn.self_contained
 
 
+def test_a_closed_file_refuses_access_with_a_clear_error(packed):
+    path, _ = packed
+    rn = RnModelFile(str(path))
+    name = next(iter(rn.header["sections"]))
+    rn.close()
+    with pytest.raises(ValueError, match="closed"):
+        rn.section(name)
+    with pytest.raises(ValueError, match="closed"):
+        rn.verify()
+
+
 def test_every_compiled_tensor_is_identical_to_the_directory(compiled, packed):
     """Lossless packing, checked on the objects the kernel actually uses."""
     _root, out, st = compiled

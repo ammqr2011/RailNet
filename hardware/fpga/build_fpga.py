@@ -38,13 +38,22 @@ import time
 
 from amaranth.back import rtlil
 
+# Two independent packages: the rtl extra installs only Yosys, which is all the
+# wrapper elaboration and the Artix-7 tech-mapping flow need; nextpnr-ecp5 is
+# needed only for ECP5 place and route.
 try:
-    from yowasp_nextpnr_ecp5 import run_nextpnr_ecp5
     from yowasp_yosys import run_yosys
 
-    HAVE_YOWASP = True
+    HAVE_YOSYS = True
 except ImportError:
-    HAVE_YOWASP = False
+    HAVE_YOSYS = False
+try:
+    from yowasp_nextpnr_ecp5 import run_nextpnr_ecp5
+
+    HAVE_NEXTPNR_ECP5 = True
+except ImportError:
+    HAVE_NEXTPNR_ECP5 = False
+HAVE_YOWASP = HAVE_YOSYS and HAVE_NEXTPNR_ECP5  # the full ECP5 flow
 
 from hardware.rtl.cdc import RailNetDualClockTop
 from hardware.rtl.int8_tile import RailNetInt8Tile, StageBInt8
@@ -225,7 +234,7 @@ def _check_card_wrapper(card_kwargs: dict | None = None) -> dict:
     if not res["exists"]:
         res["warnings"].append(f"Wrapper not found: {CARD_WRAPPER_V}")
         return res
-    if not HAVE_YOWASP:
+    if not HAVE_YOSYS:
         res["warnings"].append("yowasp-yosys not installed: the wrapper was not elaborated")
         return res
     BUILD.mkdir(parents=True, exist_ok=True)
@@ -256,11 +265,8 @@ def synth_and_pnr_ecp5(
     """Run end-to-end Yosys synthesis and nextpnr-ecp5 P&R for an Amaranth module.
 
     ``lpf`` overrides the pin file (default: ecp5_versa.lpf for the top-level
-    targets, none for tiles).
+    targets, none for tiles). A dry run only writes the scripts, so it needs no toolchain.
     """
-    if not HAVE_YOWASP:
-        raise RuntimeError("yowasp-yosys or yowasp-nextpnr-ecp5 not installed.")
-
     BUILD.mkdir(parents=True, exist_ok=True)
     il_path = BUILD / f"{name}.il"
     json_path = BUILD / f"{name}_ecp5.json"
@@ -308,6 +314,8 @@ def synth_and_pnr_ecp5(
             "generated_files": [il_path.as_posix(), ys_path.as_posix()],
         }
 
+    if not HAVE_YOWASP:
+        raise RuntimeError("yowasp-yosys or yowasp-nextpnr-ecp5 not installed.")
     t0 = time.perf_counter()
     run_yosys(["-q", "-s", ys_rel, "-l", synth_log_rel])
     synth_time = time.perf_counter() - t0
@@ -503,6 +511,9 @@ def synth_and_pnr_artix7(
             "vivado_found": vivado_bin is not None,
         }
 
+    if not HAVE_YOSYS:  # both branches below run Yosys
+        raise RuntimeError("yowasp-yosys not installed.")
+
     fmax = None
     stats = {"lut": 0, "ff": 0, "dsp48e1": 0, "ramb18e1": 0, "ramb36e1": 0}
     t0 = time.perf_counter()
@@ -666,6 +677,8 @@ def card_wrapper_artix7(
     else:
         import contextlib
 
+        if not HAVE_YOSYS:
+            raise RuntimeError("yowasp-yosys not installed.")
         chparam = " ".join(f"-set {k} {v}" for k, v in params.items())
         ys = BUILD / f"{name}_artix7.ys"
         ys.write_text(

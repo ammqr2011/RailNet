@@ -382,7 +382,7 @@ class RnModelFile:
         size = self.path.stat().st_size
         if self._data_start + int(header["data_length"]) > size:
             raise ValueError(f"{self.path}: truncated ({size} bytes)")
-        self._mm = np.memmap(self.path, dtype=np.uint8, mode="r")
+        self._mm: np.memmap | None = np.memmap(self.path, dtype=np.uint8, mode="r")
         # verify=False opens without hashing anything: neither the sections nor, later,
         # a referenced embedding (row_lookup) -- ~2.5 s of a 3 s open on Gemma3 1B.
         self.verified = bool(verify)
@@ -391,18 +391,22 @@ class RnModelFile:
 
     # -- raw access --------------------------------------------------------
 
+    def _bytes(self, start: int, length: int) -> np.ndarray:
+        if self._mm is None:
+            raise ValueError(f"{self.path}: file is closed")
+        return self._mm[start : start + length]
+
     def section(self, name: str) -> np.ndarray:
         s = self.header["sections"][name]
-        start = self._data_start + int(s["offset"])
-        buf = self._mm[start : start + int(s["length"])]
+        buf = self._bytes(self._data_start + int(s["offset"]), int(s["length"]))
         return buf.view(np.dtype(s["dtype"])).reshape(s["shape"])
 
     def verify(self) -> None:
         """Check every section's SHA-256 against the (already verified) header."""
         bad = []
         for name, s in self.header["sections"].items():
-            start = self._data_start + int(s["offset"])
-            digest = hashlib.sha256(self._mm[start : start + int(s["length"])]).hexdigest()
+            buf = self._bytes(self._data_start + int(s["offset"]), int(s["length"]))
+            digest = hashlib.sha256(buf.data).hexdigest()
             if digest != s["sha256"]:
                 bad.append(name)
         if bad:
@@ -522,8 +526,13 @@ class _ArrayRowLookup:
 
     def __init__(self, name: str, rows: np.ndarray):
         self.name = name
-        self._rows = rows
+        self._rows: np.ndarray | None = rows
         self.vocab, self.hidden = rows.shape
+
+    def _table(self) -> np.ndarray:
+        if self._rows is None:
+            raise ValueError(f"{self.name}: row lookup is closed")
+        return self._rows
 
     def rows_f64(self, token_ids) -> np.ndarray:
         from railnet.embedding import _bits_to_f64
@@ -531,12 +540,12 @@ class _ArrayRowLookup:
         ids = np.asarray(token_ids, dtype=np.int64)
         if ids.size and (ids.min() < 0 or ids.max() >= self.vocab):
             raise IndexError(f"token id out of vocab [0, {self.vocab})")
-        return _bits_to_f64(self._rows[ids])
+        return _bits_to_f64(self._table()[ids])
 
     def logits_chunked(self, h_last, chunk_rows=None) -> np.ndarray:
         from railnet.embedding import LOGITS_CHUNK_ROWS, tied_logits
 
-        return tied_logits(self._rows, h_last, chunk_rows or LOGITS_CHUNK_ROWS)
+        return tied_logits(self._table(), h_last, chunk_rows or LOGITS_CHUNK_ROWS)
 
     def close(self) -> None:
         self._rows = None

@@ -4,13 +4,17 @@ Runtime engine — device-agnostic dispatch.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
 class RailNetDevice:
     kind: str  # cpu | gpu | pcie | fpga
     name: str = ""
+    # Backends attached by the pcie()/sim() constructors; not part of identity.
+    pcie_driver: Any = field(default=None, repr=False, compare=False)
+    sim_engine: Any = field(default=None, repr=False, compare=False)
 
     @classmethod
     def cpu(cls) -> RailNetDevice:
@@ -62,16 +66,16 @@ class RailNetDevice:
         return dev
 
     def get_telemetry(self, tokens_processed: int | None = None):
-        if hasattr(self, "sim_engine") and self.sim_engine:
+        if self.sim_engine:
             return self.sim_engine.finalize_telemetry(tokens_processed or 1)
         return None
 
     def reset_telemetry(self):
-        if hasattr(self, "sim_engine") and self.sim_engine:
+        if self.sim_engine:
             self.sim_engine.reset_telemetry()
 
     def close(self):
-        if hasattr(self, "pcie_driver") and self.pcie_driver is not None:
+        if self.pcie_driver is not None:
             self.pcie_driver.close()
 
     def load_model(self, artifact_path: str):
@@ -89,7 +93,7 @@ class RailNetEngine:
 
     def dispatch_linear(self, x, compiled):
         if self.device.kind == "pcie":
-            driver = getattr(self.device, "pcie_driver", None)
+            driver = self.device.pcie_driver
             if driver is None:
                 from .pcie import RailNetPCIeDriver
 

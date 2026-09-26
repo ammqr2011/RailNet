@@ -34,6 +34,7 @@ class RailNetCompiler:
         exact_stop: str | bool = "best",
         refine_iters: int | None = None,
     ) -> RailTensor:
+        dtype = dtype or self.default_dtype
         dtype_lower = dtype.lower()
         if dtype_lower == "int8":
             from railnet.compiler.int8 import compile_int8_tensor
