@@ -20,6 +20,7 @@ from railnet.runtime.bf16_tile_model import (
     fixed_tile_row,
     int_to_f32_bits,
     rail_exp_base,
+    rail_scale_exp,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,8 +82,11 @@ def _run_rows(
     lanes=3,
     exp_base=0,
     errors=None,
+    fp16=None,
 ):
-    """Program the tile, then flush / stream / reduce once per row of route ids."""
+    """Program the tile, then flush / stream / reduce once per row of route ids.
+    ``fp16`` (None: a BF16-only tile) builds the tile with FP16 rail support and sets
+    its rail_fp16 input to it."""
     rails_cnt = len(rails_bf16)
     dut = RailNetBf16wTile(
         rails=rails_cnt,
@@ -91,11 +95,14 @@ def _run_rows(
         acc_w=acc_w,
         stage_b=stage_b,
         lanes=lanes,
+        fp16_rails=fp16 is not None,
     )
     out = []
 
     async def tb(ctx):
         ctx.set(dut.rail_exp_base, exp_base)
+        if fp16 is not None:
+            ctx.set(dut.rail_fp16, int(fp16))
         for r, bits in enumerate(rails_bf16):
             ctx.set(dut.prog_rail_en, 1)
             ctx.set(dut.prog_rail_addr, r)
@@ -477,3 +484,135 @@ def test_codebook_bank_one_with_a_non_power_of_two_depth():
     sim.add_testbench(tb)
     sim.run()
     assert got == [(a % 16, (a + 3) % 16, 1) for a in range(24)]
+
+
+# ---- FP16 rails (fp16_rails=True: the format is chosen per layer by rail_fp16) ----
+
+
+def _fp16_case(rng, lanes, rails_cnt=16, n_routes=24, n_in=40):
+    """FP16 rails over the whole fp16 exponent range (normal and subnormal, both signs),
+    1..lanes-term routes, full 32-bit activations."""
+    exps = rng.integers(-24, 16, rails_cnt)
+    rails = (rng.choice([-1, 1], rails_cnt) * rng.uniform(1, 2, rails_cnt) * 2.0**exps).astype(
+        np.float16
+    )
+    bits = rails.view(np.uint16).copy()
+    bits[5], bits[6], bits[7] = 0x0001, 0x83FF, 0x7BFF  # min subnormal, -max subnormal, max
+    codebook = []
+    for _ in range(n_routes):
+        picked = rng.choice(rails_cnt, int(rng.integers(1, lanes + 1)), replace=False)
+        codebook.append(_word([(int(r), int(rng.choice([-1, 1]))) for r in picked]))
+    top = 2**31
+    x = rng.integers(-top + 1, top, n_in)
+    x[0], x[1] = top - 1, -top + 1
+    rows = [rng.integers(0, n_routes, n_in) for _ in range(3)]
+    return bits, codebook, x, rows
+
+
+@pytest.mark.parametrize("lanes", [3, 4])
+def test_exact_stage_b_with_fp16_rails_vs_golden_model(lanes):
+    rng = np.random.default_rng(90 + lanes)
+    bits, codebook, x, rows = _fp16_case(rng, lanes)
+    base = rail_exp_base(bits, "fp16")
+    errors = []
+    got = _run_rows(
+        bits, codebook, x, rows, stage_b="exact", lanes=lanes, exp_base=base, errors=errors, fp16=1
+    )
+    assert errors == [0] * len(rows)
+    for route_ids, y in zip(rows, got):
+        assert y == int(exact_tile_row(x, route_ids, codebook, bits, lanes=lanes, fmt="fp16"))
+
+
+def test_fp16_result_times_its_scale_is_the_rounded_exact_sum():
+    """Independent of the golden model: the tile's float32, times 2^(base - 25), is the
+    float32 rounding of the exact rational sum over the FP16 rails' values."""
+    from fractions import Fraction
+
+    rng = np.random.default_rng(97)
+    bits, codebook, x, rows = _fp16_case(rng, 3)
+    base = rail_exp_base(bits, "fp16")
+    (y,) = _run_rows(bits, codebook, x, rows[:1], stage_b="exact", exp_base=base, fp16=1)
+    vals = [Fraction(float(v)) for v in bits.view(np.float16)]
+    exact = Fraction(0)
+    for xi, rid in zip(x, rows[0]):
+        word = codebook[int(rid)]
+        for k in range(3):
+            t = (word >> (9 * k)) & 0x1FF
+            if t >> 8:
+                exact += Fraction(int(xi)) * vals[t & 0x7F] * (-1 if (t >> 7) & 1 else 1)
+    scaled = exact / Fraction(2) ** (base - rail_scale_exp("fp16"))  # what the tile rounds
+    assert scaled.denominator == 1  # an integer: nothing before the final rounding
+    assert y == int_to_f32_bits(int(scaled))
+
+
+def test_one_tile_switches_between_bf16_and_fp16_layers():
+    """The same fp16-capable tile runs a BF16 layer, an FP16 layer, then BF16 again,
+    reprogrammed in between; each matches its format's golden model, and the BF16
+    results equal a BF16-only tile's."""
+    from amaranth.sim import Simulator as Sim
+
+    rng = np.random.default_rng(101)
+    fbits, fcb, fx, frows = _fp16_case(rng, 3)
+    brails = rng.choice([-1, 1], 16) * rng.uniform(1, 2, 16) * 2.0 ** rng.integers(-30, 0, 16)
+    bbits = f32_to_bf16_bits(brails.astype(np.float32))
+    layers = [(bbits, fcb, fx, frows, 0), (fbits, fcb, fx, frows, 1), (bbits, fcb, fx, frows, 0)]
+    dut = RailNetBf16wTile(rails=16, codebook_depth=32, stage_b="exact", lanes=3, fp16_rails=True)
+    out = []
+
+    async def tb(ctx):
+        for rails, codebook, x, rows, is_fp16 in layers:
+            ctx.set(dut.rail_fp16, is_fp16)
+            ctx.set(dut.rail_exp_base, rail_exp_base(rails, "fp16" if is_fp16 else "bf16"))
+            for r, b in enumerate(rails):
+                ctx.set(dut.prog_rail_en, 1)
+                ctx.set(dut.prog_rail_addr, r)
+                ctx.set(dut.prog_rail_data, int(b))
+                await ctx.tick()
+            ctx.set(dut.prog_rail_en, 0)
+            for addr, word in enumerate(codebook):
+                ctx.set(dut.prog_cb_en, 1)
+                ctx.set(dut.prog_cb_addr, addr)
+                ctx.set(dut.prog_cb_data, int(word))
+                await ctx.tick()
+            ctx.set(dut.prog_cb_en, 0)
+            for route_ids in rows:
+                ctx.set(dut.flush, 1)
+                await ctx.tick()
+                ctx.set(dut.flush, 0)
+                for _ in range(18):
+                    await ctx.tick()
+                for xv, rid in zip(x, route_ids):
+                    ctx.set(dut.x, int(xv))
+                    ctx.set(dut.route_id, int(rid))
+                    ctx.set(dut.valid_in, 1)
+                    await ctx.tick()
+                ctx.set(dut.valid_in, 0)
+                for _ in range(3):
+                    await ctx.tick()
+                ctx.set(dut.start_reduction, 1)
+                await ctx.tick()
+                ctx.set(dut.start_reduction, 0)
+                while not ctx.get(dut.done):
+                    await ctx.tick()
+                out.append((ctx.get(dut.y), ctx.get(dut.range_error)))
+                while ctx.get(dut.busy):
+                    await ctx.tick()
+
+    sim = Sim(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    got = iter(out)
+    for rails, codebook, x, rows, is_fp16 in layers:
+        fmt = "fp16" if is_fp16 else "bf16"
+        for route_ids in rows:
+            y, err = next(got)
+            assert err == 0
+            assert y == int(exact_tile_row(x, route_ids, codebook, rails, lanes=3, fmt=fmt)), fmt
+    bf16_only = _run_rows(bbits, fcb, fx, frows, stage_b="exact", exp_base=rail_exp_base(bbits))
+    assert [y for y, _ in out[: len(frows)]] == bf16_only
+
+
+def test_fp16_rails_need_the_exact_stage_b():
+    with pytest.raises(ValueError, match="exact"):
+        RailNetBf16wTile(rails=8, stage_b="float", fp16_rails=True)

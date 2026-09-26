@@ -61,14 +61,24 @@ class AxiLiteCsr(wiring.Component):
             prog_tile_idx, prog_mem_type, prog_addr, prog_data, prog_strobe: In-band programming.
     """
 
-    def __init__(self, addr_w: int = ADDR_W, data_w: int = DATA_W, num_tiles: int = 4):
+    def __init__(
+        self,
+        addr_w: int = ADDR_W,
+        data_w: int = DATA_W,
+        num_tiles: int = 4,
+        fp16_rails: bool = False,
+    ):
         self.addr_w = addr_w
         self.data_w = data_w
         self.num_tiles = num_tiles
+        # fp16_rails: bit 8 of REG_RAIL_EXP_BASE selects FP16 rails for the layer
+        # (exact-weight grids built with FP16 support); absent otherwise.
+        self.fp16_rails = fp16_rails
         tidx_w = max(1, (num_tiles - 1).bit_length())
 
         super().__init__(
-            {
+            ({"rail_fp16": Out(1)} if fp16_rails else {})
+            | {
                 # AXI-Lite Write Address Channel
                 "awaddr": In(addr_w),
                 "awvalid": In(1),
@@ -149,6 +159,9 @@ class AxiLiteCsr(wiring.Component):
         reg_prog_auto_inc = Signal(1, reset=0)
         reg_prog_data_hi = Signal(8, reset=0)
         reg_rail_exp_base = Signal(8, reset=0)
+        reg_rail_fp16 = Signal(1, reset=0) if self.fp16_rails else None
+        if reg_rail_fp16 is not None:
+            m.d.comb += self.rail_fp16.eq(reg_rail_fp16)
 
         # Drive outputs to core
         m.d.comb += [
@@ -263,6 +276,8 @@ class AxiLiteCsr(wiring.Component):
                     m.d.sync += reg_prog_data_hi.eq(write_data[0:8])
                 with m.Case(REG_RAIL_EXP_BASE):
                     m.d.sync += reg_rail_exp_base.eq(write_data[0:8])
+                    if reg_rail_fp16 is not None:
+                        m.d.sync += reg_rail_fp16.eq(write_data[8])
 
         with m.Elif(self.bvalid & self.bready):
             m.d.sync += [
@@ -338,7 +353,10 @@ class AxiLiteCsr(wiring.Component):
                 with m.Case(REG_PROG_DATA_HI):
                     m.d.sync += self.rdata.eq(reg_prog_data_hi)
                 with m.Case(REG_RAIL_EXP_BASE):
-                    m.d.sync += self.rdata.eq(reg_rail_exp_base)
+                    if reg_rail_fp16 is not None:
+                        m.d.sync += self.rdata.eq(Cat(reg_rail_exp_base, reg_rail_fp16))
+                    else:
+                        m.d.sync += self.rdata.eq(reg_rail_exp_base)
                 with m.Default():
                     m.d.sync += self.rdata.eq(0)
 

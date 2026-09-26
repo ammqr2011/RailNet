@@ -282,6 +282,19 @@ real token embedding; `research/rtl_cosim_bf16w_slice.py`):
 | INT8 (int8 weights, int16 activations) | 1.9% |
 | **BF16-weight** (exact BF16 rails, 32-bit activations, exact sum) | **2.1×10⁻⁸** |
 
+**FP16 rails on the same tiles** (`fp16_rails=True`, 2026-09-26, CLM-46): the exact Stage B also
+decodes FP16 rails -- 5-bit exponent, 11-bit significand, host scale 2^(base − 25) instead of
+2^(base − 134) -- selected per layer by bit 8 of `REG_RAIL_EXP_BASE`, so one card runs BF16 and
+FP16 layers. The sum stays an exact integer; the only rounding is the final float32. With the
+option off (the default) the generated RTL is identical to the BF16-only design, so the P&R
+numbers above still describe it; the FP16-capable build has **not** been placed and routed
+(its Stage B multiplier is 3 bits wider). In RTL simulation: tile outputs equal the golden model
+with FP16 rails over the whole fp16 range (subnormals, ±max); times their scale they equal the
+float32 rounding of the exact rational sum; one tile switches BF16 → FP16 → BF16 layers; and a
+compiled FP16 model runs on the card top (card DRAM, two clocks, byte-level interface) with
+logits bit-identical to `Bf16wCardEmulator` on the F16 weights and on the exact CPU path's BF16
+bits, at one extra CSR write for the whole model.
+
 All 8 outputs land on the exact CPU result's BF16 bits. 7,068 simulated cycles and 2,127 CSR
 writes with route tables, 3,972 and 1,093 with weight streaming.
 

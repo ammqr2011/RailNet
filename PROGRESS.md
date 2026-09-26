@@ -3,6 +3,23 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kesin kart FP16 rail'leri de çalıştırıyor (2026-09-26, kırk beşinci tur)
+
+- **Sorun:** FP16 modeller CPU'da uçtan uca kayıpsız çalışıyordu ama kesin kart (bf16w) yalnız BF16
+  rail'lerini çözüyordu; FP16 model karta yüklenemiyordu.
+- **Çözüm (RTL):** `StageBExact(fp16_rails=True)` FP16 rail'i de çözer (5 bit üs, 11 bit anlamlı
+  kısım, alt-normaller üs 1'de); tamsayı toplam aynı kalır, tek yuvarlama son float32. Biçim katman
+  başına `REG_RAIL_EXP_BASE` (0x2C) bit 8 ile seçilir; ölçek 2^(base − 25). Seçenek varsayılan
+  kapalı ve o zaman üretilen RTL öncekiyle aynı (yayınlanmış P&R geçerli). FP16'lı yapı P&R
+  edilmedi (Stage B çarpanı 3 bit geniş).
+- **Sürücü/emülatör/altın model:** `_set_rail_format` biti yalnız biçim değişince yazar (tüm FP16
+  model için +1 CSR yazması); `hw_caps` `fp16_rails` içermiyorsa FP16 rail'i reddeder.
+  `RAIL_FORMATS`, `rail_parts(..., fmt)`, `Bf16wCardEmulator` (FP16 bandı 13, BF16 16).
+- **Testler (CLM-46, SIMULATED):** kiremit testleri 19/19 (FP16 altın modele eşit, tüm fp16
+  aralığı; ölçekli çıktı kesin rasyonel toplamın float32 yuvarlaması; tek kiremit BF16 → FP16 →
+  BF16); kart üstünde derlenmiş FP16 model (ağırlıklar BF16 değeri değil) emülatörle bit-bit aynı
+  logit, kesin CPU yolunun BF16 bitlerinde, açgözlü tokenler aynı; yalnız-BF16 kart reddediyor.
+
 ## YENİ: Derleyici ~7.5× hızlı, çıktı birebir aynı (2026-09-26, kırk dördüncü tur)
 
 - **Profil (gerçek k_proj):** sürenin %68'i açgözlü yönlendirici (`greedy_routes`, numpy; her

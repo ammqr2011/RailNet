@@ -336,6 +336,13 @@ class StageBBf16w(_StageBBase):
 class StageBExact(_StageBBase):
     """Exact Stage B: acc = sum_r s_r * sig_r << (e_r - rail_exp_base), in integers.
 
+    Rails are BF16 bits; with ``fp16_rails=True`` a ``rail_fp16`` input selects, per
+    layer, FP16 rails instead (5-bit exponent, 11-bit significand; the host scale is
+    2^(rail_exp_base - 25) instead of 2^(rail_exp_base - 134)). Both formats are
+    exact the same way: an FP16 rail is sig * 2^(e_eff - 25) as a BF16 one is
+    sig * 2^(e_eff - 134). ``fp16_rails=False`` (default) builds the BF16-only
+    datapath unchanged.
+
     T    issue rail index
     T+1  s = G0 + G1 + ... registered, with the rail's bits
     T+2  p = s * (+/- significand) registered, with the shift (range-checked)
@@ -350,15 +357,21 @@ class StageBExact(_StageBBase):
         acc_w: int = ACC_W,
         lanes: int = 3,
         shift_max: int = SHIFT_MAX,
+        fp16_rails: bool = False,
     ):
         self.shift_max = shift_max
         self.shift_w = max(1, shift_max.bit_length())
-        super().__init__(rails, acc_w, lanes, {"rail_exp_base": In(8), "range_error": Out(1)})
+        self.fp16_rails = fp16_rails
+        extra = {"rail_exp_base": In(8), "range_error": Out(1)}
+        if fp16_rails:
+            extra["rail_fp16"] = In(1)
+        super().__init__(rails, acc_w, lanes, extra)
 
     def elaborate(self, platform):
         m = Module()
         sum_w = self.acc_w + 2
-        prod_w = sum_w + 9  # times a signed 9-bit significand
+        sig_w = 11 if self.fp16_rails else 8  # FP16: 10 mantissa bits + hidden
+        prod_w = sum_w + sig_w + 1  # times a signed (sig_w + 1)-bit significand
         term_w = prod_w + self.shift_max
         wide_w = term_w + max(1, self.rails.bit_length())  # room for summing every rail
         rail_data, issued_valid, issued_last = self._issue(m)
@@ -373,10 +386,19 @@ class StageBExact(_StageBBase):
         ]
 
         e = s1_rail[7:15]
-        sig = Signal(8)
-        m.d.comb += sig.eq(Cat(s1_rail[0:7], e != 0))  # hidden bit unless subnormal
+        sig = Signal(sig_w)
         e_eff = Signal(8)
-        m.d.comb += e_eff.eq(Mux(e == 0, 1, e))
+        if not self.fp16_rails:
+            m.d.comb += sig.eq(Cat(s1_rail[0:7], e != 0))  # hidden bit unless subnormal
+            m.d.comb += e_eff.eq(Mux(e == 0, 1, e))
+        else:
+            e_h = s1_rail[10:15]
+            m.d.comb += [
+                sig.eq(
+                    Mux(self.rail_fp16, Cat(s1_rail[0:10], e_h != 0), Cat(s1_rail[0:7], e != 0))
+                ),
+                e_eff.eq(Mux(self.rail_fp16, Mux(e_h == 0, 1, e_h), Mux(e == 0, 1, e))),
+            ]
         k = Signal(signed(10))
         m.d.comb += k.eq(e_eff - self.rail_exp_base)
         p_mag = Signal(signed(prod_w))
@@ -440,17 +462,22 @@ class RailNetBf16wTile(wiring.Component):
         stage_b: str = "exact",
         shift_max: int = SHIFT_MAX,
         codebook_banks: int = 2,
+        fp16_rails: bool = False,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
+        if fp16_rails and stage_b != "exact":
+            raise ValueError("FP16 rails need the exact Stage B")
         if lanes not in (3, 4):
             raise ValueError("lanes must be 3 or 4")
         self.rails, self.codebook_depth = rails, codebook_depth
         self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
         self.stage_b, self.shift_max = stage_b, shift_max
         self.codebook_banks = codebook_banks
+        self.fp16_rails = fp16_rails
         super().__init__(
-            {
+            ({"rail_fp16": In(1)} if fp16_rails else {})
+            | {
                 "x": In(signed(act_w)),
                 "route_id": In(16),
                 "valid_in": In(1),
@@ -513,12 +540,18 @@ class RailNetBf16wTile(wiring.Component):
 
         if self.stage_b == "exact":
             stg_b = StageBExact(
-                rails=self.rails, acc_w=self.acc_w, lanes=self.lanes, shift_max=self.shift_max
+                rails=self.rails,
+                acc_w=self.acc_w,
+                lanes=self.lanes,
+                shift_max=self.shift_max,
+                fp16_rails=self.fp16_rails,
             )
             m.d.comb += [
                 stg_b.rail_exp_base.eq(self.rail_exp_base),
                 self.range_error.eq(stg_b.range_error),
             ]
+            if self.fp16_rails:
+                m.d.comb += stg_b.rail_fp16.eq(self.rail_fp16)
         else:
             stg_b = StageBBf16w(rails=self.rails, acc_w=self.acc_w, lanes=self.lanes)
         m.submodules.stg_b = stg_b

@@ -128,23 +128,43 @@ def int_to_f32_bits(n: int) -> int:
     return sign | ((e + 127) << 23) | (kept & 0x7FFFFF)
 
 
-def rail_parts(rails_bf16, exp_base: int) -> list[tuple[int, int]]:
-    """Each BF16 rail as (signed significand, shift): rail = sig * 2^(shift + exp_base - 134).
+# 16-bit rail formats the exact Stage B decodes: (mantissa bits, exponent bits, scale
+# exponent). A rail is sig * 2^(e_eff - scale), sig the mantissa with the hidden bit
+# (none when the exponent field is 0, whose effective exponent is 1, as in IEEE), and
+# scale = exponent bias + mantissa bits: 127 + 7 for BF16, 15 + 10 for FP16.
+RAIL_FORMATS = {"bf16": (7, 8, 134), "fp16": (10, 5, 25)}
+
+
+def rail_scale_exp(fmt: str = "bf16") -> int:
+    """The power of two the host applies with the layer's exponent base: the exact Stage B's
+    float32 result times 2^(exp_base - rail_scale_exp(fmt)) is the true sum."""
+    return RAIL_FORMATS[fmt][2]
+
+
+def _rail_fields(b: np.ndarray, fmt: str) -> tuple[np.ndarray, np.ndarray]:
+    mant_bits, exp_bits, _ = RAIL_FORMATS[fmt]
+    return (b >> mant_bits) & ((1 << exp_bits) - 1), b & ((1 << mant_bits) - 1)
+
+
+def rail_parts(rails_bf16, exp_base: int, fmt: str = "bf16") -> list[tuple[int, int]]:
+    """Each rail (BF16 or FP16 bits) as (signed significand, shift):
+    rail = sig * 2^(shift + exp_base - rail_scale_exp(fmt)).
 
     A subnormal rail (exponent field 0) has no hidden bit and the exponent of 1, as in IEEE.
     A zero rail (+0 or -0) is (0, 0): it adds nothing, whatever its shift would be."""
+    mant_bits = RAIL_FORMATS[fmt][0]
     parts = []
     for b in np.asarray(rails_bf16, dtype=np.int64).tolist():
         if not b & 0x7FFF:
             parts.append((0, 0))
             continue
-        e = (b >> 7) & 0xFF
-        sig = (b & 0x7F) | (0x80 if e else 0)
+        e, m = (int(v) for v in _rail_fields(np.int64(b), fmt))
+        sig = m | ((1 << mant_bits) if e else 0)
         parts.append((-sig if b & 0x8000 else sig, max(e, 1) - exp_base))
     return parts
 
 
-def rail_exp_base(rails_bf16) -> int:
+def rail_exp_base(rails_bf16, fmt: str = "bf16") -> int:
     """The smallest exponent among the non-zero rails (the per-layer base the exact Stage B
     shifts from). Zero rails -- a compiler pads a palette with them when a tensor needs
     fewer values -- add nothing and do not count; with no non-zero rail it is 1."""
@@ -152,7 +172,7 @@ def rail_exp_base(rails_bf16) -> int:
     live = (b & 0x7FFF) != 0
     if not live.any():
         return 1
-    return int(np.maximum((b[live] >> 7) & 0xFF, 1).min())
+    return int(np.maximum(_rail_fields(b[live], fmt)[0], 1).min())
 
 
 def tile_row(x_bf16, route_ids, codebook_words, rails_bf16) -> np.uint32:
@@ -202,13 +222,20 @@ def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16, lanes: int = LA
 
 
 def exact_tile_row(
-    x_int, route_ids, codebook_words, rails_bf16, exp_base: int | None = None, lanes: int = LANES
+    x_int,
+    route_ids,
+    codebook_words,
+    rails_bf16,
+    exp_base: int | None = None,
+    lanes: int = LANES,
+    fmt: str = "bf16",
 ) -> np.uint32:
-    """One output of the BF16-weight tile with the exact Stage B: float32 bits of
+    """One output of the exact-weight tile with the exact Stage B: float32 bits of
     round_to_nearest_even(sum_r G_r * sig_r * 2^shift_r), an exact integer sum.
 
-    The true output is that value times 2^(exp_base - 134) times the activations'
-    scale, both powers of two applied by the host."""
+    Rails are BF16 or (``fmt="fp16"``) FP16 bits. The true output is that value times
+    2^(exp_base - rail_scale_exp(fmt)) times the activations' scale, both powers of two
+    applied by the host."""
     x = np.asarray(x_int, dtype=np.int64)
     rail, neg, active = decode_terms(
         np.asarray(codebook_words)[np.asarray(route_ids)], lanes, term_width(len(rails_bf16))
@@ -217,8 +244,8 @@ def exact_tile_row(
     for t in range(lanes):
         for i in np.nonzero(active[:, t])[0]:
             G[rail[i, t]] += -int(x[i]) if neg[i, t] else int(x[i])
-    base = rail_exp_base(rails_bf16) if exp_base is None else exp_base
-    acc = sum(g * sig << k for g, (sig, k) in zip(G, rail_parts(rails_bf16, base)))
+    base = rail_exp_base(rails_bf16, fmt) if exp_base is None else exp_base
+    acc = sum(g * sig << k for g, (sig, k) in zip(G, rail_parts(rails_bf16, base, fmt)))
     return np.uint32(int_to_f32_bits(acc))
 
 
@@ -255,8 +282,10 @@ __all__ = [
     "fixed_tile_row",
     "int_to_f32_bits",
     "mul_f32",
+    "RAIL_FORMATS",
     "rail_exp_base",
     "rail_parts",
+    "rail_scale_exp",
     "term_width",
     "tile_row",
     "tile_rows",

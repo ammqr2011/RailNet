@@ -44,6 +44,7 @@ class RailNetGrid(wiring.Component):
         datapath: str = "int8",
         lanes: int = 3,
         codebook_banks: int = 2,
+        fp16_rails: bool = False,
     ):
         if route_source not in ("bram", "stream"):
             raise ValueError(f"route_source must be 'bram' or 'stream', not {route_source!r}")
@@ -56,6 +57,10 @@ class RailNetGrid(wiring.Component):
         if codebook_banks != 2 and datapath != "bf16w":
             raise ValueError("single-banked codebooks are a BF16-weight grid option")
         self.codebook_banks = codebook_banks
+        if fp16_rails and datapath != "bf16w":
+            raise ValueError("FP16 rails are a BF16-weight (exact) grid option")
+        # fp16_rails: the tiles also decode FP16 rails, chosen per layer by rail_fp16.
+        self.fp16_rails = fp16_rails
         # Activation width into each tile, codebook word width, rail word width.
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
@@ -102,6 +107,7 @@ class RailNetGrid(wiring.Component):
             # BF16-weight grids: the layer's smallest rail exponent (exact Stage B
             # base) and the OR of every tile's range_error. Unused by INT8 tiles.
             "rail_exp_base": In(8),
+            **({"rail_fp16": In(1)} if fp16_rails else {}),
             "range_error": Out(1),
         }
 
@@ -236,8 +242,11 @@ class RailNetGrid(wiring.Component):
                     lanes=self.lanes,
                     stage_b="exact",
                     codebook_banks=self.codebook_banks,
+                    fp16_rails=self.fp16_rails,
                 )
                 m.d.comb += tile.rail_exp_base.eq(self.rail_exp_base)
+                if self.fp16_rails:
+                    m.d.comb += tile.rail_fp16.eq(self.rail_fp16)
                 range_errors.append(tile.range_error)
             setattr(m.submodules, f"tile_{i}", tile)
 

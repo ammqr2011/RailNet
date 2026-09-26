@@ -44,8 +44,12 @@ class RailNetTop(wiring.Component):
         lanes: int = 3,
         codebook_banks: int = 2,
         route_w: int = STREAM_FIELD_W,
+        fp16_rails: bool = False,
     ):
         self.num_tiles = num_tiles
+        # fp16_rails (exact-weight grids): the tiles also take FP16 rails, selected per
+        # layer by bit 8 of REG_RAIL_EXP_BASE; off, the BF16-only RTL is unchanged.
+        self.fp16_rails = fp16_rails
         self.rails = rails
         self.codebook_depth = codebook_depth
         self.route_depth = route_depth
@@ -148,7 +152,7 @@ class RailNetTop(wiring.Component):
         m = Module()
 
         # 1. Instantiate Submodules
-        csr = AxiLiteCsr(num_tiles=self.num_tiles)
+        csr = AxiLiteCsr(num_tiles=self.num_tiles, fp16_rails=self.fp16_rails)
         m.submodules.csr = csr
 
         grid = RailNetGrid(
@@ -161,8 +165,11 @@ class RailNetTop(wiring.Component):
             datapath=self.datapath,
             lanes=self.lanes,
             codebook_banks=self.codebook_banks,
+            fp16_rails=self.fp16_rails,
         )
         m.submodules.grid = grid
+        if self.fp16_rails:
+            m.d.comb += grid.rail_fp16.eq(csr.rail_fp16)
 
         broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.act_w)
         m.submodules.broadcaster = broadcaster

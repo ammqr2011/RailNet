@@ -119,6 +119,7 @@ class ResidentWeightTop(wiring.Component):
         codebook_banks: int = 2,
         route_w: int = STREAM_FIELD_W,
         prog_port: str = "onchip",
+        fp16_rails: bool = False,
     ):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
@@ -150,7 +151,9 @@ class ResidentWeightTop(wiring.Component):
             lanes=lanes,
             codebook_banks=codebook_banks,
             route_w=route_w,
+            fp16_rails=fp16_rails,  # the format bit is REG_RAIL_EXP_BASE bit 8, set by the host
         )
+        self.fp16_rails = fp16_rails
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)

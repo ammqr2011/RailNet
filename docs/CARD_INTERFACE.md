@@ -35,13 +35,14 @@ ECP5-85F with both clocks: INT8 card 89.79 MHz core / 135.78 MHz host, exact-wei
 | 0x0C | OUT_FEATURES | outputs in a pass |
 | 0x10 | TILE_MASK | active tiles |
 | 0x14 | CYCLE_COUNT | cycle counter |
-| 0x18–0x2C | PROG_* , RAIL_EXP_BASE | host programming of rails/codebooks over CSR (not used with the on-card engine) |
+| 0x18–0x28 | PROG_* | host programming of rails/codebooks over CSR (not used with the on-card engine) |
+| 0x2C | RAIL_EXP_BASE | [7:0] the layer's rail exponent base (exact-weight tiles; the on-card engine takes it from PLAYER_GO instead); [8] FP16 rails, on cards built with `fp16_rails=True` (resets to 0, BF16) -- the driver writes it only when a layer's format differs from the last |
 | 0x40 | WEIGHT_BASE | card-memory word address of a layer's first weight word |
 | 0x44 | LOAD_ADDR | where the next model-load words go |
 | 0x48 | X_MODE | per-group control: 0 pass, 1 record, 2 replay activations |
 | 0x4C | LOAD_TARGET | on-chip program memory only: 0 weights, 1 program memory |
 | 0x50 | PLAYER_BASE | address of a layer's program (rails, then codebook) |
-| 0x54 | PLAYER_GO | [7:0] rails, [23:8] codebook entries, [31:24] rail exponent base (BF16); starts the engine |
+| 0x54 | PLAYER_GO | [7:0] rails, [23:8] codebook entries, [31:24] rail exponent base (BF16 or FP16, per RAIL_EXP_BASE bit 8); starts the engine |
 | 0x58 | SEQ_SHAPE | [15:0] output groups, [23:16] rows in the last group |
 | 0x5C | SEQ_GO | runs every output group of the layer |
 

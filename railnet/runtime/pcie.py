@@ -935,6 +935,8 @@ class RailNetPCIeDriver:
         self._injected_bridge = False
         # How the last linear was dispatched (passes, codebook placement, ...).
         self.last_dispatch: Dict[str, Any] = {}
+        # Exact-weight cards: whether REG_RAIL_EXP_BASE holds FP16 (bit 8; resets to BF16).
+        self._rail_fp16 = False
         # Background layer prefetch; created on first use.
         self._prefetch_queue: Optional[queue.Queue] = None
         self._prefetch_stop: Optional[threading.Event] = None
@@ -1565,27 +1567,54 @@ class RailNetPCIeDriver:
 
     @staticmethod
     def _hw_rails_bf16w(compiled: Any, caps: Dict[str, int]) -> tuple:
-        """(BF16 bits of the rails, smallest rail exponent), or a clear error."""
-        from railnet.runtime.bf16_tile_model import f32_to_bf16_bits, rail_exp_base
+        """(rail bits, smallest rail exponent, format) for the exact-weight tiles, or a
+        clear error. The format is the tensor's: BF16, or FP16 on a card whose tiles
+        decode FP16 rails (``fp16_rails``); the bits are the rails' own, never rounded."""
+        from railnet.runtime.bf16_tile_model import RAIL_FORMATS, f32_to_bf16_bits, rail_exp_base
 
         name = getattr(compiled, "tensor_name", getattr(compiled, "name", "tensor"))
+        fmt = "fp16" if getattr(compiled, "dtype", "bf16") == "fp16" else "bf16"
+        if fmt == "fp16" and not caps.get("fp16_rails"):
+            raise ValueError(
+                f"{name}: FP16 rails, but this card's exact tiles decode BF16 rails only "
+                "(build it with fp16_rails=True)"
+            )
         rails_f = np.asarray(compiled.rails_f64, dtype=np.float64)
-        bits = f32_to_bf16_bits(rails_f.astype(np.float32))
-        back = ((bits.astype(np.uint32) << 16).view(np.float32)).astype(np.float64)
+        if fmt == "fp16":
+            with np.errstate(over="ignore"):
+                bits = rails_f.astype(np.float16).view(np.uint16)
+            back = bits.view(np.float16).astype(np.float64)
+        else:
+            bits = f32_to_bf16_bits(rails_f.astype(np.float32))
+            back = ((bits.astype(np.uint32) << 16).view(np.float32)).astype(np.float64)
         if not np.all(np.isfinite(rails_f)) or not np.array_equal(back, rails_f):
             raise ValueError(
-                f"{name}: rails are not BF16 values; they would be rounded on the card"
+                f"{name}: rails are not {fmt.upper()} values; they would be rounded on the card"
             )
         if rails_f.size > caps["rails"] or rails_f.size > 1 << (int(caps["term_w"]) - 2):
             raise ValueError(f"{name}: {rails_f.size} rails, the tiles hold {caps['rails']}")
-        base = rail_exp_base(bits)
-        live = (bits.astype(np.int64) & 0x7FFF) != 0  # zero rails add nothing and set no range
-        e = np.maximum((bits.astype(np.int64)[live] >> 7) & 0xFF, 1)
+        base = rail_exp_base(bits, fmt)
+        mant_bits, exp_bits, _ = RAIL_FORMATS[fmt]
+        b64 = bits.astype(np.int64)
+        live = (b64 & 0x7FFF) != 0  # zero rails add nothing and set no range
+        e = np.maximum((b64[live] >> mant_bits) & ((1 << exp_bits) - 1), 1)
         if e.size and int(e.max()) - base > BF16W_SHIFT_MAX:
             raise ValueError(
                 f"{name}: rails span {int(e.max()) - base} binades; the exact Stage B covers {BF16W_SHIFT_MAX}"
             )
-        return bits, base
+        return bits, base, fmt
+
+    def _set_rail_format(self, base: int, fmt: str, caps: Dict[str, int], force: bool) -> None:
+        """REG_RAIL_EXP_BASE: the layer's exponent base in bits [0:8] and, on cards whose
+        tiles take FP16 rails, FP16 in bit 8. ``force=False`` writes only when the
+        format changes (a resident layer with an on-card program sends its base with
+        PLAYER_GO), so a single-format model adds no writes."""
+        fp16 = fmt == "fp16"
+        if fp16 and not caps.get("fp16_rails"):
+            raise ValueError("this card's exact tiles decode BF16 rails only")
+        if force or fp16 != getattr(self, "_rail_fp16", False):
+            self.write_csr(REG_RAIL_EXP_BASE, (int(base) & 0xFF) | (int(fp16) << 8))
+            self._rail_fp16 = fp16
 
     @staticmethod
     def _block_fixed(x: np.ndarray, act_w: int) -> tuple:
@@ -1595,13 +1624,18 @@ class RailNetPCIeDriver:
         return block_fixed(x, act_w)
 
     def _hw_linear_bf16w(self, x: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
+        from railnet.runtime.bf16_tile_model import rail_scale_exp
+
         xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
         resident = getattr(self, "_resident", {}).get(id(compiled))
         if resident is not None:
             base = int(resident["rail_exp_base"])
+            fmt = resident.get("rail_format", "bf16")
             if resident.get("prog") is None:
                 self._write_prog_block(None, 2, 0, resident["rails"], caps)
-                self.write_csr(REG_RAIL_EXP_BASE, base)
+                self._set_rail_format(base, fmt, caps, force=True)
+            else:
+                self._set_rail_format(base, fmt, caps, force=False)
             raw = self._hw_linear_resident(xq, compiled, caps, resident)
             f32 = (
                 (raw.astype(np.int64) & 0xFFFFFFFF)
@@ -1609,14 +1643,14 @@ class RailNetPCIeDriver:
                 .view(np.float32)
                 .astype(np.float64)
             )
-            return f32 * 2.0 ** (base - 134) * x_scale
+            return f32 * 2.0 ** (base - rail_scale_exp(fmt)) * x_scale
         if int(caps.get("resident_words", 0)):
             raise RuntimeError(
                 "load_resident(compiled) first: this card fetches weights from its own memory"
             )
-        bits, base = self._hw_rails_bf16w(compiled, caps)
+        bits, base, fmt = self._hw_rails_bf16w(compiled, caps)
         self._write_prog_block(None, 2, 0, [int(b) for b in bits], caps)
-        self.write_csr(REG_RAIL_EXP_BASE, base)
+        self._set_rail_format(base, fmt, caps, force=True)
         if caps.get("weight_stream"):
             raw = self._hw_linear_streamed(xq, compiled, caps, apply_scale=False)
         else:
@@ -1630,7 +1664,12 @@ class RailNetPCIeDriver:
             .view(np.float32)
             .astype(np.float64)
         )
-        return f32 * 2.0 ** (base - 134) * x_scale * float(getattr(compiled, "scale", 1.0))
+        return (
+            f32
+            * 2.0 ** (base - rail_scale_exp(fmt))
+            * x_scale
+            * float(getattr(compiled, "scale", 1.0))
+        )
 
     def load_resident(self, compiled: Any) -> Dict[str, Any]:
         """Put a layer's route ids into card memory, once per model load.
@@ -1645,7 +1684,7 @@ class RailNetPCIeDriver:
             raise RuntimeError("this hardware has no resident weight memory")
         bf16w = caps.get("datapath", "int8") == "bf16w"
         if bf16w:
-            rails, exp_base = self._hw_rails_bf16w(compiled, caps)
+            rails, exp_base, rail_format = self._hw_rails_bf16w(compiled, caps)
         else:
             rails = self._hw_rails(compiled, caps)
         out_f = int(compiled.out_features)
@@ -1663,6 +1702,7 @@ class RailNetPCIeDriver:
         )
         if bf16w:
             handle["rail_exp_base"] = int(exp_base)
+            handle["rail_format"] = rail_format
         return handle
 
     def _load_resident_parts(

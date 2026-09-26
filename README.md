@@ -324,7 +324,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (`tests/unit/test_fp16_model.py`, a synthetic Gemma3-architecture model with full fp16
   mantissas). No real FP16 checkpoint has been compiled — only Gemma3 1B weights rebuilt with
   full fp16 mantissas (`research/fp16_compile_study.py`: 13,799 distinct values lossless at 96
-  rails). FP32 compile is `PLANNED`
+  rails). The exact card RTL, built with `fp16_rails=True`, runs such a model too, BF16 and
+  FP16 layers on the same tiles (CLM-46, **simulation only**; that build is not placed and
+  routed). FP32 compile is `PLANNED`
   (`compile_tensor` raises `NotImplementedError`). **BF16 PROVEN** end-to-end on Gemma3 1B, **INT8 exactness-checked**
   (`compile_tensor(..., dtype="int8", exact=True)` now verifies every route reconstructs its
   target value and raises otherwise — it did not before 2026-09-14) but via a separate

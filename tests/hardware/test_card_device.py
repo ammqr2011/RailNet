@@ -130,3 +130,96 @@ def test_the_exact_card_runs_the_compiled_model_bit_identically(tmp_path):
         assert tokens == emulated.generate(ids, max_new_tokens=2, backend="rail")["tokens"]
     finally:
         rtl.close()
+
+
+def _build_fp16_model(rng, tmp_path):
+    """The exactness suite's small Gemma3 model as an F16 checkpoint, with weights that
+    are NOT BF16 values: a coarse grid plus fp16-only low bits (2^-11, 2^-12), so a card
+    decoding BF16 rails could not hold them exactly."""
+    import json
+    import struct
+
+    from tests.exactness.test_end_to_end_runtime import CFG
+
+    _src, tensors = _build_model(rng, tmp_path)
+    low = np.array([0.0, 2.0**-11, -(2.0**-11), 3 * 2.0**-12])
+    f16 = {
+        n: (t.astype(np.float64) + rng.choice(low, t.shape)).astype(np.float16)
+        for n, t in tensors.items()
+    }
+    header, blob, offset = {}, bytearray(), 0
+    for name, arr in f16.items():
+        raw = arr.tobytes()
+        header[name] = {
+            "dtype": "F16",
+            "shape": list(arr.shape),
+            "data_offsets": [offset, offset + len(raw)],
+        }
+        blob += raw
+        offset += len(raw)
+    src = tmp_path / "model_f16.safetensors"
+    hjson = json.dumps(header).encode()
+    with open(src, "wb") as f:
+        f.write(struct.pack("<Q", len(hjson)))
+        f.write(hjson)
+        f.write(blob)
+    (tmp_path / "config.json").write_text(json.dumps(CFG))
+    return src, f16
+
+
+def test_the_exact_card_runs_an_fp16_model(tmp_path):
+    """An FP16 checkpoint compiled to fp16 rails runs on the exact-weight card top built
+    with fp16_rails=True (card DRAM, two clocks, byte-level interface): logits
+    bit-identical to Bf16wCardEmulator reading the F16 weights, on the same BF16 bits as
+    the exact CPU rail path, greedy tokens identical. The format bit costs one CSR write,
+    at the first layer; a BF16-only card refuses the model."""
+    from railnet.compiler.model import compile_model
+    from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_device import ExactCardDevice
+
+    src, f16 = _build_fp16_model(np.random.default_rng(0), tmp_path)
+    q = f16["model.layers.0.mlp.gate_proj.weight"].astype(np.float64)
+    assert not np.array_equal(
+        q, (fp32_array_to_bf16_bits(q.astype(np.float32)).astype(np.uint32) << 16).view(np.float32)
+    ), "the weights must not be BF16 values"
+    out = tmp_path / "compiled"
+    man = compile_model(
+        str(src), out_dir=str(out), rails=32, max_terms=4, max_iters=8, verbose=False
+    )
+    assert man["verdict"] == "PASS" and man["dtype"] == "fp16"
+    emulated = RailNetModel.load(str(out))
+    emulated.attach_card(Bf16wCardEmulator(str(src)))
+    on_card = RailNetModel.load(str(out))
+    exact_card = dict(
+        CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9
+    )
+
+    bf16_only = RtlSimBridge(**exact_card)
+    try:
+        driver = RailNetPCIeDriver(
+            bridge=CardDmaBridge(RtlDmaTransport(bf16_only), bf16_only.hw_caps)
+        )
+        with pytest.raises(ValueError, match="BF16 rails only"):
+            ExactCardDevice(driver, RailNetModel.load(str(out)))
+    finally:
+        bf16_only.close()
+
+    rtl = RtlSimBridge(**exact_card, fp16_rails=True)
+    try:
+        device = ExactCardDevice(
+            RailNetPCIeDriver(bridge=CardDmaBridge(RtlDmaTransport(rtl), rtl.hw_caps)), on_card
+        )
+        on_card.attach_card(device)
+        ids = [3, 1, 4, 1, 5]
+        w0, r0 = rtl.csr_writes, rtl.csr_reads
+        logits = on_card.forward(ids, backend="card")
+        np.testing.assert_array_equal(logits, emulated.forward(ids, backend="card"))
+        assert (rtl.csr_writes - w0, rtl.csr_reads - r0) == (6 * device.vectors + 1, 0)
+        exact = emulated.forward(ids, backend="rail")
+        bits = lambda a: fp32_array_to_bf16_bits(np.asarray(a, dtype=np.float32))  # noqa: E731
+        np.testing.assert_array_equal(bits(logits), bits(exact))
+        tokens = on_card.generate(ids, max_new_tokens=2, backend="card")["tokens"]
+        assert tokens == emulated.generate(ids, max_new_tokens=2, backend="rail")["tokens"]
+    finally:
+        rtl.close()
