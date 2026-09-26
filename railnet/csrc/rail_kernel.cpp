@@ -2,6 +2,8 @@
 #include "rail_kernel.h"
 
 #include <algorithm>
+#include <vector>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -1363,6 +1365,429 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
 #endif
     free(xxb_mem);
     return status;
+}
+
+// ---------------------------------------------------------------------------
+// Greedy sparse routing for the rail-basis learner
+//
+// railnet/rails/_compile.py: greedy_routes, bit-identical to its numpy form
+// (kept there as the reference). Each target takes, term by term, the unused
+// rail and sign that minimise |residual -/+ rail| (first rail on ties; + when
+// |r - v| <= |r + v|), and stops at the first term that does not cut |residual|
+// by more than 1e-12. The numpy form computes the whole (targets x rails) error
+// matrix per term and breaks when no target improves; targets are independent
+// and a target that does not improve is left unchanged, so running each target
+// to its own stop gives the same result. It is the learner's inner loop (about
+// 15,000 calls per tensor, ~68% of compile time in numpy).
+// Finite inputs only: the Python wrapper keeps NaN / Inf on the numpy path,
+// whose argmin treats NaN differently.
+// ---------------------------------------------------------------------------
+// Index of the first rail with the smallest error min(|res - v|, |res + v|) + pen
+// (pen is 0 for a free rail, +inf for one the target already uses): np.argmin over
+// the error row. Errors are >= 0, so max(err, pen) excludes a used rail exactly.
+static inline int32_t rn_greedy_best(double res, const double* rv, const double* pen,
+                                     int32_t rail_count, double* best_err_out) {
+    int32_t r = 0;
+    double best = HUGE_VAL;
+    int32_t best_r = -1;
+#if defined(__AVX2__)
+    if (rail_count >= 4) {
+        const __m256d vres = _mm256_set1_pd(res);
+        const __m256d absmask = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFFFFFFFFFFFFFFLL));
+        __m256d lbest = _mm256_set1_pd(HUGE_VAL);
+        __m256i lidx = _mm256_set1_epi64x(-1);
+        __m256i cur = _mm256_set_epi64x(3, 2, 1, 0);
+        const __m256i four = _mm256_set1_epi64x(4);
+        for (; r + 4 <= rail_count; r += 4) {
+            const __m256d v = _mm256_loadu_pd(rv + r);
+            const __m256d pe = _mm256_and_pd(_mm256_sub_pd(vres, v), absmask);
+            const __m256d ne = _mm256_and_pd(_mm256_add_pd(vres, v), absmask);
+            const __m256d err = _mm256_max_pd(_mm256_min_pd(pe, ne), _mm256_loadu_pd(pen + r));
+            const __m256d lt = _mm256_cmp_pd(err, lbest, _CMP_LT_OQ);  // strict: keeps the first
+            lbest = _mm256_blendv_pd(lbest, err, lt);
+            lidx = _mm256_castpd_si256(
+                _mm256_blendv_pd(_mm256_castsi256_pd(lidx), _mm256_castsi256_pd(cur), lt));
+            cur = _mm256_add_epi64(cur, four);
+        }
+        double lb[4];
+        long long li[4];
+        _mm256_storeu_pd(lb, lbest);
+        _mm256_storeu_si256((__m256i*)li, lidx);
+        for (int k = 0; k < 4; ++k) {  // smallest error; the smallest index among equals
+            if (li[k] < 0) {
+                continue;
+            }
+            if (lb[k] < best || (lb[k] == best && (best_r < 0 || li[k] < best_r))) {
+                best = lb[k];
+                best_r = (int32_t)li[k];
+            }
+        }
+    }
+#endif
+    for (; r < rail_count; ++r) {  // the tail: later indices, so only a smaller error wins
+        const double pe = fabs(res - rv[r]);
+        const double ne = fabs(res + rv[r]);
+        double err = pe < ne ? pe : ne;
+        if (pen[r] > err) {
+            err = pen[r];
+        }
+        if (best_r < 0 ? err < HUGE_VAL || r == 0 : err < best) {
+            best = err;
+            best_r = r;
+        }
+    }
+    if (best_r < 0) {  // every error +inf: np.argmin gives 0, and the term is invalid anyway
+        best_r = 0;
+        best = HUGE_VAL;
+    }
+    *best_err_out = best;
+    return best_r;
+}
+
+RAILNET_API int railnet_greedy_routes(
+    const double* targets,
+    int64_t n,
+    const double* rail_values,
+    int32_t rail_count,
+    int32_t max_terms,
+    int16_t* routes,
+    int8_t* signs,
+    double* residual,
+    int8_t* active_terms
+) {
+    if (!targets || !rail_values || !routes || !signs || !residual || !active_terms) {
+        return -1;
+    }
+    if (n < 0 || rail_count <= 0 || rail_count > 32767 || max_terms <= 0 || max_terms > 127) {
+        return -2;  // routes hold rail + 1 in int16; active_terms is int8
+    }
+    double* pen = (double*)calloc((size_t)rail_count, sizeof(double));  // 0.0: free rail
+    if (!pen) {
+        return -3;
+    }
+    for (int64_t i = 0; i < n; ++i) {
+        int16_t* route = routes + i * max_terms;
+        int8_t* sign = signs + i * max_terms;
+        memset(route, 0, (size_t)max_terms * sizeof(int16_t));
+        memset(sign, 0, (size_t)max_terms);
+        double res = targets[i];
+        int8_t act = 0;
+        for (int32_t term = 0; term < max_terms; ++term) {
+            double best_err;
+            const int32_t best = rn_greedy_best(res, rail_values, pen, rail_count, &best_err);
+            if (!(best_err < HUGE_VAL)) {  // np.isfinite(best_error)
+                break;
+            }
+            if (!(best_err < fabs(res) - 1e-12)) {  // no strict improvement
+                break;
+            }
+            const double v = rail_values[best];
+            const int8_t sg = fabs(res - v) <= fabs(res + v) ? 1 : -1;
+            route[term] = (int16_t)(best + 1);
+            sign[term] = sg;
+            res -= (double)sg * v;
+            pen[best] = HUGE_VAL;
+            ++act;
+        }
+        for (int32_t t = 0; t < max_terms; ++t) {
+            if (route[t] > 0) {
+                pen[route[t] - 1] = 0.0;
+            }
+        }
+        residual[i] = res;
+        active_terms[i] = act;
+    }
+    free(pen);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Exhaustive exact route search (railnet/rails/_compile.py:
+// compile_exact_routes_exhaustive), for targets the one-term stage left open.
+//
+// Same search, same order, same first-found result as the Python reference:
+// a table of every value one or two signed rails make (first insertion wins,
+// the empty route for 0.0 first, then +-v_i, then v_i +- v_j over i < j), keyed
+// by float64 equality as a Python dict is (0.0 and -0.0 are one key); then per
+// target, stage 2 (the target is a table value), stage 3 (rail r then the table,
+// + before - for each r in order) and stage 4 (two table entries, the first in
+// insertion order whose complement is in the table). A candidate is kept only
+// if its rails are distinct and its float64 value -- terms summed in route
+// order, the first initialising -- is exact for the target in the codec's rule:
+// BF16 (codec 0): the value's float32 truncated to 16 bits equals the target;
+// FP16 (codec 1): the value equals the target's value, sign included, finite.
+// Output per target: the stage that found it (0: none) and its route terms.
+// ---------------------------------------------------------------------------
+
+static inline double rn_bf16_value(uint16_t bits) {
+    uint32_t u = (uint32_t)bits << 16;
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return (double)f;
+}
+
+static inline double rn_fp16_value(uint16_t bits) {
+    const int sign = bits >> 15, exp = (bits >> 10) & 0x1F, mant = bits & 0x3FF;
+    double v;
+    if (exp == 0) {
+        v = ldexp((double)mant, -24);
+    } else if (exp == 31) {
+        v = mant ? NAN : HUGE_VAL;
+    } else {
+        v = ldexp((double)(mant | 0x400), exp - 25);
+    }
+    return sign ? -v : v;
+}
+
+static inline double rn_codec_value(int codec, uint16_t bits) {
+    return codec == 0 ? rn_bf16_value(bits) : rn_fp16_value(bits);
+}
+
+static inline bool rn_codec_exact(int codec, uint16_t bits, double value) {
+    if (codec == 0) {
+        const float f = (float)value;  // round to nearest, then truncate: float32_to_bf16_bits
+        uint32_t u;
+        memcpy(&u, &f, sizeof u);
+        return (uint16_t)(u >> 16) == bits;
+    }
+    const double t = rn_fp16_value(bits);
+    return isfinite(value) && value == t && (signbit(value) != 0) == (signbit(t) != 0);
+}
+
+// Open-addressing table: canonical double bits -> index of the first entry with that value.
+struct RnPairTable {
+    std::vector<uint64_t> keys;
+    std::vector<int32_t> slots;  // -1 empty
+    uint64_t mask = 0;
+
+    static uint64_t canon(double v) {
+        if (v == 0.0) {
+            v = 0.0;  // -0.0 and 0.0 are one key, as in a Python dict
+        }
+        uint64_t u;
+        memcpy(&u, &v, sizeof u);
+        return u;
+    }
+    static uint64_t mix(uint64_t x) {
+        x ^= x >> 33;
+        x *= 0xff51afd7ed558ccdULL;
+        x ^= x >> 33;
+        x *= 0xc4ceb9fe1a85ec53ULL;
+        x ^= x >> 33;
+        return x;
+    }
+    void reserve(size_t n) {
+        size_t cap = 16;
+        while (cap < 2 * n) {
+            cap <<= 1;
+        }
+        keys.assign(cap, 0);
+        slots.assign(cap, -1);
+        mask = cap - 1;
+    }
+    // index of the entry with this value, or -1
+    int32_t find(double v) const {
+        const uint64_t k = canon(v);
+        for (uint64_t h = mix(k) & mask;; h = (h + 1) & mask) {
+            if (slots[h] < 0) {
+                return -1;
+            }
+            if (keys[h] == k) {
+                return slots[h];
+            }
+        }
+    }
+    // insert unless present (first insertion wins); returns whether it was inserted
+    bool add(double v, int32_t idx) {
+        const uint64_t k = canon(v);
+        for (uint64_t h = mix(k) & mask;; h = (h + 1) & mask) {
+            if (slots[h] < 0) {
+                keys[h] = k;
+                slots[h] = idx;
+                return true;
+            }
+            if (keys[h] == k) {
+                return false;
+            }
+        }
+    }
+};
+
+struct RnPair {
+    double value;
+    int8_t len;  // 0, 1 or 2 terms
+    int32_t rail[2];
+    int8_t sign[2];
+};
+
+RAILNET_API int railnet_exhaustive_routes(
+    int32_t codec,
+    const uint16_t* target_bits,
+    const uint8_t* routed,
+    int64_t n_targets,
+    const uint16_t* rail_bits,
+    int32_t rail_count,
+    int32_t max_terms,
+    int8_t* stage,
+    int32_t* route_rail,
+    int8_t* route_sign,
+    int8_t* route_len
+) {
+    if (!target_bits || !routed || !rail_bits || !stage || !route_rail || !route_sign || !route_len) {
+        return -1;
+    }
+    if ((codec != 0 && codec != 1) || n_targets < 0 || rail_count <= 0 || max_terms <= 0) {
+        return -2;
+    }
+    std::vector<double> rv((size_t)rail_count);
+    for (int32_t i = 0; i < rail_count; ++i) {
+        rv[(size_t)i] = rn_codec_value(codec, rail_bits[i]);
+    }
+    // the pair-sum table, in _build_pair_sum_table's insertion order
+    std::vector<RnPair> pairs;
+    RnPairTable table;
+    const size_t cap = 1 + 2 * (size_t)rail_count + 2 * (size_t)rail_count * (size_t)(rail_count - 1);
+    pairs.reserve(cap);
+    table.reserve(cap);
+    auto add = [&](double v, int8_t len, int32_t r0, int8_t s0, int32_t r1, int8_t s1) {
+        if (table.add(v, (int32_t)pairs.size())) {
+            pairs.push_back(RnPair{v, len, {r0, r1}, {s0, s1}});
+        }
+    };
+    add(0.0, 0, -1, 0, -1, 0);
+    for (int32_t i = 0; i < rail_count; ++i) {
+        add(rv[(size_t)i], 1, i, 1, -1, 0);
+        add(-rv[(size_t)i], 1, i, -1, -1, 0);
+    }
+    for (int32_t i = 0; i < rail_count; ++i) {
+        const double vi = rv[(size_t)i];
+        for (int32_t j = i + 1; j < rail_count; ++j) {
+            const double vj = rv[(size_t)j];
+            add(vi + vj, 2, i, 1, j, 1);
+            add(vi - vj, 2, i, 1, j, -1);
+            add(-vi + vj, 2, i, -1, j, 1);
+            add(-vi - vj, 2, i, -1, j, -1);
+        }
+    }
+
+    int32_t cr[4];
+    int8_t cs[4];
+    // value of the candidate cr/cs[0..n), summed in route order, if its rails are distinct
+    auto distinct = [&](int n) {
+        for (int a = 0; a < n; ++a) {
+            for (int b = a + 1; b < n; ++b) {
+                if (cr[a] == cr[b]) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    auto value = [&](int n) {
+        if (n == 0) {
+            return 0.0;
+        }
+        double total = (double)cs[0] * rv[(size_t)cr[0]];
+        for (int a = 1; a < n; ++a) {
+            total += (double)cs[a] * rv[(size_t)cr[a]];
+        }
+        return total;
+    };
+    auto load = [&](const RnPair& p, int at) {
+        for (int a = 0; a < p.len; ++a) {
+            cr[at + a] = p.rail[a];
+            cs[at + a] = p.sign[a];
+        }
+        return at + p.len;
+    };
+    auto emit = [&](int64_t t, int8_t st, int n) {
+        stage[t] = st;
+        route_len[t] = (int8_t)n;
+        for (int a = 0; a < n; ++a) {
+            route_rail[t * 4 + a] = cr[a];
+            route_sign[t * 4 + a] = cs[a];
+        }
+    };
+
+    for (int64_t t = 0; t < n_targets; ++t) {
+        stage[t] = 0;
+        route_len[t] = 0;
+    }
+    // stage 2: the target is a table value
+    if (max_terms >= 2) {
+        for (int64_t t = 0; t < n_targets; ++t) {
+            if (routed[t]) {
+                continue;
+            }
+            const uint16_t bits = target_bits[t];
+            const int32_t k = table.find(rn_codec_value(codec, bits));
+            if (k < 0) {
+                continue;
+            }
+            const int n = load(pairs[(size_t)k], 0);
+            if (distinct(n) && rn_codec_exact(codec, bits, value(n))) {
+                emit(t, 2, n);
+            }
+        }
+    }
+    // stage 3: one rail, then the table
+    if (max_terms >= 3) {
+        for (int64_t t = 0; t < n_targets; ++t) {
+            if (routed[t] || stage[t]) {
+                continue;
+            }
+            const uint16_t bits = target_bits[t];
+            const double tgt = rn_codec_value(codec, bits);
+            for (int32_t r = 0; r < rail_count; ++r) {
+                const double v = rv[(size_t)r];
+                bool found = false;
+                for (int sg = 1; sg >= -1; sg -= 2) {
+                    const int32_t k = table.find(sg > 0 ? tgt - v : tgt + v);
+                    if (k < 0) {
+                        continue;
+                    }
+                    int n = load(pairs[(size_t)k], 0);
+                    cr[n] = r;
+                    cs[n] = (int8_t)sg;
+                    ++n;
+                    if (distinct(n) && rn_codec_exact(codec, bits, value(n))) {
+                        emit(t, 3, n);
+                        found = true;
+                        break;
+                    }
+                }
+                if (found) {
+                    break;
+                }
+            }
+        }
+    }
+    // stage 4: two table entries, the first (insertion order) whose complement is a table value
+    if (max_terms >= 4) {
+        for (int64_t t = 0; t < n_targets; ++t) {
+            if (routed[t] || stage[t]) {
+                continue;
+            }
+            const uint16_t bits = target_bits[t];
+            const double tgt = rn_codec_value(codec, bits);
+            for (size_t a = 0; a < pairs.size(); ++a) {
+                const int32_t k = table.find(tgt - pairs[a].value);
+                if (k < 0) {
+                    continue;
+                }
+                int n = load(pairs[a], 0);
+                n = load(pairs[(size_t)k], n);
+                if (n == 0 || n > max_terms) {
+                    continue;
+                }
+                if (distinct(n) && rn_codec_exact(codec, bits, value(n))) {
+                    emit(t, 4, n);
+                    break;
+                }
+            }
+        }
+    }
+    return 0;
 }
 
 RAILNET_API int railnet_linear_int8_w8a_float(

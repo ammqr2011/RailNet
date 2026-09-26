@@ -211,6 +211,47 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
 );
 
 /**
+ * Greedy sparse routing of the rail-basis learner (railnet/rails/_compile.py:
+ * greedy_routes), bit-identical to its numpy form for finite inputs. routes and
+ * signs are [n, max_terms] (rail id + 1, 0 = no term; +1 / -1 / 0), residual and
+ * active_terms [n]. Returns -1 for a null pointer, -2 for sizes out of range,
+ * -3 if a work buffer cannot be allocated.
+ */
+RAILNET_API int railnet_greedy_routes(
+    const double* targets,
+    int64_t n,
+    const double* rail_values,
+    int32_t rail_count,
+    int32_t max_terms,
+    int16_t* routes,
+    int8_t* signs,
+    double* residual,
+    int8_t* active_terms
+);
+
+/**
+ * Exhaustive exact route search of the rail compiler (railnet/rails/_compile.py:
+ * compile_exact_routes_exhaustive, stages 2-4), same order and first-found
+ * result. codec 0 = BF16, 1 = FP16. routed[t] != 0 skips a target the one-term
+ * stage already routed. Per target: stage (0 = not found, else 2/3/4), route_len
+ * and up to 4 terms in route_rail / route_sign ([n_targets, 4]).
+ * Returns -1 for a null pointer, -2 for arguments out of range.
+ */
+RAILNET_API int railnet_exhaustive_routes(
+    int32_t codec,
+    const uint16_t* target_bits,
+    const uint8_t* routed,
+    int64_t n_targets,
+    const uint16_t* rail_bits,
+    int32_t rail_count,
+    int32_t max_terms,
+    int8_t* stage,
+    int32_t* route_rail,
+    int8_t* route_sign,
+    int8_t* route_len
+);
+
+/**
  * RailNet INT8 inference with float activations (W8A_Float).
  * Dequantizes on-the-fly via scale factor: y = scale * sum(G[r] * rails[r]).
  */

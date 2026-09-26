@@ -6,9 +6,62 @@ from .codec import current_codec
 # format (railnet/rails/codec.py): BF16 unless a caller entered use_codec(...).
 
 
+def _native_greedy():
+    """The C++ greedy router, or None (no compiler / an older library)."""
+    try:
+        from railnet.csrc.builder import get_native_kernel
+
+        dll = get_native_kernel()
+    except Exception:
+        return None
+    return getattr(dll, "railnet_greedy_routes", None) if dll is not None else None
+
+
 def greedy_routes(target_values, rails, max_terms):
+    """Sparse greedy routing: each target as +-R1 +-R2 ... with at most max_terms rails.
+
+    Runs the C++ router (railnet_greedy_routes) when the native library has it -- the
+    learner's inner loop, ~10x faster -- and the numpy reference below otherwise. The
+    two are bit-identical on finite inputs (tests/unit/test_greedy_routes_native.py);
+    anything non-finite stays on numpy, whose argmin treats NaN its own way.
     """
-    Vectorized sparse routing.
+    import ctypes
+
+    fn = _native_greedy()
+    targets = np.ascontiguousarray(target_values, dtype=np.float64)
+    rail_values = np.ascontiguousarray(current_codec().to_f64(rails))
+    n, r, t = targets.size, rail_values.size, int(max_terms)
+    if (
+        fn is None
+        or not 0 < r <= 32767
+        or not 0 < t <= 127
+        or not (np.isfinite(targets).all() and np.isfinite(rail_values).all())
+    ):
+        return _greedy_routes_numpy(target_values, rails, max_terms)
+    routes = np.zeros((n, t), dtype=np.int16)
+    signs = np.zeros((n, t), dtype=np.int8)
+    residual = np.empty(n, dtype=np.float64)
+    active = np.zeros(n, dtype=np.int8)
+    P = ctypes.c_void_p
+    status = fn(
+        targets.ctypes.data_as(P),
+        ctypes.c_int64(n),
+        rail_values.ctypes.data_as(P),
+        ctypes.c_int32(r),
+        ctypes.c_int32(t),
+        routes.ctypes.data_as(P),
+        signs.ctypes.data_as(P),
+        residual.ctypes.data_as(P),
+        active.ctypes.data_as(P),
+    )
+    if status != 0:
+        raise RuntimeError(f"railnet_greedy_routes returned error code {status}")
+    return (routes, signs, residual, active)
+
+
+def _greedy_routes_numpy(target_values, rails, max_terms):
+    """
+    Vectorized sparse routing (the reference for the C++ router).
 
     Each target is represented as:
 
@@ -93,16 +146,89 @@ def greedy_routes(target_values, rails, max_terms):
 # ============================================================
 
 
-def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
+_NATIVE_CODEC_IDS = {"bf16": 0, "fp16": 1}
+
+
+def _native_exhaustive():
+    """The C++ route search (stages 2-4), or None."""
+    try:
+        from railnet.csrc.builder import get_native_kernel
+
+        dll = get_native_kernel()
+    except Exception:
+        return None
+    return getattr(dll, "railnet_exhaustive_routes", None) if dll is not None else None
+
+
+def _one_term_routes(rails: np.ndarray, max_terms: int) -> dict:
+    """Stage 1: every rail's value, positive and negative (a later rail with the same
+    value overwrites an earlier one)."""
     codec = current_codec()
-    target_bits = [int(x) for x in unique_bits]
-    pair_table = _build_pair_sum_table(rails)
-    routes = {}
+    routes: dict = {}
     if max_terms >= 1:
         for rid, bits in enumerate(rails):
             v = codec.bits_to_f64(int(bits))
             routes[int(codec.encode(v))] = ((rid, 1),)
             routes[int(codec.encode(-v))] = ((rid, -1),)
+    return routes
+
+
+def compile_exact_routes_exhaustive(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
+    """Exact routes (up to 4 signed rails) for every target a search can find.
+
+    Stage 1 here; stages 2-4 in C++ (railnet_exhaustive_routes) when the native
+    library has them -- the compiler's hottest search after the greedy router -- else
+    the Python reference below. Same routes, same dict order
+    (tests/unit/test_exhaustive_routes_native.py).
+    """
+    import ctypes
+
+    codec = current_codec()
+    fn = _native_exhaustive()
+    codec_id = _NATIVE_CODEC_IDS.get(codec.name)
+    if fn is None or codec_id is None or max_terms < 2:
+        return _compile_exact_routes_exhaustive_py(unique_bits, rails, max_terms)
+    targets = np.ascontiguousarray(np.asarray(unique_bits).reshape(-1), dtype=np.uint16)
+    rail_bits = np.ascontiguousarray(np.asarray(rails).reshape(-1), dtype=np.uint16)
+    routes = _one_term_routes(rail_bits, max_terms)
+    n = targets.size
+    routed = np.fromiter((int(b) in routes for b in targets), dtype=np.uint8, count=n)
+    stage = np.zeros(n, dtype=np.int8)
+    route_rail = np.zeros((n, 4), dtype=np.int32)
+    route_sign = np.zeros((n, 4), dtype=np.int8)
+    route_len = np.zeros(n, dtype=np.int8)
+    P = ctypes.c_void_p
+    status = fn(
+        ctypes.c_int32(codec_id),
+        targets.ctypes.data_as(P),
+        routed.ctypes.data_as(P),
+        ctypes.c_int64(n),
+        rail_bits.ctypes.data_as(P),
+        ctypes.c_int32(rail_bits.size),
+        ctypes.c_int32(int(max_terms)),
+        stage.ctypes.data_as(P),
+        route_rail.ctypes.data_as(P),
+        route_sign.ctypes.data_as(P),
+        route_len.ctypes.data_as(P),
+    )
+    if status != 0:
+        raise RuntimeError(f"railnet_exhaustive_routes returned error code {status}")
+    # insert in the reference's order: stage by stage, targets in order within a stage
+    for st in (2, 3, 4):
+        for t in np.flatnonzero(stage == st):
+            k = int(route_len[t])
+            routes[int(targets[t])] = tuple(
+                (int(route_rail[t, a]), int(route_sign[t, a])) for a in range(k)
+            )
+    return routes
+
+
+def _compile_exact_routes_exhaustive_py(unique_bits: np.ndarray, rails: np.ndarray, max_terms: int):
+    """The reference search the C++ one reproduces."""
+    target_bits = [int(x) for x in unique_bits]
+    pair_table = _build_pair_sum_table(rails)
+    routes = _one_term_routes(rails, max_terms)
+    codec = current_codec()
     if max_terms >= 2:
         for bits in target_bits:
             if bits in routes:

@@ -409,6 +409,16 @@ def compile_model(
             result["used_rails"],
         )
 
+    # Build (if stale) and load the native library here, once: the learner's greedy
+    # router runs in it, and worker processes must find it built rather than race to
+    # rebuild it. Without a compiler the learner uses its numpy router (same results).
+    try:
+        from railnet.csrc.builder import get_native_kernel
+
+        get_native_kernel()
+    except Exception:
+        pass
+
     stored = 0
     if jobs == 1:
         for spec in pending:

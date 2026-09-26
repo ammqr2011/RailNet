@@ -3,6 +3,25 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Derleyici ~7.5× hızlı, çıktı birebir aynı (2026-09-26, kırk dördüncü tur)
+
+- **Profil (gerçek k_proj):** sürenin %68'i açgözlü yönlendirici (`greedy_routes`, numpy; her
+  terimde hedef × rail hata matrisi; tensör başına ~15 bin çağrı), %25'i kapsamlı rota araması
+  (Python sözlük aramaları).
+- **İkisi de yerel kütüphanede:** `railnet_greedy_routes` (rail'ler üzerinde AVX2; çağrı başına
+  numpy 17.9 ms → 0.9 ms) ve `railnet_exhaustive_routes` (Python sözlüğü gibi anahtarlanan açık
+  adresli tablo: float64 eşitliği, 0.0/-0.0 tek anahtar). Numpy/Python sürümleri referans olarak
+  kaldı; kütüphane yoksa onlar çalışır. Yaklaşık değil: tüm eşitlik kuralları birebir (eşit
+  hatada ilk rail, |r−v| == |r+v| ise +, 1e-12 eşiği, çift tablosunda ilk ekleme, aşama ve sözlük
+  sırası).
+- **Ölçüm** (`research/compile_speed.py` → `results/compile_speed.json`, aynı yük altında art arda):
+  k_proj 222.4 → **29.7 s**, q_proj 168.6 → **22.1 s**; raylar ve tüm rotalar aynı. Tam mantisli
+  FP16 çalışması 1,350 → 149.5 s. Arka plandaki tam model derlemesi yeni kodla yeniden başlatıldı
+  (`--resume`).
+- **Testler:** `test_greedy_routes_native.py` (23), `test_exhaustive_routes_native.py` (101): çıktılar
+  (rotalar, işaretler, artık double'lar, sözlük sırası) eşitlik tuzaklı girdilerde her iki biçimde
+  birebir; yerel yollar kapalıyken tüm derleme aynı. Tam paket 1014 geçti, 11 atlandı.
+
 ## YENİ: FP16 kayıpsız derleniyor (EXPERIMENTAL) — rail codec'leri (2026-09-26, kırk üçüncü tur)
 
 - **Sorun:** derleyici yalnız BF16 ve INT8 derliyordu; FP16 `NotImplementedError`. Rail öğrenici,

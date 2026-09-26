@@ -382,6 +382,37 @@ def get_native_kernel(force_rebuild: bool = False):
             ]
             dll.railnet_linear_fp64_batch_v3.restype = ctypes.c_int
 
+        # the rail-basis learner's greedy routing (absent from older libraries)
+        if hasattr(dll, "railnet_greedy_routes"):
+            dll.railnet_greedy_routes.argtypes = [
+                ctypes.c_void_p,  # const double* targets
+                ctypes.c_int64,  # n
+                ctypes.c_void_p,  # const double* rail_values
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # max_terms
+                ctypes.c_void_p,  # int16_t* routes [n, max_terms]
+                ctypes.c_void_p,  # int8_t* signs [n, max_terms]
+                ctypes.c_void_p,  # double* residual [n]
+                ctypes.c_void_p,  # int8_t* active_terms [n]
+            ]
+            dll.railnet_greedy_routes.restype = ctypes.c_int
+
+        if hasattr(dll, "railnet_exhaustive_routes"):
+            dll.railnet_exhaustive_routes.argtypes = [
+                ctypes.c_int32,  # codec: 0 bf16, 1 fp16
+                ctypes.c_void_p,  # const uint16_t* target_bits
+                ctypes.c_void_p,  # const uint8_t* routed
+                ctypes.c_int64,  # n_targets
+                ctypes.c_void_p,  # const uint16_t* rail_bits
+                ctypes.c_int32,  # rail_count
+                ctypes.c_int32,  # max_terms
+                ctypes.c_void_p,  # int8_t* stage
+                ctypes.c_void_p,  # int32_t* route_rail [n, 4]
+                ctypes.c_void_p,  # int8_t* route_sign [n, 4]
+                ctypes.c_void_p,  # int8_t* route_len
+            ]
+            dll.railnet_exhaustive_routes.restype = ctypes.c_int
+
         # railnet_linear_int8_w8a_float
         dll.railnet_linear_int8_w8a_float.argtypes = [
             ctypes.c_void_p,  # const float* x
