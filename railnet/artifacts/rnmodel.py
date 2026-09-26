@@ -446,8 +446,10 @@ class RnModelFile:
         n = int(np.prod(t["shape"]))
         if t["route_bit_width"] is None:
             return np.array(packed).reshape(t["shape"])
-        # int32, the dtype CompiledTensor keeps: no int64 intermediate to convert
-        return unpack_route_ids(packed, int(t["route_bit_width"]), n, dtype=np.int32).reshape(t["shape"])
+        # the dtype CompiledTensor keeps (uint16 when the ids fit): no intermediate to convert
+        width = int(t["route_bit_width"])
+        dtype = np.uint16 if width <= 16 else np.int32
+        return unpack_route_ids(packed, width, n, dtype=dtype).reshape(t["shape"])
 
     def compiled_tensor(self, name: str):
         from railnet.kernel import CompiledTensor

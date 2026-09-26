@@ -186,7 +186,9 @@ def load_route_ids(compiled_dir, entry: dict) -> np.ndarray:
     n = 1
     for d in shape:
         n *= int(d)
-    return unpack_route_ids(packed.tobytes(), bit_width, n).reshape(shape)
+    # uint16 when the ids fit (the dtype CompiledTensor keeps), so no conversion follows
+    dtype = np.uint16 if int(bit_width) <= 16 else np.int64
+    return unpack_route_ids(packed.tobytes(), bit_width, n, dtype=dtype).reshape(shape)
 
 
 def load_tensor_route_ids(compiled_dir, name: str) -> np.ndarray:

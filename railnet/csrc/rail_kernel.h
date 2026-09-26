@@ -108,6 +108,48 @@ RAILNET_API int railnet_linear_fp64_batch(
 );
 
 /**
+ * Branch-free exact FP64 linear (v2): bit-identical to railnet_linear_fp64
+ * (exact order version 1). route_ids are route_bytes wide (2: uint16, 4:
+ * int32) and index a term table of n_routes * max_terms entries.
+ * Returns -1 for a null pointer; -2 for a non-positive size, route_bytes other
+ * than 2 or 4, or rail_count above 65,527 (accumulator indices are 16-bit); -3
+ * if a work buffer cannot be allocated.
+ */
+RAILNET_API int railnet_linear_fp64_v2(
+    const double* x,
+    const void* route_ids,
+    int32_t route_bytes,
+    const int32_t* term_rail,
+    const int8_t* term_sign,
+    int64_t n_routes,
+    const double* rails,
+    double* y,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t max_terms,
+    int32_t num_threads
+);
+
+/** Batched v2, bit-identical to railnet_linear_fp64_batch (and so to n_tokens v1 calls). */
+RAILNET_API int railnet_linear_fp64_batch_v2(
+    const double* x,
+    const void* route_ids,
+    int32_t route_bytes,
+    const int32_t* term_rail,
+    const int8_t* term_sign,
+    int64_t n_routes,
+    const double* rails,
+    double* y,
+    int64_t n_tokens,
+    int64_t out_features,
+    int64_t in_features,
+    int32_t rail_count,
+    int32_t max_terms,
+    int32_t num_threads
+);
+
+/**
  * RailNet INT8 inference with float activations (W8A_Float).
  * Dequantizes on-the-fly via scale factor: y = scale * sum(G[r] * rails[r]).
  */

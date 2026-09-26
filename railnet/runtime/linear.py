@@ -85,9 +85,38 @@ def cpp_rail_linear(
     out_f = int(c.out_features)
     in_f = int(c.in_features)
 
-    routes = np.ascontiguousarray(c.route_ids.reshape(-1), dtype=np.int32)
     term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
     term_s = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
+    v2 = getattr(dll, "railnet_linear_fp64_v2", None) if precision == "fp64" else None
+    if v2 is not None and _v2_fits(c):
+        # branch-free exact kernel: reads uint16 or int32 route ids as stored
+        routes_v2, route_bytes = _routes_for_v2(c)
+        x_cast = np.ascontiguousarray(x, dtype=np.float64)
+        rails_cast = np.ascontiguousarray(c.rails_f64, dtype=np.float64)
+        y = np.empty(out_f, dtype=np.float64)
+        status = v2(
+            x_cast.ctypes.data_as(ctypes.c_void_p),
+            routes_v2.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int32(route_bytes),
+            term_r.ctypes.data_as(ctypes.c_void_p),
+            term_s.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(term_r.size // int(c.max_terms)),
+            rails_cast.ctypes.data_as(ctypes.c_void_p),
+            y.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(out_f),
+            ctypes.c_int64(in_f),
+            ctypes.c_int32(c.rail_count),
+            ctypes.c_int32(c.max_terms),
+            ctypes.c_int32(num_threads),
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_linear_fp64_v2 returned error code {status}")
+        scale = float(getattr(c, "scale", 1.0))
+        if scale != 1.0:
+            y *= scale
+        return y
+
+    routes = _routes_int32(c)
 
     is_int8 = getattr(c, "dtype", "bf16") == "int8"
     scale = float(getattr(c, "scale", 1.0))
@@ -189,6 +218,38 @@ def cpp_rail_linear(
         return y
 
 
+_V2_MAX_RAILS = 65_535 - 8  # the v2 kernels index rails + 8 sink slots with 16 bits
+
+
+def _v2_fits(c) -> bool:
+    """A tensor the branch-free v2 kernels take; anything else stays on v1 (same bits)."""
+    return getattr(c, "dtype", "bf16") != "int8" and int(c.rail_count) <= _V2_MAX_RAILS
+
+
+def _routes_for_v2(c) -> tuple[np.ndarray, int]:
+    """Route ids as the v2 kernels read them: uint16 or int32, contiguous, no copy when stored so."""
+    ids = c.route_ids.reshape(-1)
+    if ids.dtype == np.uint16:
+        return np.ascontiguousarray(ids), 2
+    return np.ascontiguousarray(ids, dtype=np.int32), 4
+
+
+def _routes_int32(c) -> np.ndarray:
+    """int32 route ids for the kernels that take only int32 (fp32, int8, v1). A tensor that
+    stores uint16 ids converts once and keeps the copy, instead of copying on every call."""
+    ids = c.route_ids.reshape(-1)
+    if ids.dtype == np.int32:
+        return np.ascontiguousarray(ids)
+    cached = getattr(c, "_route_ids_i32", None)
+    if cached is None or cached.size != ids.size:
+        cached = np.ascontiguousarray(ids, dtype=np.int32)
+        try:
+            c._route_ids_i32 = cached
+        except AttributeError:  # an object that refuses new attributes: convert per call
+            pass
+    return cached
+
+
 def auto_backend(precision: str = "fp64") -> str:
     """Which backend "auto" resolves to at this precision on this machine."""
     if precision == "fp64":
@@ -230,10 +291,40 @@ def rail_linear_batch(
     n = int(x.shape[0])
     choice = _resolve_backend(backend, precision)
     dll = _load_cpp_module() if choice in ("cpp", "c++", "simd") else None
+    batch_v2 = getattr(dll, "railnet_linear_fp64_batch_v2", None) if dll is not None else None
     batch_fn = getattr(dll, "railnet_linear_fp64_batch", None) if dll is not None else None
+    if n > 1 and precision == "fp64" and batch_v2 is not None and _v2_fits(c):
+        x_cast = np.ascontiguousarray(x, dtype=np.float64)
+        routes_v2, route_bytes = _routes_for_v2(c)
+        term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
+        term_s = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
+        rails_cast = np.ascontiguousarray(c.rails_f64, dtype=np.float64)
+        y = np.empty((n, int(c.out_features)), dtype=np.float64)
+        status = batch_v2(
+            x_cast.ctypes.data_as(ctypes.c_void_p),
+            routes_v2.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int32(route_bytes),
+            term_r.ctypes.data_as(ctypes.c_void_p),
+            term_s.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(term_r.size // int(c.max_terms)),
+            rails_cast.ctypes.data_as(ctypes.c_void_p),
+            y.ctypes.data_as(ctypes.c_void_p),
+            ctypes.c_int64(n),
+            ctypes.c_int64(int(c.out_features)),
+            ctypes.c_int64(int(c.in_features)),
+            ctypes.c_int32(c.rail_count),
+            ctypes.c_int32(c.max_terms),
+            ctypes.c_int32(num_threads),
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_linear_fp64_batch_v2 returned error code {status}")
+        scale = float(getattr(c, "scale", 1.0))
+        if scale != 1.0:
+            y *= scale
+        return y
     if n > 1 and precision == "fp64" and batch_fn is not None and getattr(c, "dtype", "bf16") != "int8":
         x_cast = np.ascontiguousarray(x, dtype=np.float64)
-        routes = np.ascontiguousarray(c.route_ids.reshape(-1), dtype=np.int32)
+        routes = _routes_int32(c)
         term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
         term_s = np.ascontiguousarray(c.term_sign.reshape(-1), dtype=np.int8)
         rails_cast = np.ascontiguousarray(c.rails_f64, dtype=np.float64)
