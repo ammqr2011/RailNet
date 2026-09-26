@@ -128,8 +128,10 @@ def measure_in_subprocess(mode: str, path: str, extra: str | None = None) -> dic
     )
     for line in proc.stdout.splitlines():
         if line.startswith("__RESULT__"):
-            return json.loads(line[len("__RESULT__"):])
-    raise RuntimeError(f"Worker did not return result. Output:\n{proc.stdout}\nError:\n{proc.stderr}")
+            return json.loads(line[len("__RESULT__") :])
+    raise RuntimeError(
+        f"Worker did not return result. Output:\n{proc.stdout}\nError:\n{proc.stderr}"
+    )
 
 
 def main() -> int:
@@ -138,9 +140,15 @@ def main() -> int:
     parser.add_argument("--mode", type=str, help="Benchmark mode for worker")
     parser.add_argument("--path", type=str, help="Target file or directory path")
     parser.add_argument("--extra", type=str, default=None, help="Extra path argument")
-    parser.add_argument("--out", type=str, default=str(ROOT / "results/model_loading_benchmark.json"))
-    parser.add_argument("--repeat", type=int, default=1,
-                        help="isolated runs per mode; the median is reported, every run is kept")
+    parser.add_argument(
+        "--out", type=str, default=str(ROOT / "results/model_loading_benchmark.json")
+    )
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="isolated runs per mode; the median is reported, every run is kept",
+    )
     args = parser.parse_args()
 
     if args.worker:
@@ -151,7 +159,9 @@ def main() -> int:
     print("  RailNet Model Loading Benchmark (Isolated Subprocesses)")
     print("=" * 80)
 
-    rnmodel_path = next((p for p in (ROOT / "compiled_v2.rnmodel", ROOT / "compiled.rnmodel") if p.exists()), None)
+    rnmodel_path = next(
+        (p for p in (ROOT / "compiled_v2.rnmodel", ROOT / "compiled.rnmodel") if p.exists()), None
+    )
     compiled_dir = ROOT / "compiled"
     safetensors_path = ROOT / "model_data/model.safetensors"
     model_data_dir = ROOT / "model_data"
@@ -160,25 +170,48 @@ def main() -> int:
     if rnmodel_path is not None:
         runs += [
             ("rnmodel_lazy", rnmodel_path, None, ".rnmodel open (verify=False, lazy)"),
-            ("rnmodel_verified", rnmodel_path, None,
-             ".rnmodel open, every section and the referenced embedding hashed (verify=True)"),
-            ("rnmodel_eager", rnmodel_path, None, ".rnmodel, every layer's route ids unpacked (verify=False)"),
-            ("rnmodel_lazy_first_token", rnmodel_path, None, ".rnmodel open, then the first token's logits"),
+            (
+                "rnmodel_verified",
+                rnmodel_path,
+                None,
+                ".rnmodel open, every section and the referenced embedding hashed (verify=True)",
+            ),
+            (
+                "rnmodel_eager",
+                rnmodel_path,
+                None,
+                ".rnmodel, every layer's route ids unpacked (verify=False)",
+            ),
+            (
+                "rnmodel_lazy_first_token",
+                rnmodel_path,
+                None,
+                ".rnmodel open, then the first token's logits",
+            ),
         ]
     if compiled_dir.exists():
         runs += [("compiled_dir_lazy", compiled_dir, None, "compiled/ directory (lazy)")]
     if safetensors_path.exists():
-        runs += [("safetensors_dense", safetensors_path, model_data_dir, "dense safetensors reference")]
+        runs += [
+            ("safetensors_dense", safetensors_path, model_data_dir, "dense safetensors reference")
+        ]
 
     import statistics
 
     benchmarks = []
     for i, (mode, path, extra, label) in enumerate(runs, 1):
         print(f"[{i}/{len(runs)}] {label} ...", flush=True)
-        reps = [measure_in_subprocess(mode, str(path), str(extra) if extra else None)
-                for _ in range(max(1, args.repeat))]
+        reps = [
+            measure_in_subprocess(mode, str(path), str(extra) if extra else None)
+            for _ in range(max(1, args.repeat))
+        ]
         res = dict(reps[len(reps) // 2])
-        for key in ("load_time_sec", "time_to_first_logits_sec", "first_forward_sec", "rss_delta_mb"):
+        for key in (
+            "load_time_sec",
+            "time_to_first_logits_sec",
+            "first_forward_sec",
+            "rss_delta_mb",
+        ):
             if key in res:
                 vals = [r[key] for r in reps]
                 res[key] = round(statistics.median(vals), 4)
@@ -196,8 +229,10 @@ def main() -> int:
 
     report = {
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "note": ("wall-clock seconds on a shared desktop (other applications running); medians of "
-                 "--repeat isolated subprocesses, every run kept"),
+        "note": (
+            "wall-clock seconds on a shared desktop (other applications running); medians of "
+            "--repeat isolated subprocesses, every run kept"
+        ),
         "benchmarks": benchmarks,
     }
 

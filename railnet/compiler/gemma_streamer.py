@@ -21,22 +21,17 @@ Execution Paradigm:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
 from railnet.compiler.int8 import compile_int8_tensor, quantize_to_int8
-from railnet.core.shape import Shape
-from railnet.kernel import rail_linear_fast
 from railnet.runtime.pcie import (
-    REG_CTRL,
-    REG_STATUS,
     REG_IN_FEATURES,
     REG_OUT_FEATURES,
     REG_TILE_MASK,
-    REG_CYCLE_COUNT,
     RailNetPCIeDriver,
 )
 
@@ -84,6 +79,7 @@ class InMemoryCompiledChunk:
 @dataclass
 class Gemma2BConfig:
     """Structural configuration for Gemma-2B model."""
+
     hidden_size: int = 2048
     intermediate_size: int = 16384
     num_hidden_layers: int = 18
@@ -98,19 +94,22 @@ class Gemma2BConfig:
 @dataclass
 class GemmaLayerWeights:
     """Weights for a single Gemma-2B Transformer layer."""
+
     layer_idx: int
-    q_proj: np.ndarray             # (num_heads * head_dim, hidden_size) = (2048, 2048)
-    k_proj: np.ndarray             # (num_kv_heads * head_dim, hidden_size) = (256, 2048)
-    v_proj: np.ndarray             # (num_kv_heads * head_dim, hidden_size) = (256, 2048)
-    o_proj: np.ndarray             # (hidden_size, num_heads * head_dim) = (2048, 2048)
-    gate_proj: np.ndarray          # (intermediate_size, hidden_size) = (16384, 2048)
-    up_proj: np.ndarray            # (intermediate_size, hidden_size) = (16384, 2048)
-    down_proj: np.ndarray          # (hidden_size, intermediate_size) = (2048, 16384)
-    input_layernorm: np.ndarray    # (hidden_size,)
-    post_attn_layernorm: np.ndarray# (hidden_size,)
+    q_proj: np.ndarray  # (num_heads * head_dim, hidden_size) = (2048, 2048)
+    k_proj: np.ndarray  # (num_kv_heads * head_dim, hidden_size) = (256, 2048)
+    v_proj: np.ndarray  # (num_kv_heads * head_dim, hidden_size) = (256, 2048)
+    o_proj: np.ndarray  # (hidden_size, num_heads * head_dim) = (2048, 2048)
+    gate_proj: np.ndarray  # (intermediate_size, hidden_size) = (16384, 2048)
+    up_proj: np.ndarray  # (intermediate_size, hidden_size) = (16384, 2048)
+    down_proj: np.ndarray  # (hidden_size, intermediate_size) = (2048, 16384)
+    input_layernorm: np.ndarray  # (hidden_size,)
+    post_attn_layernorm: np.ndarray  # (hidden_size,)
 
     @classmethod
-    def generate_synthetic(cls, layer_idx: int = 0, config: Optional[Gemma2BConfig] = None, seed: int = 42) -> "GemmaLayerWeights":
+    def generate_synthetic(
+        cls, layer_idx: int = 0, config: Optional[Gemma2BConfig] = None, seed: int = 42
+    ) -> "GemmaLayerWeights":
         """Generate deterministic, realistic synthetic weights for verification and CI."""
         cfg = config or Gemma2BConfig()
         rng = np.random.default_rng(seed + layer_idx * 1000)
@@ -127,9 +126,15 @@ class GemmaLayerWeights:
             k_proj=rng.normal(0.0, scale_attn, (kv_dim, cfg.hidden_size)).astype(np.float32),
             v_proj=rng.normal(0.0, scale_attn, (kv_dim, cfg.hidden_size)).astype(np.float32),
             o_proj=rng.normal(0.0, scale_attn, (cfg.hidden_size, q_dim)).astype(np.float32),
-            gate_proj=rng.normal(0.0, scale_attn, (cfg.intermediate_size, cfg.hidden_size)).astype(np.float32),
-            up_proj=rng.normal(0.0, scale_attn, (cfg.intermediate_size, cfg.hidden_size)).astype(np.float32),
-            down_proj=rng.normal(0.0, scale_mlp, (cfg.hidden_size, cfg.intermediate_size)).astype(np.float32),
+            gate_proj=rng.normal(0.0, scale_attn, (cfg.intermediate_size, cfg.hidden_size)).astype(
+                np.float32
+            ),
+            up_proj=rng.normal(0.0, scale_attn, (cfg.intermediate_size, cfg.hidden_size)).astype(
+                np.float32
+            ),
+            down_proj=rng.normal(0.0, scale_mlp, (cfg.hidden_size, cfg.intermediate_size)).astype(
+                np.float32
+            ),
             input_layernorm=np.ones(cfg.hidden_size, dtype=np.float32),
             post_attn_layernorm=np.ones(cfg.hidden_size, dtype=np.float32),
         )

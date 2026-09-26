@@ -9,7 +9,6 @@ Validates:
 """
 
 import time
-import pytest
 import numpy as np
 from amaranth.sim import Simulator
 
@@ -17,15 +16,13 @@ from hardware.rtl.axi import (
     REG_CTRL,
     REG_STATUS,
     REG_IN_FEATURES,
-    REG_OUT_FEATURES,
     REG_TILE_MASK,
-    REG_CYCLE_COUNT,
     REG_PROG_ADDR,
     REG_PROG_DATA,
     REG_PROG_CTRL,
 )
 from hardware.rtl.top import RailNetTop
-from railnet.runtime.pcie import RailNetPCIeDriver, MockPCIeBridge
+from railnet.runtime.pcie import RailNetPCIeDriver
 from railnet.kernel import CompiledTensor, prepare, rail_linear_fast
 
 
@@ -281,7 +278,9 @@ def test_autonomous_bank_swap():
     # Status check: bit 2 of STATUS is active_bank (should be 1)
     status_val = status_history[0]
     active_bank = (status_val >> 2) & 0x1
-    assert active_bank == 1, f"Expected active_bank == 1, got {active_bank} in status {hex(status_val)}"
+    assert active_bank == 1, (
+        f"Expected active_bank == 1, got {active_bank} in status {hex(status_val)}"
+    )
 
 
 # ==============================================================================
@@ -563,7 +562,9 @@ def test_codebook_write_blocked_while_active_bank_is_busy():
 
     assert len(collected_y) == 2, f"Expected 2 outputs, got {len(collected_y)}: {collected_y}"
     # Pass 1: attack write was dropped -> still route 0 = rail 1 = 2 -> 60.
-    assert collected_y[0] == 60, f"Codebook write leaked into an in-flight read: got {collected_y[0]}"
+    assert collected_y[0] == 60, (
+        f"Codebook write leaked into an in-flight read: got {collected_y[0]}"
+    )
     # Pass 2: reissued once idle, route 0 = rail 2 = 50 -> 10*50 + 20*50 = 1500.
     assert collected_y[1] == 1500, f"Write never took effect once idle: got {collected_y[1]}"
 

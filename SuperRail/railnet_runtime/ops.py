@@ -7,6 +7,7 @@ Belirsizlikler Gemma implementasyonuyla doğrulanmadan assumption olarak işaret
 - Activation: gelu_pytorch_tanh.
 - Softmax: causal mask, float32'de hesap (numerik not).
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -106,7 +107,9 @@ def add(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 def gelu_pytorch_tanh(x: np.ndarray) -> np.ndarray:
     xf = x.astype(np.float32)
-    return (0.5 * xf * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (xf + 0.044715 * xf**3)))).astype(x.dtype)
+    return (0.5 * xf * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (xf + 0.044715 * xf**3)))).astype(
+        x.dtype
+    )
 
 
 def embedding(ids: np.ndarray, table: np.ndarray) -> np.ndarray:

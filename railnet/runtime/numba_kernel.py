@@ -4,12 +4,11 @@ Zero-dependency fallback if native C++ binary is not compiled.
 Uses Numba's @njit(parallel=True, fastmath=True) across output neurons.
 """
 
-from typing import Optional
 import numpy as np
 
 try:
-    import numba
     from numba import njit, prange
+
     HAS_NUMBA = True
 except ImportError:
     HAS_NUMBA = False
@@ -18,6 +17,7 @@ except ImportError:
 
 
 if HAS_NUMBA:
+
     @njit(parallel=True, fastmath=True)
     def _numba_linear_fp32_kernel(
         x: np.ndarray,

@@ -109,7 +109,7 @@ def test_exact_stop_returns_what_max_iters_equal_to_the_stop_point_returns(sourc
 
 
 def test_best_mode_never_has_longer_routes_than_first_mode(source_bits):
-    """"best" continues past the first exact checkpoint only to keep a
+    """ "best" continues past the first exact checkpoint only to keep a
     cheaper one, so its frequency-weighted route length can only be lower."""
     from railnet.rails._optimize import learn_basis
 

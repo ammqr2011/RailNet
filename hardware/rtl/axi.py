@@ -6,7 +6,7 @@ Provides:
 - AxiStreamOut: AXI4-Stream Master transmitter for computed neuron results.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, unsigned
+from amaranth import Cat, Const, Module, Mux, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 

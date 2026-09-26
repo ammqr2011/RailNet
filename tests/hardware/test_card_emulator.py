@@ -33,8 +33,9 @@ def test_emulator_integers_equal_the_rtl_card(model_and_card):
     _src, card_path = model_and_card
     img = CardImage(str(card_path))
     emu = CardEmulator(img)
-    card = RtlSimBridge(num_tiles=4, rails=32, codebook_depth=256, resident_words=2048,
-                        x_depth=64, prog_words=4096)
+    card = RtlSimBridge(
+        num_tiles=4, rails=32, codebook_depth=256, resident_words=2048, x_depth=64, prog_words=4096
+    )
     try:
         driver = RailNetPCIeDriver(bridge=card)
         driver.load_card_image(img)
@@ -56,7 +57,9 @@ def test_model_generates_through_the_card_backend(model_and_card):
     card_logits = model.forward(ids, backend="card")
     dense_logits = model.forward(ids, backend="dense")
     assert np.all(np.isfinite(card_logits))
-    cos = float(card_logits @ dense_logits / (np.linalg.norm(card_logits) * np.linalg.norm(dense_logits)))
+    cos = float(
+        card_logits @ dense_logits / (np.linalg.norm(card_logits) * np.linalg.norm(dense_logits))
+    )
     assert cos > 0.99, cos  # INT8 is close to, not equal to, the float model
     a = model.generate(ids, max_new_tokens=4, backend="card")
     b = model.generate(ids, max_new_tokens=4, backend="card")

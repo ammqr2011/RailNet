@@ -5,6 +5,7 @@ referansla dogrulanmadi. Bu yuzden bu modul su an identity dondurur ve
 bunu gizlemez: `is_placeholder() is True` iken uretilen tum cikti
 "rope-unverified" olarak isaretlenmelidir.
 """
+
 from __future__ import annotations
 
 import numpy as np

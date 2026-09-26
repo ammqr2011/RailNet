@@ -22,7 +22,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def benchmark_generation(model, prompt: str, max_new_tokens: int = 5, backend_type: str = "rail") -> dict:
+def benchmark_generation(
+    model, prompt: str, max_new_tokens: int = 5, backend_type: str = "rail"
+) -> dict:
     """Run generation with fine-grained per-token timing."""
     from railnet.runtime.generation import _encode, _step_logits
 
@@ -79,7 +81,9 @@ def benchmark_generation(model, prompt: str, max_new_tokens: int = 5, backend_ty
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Benchmark RailNet inference throughput and latency")
+    parser = argparse.ArgumentParser(
+        description="Benchmark RailNet inference throughput and latency"
+    )
     parser.add_argument("--artifact", default=str(ROOT / "compiled.rnmodel"))
     parser.add_argument("--prompt", default="The capital of France is")
     parser.add_argument("--tokens", type=int, default=5)
@@ -102,18 +106,28 @@ def main() -> int:
     # Mode 1: C++ AVX2 FP32 (Fast SIMD)
     print("[1/3] Benchmarking C++ AVX2 (fp32 - Fast SIMD) ...", flush=True)
     m_fp32 = RailNetModel.load(args.artifact, backend="auto", precision="fp32")
-    res_fp32 = benchmark_generation(m_fp32, args.prompt, max_new_tokens=args.tokens, backend_type="rail")
+    res_fp32 = benchmark_generation(
+        m_fp32, args.prompt, max_new_tokens=args.tokens, backend_type="rail"
+    )
     results["cpp_avx2_fp32"] = res_fp32
-    print(f"      TTFT: {res_fp32['ttft_ms']} ms | Decode: {res_fp32['mean_decode_step_ms']} ms/tok "
-          f"({res_fp32['decode_tokens_per_sec']} tok/s) | Output: {res_fp32['generated_text']!r}", flush=True)
+    print(
+        f"      TTFT: {res_fp32['ttft_ms']} ms | Decode: {res_fp32['mean_decode_step_ms']} ms/tok "
+        f"({res_fp32['decode_tokens_per_sec']} tok/s) | Output: {res_fp32['generated_text']!r}",
+        flush=True,
+    )
 
     # Mode 2: C++ AVX2 FP64 (Exact SIMD)
     print("[2/3] Benchmarking C++ AVX2 (fp64 - Exact Order) ...", flush=True)
     m_fp64 = RailNetModel.load(args.artifact, backend="auto", precision="fp64")
-    res_fp64 = benchmark_generation(m_fp64, args.prompt, max_new_tokens=args.tokens, backend_type="rail")
+    res_fp64 = benchmark_generation(
+        m_fp64, args.prompt, max_new_tokens=args.tokens, backend_type="rail"
+    )
     results["cpp_avx2_fp64"] = res_fp64
-    print(f"      TTFT: {res_fp64['ttft_ms']} ms | Decode: {res_fp64['mean_decode_step_ms']} ms/tok "
-          f"({res_fp64['decode_tokens_per_sec']} tok/s) | Output: {res_fp64['generated_text']!r}", flush=True)
+    print(
+        f"      TTFT: {res_fp64['ttft_ms']} ms | Decode: {res_fp64['mean_decode_step_ms']} ms/tok "
+        f"({res_fp64['decode_tokens_per_sec']} tok/s) | Output: {res_fp64['generated_text']!r}",
+        flush=True,
+    )
 
     # Mode 3: Dense Safetensors reference baseline
     if args.include_dense:
@@ -121,10 +135,15 @@ def main() -> int:
         safetensors_path = ROOT / "model_data/model.safetensors"
         if safetensors_path.exists():
             m_dense = RailNetModel.from_source(str(safetensors_path))
-            res_dense = benchmark_generation(m_dense, args.prompt, max_new_tokens=args.tokens, backend_type="dense")
+            res_dense = benchmark_generation(
+                m_dense, args.prompt, max_new_tokens=args.tokens, backend_type="dense"
+            )
             results["dense_reference"] = res_dense
-            print(f"      TTFT: {res_dense['ttft_ms']} ms | Decode: {res_dense['mean_decode_step_ms']} ms/tok "
-                  f"({res_dense['decode_tokens_per_sec']} tok/s) | Output: {res_dense['generated_text']!r}", flush=True)
+            print(
+                f"      TTFT: {res_dense['ttft_ms']} ms | Decode: {res_dense['mean_decode_step_ms']} ms/tok "
+                f"({res_dense['decode_tokens_per_sec']} tok/s) | Output: {res_dense['generated_text']!r}",
+                flush=True,
+            )
         else:
             print("      safetensors not found, skipping dense baseline")
 

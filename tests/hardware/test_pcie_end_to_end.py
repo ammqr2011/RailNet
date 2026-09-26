@@ -244,7 +244,9 @@ def test_hardware_e2e_downstream_backpressure_stall():
         # Hold stall for 5 clock cycles
         for _ in range(5):
             assert ctx.get(dut.m_axis_tvalid) == 1, "m_axis_tvalid must stay high during stall"
-            assert ctx.get(dut.m_axis_tdata) == 300, "m_axis_tdata must hold Tile 0 data (300) during stall"
+            assert ctx.get(dut.m_axis_tdata) == 300, (
+                "m_axis_tdata must hold Tile 0 data (300) during stall"
+            )
             await ctx.tick()
 
         # Handshake beat 1: sample data during the valid cycle
@@ -255,8 +257,12 @@ def test_hardware_e2e_downstream_backpressure_stall():
         # Deassert ready to stall beat 2
         ctx.set(dut.m_axis_tready, 0)
         for _ in range(3):
-            assert ctx.get(dut.m_axis_tvalid) == 1, "m_axis_tvalid must stay high for beat 2 during stall"
-            assert ctx.get(dut.m_axis_tdata) == 400, "m_axis_tdata must hold Tile 1 data (400) during stall"
+            assert ctx.get(dut.m_axis_tvalid) == 1, (
+                "m_axis_tvalid must stay high for beat 2 during stall"
+            )
+            assert ctx.get(dut.m_axis_tdata) == 400, (
+                "m_axis_tdata must hold Tile 1 data (400) during stall"
+            )
             await ctx.tick()
 
         # Handshake beat 2: sample data
@@ -283,9 +289,6 @@ def test_hardware_e2e_upstream_bubbles_tolerance():
     num_tiles = 1
     rails = 8
     dut = RailNetTop(num_tiles=num_tiles, rails=rails, codebook_depth=16, route_depth=16)
-
-    rails_vals = [5, 0, 0, 0, 0, 0, 0, 0]
-    x_input = [10, 20, 30]  # Sum = 60 * 5 = 300
 
     collected_y = []
 
@@ -481,7 +484,9 @@ def test_hardware_e2e_varying_tensor_dimensions(K):
     sim.add_testbench(tb)
     sim.run()
 
-    assert len(collected_y) == num_tiles, f"Expected {num_tiles} outputs for K={K}, got {len(collected_y)}"
+    assert len(collected_y) == num_tiles, (
+        f"Expected {num_tiles} outputs for K={K}, got {len(collected_y)}"
+    )
     assert collected_y == golden_outputs, f"Mismatch for K={K}: {collected_y} != {golden_outputs}"
 
 
@@ -602,7 +607,9 @@ def test_hardware_e2e_sustained_multitoken_stress():
     rails_vals = [2, 3, 0, 0, 0, 0, 0, 0]
     rng = np.random.default_rng(999)
 
-    token_inputs = [rng.integers(-10, 10, size=K, dtype=np.int16).tolist() for _ in range(NUM_TOKENS)]
+    token_inputs = [
+        rng.integers(-10, 10, size=K, dtype=np.int16).tolist() for _ in range(NUM_TOKENS)
+    ]
     expected_outputs = []
     for x in token_inputs:
         expected_outputs.append([sum(val * 2 for val in x), sum(val * 3 for val in x)])
@@ -679,7 +686,9 @@ def test_hardware_e2e_sustained_multitoken_stress():
 
     assert len(all_received_outputs) == NUM_TOKENS
     for t_idx in range(NUM_TOKENS):
-        assert all_received_outputs[t_idx] == expected_outputs[t_idx], f"Token {t_idx} output mismatch"
+        assert all_received_outputs[t_idx] == expected_outputs[t_idx], (
+            f"Token {t_idx} output mismatch"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -791,6 +800,6 @@ def test_hardware_e2e_dual_clock_cdc_ratio():
     sim.run()
 
     assert readbacks["in_feat"] == 64, f"Expected IN_FEATURES=64, got {readbacks.get('in_feat')}"
-    assert readbacks["tile_mask"] == 0b11, f"Expected TILE_MASK=0b11, got {readbacks.get('tile_mask')}"
-
-
+    assert readbacks["tile_mask"] == 0b11, (
+        f"Expected TILE_MASK=0b11, got {readbacks.get('tile_mask')}"
+    )

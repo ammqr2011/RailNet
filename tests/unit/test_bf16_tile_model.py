@@ -8,7 +8,13 @@ the RTL is IEEE, and to the RTL's flush-to-zero where it is not.
 import numpy as np
 
 from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
-from railnet.runtime.bf16_tile_model import decode_terms, f32_to_bf16_bits, fixed_tile_row, mul_f32, tile_row
+from railnet.runtime.bf16_tile_model import (
+    decode_terms,
+    f32_to_bf16_bits,
+    fixed_tile_row,
+    mul_f32,
+    tile_row,
+)
 
 
 def test_mul_matches_ieee_float32_in_the_normal_range():
@@ -20,9 +26,17 @@ def test_mul_matches_ieee_float32_in_the_normal_range():
 
 def test_mul_flushes_subnormals_and_overflows_to_infinity():
     sub = np.float32(2.0**-140)
-    got = mul_f32(np.array([sub, -sub, 2.0**-100, -(2.0**-100), 2.0**100], dtype=np.float32),
-                  np.array([2.0**100, 2.0**100, 2.0**-100, 2.0**-100, 2.0**100], dtype=np.float32))
-    assert got.view(np.uint32).tolist() == [0x00000000, 0x80000000, 0x00000000, 0x80000000, 0x7F800000]
+    got = mul_f32(
+        np.array([sub, -sub, 2.0**-100, -(2.0**-100), 2.0**100], dtype=np.float32),
+        np.array([2.0**100, 2.0**100, 2.0**-100, 2.0**-100, 2.0**100], dtype=np.float32),
+    )
+    assert got.view(np.uint32).tolist() == [
+        0x00000000,
+        0x80000000,
+        0x00000000,
+        0x80000000,
+        0x7F800000,
+    ]
 
 
 def test_mul_rounding_carry_into_the_smallest_normal():
@@ -88,7 +102,12 @@ def test_int_to_f32_bits_is_nearest_even_without_double_rounding():
 def test_exact_tile_row_is_the_rational_dot_product_rounded_once():
     from fractions import Fraction
 
-    from railnet.runtime.bf16_tile_model import bf16_bits_to_f32, exact_tile_row, int_to_f32_bits, rail_exp_base
+    from railnet.runtime.bf16_tile_model import (
+        bf16_bits_to_f32,
+        exact_tile_row,
+        int_to_f32_bits,
+        rail_exp_base,
+    )
 
     rails = fp32_array_to_bf16_bits(np.array([0.75, -(2.0**-30), 1.5 * 2.0**-12], dtype=np.float32))
     cb = [0 | (1 << 8), (1 | (1 << 8)) | ((2 | (1 << 7) | (1 << 8)) << 9)]  # +R0 ; +R1 - R2
@@ -97,5 +116,7 @@ def test_exact_tile_row_is_the_rational_dot_product_rounded_once():
     got = int(exact_tile_row(x, ids, cb, rails))
     rq = [Fraction(float(v)) for v in bf16_bits_to_f32(rails)]
     w = [rq[0], rq[1] - rq[2], rq[1] - rq[2]]
-    exact = sum(Fraction(int(a)) * b for a, b in zip(x, w)) * Fraction(2) ** (134 - rail_exp_base(rails))
+    exact = sum(Fraction(int(a)) * b for a, b in zip(x, w)) * Fraction(2) ** (
+        134 - rail_exp_base(rails)
+    )
     assert exact.denominator == 1 and got == int_to_f32_bits(int(exact))

@@ -66,7 +66,9 @@ def main() -> int:
             if n_bad:
                 nz = bad & (w != 0)
                 if nz.any():
-                    worst = max(worst, float(np.max(np.abs(wp[nz] - w[nz]) / (np.abs(w[nz]) * 2.0**-7))))
+                    worst = max(
+                        worst, float(np.max(np.abs(wp[nz] - w[nz]) / (np.abs(w[nz]) * 2.0**-7)))
+                    )
             total += w.size
             differ += n_bad
             tensors.append({"tensor": name, "weights": int(w.size), "route_sum_differs": n_bad})

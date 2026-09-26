@@ -7,6 +7,7 @@ Breaks down forward pass timing by:
 
 Run: python benchmarks/profile_inference.py
 """
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,6 @@ def _now() -> float:
 
 def profile_one_forward(model, ids: list[int]) -> dict:
     """Run a single forward pass with per-layer timing."""
-    from railnet.runtime.linear import rail_linear_dispatch
     from railnet.transformer import block_forward
 
     timings: dict = {
@@ -78,7 +78,7 @@ def main() -> int:
     print("\n[1/2] Loading model (C++ auto, fp32) ...", flush=True)
     t0 = _now()
     m32 = RailNetModel.load(artifact, backend="auto", precision="fp32")
-    print(f"      Loaded in {(_now()-t0)*1000:.0f} ms", flush=True)
+    print(f"      Loaded in {(_now() - t0) * 1000:.0f} ms", flush=True)
 
     print("      Running profiled forward pass (fp32) ...", flush=True)
     t0 = _now()
@@ -92,7 +92,7 @@ def main() -> int:
     print("\n[2/2] Loading model (C++ auto, fp64) ...", flush=True)
     t0 = _now()
     m64 = RailNetModel.load(artifact, backend="auto", precision="fp64")
-    print(f"      Loaded in {(_now()-t0)*1000:.0f} ms", flush=True)
+    print(f"      Loaded in {(_now() - t0) * 1000:.0f} ms", flush=True)
 
     print("      Running profiled forward pass (fp64) ...", flush=True)
     t0 = _now()
@@ -104,7 +104,7 @@ def main() -> int:
 
     # ---- Summary ----
     def summarize(prof: dict, total_ms: float, label: str) -> None:
-        layer_times = [l["total_ms"] for l in prof["layers"]]
+        layer_times = [layer["total_ms"] for layer in prof["layers"]]
         mean_layer = float(np.mean(layer_times))
         max_layer = float(np.max(layer_times))
         min_layer = float(np.min(layer_times))
@@ -126,12 +126,18 @@ def main() -> int:
     summarize(prof64, total64, "C++ AVX2 fp64 (Exact Order)")
 
     report = {
-        "fp32": {"total_ms": total32, "embed_ms": prof32["embed"],
-                 "final_norm_lm_head_ms": prof32["final_norm_lm_head"],
-                 "layers": prof32["layers"]},
-        "fp64": {"total_ms": total64, "embed_ms": prof64["embed"],
-                 "final_norm_lm_head_ms": prof64["final_norm_lm_head"],
-                 "layers": prof64["layers"]},
+        "fp32": {
+            "total_ms": total32,
+            "embed_ms": prof32["embed"],
+            "final_norm_lm_head_ms": prof32["final_norm_lm_head"],
+            "layers": prof32["layers"],
+        },
+        "fp64": {
+            "total_ms": total64,
+            "embed_ms": prof64["embed"],
+            "final_norm_lm_head_ms": prof64["final_norm_lm_head"],
+            "layers": prof64["layers"],
+        },
     }
     out = ROOT / "results/inference_profile.json"
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,5 @@
 """RailNet forward CLI (smoke + ileride parity testleri)."""
+
 import argparse
 import json
 import time
@@ -12,12 +13,16 @@ from .tensor_store import ArtifactTensorStore
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="railnet-forward", description="RailNet IR forward (reference runtime)")
+    p = argparse.ArgumentParser(
+        prog="railnet-forward", description="RailNet IR forward (reference runtime)"
+    )
     p.add_argument("--model-ir", required=True, type=Path)
     p.add_argument("--tensors-ir", required=True, type=Path)
     p.add_argument("--schedule", required=True, type=Path)
     p.add_argument("--artifact", required=True, type=Path)
-    p.add_argument("--input-ids", required=True, help="virgulle ayrilmis token id'leri, örn. 2 veya 2,1,106")
+    p.add_argument(
+        "--input-ids", required=True, help="virgulle ayrilmis token id'leri, örn. 2 veya 2,1,106"
+    )
     p.add_argument("--compute-dtype", default="bfloat16")
     p.add_argument("--output", required=False, type=Path, default=None)
     return p

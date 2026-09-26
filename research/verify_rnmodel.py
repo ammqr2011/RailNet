@@ -57,8 +57,12 @@ def _same(a: CompiledTensor, f: CompiledTensor) -> list[str]:
         diffs.append("route_ids")
     if not np.array_equal(f.rails_f64.view(np.uint64), a.rails_f64.view(np.uint64)):
         diffs.append("rails")
-    if (f.scale, f.shape, f.max_terms, f.rail_count) != (a.scale, a.shape, a.max_terms,
-                                                          a.rail_count):
+    if (f.scale, f.shape, f.max_terms, f.rail_count) != (
+        a.scale,
+        a.shape,
+        a.max_terms,
+        a.rail_count,
+    ):
         diffs.append("scale/shape/max_terms/rail_count")
     return diffs
 
@@ -83,8 +87,10 @@ def main() -> int:
         "sections": len(rn.header["sections"]),
         "seconds": round(time.perf_counter() - t0, 2),
     }
-    print(f"      ok, {len(rn.header['sections'])} sections, "
-          f"{report['container']['seconds']}s", flush=True)
+    print(
+        f"      ok, {len(rn.header['sections'])} sections, {report['container']['seconds']}s",
+        flush=True,
+    )
 
     print("[2/3] file == directory, tensor by tensor ...", flush=True)
     cdir = Path(args.compiled)
@@ -94,8 +100,9 @@ def main() -> int:
     names = sorted(rn.header["tensors"])
     for i, name in enumerate(names):
         entry = manifest["tensors"][name]
-        a = CompiledTensor(str(cdir / entry["artifact"]), load_route_ids(cdir, entry),
-                           tuple(entry["shape"]))
+        a = CompiledTensor(
+            str(cdir / entry["artifact"]), load_route_ids(cdir, entry), tuple(entry["shape"])
+        )
         diffs = _same(a, rn.compiled_tensor(name))
         if diffs:
             mismatched[name] = diffs
@@ -116,13 +123,18 @@ def main() -> int:
     src.pop("per_tensor", None)
     src["seconds"] = round(time.perf_counter() - t0, 1)
     report["source"] = src
-    print(f"      ok={src['ok']} weights={src.get('weights_checked', 0):,} "
-          f"mismatches={src.get('bf16_bit_mismatches')}", flush=True)
+    print(
+        f"      ok={src['ok']} weights={src.get('weights_checked', 0):,} "
+        f"mismatches={src.get('bf16_bit_mismatches')}",
+        flush=True,
+    )
 
     sizes = {}
     for key in ("rails", "route_keys", "route_len", "route_rail", "route_neg", "route_map"):
-        sizes[key] = sum(rn.header["sections"][t["sections"][key]]["length"]
-                         for t in rn.header["tensors"].values())
+        sizes[key] = sum(
+            rn.header["sections"][t["sections"][key]]["length"]
+            for t in rn.header["tensors"].values()
+        )
     dense = sum(int(np.prod(t["shape"])) * 2 for t in rn.header["tensors"].values())
     linear_bytes = sum(sizes.values())
     report["storage"] = {
@@ -133,7 +145,7 @@ def main() -> int:
         "ratio_linears_vs_dense": round(linear_bytes / dense, 4),
         "embedding_included": rn.self_contained,
         "note": "linear_section_bytes excludes 64-byte alignment padding; the file also "
-                "holds norms, config and (optionally) the tokenizer and embedding.",
+        "holds norms, config and (optionally) the tokenizer and embedding.",
     }
 
     report["ok"] = report["equivalence"]["ok"] and src["ok"]

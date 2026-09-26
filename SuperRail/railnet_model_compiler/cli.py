@@ -5,7 +5,9 @@ from .compiler import compile_model
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="railnet-model-compiler", description="RailNet Model Compiler v0.1 (Model IR)")
+    p = argparse.ArgumentParser(
+        prog="railnet-model-compiler", description="RailNet Model Compiler v0.1 (Model IR)"
+    )
     p.add_argument("--input", required=True, type=Path, help="model_data dir (config.json)")
     p.add_argument("--inventory", required=True, type=Path)
     p.add_argument("--artifact", required=False, type=Path, default=None)

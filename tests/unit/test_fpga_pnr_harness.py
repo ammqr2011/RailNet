@@ -78,8 +78,9 @@ def test_input_width_covers_the_whole_top_interface():
     assert {"m_axis_tdata", "s_axi_rdata", "irq"} <= {v.name for v in outs}
 
 
-CARD_SMALL = dict(num_tiles=2, rails=8, codebook_depth=8, x_depth=32, prog_words=32, route_w=4,
-                  prog_port="onchip")  # 2 x 4-bit route ids: too narrow for program words
+CARD_SMALL = dict(
+    num_tiles=2, rails=8, codebook_depth=8, x_depth=32, prog_words=32, route_w=4, prog_port="onchip"
+)  # 2 x 4-bit route ids: too narrow for program words
 
 
 def test_card_harness_has_three_pins_and_a_pll():
@@ -93,7 +94,9 @@ def test_card_harness_drives_every_input_in_both_clock_domains():
     harness = CardPnRHarness(pll=False, **CARD_SMALL)
     card = harness.card
     ins = [v for _p, member, v in card.signature.flatten(card) if member.flow == wiring.In]
-    assert {"w_resp_data", "w_req_ready", "s_axis_load_tdata", "s_axi_wdata"} <= {v.name for v in ins}
+    assert {"w_resp_data", "w_req_ready", "s_axis_load_tdata", "s_axi_wdata"} <= {
+        v.name for v in ins
+    }
     seen = {v.name: set() for v in ins}
     leds_seen: set = set()
 

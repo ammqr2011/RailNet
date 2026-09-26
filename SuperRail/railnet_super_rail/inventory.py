@@ -6,7 +6,13 @@ except ImportError:
 import json
 from pathlib import Path
 from .model_discovery import discover_model
-from .tensor_catalog import build_tensor_catalog, summarize_catalog, ORDERING_VERSION, ORDERING_IS_EXECUTION_VERIFIED
+from .tensor_catalog import (
+    build_tensor_catalog,
+    summarize_catalog,
+    ORDERING_VERSION,
+    ORDERING_IS_EXECUTION_VERIFIED,
+)
+
 
 def create_inventory(input_dir: Path, output_path: Path | None = None) -> dict:
     discovery = discover_model(input_dir)

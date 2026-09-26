@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from railnet.compiler.int8 import CANONICAL_INT8_BASIS
-from railnet.kernel import CompiledTensor, rail_linear, rail_linear_fast
+from railnet.kernel import CompiledTensor, rail_linear_fast
 from railnet.runtime.linear import (
     cpp_rail_linear,
     is_cpp_available,

@@ -64,8 +64,15 @@ def mul_f32(a, b) -> np.ndarray:
         # small products into the normal range so float32 rounding keeps 24 bits.
         small = np.abs(exact) < 2.0**-126
         scaled = (exact * 2.0**64).astype(np.float32)
-    p = np.where(small, np.where(np.abs(scaled) >= np.float32(2.0**-62),
-                                 np.copysign(_MIN_NORMAL, exact), np.copysign(np.float32(0), exact)).astype(np.float32), p)
+    p = np.where(
+        small,
+        np.where(
+            np.abs(scaled) >= np.float32(2.0**-62),
+            np.copysign(_MIN_NORMAL, exact),
+            np.copysign(np.float32(0), exact),
+        ).astype(np.float32),
+        p,
+    )
     return p.astype(np.float32)
 
 
@@ -74,19 +81,26 @@ def term_width(rails: int) -> int:
     return max(9, max(1, (rails - 1).bit_length()) + 2)
 
 
-def decode_terms(words, lanes: int = LANES, term_w: int = 9) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def decode_terms(
+    words, lanes: int = LANES, term_w: int = 9
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Codebook words (``term_w`` bits per term: rail | negative | active, low bits first;
     9 bits = rail[0:7] | negative[7] | active[8]) -> (rail, negative, active), each (n, lanes)."""
     w = np.asarray(words, dtype=np.int64)[:, None] >> (term_w * np.arange(lanes))
-    return ((w & ((1 << (term_w - 2)) - 1)).astype(np.int64), ((w >> (term_w - 2)) & 1).astype(bool),
-            ((w >> (term_w - 1)) & 1).astype(bool))
+    return (
+        (w & ((1 << (term_w - 2)) - 1)).astype(np.int64),
+        ((w >> (term_w - 2)) & 1).astype(bool),
+        ((w >> (term_w - 1)) & 1).astype(bool),
+    )
 
 
 def encode_terms(terms, term_w: int = 9) -> int:
     """[(rail, +1/-1), ...] -> one codebook word (the inverse of decode_terms)."""
     word = 0
     for k, (rail, sgn) in enumerate(terms):
-        word |= (int(rail) | ((1 if sgn < 0 else 0) << (term_w - 2)) | (1 << (term_w - 1))) << (term_w * k)
+        word |= (int(rail) | ((1 if sgn < 0 else 0) << (term_w - 2)) | (1 << (term_w - 1))) << (
+            term_w * k
+        )
     return word
 
 
@@ -187,16 +201,18 @@ def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16, lanes: int = LA
     return np.float32(acc).view(np.uint32)
 
 
-def exact_tile_row(x_int, route_ids, codebook_words, rails_bf16, exp_base: int | None = None,
-                   lanes: int = LANES) -> np.uint32:
+def exact_tile_row(
+    x_int, route_ids, codebook_words, rails_bf16, exp_base: int | None = None, lanes: int = LANES
+) -> np.uint32:
     """One output of the BF16-weight tile with the exact Stage B: float32 bits of
     round_to_nearest_even(sum_r G_r * sig_r * 2^shift_r), an exact integer sum.
 
     The true output is that value times 2^(exp_base - 134) times the activations'
     scale, both powers of two applied by the host."""
     x = np.asarray(x_int, dtype=np.int64)
-    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)], lanes,
-                                     term_width(len(rails_bf16)))
+    rail, neg, active = decode_terms(
+        np.asarray(codebook_words)[np.asarray(route_ids)], lanes, term_width(len(rails_bf16))
+    )
     G = [0] * len(rails_bf16)
     for t in range(lanes):
         for i in np.nonzero(active[:, t])[0]:
@@ -222,10 +238,26 @@ def block_fixed(x, act_w: int = 32) -> tuple[np.ndarray, float]:
 
 def tile_rows(x_bf16, route_ids_2d, codebook_words, rails_bf16) -> np.ndarray:
     """Every row of a weight block: (rows, n) route ids -> (rows,) float32 bits."""
-    return np.array([tile_row(x_bf16, r, codebook_words, rails_bf16) for r in np.asarray(route_ids_2d)],
-                    dtype=np.uint32)
+    return np.array(
+        [tile_row(x_bf16, r, codebook_words, rails_bf16) for r in np.asarray(route_ids_2d)],
+        dtype=np.uint32,
+    )
 
 
-__all__ = ["LANES", "bf16_bits_to_f32", "block_fixed", "decode_terms", "encode_terms", "exact_tile_row", "f32_to_bf16_bits",
-           "fixed_tile_row", "int_to_f32_bits", "mul_f32", "rail_exp_base", "rail_parts", "term_width", "tile_row",
-           "tile_rows"]
+__all__ = [
+    "LANES",
+    "bf16_bits_to_f32",
+    "block_fixed",
+    "decode_terms",
+    "encode_terms",
+    "exact_tile_row",
+    "f32_to_bf16_bits",
+    "fixed_tile_row",
+    "int_to_f32_bits",
+    "mul_f32",
+    "rail_exp_base",
+    "rail_parts",
+    "term_width",
+    "tile_row",
+    "tile_rows",
+]

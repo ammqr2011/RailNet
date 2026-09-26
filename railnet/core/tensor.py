@@ -45,4 +45,3 @@ class RailTensor:
         if self.metadata:
             d["metadata"] = self.metadata
         return d
-

@@ -33,8 +33,13 @@ def main() -> int:
 
     tiles, rails = 4, 32
     lengths = (32, 128, 512, 1024)
-    card = RtlSimBridge(num_tiles=tiles, rails=rails, codebook_depth=64,
-                        resident_words=2 * max(lengths) * 2, x_depth=max(lengths))
+    card = RtlSimBridge(
+        num_tiles=tiles,
+        rails=rails,
+        codebook_depth=64,
+        resident_words=2 * max(lengths) * 2,
+        x_depth=max(lengths),
+    )
     rng = np.random.default_rng(0)
     rows = []
     try:
@@ -58,10 +63,17 @@ def main() -> int:
             y = driver.dispatch_linear(x, ct)
             if not np.array_equal(y, exact_product(ct, x)):
                 raise SystemExit(f"in_features={in_f}: RTL result is not exact")
-            rows.append({"in_features": in_f, "recorded_pass_cycles": per_group[0],
-                         "replayed_pass_cycles": per_group[1]})
-            print(f"in_f={in_f:5d}: recorded {per_group[0]:6d} cycles, replayed {per_group[1]:6d}",
-                  flush=True)
+            rows.append(
+                {
+                    "in_features": in_f,
+                    "recorded_pass_cycles": per_group[0],
+                    "replayed_pass_cycles": per_group[1],
+                }
+            )
+            print(
+                f"in_f={in_f:5d}: recorded {per_group[0]:6d} cycles, replayed {per_group[1]:6d}",
+                flush=True,
+            )
     finally:
         card.close()
 
@@ -77,9 +89,11 @@ def main() -> int:
         "passes": rows,
         "fit": fits,
         "evidence_tier": "SIMULATED (cycle-accurate RTL simulation)",
-        "notes": ("One tile consumes one input (one weight of its row) per cycle; the fixed part is "
-                  "the Stage-A flush (rails + 3), drain, the Stage-B reduction over the rails and "
-                  "the result gather. Each pass covers num_tiles output rows."),
+        "notes": (
+            "One tile consumes one input (one weight of its row) per cycle; the fixed part is "
+            "the Stage-A flush (rails + 3), drain, the Stage-B reduction over the rails and "
+            "the result gather. Each pass covers num_tiles output rows."
+        ),
     }
     out = ROOT / "results" / "pass_cycles.json"
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")

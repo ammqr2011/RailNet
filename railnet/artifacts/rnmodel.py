@@ -238,8 +238,9 @@ def pack_compiled_dir(
             for name in raw_names:
                 meta = tensor_metadata(name, model_file=src)
                 if meta["dtype"] != "BF16":
-                    raise ValueError(f"{name}: only BF16 source tensors are supported, got "
-                                     f"{meta['dtype']}")
+                    raise ValueError(
+                        f"{name}: only BF16 source tensors are supported, got {meta['dtype']}"
+                    )
                 bits, shape = read_tensor_raw(name, model_file=src)
                 before = w.pos
                 raw[name] = {
@@ -344,8 +345,9 @@ def _read_prefix_and_header(path: Path) -> tuple[dict, int]:
         if magic != MAGIC:
             raise ValueError(f"{path}: bad magic {magic!r}")
         if version != FORMAT_VERSION:
-            raise ValueError(f"{path}: .rnmodel version {version}, this reader handles "
-                             f"{FORMAT_VERSION}")
+            raise ValueError(
+                f"{path}: .rnmodel version {version}, this reader handles {FORMAT_VERSION}"
+            )
         header = json.loads(f.read(hlen).decode("utf-8"))
     data_start = _PREFIX.size + hlen + ((-(_PREFIX.size + hlen)) % ALIGN)
     return header, data_start
@@ -427,9 +429,15 @@ class RnModelFile:
             "source_model": src,
             "tokenizer": None,
             "tensors": {
-                n: {"status": "PASS", "layer": t["layer"], "role": t["role"],
-                    "shape": t["shape"], "rails": t["rail_count"], "dtype": t["dtype"],
-                    "route_bit_width": t["route_bit_width"]}
+                n: {
+                    "status": "PASS",
+                    "layer": t["layer"],
+                    "role": t["role"],
+                    "shape": t["shape"],
+                    "rails": t["rail_count"],
+                    "dtype": t["dtype"],
+                    "route_bit_width": t["route_bit_width"],
+                }
                 for n, t in h["tensors"].items()
             },
         }
@@ -446,8 +454,10 @@ class RnModelFile:
         n = int(np.prod(t["shape"]))
         if t["route_bit_width"] is None:
             return np.array(packed).reshape(t["shape"])
-        # int32, the dtype CompiledTensor keeps: no int64 intermediate to convert
-        return unpack_route_ids(packed, int(t["route_bit_width"]), n, dtype=np.int32).reshape(t["shape"])
+        # the dtype CompiledTensor keeps (uint16 when the ids fit): no intermediate to convert
+        width = int(t["route_bit_width"])
+        dtype = np.uint16 if width <= 16 else np.int32
+        return unpack_route_ids(packed, width, n, dtype=dtype).reshape(t["shape"])
 
     def compiled_tensor(self, name: str):
         from railnet.kernel import CompiledTensor
@@ -470,7 +480,9 @@ class RnModelFile:
             scale=t["scale"],
         )
 
-    def row_lookup(self, name: str, source_model: Path | None = None, check_hash: bool | None = None):
+    def row_lookup(
+        self, name: str, source_model: Path | None = None, check_hash: bool | None = None
+    ):
         """Embedding-style (vocab, hidden) row lookup: from the file, or from the
         external safetensors after checking it against the recorded SHA-256
         (``check_hash`` defaults to whether the file was opened with ``verify``)."""

@@ -8,17 +8,13 @@ Validates the 5 critical showstopper fixes:
 5. 48-bit to 32-bit Stage-B symmetric saturation clamp (Architectural Risk 6)
 """
 
-import pytest
-import numpy as np
 from amaranth.sim import Simulator
 
 from hardware.rtl.axi import (
     REG_CTRL,
     REG_STATUS,
     REG_IN_FEATURES,
-    REG_OUT_FEATURES,
     REG_TILE_MASK,
-    REG_CYCLE_COUNT,
     REG_PROG_ADDR,
     REG_PROG_DATA,
     REG_PROG_CTRL,

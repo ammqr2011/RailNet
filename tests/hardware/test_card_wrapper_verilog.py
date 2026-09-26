@@ -28,20 +28,39 @@ def _elaborate(workdir: Path, params: dict) -> str:
     return res["log"]
 
 
-@pytest.mark.parametrize("kw", [
-    {"datapath": "int8", "rails": 16, "route_w": 8},
-    {"datapath": "bf16w", "rails": 16, "route_w": 9, "lanes": 4, "codebook_banks": 1},
-], ids=["int8", "bf16w"])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"datapath": "int8", "rails": 16, "route_w": 8},
+        {"datapath": "bf16w", "rails": 16, "route_w": 9, "lanes": 4, "codebook_banks": 1},
+    ],
+    ids=["int8", "bf16w"],
+)
 def test_card_wrapper_matches_the_exported_card_top(tmp_path, kw):
-    params = export_card_verilog(out_path=str(tmp_path / "railnet_card_top.v"), num_tiles=4, codebook_depth=32,
-                                 x_depth=64, prog_words=64, **kw)
-    assert json.loads((tmp_path / "railnet_card_top.json").read_text())["LOAD_W"] == params["LOAD_W"]
+    params = export_card_verilog(
+        out_path=str(tmp_path / "railnet_card_top.v"),
+        num_tiles=4,
+        codebook_depth=32,
+        x_depth=64,
+        prog_words=64,
+        **kw,
+    )
+    assert (
+        json.loads((tmp_path / "railnet_card_top.json").read_text())["LOAD_W"] == params["LOAD_W"]
+    )
     log = _elaborate(tmp_path, params)
     assert "Resizing cell port" not in log, [ln for ln in log.splitlines() if "Resizing" in ln]
 
 
 def test_a_wrong_wrapper_width_is_caught(tmp_path):
-    params = export_card_verilog(out_path=str(tmp_path / "railnet_card_top.v"), num_tiles=4, rails=16,
-                                 codebook_depth=32, x_depth=64, prog_words=64, route_w=8)
+    params = export_card_verilog(
+        out_path=str(tmp_path / "railnet_card_top.v"),
+        num_tiles=4,
+        rails=16,
+        codebook_depth=32,
+        x_depth=64,
+        prog_words=64,
+        route_w=8,
+    )
     wrong = dict(params, LOAD_W=params["LOAD_W"] + 16)
     assert "Resizing cell port" in _elaborate(tmp_path, wrong)

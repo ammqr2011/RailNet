@@ -63,7 +63,13 @@ def _try_measure_live_dma_bw(
     Returns (bw_gbps, status_dict) or (None, status_dict) if no hardware.
     Only measures when RailNetPCIeDriver.is_hardware == True and link_up == True.
     """
-    status: dict = {"attempted": True, "is_hardware": False, "link_up": False, "bw_gbps": None, "error": None}
+    status: dict = {
+        "attempted": True,
+        "is_hardware": False,
+        "link_up": False,
+        "bw_gbps": None,
+        "error": None,
+    }
     try:
         from railnet.runtime.pcie import RailNetPCIeDriver
 
@@ -78,18 +84,21 @@ def _try_measure_live_dma_bw(
             status["link_up"] = drv.is_link_up() if hasattr(drv, "is_link_up") else False
 
         if not drv.is_hardware:
-            status["error"] = "No PCIe hardware detected (MockPCIeBridge fallback) - using modelled BW"
+            status["error"] = (
+                "No PCIe hardware detected (MockPCIeBridge fallback) - using modelled BW"
+            )
             drv.close()
             return None, status
         if not status.get("link_up", False):
-            status["error"] = "PCIe hardware detected but link not up (training failed) - using modelled BW"
+            status["error"] = (
+                "PCIe hardware detected but link not up (training failed) - using modelled BW"
+            )
             drv.close()
             return None, status
 
         # Hardware is present and link up -> measure
         x_probe = np.random.randint(-50, 50, size=k_probe, dtype=np.int16)
         # Program dummy rails for measurement (minimal)
-        from railnet.kernel import CompiledTensor, prepare
 
         # Create minimal compiled tensor for timing (not needed for raw DMA BW, but needed for read_results path)
         # Instead, directly measure DMA H2C + C2H without full compute by using low-level bridge
@@ -107,7 +116,7 @@ def _try_measure_live_dma_bw(
         for _ in range(n_iter):
             drv.stream_activations(x_probe)
             total_bytes += k_probe * 2  # int16
-            res = drv.read_results(4, scale=1.0)
+            _ = drv.read_results(4, scale=1.0)
             total_bytes += 4 * 4  # 4 outputs * 4 bytes
         t1 = time.perf_counter()
         elapsed = max(t1 - t0, 1e-6)
@@ -118,7 +127,9 @@ def _try_measure_live_dma_bw(
         status["n_iter"] = n_iter
         drv.close()
         if verbose:
-            print(f"[Live DMA] Measured BW: {bw_gbps*1000:.1f} MB/s ({bw_gbps:.3f} GB/s) over {n_iter} iters")
+            print(
+                f"[Live DMA] Measured BW: {bw_gbps * 1000:.1f} MB/s ({bw_gbps:.3f} GB/s) over {n_iter} iters"
+            )
         return bw_gbps, status
     except Exception as e:
         status["error"] = str(e)
@@ -160,7 +171,9 @@ def profile_prototype_execution(
     live_status = None
     evidence_tier = "MODELLED (PCIe DMA Analytically Estimated)"
     if use_hardware:
-        live_bw_gbps, live_status = _try_measure_live_dma_bw(device_name=device_name, verbose=verbose)
+        live_bw_gbps, live_status = _try_measure_live_dma_bw(
+            device_name=device_name, verbose=verbose
+        )
         if live_bw_gbps is not None and live_bw_gbps > 0:
             sustained_dma_bw_gbps = live_bw_gbps
             evidence_tier = "FPGA-MEASURED (Live PCIe DMA via RailNetPCIeDriver)"
@@ -200,8 +213,12 @@ def profile_prototype_execution(
 
     print("=========================================================================")
     print(" RailNet FPGA + PCIe End-to-End Prototype Profiler & Accuracy Sign-off")
-    print(f" Core clock: {fmax_mhz:.2f} MHz ({core_cycle_time_ns:.3f} ns period) - {clock_provenance}")
-    print(f" Target PCIe Link: Gen{pcie_gen} x{pcie_lanes} ({sustained_dma_bw_gbps*1000:.0f} MB/s sustained DMA)")
+    print(
+        f" Core clock: {fmax_mhz:.2f} MHz ({core_cycle_time_ns:.3f} ns period) - {clock_provenance}"
+    )
+    print(
+        f" Target PCIe Link: Gen{pcie_gen} x{pcie_lanes} ({sustained_dma_bw_gbps * 1000:.0f} MB/s sustained DMA)"
+    )
     print(f" Evidence Tier: {evidence_tier}")
     if live_status and verbose:
         print(f" Live DMA Status: {live_status}")
@@ -261,7 +278,9 @@ def profile_prototype_execution(
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
-    print(f"{'K (Dim)':>8} {'H2C (us)':>10} {'Core (us)':>10} {'C2H (us)':>10} {'Total (us)':>12} {'Rate (t/s)':>12} {'HW match':>12}")
+    print(
+        f"{'K (Dim)':>8} {'H2C (us)':>10} {'Core (us)':>10} {'C2H (us)':>10} {'Total (us)':>12} {'Rate (t/s)':>12} {'HW match':>12}"
+    )
     print("-" * 80)
     for e in metrics["evaluations"]:
         print(
@@ -278,7 +297,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="RailNet FPGA+PCIe Profiler (Gate 2 Hardened)")
     parser.add_argument("--pcie-gen", type=int, default=2, help="PCIe Gen (2 or 3)")
     parser.add_argument("--pcie-lanes", type=int, default=1, help="PCIe lanes (1 or 4)")
-    parser.add_argument("--use-hardware", action="store_true", help="Attempt live DMA measurement via RailNetPCIeDriver")
+    parser.add_argument(
+        "--use-hardware",
+        action="store_true",
+        help="Attempt live DMA measurement via RailNetPCIeDriver",
+    )
     parser.add_argument("--device", type=str, default="railnet0", help="PCIe device name")
     parser.add_argument("--verbose", action="store_true", help="Verbose live DMA diagnostics")
     args = parser.parse_args()

@@ -83,8 +83,7 @@ def parse_safetensors_header(path: str | Path) -> dict:
             np_dtype = np.dtype(numpy_name)
         except TypeError as e:
             raise ValueError(
-                f"numpy cannot represent dtype {dtype_str} "
-                f"(install ml_dtypes for BF16): {e}"
+                f"numpy cannot represent dtype {dtype_str} (install ml_dtypes for BF16): {e}"
             )
         numel = 1
         for d in shape:
@@ -163,7 +162,9 @@ class ShardBlockReader:
         f.seek(byte_off)
         buf = f.read(byte_len)
         if len(buf) != byte_len:
-            raise ValueError(f"short read for {name} [{element_start}:{element_start+element_count}]")
+            raise ValueError(
+                f"short read for {name} [{element_start}:{element_start + element_count}]"
+            )
         arr = np.frombuffer(buf, dtype=dtype).copy()
         return arr
 

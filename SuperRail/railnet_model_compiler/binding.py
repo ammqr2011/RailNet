@@ -1,4 +1,5 @@
 """Tensor binding: IR weight ref → inventory + artifact payload."""
+
 from __future__ import annotations
 
 import json
@@ -18,10 +19,18 @@ def load_artifact_table(artifact_dir: str | Path | None) -> dict:
     return {r["name"]: r for r in json.loads(t.read_text(encoding="utf-8"))}
 
 
-def bind_tensors(nodes: list[dict], inventory_tensors: list[dict], artifact_dir: str | Path | None) -> tuple[list[dict], dict]:
+def bind_tensors(
+    nodes: list[dict], inventory_tensors: list[dict], artifact_dir: str | Path | None
+) -> tuple[list[dict], dict]:
     inv = {t["name"]: t for t in inventory_tensors}
     art = load_artifact_table(artifact_dir)
-    stats: dict = {"bound": 0, "unbound_artifact": 0, "missing_inventory": [], "tied": 0, "aliases": []}
+    stats: dict = {
+        "bound": 0,
+        "unbound_artifact": 0,
+        "missing_inventory": [],
+        "tied": 0,
+        "aliases": [],
+    }
     for n in nodes:
         w = n.get("weights")
         if not w:
@@ -31,15 +40,18 @@ def bind_tensors(nodes: list[dict], inventory_tensors: list[dict], artifact_dir:
             # Tied head ayrı payload taşımaz; embed storage'u paylaşır (shared_storage).
             base = "model.embed_tokens.weight"
             base_art = art.get(base)
-            n["weight_ref"] = {"tensor_name": base, "tied": True,
-                               "tensor_id": inv.get(base, {}).get("tensor_id"),
-                               "alias_of": inv.get(base, {}).get("tensor_id"),
-                               "binding_mode": "shared_storage",
-                               "artifact": str(artifact_dir) if artifact_dir else None,
-                               "payload": base_art.get("payload") if base_art else None,
-                               "block_count": base_art.get("block_count") if base_art else None,
-                               "sha256": base_art.get("sha256_original") if base_art else None,
-                               "binding": "tied-embedding-assumed" if base in inv else "missing"}
+            n["weight_ref"] = {
+                "tensor_name": base,
+                "tied": True,
+                "tensor_id": inv.get(base, {}).get("tensor_id"),
+                "alias_of": inv.get(base, {}).get("tensor_id"),
+                "binding_mode": "shared_storage",
+                "artifact": str(artifact_dir) if artifact_dir else None,
+                "payload": base_art.get("payload") if base_art else None,
+                "block_count": base_art.get("block_count") if base_art else None,
+                "sha256": base_art.get("sha256_original") if base_art else None,
+                "binding": "tied-embedding-assumed" if base in inv else "missing",
+            }
             stats["tied"] += 1
             continue
         if w not in inv:
@@ -65,10 +77,12 @@ def bind_tensors(nodes: list[dict], inventory_tensors: list[dict], artifact_dir:
             stats["unbound_artifact"] += 1
     # Tied alias kaydı: ayrı tensor_id tüketmez, embed'in storage'unu paylaşır.
     if "model.embed_tokens.weight" in inv:
-        stats["aliases"] = [{
-            "alias": "lm_head (tied)",
-            "alias_of": inv["model.embed_tokens.weight"].get("tensor_id"),
-            "tensor_name": "model.embed_tokens.weight",
-            "binding_mode": "shared_storage",
-        }]
+        stats["aliases"] = [
+            {
+                "alias": "lm_head (tied)",
+                "alias_of": inv["model.embed_tokens.weight"].get("tensor_id"),
+                "tensor_name": "model.embed_tokens.weight",
+                "binding_mode": "shared_storage",
+            }
+        ]
     return nodes, stats

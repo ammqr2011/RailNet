@@ -38,6 +38,7 @@ def resolve_storage_dtype(record: dict) -> np.dtype:
     # Son care: void da olsa dondur (byte-level islemler icin).
     return np.dtype(record.get("numpy_dtype", record.get("dtype")))
 
+
 # Blok birimi ELEMENT'tir (byte değil) → dtype-bağımsız.
 # BF16 için 65536 element = 131072 byte (128 KiB).
 # Kullanıcının "65536 byte ≈ 243 blok" hesabı byte-bazlıdır;
@@ -90,7 +91,9 @@ class ContainerWriter:
         original_bytes: int,
         sha_hex: str,
     ):
-        tensor_id = int(tensor_info.get("tensor_id", tensor_info.get("sequence_id", len(self.tensor_records))))
+        tensor_id = int(
+            tensor_info.get("tensor_id", tensor_info.get("sequence_id", len(self.tensor_records)))
+        )
         payload_name = f"tensor_{tensor_id:06d}.bin"
         payload_path = self.payload_dir / payload_name
         itemsize = int(tensor_info.get("bit_width", 16) // 8) or 2
@@ -103,13 +106,15 @@ class ContainerWriter:
                 payload = record["payload"]
                 block_offset = offset  # bu bloğun header'ının başladığı yer
                 payload_offset = offset + 25  # 25B blok header sonrası payload
-                f.write(struct.pack(
-                    "<BQQQ",
-                    record["mode"],
-                    record["element_start"],
-                    record["element_count"],
-                    len(payload),
-                ))
+                f.write(
+                    struct.pack(
+                        "<BQQQ",
+                        record["mode"],
+                        record["element_start"],
+                        record["element_count"],
+                        len(payload),
+                    )
+                )
                 f.write(payload)
                 raw_size = int(record["element_count"]) * itemsize
                 blocks_table.append(
@@ -135,7 +140,9 @@ class ContainerWriter:
             **tensor_info,
             "tensor_id": tensor_id,
             "storage_sequence": int(tensor_info.get("storage_sequence", tensor_id)),
-            "execution_sequence": int(tensor_info.get("execution_sequence", tensor_info.get("sequence_id", tensor_id))),
+            "execution_sequence": int(
+                tensor_info.get("execution_sequence", tensor_info.get("sequence_id", tensor_id))
+            ),
             "category": tensor_info.get("category", "other"),
             "subrole": tensor_info.get("subrole", tensor_info.get("role", "other")),
             "logical_dtype": tensor_info.get("dtype"),
@@ -144,7 +151,8 @@ class ContainerWriter:
             "bit_width": int(tensor_info.get("bit_width", 0)),
             "block_elements": int(tensor_info.get("block_elements", self._block_elements)),
             "block_size_elements": int(tensor_info.get("block_elements", self._block_elements)),
-            "block_size_bytes": int(tensor_info.get("block_elements", self._block_elements)) * itemsize,
+            "block_size_bytes": int(tensor_info.get("block_elements", self._block_elements))
+            * itemsize,
             "encoding_policy": tensor_info.get("encoding_policy", "adaptive_lossless"),
             "lossless": True,
             "payload": str(Path("payloads") / payload_name),
@@ -156,9 +164,7 @@ class ContainerWriter:
             "sha256_original": sha_hex,
             "sha256": sha_hex,
             "encoding_modes": [r["name"] for r in block_records],
-            "candidate_sizes": [
-                r.get("candidate_sizes", {}) for r in block_records
-            ],
+            "candidate_sizes": [r.get("candidate_sizes", {}) for r in block_records],
         }
         self.tensor_records.append(record)
         return record
@@ -166,7 +172,7 @@ class ContainerWriter:
     def finalize(self):
         original_bytes = sum(r["original_bytes"] for r in self.tensor_records)
         encoded_bytes = sum(r["encoded_bytes"] for r in self.tensor_records)
-        cfg = (self.model_info.get("config", {}) if isinstance(self.model_info, dict) else {})
+        cfg = self.model_info.get("config", {}) if isinstance(self.model_info, dict) else {}
         manifest = {
             "format": "railnet-artifact",
             "format_version": VERSION,
@@ -182,7 +188,9 @@ class ContainerWriter:
                 "name": "railnet-super-rail",
                 "version": ENCODER_VERSION,
                 "ordering_version": self.model_info.get("ordering_version", "gemma3-logical-v1"),
-                "ordering_is_execution_verified": self.model_info.get("ordering_is_execution_verified", False),
+                "ordering_is_execution_verified": self.model_info.get(
+                    "ordering_is_execution_verified", False
+                ),
             },
             "encoding": {
                 "mode": "lossless",
@@ -197,9 +205,7 @@ class ContainerWriter:
             "payload_file_note": "v0.3 roadmap: single payload.bin + global offsets (PCIe/DMA). v0.2 uses per-tensor files for parallel encode/resume.",
             "total_original_bytes": original_bytes,
             "total_encoded_bytes": encoded_bytes,
-            "compression_ratio": (
-                original_bytes / encoded_bytes if encoded_bytes else 0.0
-            ),
+            "compression_ratio": (original_bytes / encoded_bytes if encoded_bytes else 0.0),
             "verification": {
                 # Encode sırasında her blok decode edilip ham byte ile karşılaştırıldı.
                 # Tam model verify ayrı komuttur (verify).
@@ -212,18 +218,19 @@ class ContainerWriter:
             encoding="utf-8",
         )
         # execution sırasına göre deterministik yaz
-        self.tensor_records.sort(key=lambda r: int(r.get("execution_sequence", r.get("tensor_id", 0))))
+        self.tensor_records.sort(
+            key=lambda r: int(r.get("execution_sequence", r.get("tensor_id", 0)))
+        )
         (self.output_dir / "tensor_table.json").write_text(
             json.dumps(self.tensor_records, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
 
+
 class ContainerReader:
     def __init__(self, encoded_dir: Path):
         self.encoded_dir = Path(encoded_dir)
-        self.manifest = json.loads(
-            (self.encoded_dir / "manifest.json").read_text(encoding="utf-8")
-        )
+        self.manifest = json.loads((self.encoded_dir / "manifest.json").read_text(encoding="utf-8"))
         self.tensor_table = json.loads(
             (self.encoded_dir / "tensor_table.json").read_text(encoding="utf-8")
         )
@@ -243,9 +250,7 @@ class ContainerReader:
                 raise ValueError(f"Invalid payload header: {path}")
 
             for _ in range(block_count):
-                mode, start, count, payload_len = struct.unpack(
-                    "<BQQQ", f.read(25)
-                )
+                mode, start, count, payload_len = struct.unpack("<BQQQ", f.read(25))
                 payload = f.read(payload_len)
                 if len(payload) != payload_len:
                     raise ValueError(f"Truncated payload block: {path}")
@@ -254,7 +259,7 @@ class ContainerReader:
                     "payload": payload,
                 }
                 block = decode_candidate(candidate, dtype, (count,))
-                output[start:start + count] = block
+                output[start : start + count] = block
 
         return output.reshape(shape)
 
@@ -290,5 +295,5 @@ class ContainerReader:
                     raise ValueError(f"Truncated payload block: {path}")
                 block = decode_candidate({"mode": mode, "payload": payload}, dtype, (bcount,))
                 lo, hi = max(bstart, start), min(bend, end)
-                output[lo - start:hi - start] = block[lo - bstart:hi - bstart]
+                output[lo - start : hi - start] = block[lo - bstart : hi - bstart]
         return output

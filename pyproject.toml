@@ -31,7 +31,19 @@ line-length = 100
 extend-exclude = ["research/experiments"]
 force-exclude = true
 
+[tool.ruff.format]
+# ruff 0.16+ reformats fenced code blocks in Markdown docs by default, which
+# broke `ruff format --check` with zero code changes. Python formatting is
+# still enforced; docs are prose, not code.
+exclude = ["*.md", "*.markdown"]
+
 [tool.ruff.lint]
+# Pin to the classic stable rule set: ruff's default select has grown across
+# releases (I, UP, BLE, RUF, S, ...), which broke `ruff check` on 2026-09-12
+# when CI picked up a newer ruff with zero code changes. Explicit select keeps
+# CI green across ruff upgrades; new rules are adopted deliberately, not by
+# accident.
+select = ["E4", "E7", "E9", "F"]
 # EXE002 fires only because the repo is developed on an exFAT volume that
 # cannot store the Unix executable bit; git tracks every file as 0644.
 ignore = ["EXE002"]

@@ -1,12 +1,18 @@
 """Execution schedule + memory plan (v0.1: statik, symbolic)."""
+
 from __future__ import annotations
 
 
 def build_schedule(nodes: list[dict]) -> dict:
     sched = [
-        {"sequence": i, "node_id": n["node_id"], "op": n["op"],
-         "inputs": n.get("inputs"), "outputs": n.get("outputs"),
-         "weights": (n.get("weight_ref") or {}).get("tensor_name", n.get("weights"))}
+        {
+            "sequence": i,
+            "node_id": n["node_id"],
+            "op": n["op"],
+            "inputs": n.get("inputs"),
+            "outputs": n.get("outputs"),
+            "weights": (n.get("weight_ref") or {}).get("tensor_name", n.get("weights")),
+        }
         for i, n in enumerate(nodes)
     ]
     return {
@@ -19,16 +25,24 @@ def build_schedule(nodes: list[dict]) -> dict:
 
 
 def build_memory_plan(arch: dict, inventory_tensors: list[dict]) -> dict:
-    H, I, Q, KV = arch["hidden_size"], arch["intermediate_size"], arch["q_dim"], arch["kv_dim"]
+    H, FFN, Q, KV = arch["hidden_size"], arch["intermediate_size"], arch["q_dim"], arch["kv_dim"]
     B, S = "B", "S"
     # Aktivasyonlar: sembolik element sayısı (B*S*D), dtype 2 byte (BF16 varsayımı).
     act_buffers = [
         {"buffer": "hidden", "elements": f"{B}*{S}*{H}", "bytes_per_token": H * 2},
         {"buffer": "q", "elements": f"{B}*{S}*{Q}", "bytes_per_token": Q * 2},
         {"buffer": "k/v", "elements": f"{B}*{S}*{KV} each", "bytes_per_token": KV * 2},
-        {"buffer": "scores [nq,S,S]", "elements": f"{B}*{arch['num_attention_heads']}*{S}*{S}", "bytes_note": "causal+softmax, sequence-quadratic"},
-        {"buffer": "gate/up/ffn", "elements": f"{B}*{S}*{I} each", "bytes_per_token": I * 2},
-        {"buffer": "logits", "elements": f"{B}*{S}*{arch['vocab_size']}", "bytes_per_token": arch["vocab_size"] * 2},
+        {
+            "buffer": "scores [nq,S,S]",
+            "elements": f"{B}*{arch['num_attention_heads']}*{S}*{S}",
+            "bytes_note": "causal+softmax, sequence-quadratic",
+        },
+        {"buffer": "gate/up/ffn", "elements": f"{B}*{S}*{FFN} each", "bytes_per_token": FFN * 2},
+        {
+            "buffer": "logits",
+            "elements": f"{B}*{S}*{arch['vocab_size']}",
+            "bytes_per_token": arch["vocab_size"] * 2,
+        },
     ]
     weight_bytes = sum(t["original_bytes"] for t in inventory_tensors)
     # KV cache: K+V, kv_heads*head_dim, 2 byte.

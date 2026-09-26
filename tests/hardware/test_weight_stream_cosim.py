@@ -51,8 +51,9 @@ def test_weight_stream_rows_longer_than_any_route_table(stream_bridge):
 
 
 def test_weight_stream_falls_back_to_per_chunk_codebooks():
-    small = RtlSimBridge(num_tiles=2, rails=16, codebook_depth=8, route_depth=16,
-                         weight_stream=True)
+    small = RtlSimBridge(
+        num_tiles=2, rails=16, codebook_depth=8, route_depth=16, weight_stream=True
+    )
     try:
         rng = np.random.default_rng(9)
         ct = _int8_tensor(rng, out_f=3, in_f=24, routes=40)  # 40 routes > 8 entries
@@ -69,8 +70,9 @@ def test_weight_stream_runs_int8_compiler_output(stream_bridge):
     rng = np.random.default_rng(10)
     w = rng.normal(0, 0.02, (5, 64))
     int8_w, scale = quantize_to_int8(w)
-    ct = int8_compiled_tensor(compile_int8_tensor(raw=int8_w, rails=32, max_terms=3,
-                                                  name="w", scale=scale, shape=w.shape))
+    ct = int8_compiled_tensor(
+        compile_int8_tensor(raw=int8_w, rails=32, max_terms=3, name="w", scale=scale, shape=w.shape)
+    )
     x = rng.integers(-500, 501, 64)
     y = RailNetPCIeDriver(bridge=stream_bridge).dispatch_linear(x, ct)
     np.testing.assert_array_equal(np.rint(y / scale), int8_w.astype(np.int64) @ x)

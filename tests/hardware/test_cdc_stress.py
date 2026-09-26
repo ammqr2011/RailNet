@@ -73,7 +73,9 @@ async def _axi_lite_read_cdc(ctx, dut, addr, domain="host"):
 
 def test_cdc_async_reset_during_transfer():
     """Inject async host/core reset mid-transfer and verify recovery to idle."""
-    dut = RailNetDualClockTop(num_tiles=2, rails=8, codebook_depth=16, route_depth=32, fifo_depth=16)
+    dut = RailNetDualClockTop(
+        num_tiles=2, rails=8, codebook_depth=16, route_depth=32, fifo_depth=16
+    )
     HOST_PERIOD = 20e-9  # 50 MHz
     CORE_PERIOD = 10e-9  # 100 MHz
 
@@ -132,7 +134,9 @@ def test_cdc_clock_jitter_non_integer_ratio():
     """Test host 50MHz vs core 111MHz (non-2:1) and 77MHz jittered ratio."""
     # Use 9ns core (111 MHz) which is non-integer ratio to host 20ns (50 MHz)
     for core_period_ns, label in [(9, "111MHz"), (13, "77MHz")]:
-        dut = RailNetDualClockTop(num_tiles=2, rails=8, codebook_depth=16, route_depth=32, fifo_depth=16)
+        dut = RailNetDualClockTop(
+            num_tiles=2, rails=8, codebook_depth=16, route_depth=32, fifo_depth=16
+        )
         HOST_PERIOD = 20e-9
         CORE_PERIOD = core_period_ns * 1e-9
 
@@ -287,7 +291,7 @@ def test_cdc_fifo_depth_min_stress():
                 await _axi_lite_write_cdc(ctx, dut, REG_PROG_CTRL, 1)
         for t in range(2):
             addr_word = (t & 0xFF) | (1 << 8) | ((0 & 0xFFFF) << 16)
-            entry = (t | (1 << 8))
+            entry = t | (1 << 8)
             await _axi_lite_write_cdc(ctx, dut, REG_PROG_ADDR, addr_word)
             await _axi_lite_write_cdc(ctx, dut, REG_PROG_DATA, entry & 0x7FFFFFF)
             await _axi_lite_write_cdc(ctx, dut, REG_PROG_CTRL, 1)
