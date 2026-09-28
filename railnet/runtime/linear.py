@@ -295,7 +295,7 @@ def _v3_fits(c) -> bool:
     return (
         getattr(c, "dtype", "bf16") != "int8"
         and int(c.in_features) <= _V3_MAX_IN
-        and int(c.rail_count) <= 32_766  # a plan block's store slots fit 16 bits
+        and int(c.rail_count) <= 8_191  # a plan block's store slots (8 rows) fit 16 bits
     )
 
 
@@ -304,9 +304,9 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
 
     Built by the C++ library on first use and kept on the tensor (``c._v3_plan``).
     For every row it lists each rail's signed input indices in exact-order-version-1
-    order, nine lanes running the rails of two rows back to back: about 4.9-5.7 bytes
-    per weight on Gemma3 1B (route ids are 2), 3.8 GB for all 182 linears -- a runtime
-    cache derived from the artifact, never stored in it. Returns None, and the caller
+    order, nine lanes running the rails of eight rows back to back: about 4-5.7 bytes
+    per weight on Gemma3 1B (route ids are 2; fewer with more rails, which route in
+    fewer terms) -- a runtime cache derived from the artifact, never stored in it. Returns None, and the caller
     falls back to v2 (same bits), if the library has no v3, the tensor does not fit
     (``_v3_fits``), the plan cannot be encoded, or ``build`` is False and no plan is cached.
     """

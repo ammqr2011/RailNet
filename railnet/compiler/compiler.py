@@ -2,7 +2,7 @@
 Generic RailNet compiler — dtype-dispatched.
 
 Usage:
-  compiler.compile_tensor(tensor, dtype="bf16", rails=96, max_terms=4, exact=True)
+  compiler.compile_tensor(tensor, dtype="bf16", rails=256, max_terms=3, exact=True)
 """
 
 from __future__ import annotations
@@ -19,6 +19,13 @@ from railnet.rails.codec import use_codec
 # Float formats the rail compiler learns bases in (railnet/rails/codec.py).
 FLOAT_RAIL_DTYPES = ("bf16", "fp16")
 
+# Default basis size and route length, chosen by research/rails_tradeoff.py on Gemma3 1B
+# (results/rails_tradeoff.json, docs/RAILS.md): at 256 rails every weight routes in at
+# most 3 terms losslessly, with ~16-25% fewer terms per weight than 96 rails with 4 --
+# less CPU Stage A work, and one fewer Stage A lane per card tile.
+DEFAULT_RAILS = 256
+DEFAULT_MAX_TERMS = 3
+
 
 class RailNetCompiler:
     def __init__(self, model: str = "generic", default_dtype: str = "bf16"):
@@ -29,8 +36,8 @@ class RailNetCompiler:
         self,
         raw: np.ndarray,
         dtype: str | None = None,
-        rails: int = 96,
-        max_terms: int = 4,
+        rails: int = DEFAULT_RAILS,
+        max_terms: int = DEFAULT_MAX_TERMS,
         exact: bool = True,
         name: str = "unknown",
         shape: tuple | Shape | None = None,
@@ -148,8 +155,8 @@ class RailNetCompiler:
         path: str,
         out_dir: str = "compiled",
         dtype: str | None = None,
-        rails: int = 96,
-        max_terms: int = 4,
+        rails: int = DEFAULT_RAILS,
+        max_terms: int = DEFAULT_MAX_TERMS,
         **kwargs,
     ) -> dict:
         """Compile a safetensors file into a RailNet artifact directory."""

@@ -39,7 +39,7 @@ from amaranth.lib.wiring import In, Out
 from hardware.rtl.fp32 import Bf16ToFp32, CombFp32Adder, Fp32Multiplier
 from hardware.rtl.int8_tile import CODEBOOK_DEPTH, StageAInt8Bram
 
-RAILS_DEFAULT = 96
+RAILS_DEFAULT = 256  # the compiler's default (railnet/compiler/compiler.py: DEFAULT_RAILS)
 ACT_W = 32
 ACC_W = 48  # 32-bit activations summed over up to 2^15 inputs, with margin
 SHIFT_MAX = 47  # rail exponent range the exact Stage B covers (Gemma3 1B: at most 36)
@@ -231,6 +231,7 @@ class _StageBBase(wiring.Component):
             "active_bank": In(1, init=0),
             "prog_bank": In(1, init=0),
             "y_out": Out(unsigned(32)),
+            "g_issue": Out(1),  # g_addr is a rail being read this cycle
         }
         for k in range(lanes):
             ports[f"g{k}_data"] = In(signed(acc_w))
@@ -252,6 +253,7 @@ class _StageBBase(wiring.Component):
         self._issuing = issuing = Signal()
         last_issue = Signal()
         m.d.comb += [
+            self.g_issue.eq(issuing),
             self.g_addr.eq(issue_idx[: self.ridx_w]),
             r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank)),
             last_issue.eq(issue_idx == self.rails - 1),
@@ -463,6 +465,7 @@ class RailNetBf16wTile(wiring.Component):
         shift_max: int = SHIFT_MAX,
         codebook_banks: int = 2,
         fp16_rails: bool = False,
+        overlap: bool = False,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -475,8 +478,13 @@ class RailNetBf16wTile(wiring.Component):
         self.stage_b, self.shift_max = stage_b, shift_max
         self.codebook_banks = codebook_banks
         self.fp16_rails = fp16_rails
+        # overlap: two accumulator banks per lane (StageAInt8Bram banks=2), so Stage B of
+        # one pass reads and clears acc_b_bank while the next pass's Stage A accumulates
+        # into acc_a_bank. The control (RailNetTop overlap=True) owns both bank bits.
+        self.overlap = overlap
         super().__init__(
             ({"rail_fp16": In(1)} if fp16_rails else {})
+            | ({"acc_a_bank": In(1), "acc_b_bank": In(1)} if overlap else {})
             | {
                 "x": In(signed(act_w)),
                 "route_id": In(16),
@@ -497,6 +505,9 @@ class RailNetBf16wTile(wiring.Component):
                 "range_error": Out(1),  # exact Stage B only
                 "active_bank": In(1, init=0),
                 "prog_bank": In(1, init=0),
+                # 1: Stage B clears each accumulator as it reads it, so the next pass
+                # needs no flush (0 when the next pass accumulates onto this one)
+                "acc_clear": In(1, init=0),
             }
         )
 
@@ -518,7 +529,11 @@ class RailNetBf16wTile(wiring.Component):
 
         lanes = [
             StageAInt8Bram(
-                rails=self.rails, act_w=self.act_w, acc_w=self.acc_w, shared_read_port=True
+                rails=self.rails,
+                act_w=self.act_w,
+                acc_w=self.acc_w,
+                shared_read_port=True,
+                banks=2 if self.overlap else 1,
             )
             for _ in range(self.lanes)
         ]
@@ -535,6 +550,8 @@ class RailNetBf16wTile(wiring.Component):
                 lane.valid.eq(getattr(dec, f"t{k}_valid")),
                 lane.flush.eq(self.flush),
             ]
+            if self.overlap:
+                m.d.comb += [lane.a_bank.eq(self.acc_a_bank), lane.b_bank.eq(self.acc_b_bank)]
             flushing = flushing | lane.flushing
         m.d.comb += self.flushing.eq(flushing)
 
@@ -567,7 +584,11 @@ class RailNetBf16wTile(wiring.Component):
             self.y.eq(stg_b.y_out),
         ]
         for k, lane in enumerate(lanes):
-            m.d.comb += [lane.g_addr.eq(stg_b.g_addr), getattr(stg_b, f"g{k}_data").eq(lane.g_data)]
+            m.d.comb += [
+                lane.g_addr.eq(stg_b.g_addr),
+                getattr(stg_b, f"g{k}_data").eq(lane.g_data),
+                lane.clear.eq(self.acc_clear & stg_b.g_issue),
+            ]
         return m
 
 

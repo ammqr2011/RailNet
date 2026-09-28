@@ -832,31 +832,35 @@ RAILNET_API int railnet_linear_fp64_batch_v2(
 // The schedule is list scheduling, longest rail first, onto the lanes. A group
 // ends when the lane with the least left finishes and takes along every lane
 // within RN3_SNAP_NUM / RN3_SNAP_DEN of that (their rails padded): fewer, longer
-// groups for a little padding. Rows go RN3_ROWS to a block, because one rail
-// often takes about 1/7 of a row's terms -- a chain longer than a ninth of the
-// row would idle the other lanes -- and beside a second row's rails it no longer
-// does. On Gemma3 1B layer 0 this is ~2.74 plan words per weight, against 3.28
-// for one row at a time in fixed groups of eight lanes plus a row-long companion.
+// groups for a little padding. Rows go RN3_ROWS (eight) to a block: at 96 rails one
+// rail often takes about 1/7 of a row's terms -- a chain longer than a ninth of the
+// row would idle the other lanes -- and beside other rows' rails it no longer does;
+// and Stage B then runs the block's rows as two AVX2 vectors.
 //
 // Plan layout of a block (rows j0 .. j0 + RN3_ROWS - 1), in uint16 words:
 //   n_groups (two words, low first),
 //   per group: len, keep mask (bit k: lane k's rail goes on), RN3_STEP store
-//   slots, len steps of RN3_STEP entries.
-// A slot is row_in_block * (rail_count + 1) + rail. A lane whose rail goes on, or
-// an idle one, stores to slot rail_count, which Stage B never reads.
+//   slots, len steps of RN3_STEP entries;
+//   n_zero, then n_zero slots no lane stores to (a rail with no term in a row, every
+//   rail of a row past the tensor's end), which the kernels set to +0.0 -- so every
+//   slot Stage B reads is written, and no block is memset.
+// A slot is rail * RN3_ROWS + row_in_block: the block's accumulators rail-major,
+// so Stage B reads one rail of every row as one vector. A lane whose rail goes on,
+// or an idle one, stores to slot rail_count * RN3_ROWS, which Stage B never reads.
 // row_offsets[j] is the first word of row j's block; row_offsets[out] the total.
-// Stage B is unchanged: each row's rails in order, rounded once each.
+// Stage B is v1's per row -- each rail's product added in rail order, rounded once
+// each -- with the block's rows as vector lanes (rn3_stage_b_rows).
 // ---------------------------------------------------------------------------
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 #error "the v3 kernel reads plan entries four to a little-endian 64-bit word"
 #endif
 #define RN3_STEP 9           // lanes: eight read as two 64-bit words, and one more
-#define RN3_ROWS 2           // rows per plan block
+#define RN3_ROWS 8           // rows per plan block (Stage B: two AVX2 vectors of rows)
 #define RN3_HDR (2 + RN3_STEP)  // group header: len, keep mask, store slots
 #define RN3_MAX_IN 32767     // entries index 2 * in_features + 1 doubles with 16 bits
 #define RN3_MAX_LEN 65535    // a group's step count is stored in one word
-#define RN3_MAX_RAILS (65535 / RN3_ROWS - 1)  // every slot of a block fits 16 bits
+#define RN3_MAX_RAILS (65535 / RN3_ROWS)  // every slot of a block, scratch included, fits 16 bits
 #ifndef RN3_SNAP_NUM         // a group takes along lanes within 3/2 of the shortest
 #define RN3_SNAP_NUM 3
 #define RN3_SNAP_DEN 2
@@ -944,7 +948,7 @@ static int64_t rn3_schedule(const R* routes, const Rn3Terms& T, int64_t n_routes
         for (int32_t r = 0; r < rail_count; ++r) {
             if (counts[r] > 0) {
                 W.len.push_back(counts[r]);
-                W.slot.push_back(b * (rail_count + 1) + r);
+                W.slot.push_back(r * RN3_ROWS + b);
             }
         }
     }
@@ -1001,7 +1005,7 @@ static int64_t rn3_schedule(const R* routes, const Rn3Terms& T, int64_t n_routes
         g.len = (int32_t)glen;
         g.keep = 0;
         for (int k = 0; k < RN3_STEP; ++k) {
-            g.slot[k] = (uint16_t)rail_count;  // scratch
+            g.slot[k] = (uint16_t)(rail_count * RN3_ROWS);  // scratch
             if (lane_item[k] < 0) {
                 continue;  // idle: pads only
             }
@@ -1020,7 +1024,9 @@ static int64_t rn3_schedule(const R* routes, const Rn3Terms& T, int64_t n_routes
         return -4;
     }
     W.steps = steps;
-    return 2 + (int64_t)W.groups.size() * RN3_HDR + steps * RN3_STEP;
+    // then the block's empty slots: one count word and one word each
+    const int64_t n_zero = (int64_t)RN3_ROWS * rail_count - n_items;
+    return 2 + (int64_t)W.groups.size() * RN3_HDR + steps * RN3_STEP + 1 + n_zero;
 }
 
 // Writes the block scheduled in W to w.
@@ -1054,7 +1060,7 @@ static void rn3_fill(const R* routes, const Rn3Terms& T, int64_t in_features, in
     std::fill(W.item_of.begin(), W.item_of.begin() + (size_t)nb * rc, -1);
     for (size_t it = 0; it < W.slot.size(); ++it) {
         const int32_t sl = W.slot[it];
-        const int32_t b = sl / (rail_count + 1), r = sl % (rail_count + 1);
+        const int32_t b = sl % RN3_ROWS, r = sl / RN3_ROWS;
         W.item_of[(size_t)b * rc + (size_t)r] = (int32_t)it;
     }
     const int32_t mt = T.max_terms;
@@ -1074,6 +1080,18 @@ static void rn3_fill(const R* routes, const Rn3Terms& T, int64_t in_features, in
             }
         }
     }
+    // Every slot Stage B reads that no lane stores to: a rail with no term in a row, and
+    // every rail of a row past the tensor's end. The kernels zero these instead of the
+    // whole accumulator block.
+    int64_t z = pos + 1;
+    for (int32_t r = 0; r < rail_count; ++r) {
+        for (int b = 0; b < RN3_ROWS; ++b) {
+            if (b >= nb || W.item_of[(size_t)b * rc + (size_t)r] < 0) {
+                w[z++] = (uint16_t)(r * RN3_ROWS + b);
+            }
+        }
+    }
+    w[pos] = (uint16_t)(z - pos - 1);
 }
 
 template <typename R>
@@ -1204,7 +1222,8 @@ static inline double rn3_keep(double a, unsigned keep, int k) {
 }
 
 // One block: every rail's accumulator ends as the sum of its list, stored to its slot.
-static inline void rn3_block(const uint16_t* p, const double* xx, double* acc) {
+// Returns the block's empty-slot list (a count, then the slots).
+static inline const uint16_t* rn3_block(const uint16_t* p, const double* xx, double* acc) {
     const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
     p += 2;
     double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0, a4 = 0.0, a5 = 0.0, a6 = 0.0, a7 = 0.0,
@@ -1250,21 +1269,47 @@ static inline void rn3_block(const uint16_t* p, const double* xx, double* acc) {
         a7 = rn3_keep(a7, keep, 7);
         a8 = rn3_keep(a8, keep, 8);
     }
+    return p;
 }
 
-// Stage B of two rows at once: two independent chains, each rn_stage_b's sequence.
-static inline void rn_stage_b2(const double* acc0, const double* acc1, const double* rails,
-                               int32_t rail_count, int64_t stride, double* y0, double* y1) {
-    double s0 = acc0[0] * rails[0];
-    double s1 = acc1[0] * rails[0];
-    for (int32_t r = 1; r < rail_count; ++r) {
-        volatile double p0 = acc0[(int64_t)r * stride] * rails[r];  // keep mul and add separate
-        volatile double p1 = acc1[(int64_t)r * stride] * rails[r];
-        s0 += p0;
-        s1 += p1;
+// The slots of a block no lane stores to (see rn3_fill), set to +0.0: with the stores,
+// every slot Stage B reads is written, so the block needs no memset.
+static inline void rn3_zero(const uint16_t* z, double* acc) {
+    const int32_t n = z[0];
+    for (int32_t k = 1; k <= n; ++k) {
+        acc[z[k]] = 0.0;
     }
-    *y0 = s0;
-    *y1 = s1;
+}
+
+// Stage B of a block's nb rows: y[b] = rn_stage_b of row b -- the first product, then
+// each next one added, a multiply and an add per rail -- with the rows as vector lanes
+// (acc is rail-major, acc[r * RN3_ROWS + b]): per row the same operations in the same
+// order, but eight rows as two independent chains instead of one latency-bound chain.
+static inline void rn3_stage_b_rows(const double* acc, const double* rails, int32_t rail_count,
+                                    int nb, double* y) {
+#if defined(__AVX2__)
+    static_assert(RN3_ROWS == 8, "Stage B holds a block's rows in two AVX2 vectors");
+    const __m256d r0 = _mm256_set1_pd(rails[0]);
+    __m256d s0 = _mm256_mul_pd(_mm256_loadu_pd(acc), r0);
+    __m256d s1 = _mm256_mul_pd(_mm256_loadu_pd(acc + 4), r0);
+    for (int32_t r = 1; r < rail_count; ++r) {
+        const __m256d rv = _mm256_set1_pd(rails[r]);
+        const double* a = acc + (int64_t)r * RN3_ROWS;
+        // a separate multiply and add (the library is built without contraction)
+        s0 = _mm256_add_pd(s0, _mm256_mul_pd(_mm256_loadu_pd(a), rv));
+        s1 = _mm256_add_pd(s1, _mm256_mul_pd(_mm256_loadu_pd(a + 4), rv));
+    }
+    double out[RN3_ROWS];
+    _mm256_storeu_pd(out, s0);
+    _mm256_storeu_pd(out + 4, s1);
+    for (int b = 0; b < nb; ++b) {
+        y[b] = out[b];
+    }
+#else
+    for (int b = 0; b < nb; ++b) {
+        y[b] = rn_stage_b(acc + b, rails, rail_count, RN3_ROWS);
+    }
+#endif
 }
 
 // xx = [x, +0.0, -x]: the table plan entries index.
@@ -1323,14 +1368,9 @@ RAILNET_API int railnet_linear_fp64_v3(
                 continue;
             }
             const int64_t j0 = blk * RN3_ROWS;
-            memset(acc, 0, (size_t)(RN3_ROWS * width) * sizeof(double));
-            rn3_block(plan + row_offsets[j0], xx, acc);
-            static_assert(RN3_ROWS == 2, "Stage B takes the block's rows in pairs");
-            if (j0 + 1 < out_features) {
-                rn_stage_b2(acc, acc + width, rails, rail_count, 1, &y[j0], &y[j0 + 1]);
-            } else {
-                y[j0] = rn_stage_b(acc, rails, rail_count, 1);
-            }
+            const int nb = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
+            rn3_zero(rn3_block(plan + row_offsets[j0], xx, acc), acc);
+            rn3_stage_b_rows(acc, rails, rail_count, nb, y + j0);
         }
         free(acc);
     }
@@ -1352,7 +1392,8 @@ RAILNET_API int railnet_linear_fp64_v3(
 #define RN3_TABLE_BUDGET (512 * 1024)  // bytes of token tables per pass over the rows
 
 // xxb[e * RN3_TB + b] = entry e of token b's signed table; acc[slot * RN3_TB + b].
-static void rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
+// Returns the block's empty-slot list, as rn3_block.
+static const uint16_t* rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
     const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
     p += 2;
 #if defined(__AVX2__)
@@ -1402,6 +1443,50 @@ static void rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
             for (int b = 0; b < RN3_TB; ++b) {
                 a[k][b] = rn3_keep(a[k][b], keep, k);
             }
+        }
+    }
+#endif
+    return p;
+}
+
+static inline void rn3_zero_tb(const uint16_t* z, double* acc) {
+    const int32_t n = z[0];
+    for (int32_t k = 1; k <= n; ++k) {
+        memset(acc + (size_t)z[k] * RN3_TB, 0, RN3_TB * sizeof(double));
+    }
+}
+
+// Stage B of a block for a token block: acc[(r * RN3_ROWS + b) * RN3_TB + t]; each row's
+// tokens as vector lanes (per row and token the rn_stage_b sequence), the block's rows as
+// eight independent chains. y[t * out_features + b] for t < nt, b < nr.
+static inline void rn3_stage_b_rows_tb(const double* acc, const double* rails, int32_t rail_count,
+                                       int nr, int nt, double* y, int64_t out_features) {
+#if defined(__AVX2__)
+    static_assert(RN3_TB == 4, "one AVX2 vector of tokens per row");
+    __m256d s[RN3_ROWS];
+    const __m256d r0 = _mm256_set1_pd(rails[0]);
+    for (int b = 0; b < RN3_ROWS; ++b) {
+        s[b] = _mm256_mul_pd(_mm256_loadu_pd(acc + b * RN3_TB), r0);
+    }
+    for (int32_t r = 1; r < rail_count; ++r) {
+        const __m256d rv = _mm256_set1_pd(rails[r]);
+        const double* a = acc + (int64_t)r * RN3_ROWS * RN3_TB;
+        for (int b = 0; b < RN3_ROWS; ++b) {
+            s[b] = _mm256_add_pd(s[b], _mm256_mul_pd(_mm256_loadu_pd(a + b * RN3_TB), rv));
+        }
+    }
+    for (int b = 0; b < nr; ++b) {
+        double out[RN3_TB];
+        _mm256_storeu_pd(out, s[b]);
+        for (int t = 0; t < nt; ++t) {
+            y[(int64_t)t * out_features + b] = out[t];
+        }
+    }
+#else
+    for (int b = 0; b < nr; ++b) {
+        for (int t = 0; t < nt; ++t) {
+            y[(int64_t)t * out_features + b] =
+                rn_stage_b(acc + b * RN3_TB + t, rails, rail_count, RN3_ROWS * RN3_TB);
         }
     }
 #endif
@@ -1481,22 +1566,16 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
                     continue;
                 }
                 const int64_t j0 = blk * RN3_ROWS;
+                const int nr = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
                 for (int64_t tb = t0; tb < t1; ++tb) {
-                    memset(acc, 0, (size_t)(RN3_ROWS * width * RN3_TB) * sizeof(double));
-                    rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc);
-                    int64_t nb = n_tokens - tb * RN3_TB;
-                    if (nb > RN3_TB) {
-                        nb = RN3_TB;
+                    rn3_zero_tb(rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc),
+                                acc);
+                    int64_t nt = n_tokens - tb * RN3_TB;
+                    if (nt > RN3_TB) {
+                        nt = RN3_TB;
                     }
-                    for (int64_t b = 0; b < nb; ++b) {
-                        double* yt = y + (tb * RN3_TB + b) * out_features;
-                        if (j0 + 1 < out_features) {
-                            rn_stage_b2(acc + b, acc + width * RN3_TB + b, rails, rail_count, RN3_TB,
-                                        &yt[j0], &yt[j0 + 1]);
-                        } else {
-                            yt[j0] = rn_stage_b(acc + b, rails, rail_count, RN3_TB);
-                        }
-                    }
+                    rn3_stage_b_rows_tb(acc, rails, rail_count, nr, (int)nt,
+                                        y + tb * RN3_TB * out_features + j0, out_features);
                 }
             }
         }
@@ -2054,7 +2133,9 @@ RAILNET_API int railnet_lm_head_fp64(
     (void)num_threads;
 #endif
     const int64_t n_quads = (vocab + 3) / 4;
+#if defined(__AVX2__)
     const int64_t body = hidden - hidden % RN_LMH_LANES;  // whole groups of eight
+#endif
     #pragma omp parallel for schedule(guided)
     for (int64_t qd = 0; qd < n_quads; ++qd) {
         const int64_t v0 = qd * 4;

@@ -6,6 +6,8 @@ import argparse
 import json
 from pathlib import Path
 
+from railnet.compiler.compiler import DEFAULT_MAX_TERMS, DEFAULT_RAILS
+
 
 def cmd_inspect(args):
     from railnet.models import get_adapter
@@ -210,8 +212,18 @@ def build_parser():
         help="auto (default): the checkpoint's own float format (BF16 or F16); rails are "
         "values of that format",
     )
-    s.add_argument("--rails", type=int, default=96)
-    s.add_argument("--terms", type=int, default=4)
+    s.add_argument(
+        "--rails",
+        type=int,
+        default=DEFAULT_RAILS,
+        help=f"rails per tensor (default {DEFAULT_RAILS}; the compile escalates if not lossless)",
+    )
+    s.add_argument(
+        "--terms",
+        type=int,
+        default=DEFAULT_MAX_TERMS,
+        help=f"route terms allowed per weight (default {DEFAULT_MAX_TERMS})",
+    )
     s.add_argument("--out", default="compiled")
     s.add_argument("--max-iters", type=int, default=300, help="basis-learning iteration cap")
     s.add_argument("--only", default=None, help="substring filter on tensor names")

@@ -78,7 +78,8 @@ REG_LOAD_ADDR = 0x44
 REG_X_MODE = 0x48
 REG_LOAD_TARGET = 0x4C
 REG_PLAYER_BASE = 0x50
-REG_PLAYER_GO = 0x54
+REG_PLAYER_GO = 0x54  # n_rails [0:10] | n_codebook [10:24] | rail exponent base [24:32]
+PLAYER_RAILS_W, PLAYER_CODEBOOK_W = 10, 14
 REG_SEQ_SHAPE = 0x58
 REG_SEQ_GO = 0x5C
 X_MODE_RECORD, X_MODE_REPLAY = 1, 2
@@ -1417,6 +1418,14 @@ class RailNetPCIeDriver:
             self._write_prog_block(t, 0, 0, [int(c) for c in local], caps)
 
     @staticmethod
+    def _ctrl_word(c_idx: int, n_chunks: int) -> int:
+        """REG_CTRL for chunk ``c_idx`` of a linear's pass: start (bit 0); accumulate onto
+        the previous chunk (bit 2) after the first; on the last, clear the accumulators as
+        Stage B reads them (bit 7), so the next pass needs no flush. Cards that do not
+        clear ignore bit 7."""
+        return 1 | (4 if c_idx else 0) | (128 if c_idx == n_chunks - 1 else 0)
+
+    @staticmethod
     def _plan_chunks(route_ids: np.ndarray, rows, in_f: int, caps: Dict[str, int]) -> list:
         """Input chunks [k0, k1) for one output group. A chunk is as long as the
         route table allows, but ends early where any row of the group would need
@@ -1474,14 +1483,16 @@ class RailNetPCIeDriver:
             rows = range(g0, min(g0 + caps["num_tiles"], out_f))
             n = len(rows)
             part = None
-            for c_idx, (k0, k1) in enumerate(self._plan_chunks(route_ids, rows, in_f, caps)):
+            chunks = self._plan_chunks(route_ids, rows, in_f, caps)
+            for c_idx, (k0, k1) in enumerate(chunks):
                 passes += 1
                 self._program_pass(compiled, rows, k0, k1, caps)
                 self.write_csr(REG_IN_FEATURES, k1 - k0)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
-                # The first chunk flushes Stage-A; later ones accumulate into it.
-                self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
+                # The first chunk flushes Stage-A; later ones accumulate into it. The
+                # last one clears it as Stage B reads it (a no-op on cards without it).
+                self.write_csr(REG_CTRL, self._ctrl_word(c_idx, len(chunks)))
                 self.stream_activations(xq[k0:k1])
                 # Every pass streams its rows out; only the last holds the full
                 # sum -- earlier ones are drained so the C2H queue stays empty.
@@ -1537,7 +1548,7 @@ class RailNetPCIeDriver:
                 self.write_csr(REG_IN_FEATURES, k1 - k0)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
-                self.write_csr(REG_CTRL, 1 if c_idx == 0 else 5)
+                self.write_csr(REG_CTRL, self._ctrl_word(c_idx, len(chunks)))
                 xw = int(caps.get("act_w", 16))  # activation field, then route_w bits per tile
                 rw = int(caps.get("route_w", 16))
                 beats = []
@@ -1800,6 +1811,11 @@ class RailNetPCIeDriver:
                 self.bridge.load_words(image, timeout=self.timeout)
                 self.write_csr(REG_LOAD_TARGET, 0)
                 self._prog_next = pbase + len(image)
+            if len(rails) >= 1 << PLAYER_RAILS_W or len(entries) >= 1 << PLAYER_CODEBOOK_W:
+                raise ValueError(
+                    f"{len(rails)} rails / {len(entries)} codebook entries: REG_PLAYER_GO holds "
+                    f"at most {(1 << PLAYER_RAILS_W) - 1} / {(1 << PLAYER_CODEBOOK_W) - 1}"
+                )
             handle["prog"] = {"base": pbase, "rails": len(rails), "codebook": len(entries)}
         self._resident[key] = handle
         self._resident_next = next_free
@@ -1821,8 +1837,8 @@ class RailNetPCIeDriver:
             # bits [24:32]: the BF16-weight grid's rail exponent base (ignored by INT8 tiles)
             self.write_csr(
                 REG_PLAYER_GO,
-                (prog["rails"] & 0xFF)
-                | ((prog["codebook"] & 0xFFFF) << 8)
+                prog["rails"]
+                | (prog["codebook"] << PLAYER_RAILS_W)
                 | ((int(handle.get("rail_exp_base", 0)) & 0xFF) << 24),
             )
         else:
@@ -1857,7 +1873,7 @@ class RailNetPCIeDriver:
             self.write_csr(REG_OUT_FEATURES, n)
             self.write_csr(REG_TILE_MASK, (1 << n) - 1)
             self.write_csr(REG_X_MODE, X_MODE_RECORD if g == 0 else X_MODE_REPLAY)
-            self.write_csr(REG_CTRL, 1)
+            self.write_csr(REG_CTRL, self._ctrl_word(0, 1))  # one chunk: start + clear
             if g == 0:
                 self.stream_activations(x16)
             y[g0 : g0 + n] = self.read_results(n, scale=1.0)

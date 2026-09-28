@@ -52,6 +52,9 @@ class AxiLiteCsr(wiring.Component):
             ctrl_start: Pulsed 1 when host issues start.
             ctrl_soft_reset: Reset command from host.
             ctrl_accumulate: If 1, multi-pass mode: preserve Stage-A BRAM (do not flush).
+            ctrl_clear: If 1 (bit 7), this pass's Stage B clears the accumulators it reads
+                (BF16-weight tiles), so the next non-accumulating pass skips the flush. Set
+                it on a linear's last (or only) chunk, never before a chunk that accumulates.
             status_busy: In-progress flag from core.
             status_done: Finished flag from core.
             in_features: Number of inputs per token.
@@ -105,6 +108,7 @@ class AxiLiteCsr(wiring.Component):
                 "ctrl_start": Out(1),
                 "ctrl_soft_reset": Out(1),
                 "ctrl_accumulate": Out(1),
+                "ctrl_clear": Out(1),
                 "status_busy": In(1),
                 "status_done": In(1),
                 "in_features": Out(16),
@@ -143,6 +147,7 @@ class AxiLiteCsr(wiring.Component):
         reg_ctrl_start = Signal(1, reset=0)
         reg_ctrl_soft_reset = Signal(1, reset=0)
         reg_ctrl_accumulate = Signal(1, reset=0)
+        reg_ctrl_clear = Signal(1, reset=0)
         reg_ctrl_ie = Signal(1, reset=0)
 
         # Ping-pong bank control registers
@@ -171,6 +176,7 @@ class AxiLiteCsr(wiring.Component):
             self.ctrl_start.eq(reg_ctrl_start),
             self.ctrl_soft_reset.eq(reg_ctrl_soft_reset),
             self.ctrl_accumulate.eq(reg_ctrl_accumulate),
+            self.ctrl_clear.eq(reg_ctrl_clear),
             self.irq.eq(self.status_done & reg_ctrl_ie),
             self.bresp.eq(0),  # OKAY
             self.rresp.eq(0),  # OKAY
@@ -242,6 +248,7 @@ class AxiLiteCsr(wiring.Component):
                         reg_ctrl_accumulate.eq(write_data[2]),
                         reg_ctrl_ie.eq(write_data[3]),
                         reg_auto_swap_en.eq(write_data[5]),
+                        reg_ctrl_clear.eq(write_data[7]),
                     ]
                     # Bit 4: arm_next_bank
                     with m.If(write_data[4]):
@@ -312,7 +319,9 @@ class AxiLiteCsr(wiring.Component):
                             reg_ctrl_ie,
                             reg_bank_ready,
                             reg_auto_swap_en,
-                            Const(0, 26),
+                            Const(0, 1),
+                            reg_ctrl_clear,
+                            Const(0, 24),
                         )
                     )
                 with m.Case(REG_STATUS):

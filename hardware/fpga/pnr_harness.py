@@ -247,6 +247,7 @@ def build_card(
     route_w: int = 16,
     prog_port: str = "external",
     fp16_rails: bool = False,
+    overlap: bool = False,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock."""
     from hardware.fpga.build_fpga import synth_and_pnr_ecp5
@@ -255,6 +256,8 @@ def build_card(
         f"railnet_card{num_tiles}"
         + ("_bf16w" if datapath == "bf16w" else "")
         + ("_fp16" if fp16_rails else "")
+        + ("_overlap" if overlap else "")
+        + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
         + "_harness"
     )
@@ -272,6 +275,7 @@ def build_card(
         route_w=route_w,
         prog_port=prog_port,
         **({"fp16_rails": True} if fp16_rails else {}),
+        **({"overlap": True} if overlap else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -298,6 +302,7 @@ def build_card(
         "route_w": route_w,
         "prog_port": prog_port,
         "fp16_rails": fp16_rails,
+        "overlap": overlap,
         "scope": (
             "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
             "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
@@ -447,6 +452,11 @@ def main() -> int:
         action="store_true",
         help="--card, bf16w: the exact Stage B also decodes FP16 rails (a register bit per layer)",
     )
+    ap.add_argument(
+        "--overlap",
+        action="store_true",
+        help="--card, bf16w: two accumulator banks per lane; each pass's Stage B overlaps the next",
+    )
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -469,6 +479,7 @@ def main() -> int:
             route_w=args.route_w,
             prog_port=args.prog_port,
             fp16_rails=args.fp16_rails,
+            overlap=args.overlap,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"

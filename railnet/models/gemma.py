@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from railnet.compiler import RailNetCompiler
+from railnet.compiler.compiler import DEFAULT_MAX_TERMS, DEFAULT_RAILS
 
 from .base import ModelAdapter
 
@@ -42,8 +43,8 @@ class GemmaAdapter(ModelAdapter):
         return {"tensors": list(hdr.keys())[:10], "total": len(hdr), "config": self.config}
 
     def compile_tensor(self, raw, tensor_name: str, **kwargs):
-        rails = kwargs.get("rails", 96)
-        terms = kwargs.get("max_terms", 4)
+        rails = kwargs.get("rails", DEFAULT_RAILS)
+        terms = kwargs.get("max_terms", DEFAULT_MAX_TERMS)
         return self.compiler.compile_tensor(raw, dtype="bf16", rails=rails, max_terms=terms)
 
     def build_graph(self) -> dict:

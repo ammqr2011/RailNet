@@ -24,8 +24,8 @@ def _parse(argv):
 def test_compile_defaults():
     args = _parse(["compile", "model.safetensors"])
     assert args.dtype == "auto"  # the checkpoint's own float format
-    assert args.rails == 96
-    assert args.terms == 4
+    assert args.rails == 256  # railnet/compiler/compiler.py: DEFAULT_RAILS
+    assert args.terms == 3  # DEFAULT_MAX_TERMS
     assert args.out == "compiled"
     assert args.resume is False
     assert args.mixed_precision is False

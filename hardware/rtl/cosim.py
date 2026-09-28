@@ -63,6 +63,7 @@ class RtlSimBridge:
         core_period: float = 1.3e-8,
         prog_port: str = "onchip",
         fp16_rails: bool = False,
+        overlap: bool = False,
     ):
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
@@ -88,6 +89,7 @@ class RtlSimBridge:
                 route_w=route_w,
                 prog_port=prog_port,
                 fp16_rails=fp16_rails,
+                overlap=overlap,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -108,6 +110,7 @@ class RtlSimBridge:
                 route_w=route_w,
                 prog_port=prog_port,
                 fp16_rails=fp16_rails,
+                overlap=overlap,
             )
         else:
             self.dut = RailNetTop(
@@ -121,6 +124,7 @@ class RtlSimBridge:
                 codebook_banks=codebook_banks,
                 route_w=route_w,
                 fp16_rails=fp16_rails,
+                overlap=overlap,
             )
         # What the driver cannot read from the RTL (it has no capability
         # register beyond REG_STATUS's tile count) and must be told.
@@ -148,6 +152,8 @@ class RtlSimBridge:
             "prog_port": prog_port if resident_words else None,
             # exact-weight tiles that also decode FP16 rails (REG_RAIL_EXP_BASE bit 8)
             "fp16_rails": bool(fp16_rails),
+            # the sequencer overlaps each pass's Stage B with the next pass's inputs
+            "overlap": bool(overlap),
             "prog_words": prog_words if resident_words and prog_port == "onchip" else 0,
             # card-memory word and model-load word widths (railnet/runtime/card_dma.py byte formats)
             "word_w": getattr(self.dut, "word_w", None),

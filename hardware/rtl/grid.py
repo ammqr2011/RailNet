@@ -45,7 +45,13 @@ class RailNetGrid(wiring.Component):
         lanes: int = 3,
         codebook_banks: int = 2,
         fp16_rails: bool = False,
+        overlap: bool = False,
     ):
+        if overlap and datapath != "bf16w":
+            raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
+        # overlap: two accumulator banks per lane; acc_a_bank / acc_b_bank pick Stage A's
+        # and Stage B's (see RailNetBf16wTile)
+        self.overlap = overlap
         if route_source not in ("bram", "stream"):
             raise ValueError(f"route_source must be 'bram' or 'stream', not {route_source!r}")
         if datapath not in ("int8", "bf16w"):
@@ -87,6 +93,9 @@ class RailNetGrid(wiring.Component):
             "flush": In(1),
             "start_reduction": In(1),
             "all_done": Out(1),
+            # bf16w: Stage B clears the accumulators it reads (the next pass needs no flush)
+            "acc_clear": In(1),
+            **({"acc_a_bank": In(1), "acc_b_bank": In(1)} if overlap else {}),
             # Programming Bus (targets selected tile via prog_tile_idx)
             "prog_tile_idx": In(self.tidx_w),
             "prog_broadcast": In(1),
@@ -243,8 +252,17 @@ class RailNetGrid(wiring.Component):
                     stage_b="exact",
                     codebook_banks=self.codebook_banks,
                     fp16_rails=self.fp16_rails,
+                    overlap=self.overlap,
                 )
-                m.d.comb += tile.rail_exp_base.eq(self.rail_exp_base)
+                m.d.comb += [
+                    tile.rail_exp_base.eq(self.rail_exp_base),
+                    tile.acc_clear.eq(self.acc_clear),
+                ]
+                if self.overlap:
+                    m.d.comb += [
+                        tile.acc_a_bank.eq(self.acc_a_bank),
+                        tile.acc_b_bank.eq(self.acc_b_bank),
+                    ]
                 if self.fp16_rails:
                     m.d.comb += tile.rail_fp16.eq(self.rail_fp16)
                 range_errors.append(tile.range_error)

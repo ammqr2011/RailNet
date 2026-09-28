@@ -40,89 +40,177 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-DEFAULT_TENSORS = (
-    "model.layers.0.self_attn.k_proj.weight",
-    "model.layers.0.self_attn.q_proj.weight",
-    "model.layers.0.self_attn.o_proj.weight",
-    "model.layers.0.mlp.down_proj.weight",
+DEFAULT_TENSORS = tuple(
+    f"model.layers.0.{'self_attn' if r.endswith(('q_proj', 'k_proj', 'v_proj', 'o_proj')) else 'mlp'}.{r}.weight"
+    for r in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 )
 
 
-def _terms_per_weight(c) -> float:
-    """Active terms per weight: each route's non-zero-sign, in-range terms, weighted by use."""
+def _terms(c) -> np.ndarray:
+    """Active terms of each weight's route (non-zero sign, rail in range)."""
     active = (c.term_sign != 0) & (c.term_rail >= 0) & (c.term_rail < c.rail_count)
     per_route = active.sum(axis=1)
-    ids = np.asarray(c.route_ids).reshape(-1).astype(np.int64)
-    return float(per_route[ids].mean())
+    return per_route[np.asarray(c.route_ids).reshape(-1).astype(np.int64)]
+
+
+def _terms_per_weight(c) -> float:
+    return float(_terms(c).mean())
+
+
+def _compile_variant(args, name, rails, max_terms):
+    """compile_model(only=name) at (rails, max_terms): (manifest entry or None, seconds,
+    directory). With --cache the directory is kept and reused by a later run."""
+    from railnet.compiler.model import compile_model
+
+    if args.cache:
+        out = (
+            Path(args.cache) / f"{name.split('.')[-2]}_l{name.split('.')[2]}_r{rails}_t{max_terms}"
+        )
+        done = out / "variant.json"
+        if done.exists():
+            meta = json.loads(done.read_text(encoding="utf-8"))
+            return meta["entry"], meta["seconds"], out
+    else:
+        out = Path(tempfile.mkdtemp(prefix="rails_"))
+    t0 = time.perf_counter()
+    man = compile_model(
+        args.model,
+        out_dir=str(out),
+        rails=rails,
+        max_terms=max_terms,
+        only=name,
+        verbose=False,
+        jobs=1,
+    )
+    seconds = round(time.perf_counter() - t0, 1)
+    entry = man["tensors"][name]
+    if man["verdict"] != "PASS" or entry.get("status") != "PASS":
+        entry = None
+    if args.cache:
+        (out / "variant.json").write_text(
+            json.dumps({"entry": entry, "seconds": seconds}), encoding="utf-8"
+        )
+    return entry, seconds, out
 
 
 def part_cpu(args) -> dict:
+    """Every (rails, terms) variant of a tensor is compiled and checked first, then all of
+    them are timed interleaved -- one call each per round, the order rotating -- so that a
+    slow stretch of a shared VM falls on every variant alike."""
+    import shutil
+
     from railnet.artifacts.route_packing import load_route_ids
-    from railnet.compiler.model import compile_model
     from railnet.kernel import CompiledTensor, rail_linear
-    from railnet.runtime.linear import cpp_rail_linear, v3_plan
+    from railnet.runtime.linear import cpp_rail_linear, rail_linear_batch, v3_plan
 
     rows = []
     rng = np.random.default_rng(0)
     for name in args.tensors:
-        for rails in args.rails:
-            with tempfile.TemporaryDirectory() as tmp:
-                t0 = time.perf_counter()
-                man = compile_model(
-                    args.model, out_dir=tmp, rails=rails, only=name, verbose=False, jobs=1
-                )
-                seconds = time.perf_counter() - t0
-                entry = man["tensors"][name]
-                if man["verdict"] != "PASS" or entry.get("status") != "PASS":
-                    raise SystemExit(f"{name} at {rails} rails did not compile losslessly")
-                c = CompiledTensor(
-                    str(Path(tmp) / entry["artifact"]),
-                    load_route_ids(tmp, entry),
-                    tuple(entry["shape"]),
-                )
+        variants = []  # (row, compiled tensor)
+        for rails, max_terms in [(r, t) for t in args.terms for r in args.rails]:
+            entry, seconds, out = _compile_variant(args, name, rails, max_terms)
+            if entry is None:
+                row = {
+                    "tensor": name,
+                    "rails_requested": rails,
+                    "max_terms_allowed": max_terms,
+                    "lossless": False,
+                    "compile_seconds": seconds,
+                }
+                rows.append(row)
+                print(json.dumps(row), flush=True)
+                continue
+            c = CompiledTensor(
+                str(out / entry["artifact"]), load_route_ids(str(out), entry), tuple(entry["shape"])
+            )
+            artifact_bytes = (out / entry["artifact"]).stat().st_size
+            route_map_bytes = (out / entry["route_map"]).stat().st_size
+            if not args.cache:
+                shutil.rmtree(out, ignore_errors=True)
+            terms = _terms(c)
             x = rng.standard_normal(c.in_features)
             want = rail_linear(x, c)
             got = cpp_rail_linear(x, c, precision="fp64")  # builds the v3 plan
             if not np.array_equal(got.view(np.uint64), want.view(np.uint64)):
                 raise SystemExit(f"{name} at {rails} rails: v3 differs from the reference")
             plan = v3_plan(c, build=False)
-            times = []
-            for _ in range(args.repeat):
-                t1 = time.perf_counter()
-                cpp_rail_linear(x, c, precision="fp64")
-                times.append((time.perf_counter() - t1) * 1000.0)
             weights = c.out_features * c.in_features
-            row = {
-                "tensor": name,
-                "shape": [c.out_features, c.in_features],
-                "rails_requested": rails,
-                "rails_used": int(entry["rails"]),
-                "compile_seconds": round(seconds, 1),
-                "routes": int(c.term_rail.shape[0]),
-                "terms_per_weight": round(_terms_per_weight(c), 4),
-                "v3_plan_bytes_per_weight": round(plan[0].nbytes / weights, 3) if plan else None,
-                "v3_ms_median": round(statistics.median(times), 3),
-                "v3_bit_identical_to_reference": True,
-            }
+            hist = np.bincount(terms, minlength=5)
+            variants.append(
+                (
+                    {
+                        "tensor": name,
+                        "shape": [c.out_features, c.in_features],
+                        "rails_requested": rails,
+                        "max_terms_allowed": max_terms,
+                        "lossless": True,
+                        "rails_used": int(entry["rails"]),
+                        "compile_seconds": seconds,
+                        "routes": int(c.term_rail.shape[0]),
+                        "terms_per_weight": round(float(terms.mean()), 4),
+                        "max_terms": int(terms.max()),
+                        "weights_by_terms": {
+                            str(k): int(hist[k]) for k in range(len(hist)) if hist[k]
+                        },
+                        "route_id_bits": int(entry["route_bit_width"]),
+                        "artifact_json_bytes": int(artifact_bytes),
+                        "route_map_bytes": int(route_map_bytes),
+                        "v3_plan_bytes_per_weight": round(plan[0].nbytes / weights, 3)
+                        if plan
+                        else None,
+                        "v3_bit_identical_to_reference": True,
+                    },
+                    c,
+                )
+            )
+        if not variants:
+            continue
+        in_f = variants[0][1].in_features
+        x = rng.standard_normal(in_f)
+        X = rng.standard_normal((16, in_f))
+        single = [[] for _ in variants]
+        batch = [[] for _ in variants]
+        n = len(variants)
+        for rnd in range(args.repeat):
+            for i in [(rnd + k) % n for k in range(n)]:
+                t1 = time.perf_counter()
+                cpp_rail_linear(x, variants[i][1], precision="fp64")
+                single[i].append((time.perf_counter() - t1) * 1000.0)
+        for rnd in range(max(5, args.repeat // 3)):
+            for i in [(rnd + k) % n for k in range(n)]:
+                t1 = time.perf_counter()
+                rail_linear_batch(X, variants[i][1], backend="cpp", precision="fp64")
+                batch[i].append((time.perf_counter() - t1) * 1000.0)
+        for i, (row, _c) in enumerate(variants):
+            q1, med, q3 = np.percentile(single[i], [25, 50, 75])
+            row["v3_ms_median"] = round(float(med), 3)
+            row["v3_ms_iqr"] = [round(float(q1), 3), round(float(q3), 3)]
+            row["v3_prefill16_ms_median"] = round(statistics.median(batch[i]), 2)
             rows.append(row)
             print(json.dumps(row), flush=True)
+        variants.clear()
     return {
         "method": (
-            "compile_model(only=tensor, rails=R, jobs=1) into a temporary directory, the "
-            "artifact loaded as the runtime loads it; terms per weight = active terms of each "
-            f"weight's route; v3 kernel (all threads) timed warm, median of {args.repeat} "
-            "calls, after checking its result bit for bit against rail_linear"
+            "compile_model(only=tensor, rails=R, max_terms=T, jobs=1), the artifact loaded as "
+            "the runtime loads it; terms per weight = active terms of each weight's route; "
+            "every variant's v3 result checked bit for bit against rail_linear; then all "
+            f"variants of a tensor timed interleaved (all threads, warm): {args.repeat} rounds "
+            "of one single-token call each (median, interquartile range) and "
+            f"{max(5, args.repeat // 3)} rounds of one 16-token call each, the order rotating "
+            "every round"
         ),
         "rows": rows,
     }
 
 
 def part_card(args) -> dict:
+    """Pass cycles by the RTL's counter: the first pass after reset flushes; every later
+    one finds the accumulators cleared by the previous pass's Stage B (read-and-clear)."""
     from hardware.rtl.cosim import RtlSimBridge
     from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
     from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
 
-    tiles, lengths = 4, (32, 128)
+    tiles, lengths = 4, (32, 128, 32)
     rng = np.random.default_rng(0)
     rows = []
     for rails in args.card_rails:
@@ -137,33 +225,39 @@ def part_card(args) -> dict:
         )
         cycles = []
         try:
+            driver = RailNetPCIeDriver(bridge=card)
             for in_f in lengths:
                 ct = bf16_tensor(rng, tiles, in_f, rails=rails, routes=48)
                 x = rng.standard_normal(in_f)
-                y = RailNetPCIeDriver(bridge=card).dispatch_linear(x, ct)
-                if not np.array_equal(y, golden(ct, x)):
+                if not np.array_equal(driver.dispatch_linear(x, ct), golden(ct, x)):
                     raise SystemExit(f"rails={rails}, in_features={in_f}: not the golden model")
                 cycles.append(int(card.read_csr(REG_CYCLE_COUNT)))
         finally:
             card.close()
-        per_input = (cycles[1] - cycles[0]) / (lengths[1] - lengths[0])
-        fixed = cycles[0] - per_input * lengths[0]
         row = {
             "rails": rails,
-            "pass_cycles": dict(zip([str(n) for n in lengths], cycles)),
-            "cycles_per_input": per_input,
-            "fixed_cycles": fixed,
+            "pass_cycles": [{"in_features": n, "cycles": c} for n, c in zip(lengths, cycles)],
+            "first_pass_fixed_cycles": cycles[0] - lengths[0],
+            "steady_fixed_cycles": cycles[1] - lengths[1],
         }
+        if cycles[2] - lengths[2] != row["steady_fixed_cycles"]:
+            raise SystemExit(f"rails={rails}: steady passes disagree {cycles}")
         rows.append(row)
         print(json.dumps(row), flush=True)
-    fit = np.polyfit([r["rails"] for r in rows], [r["fixed_cycles"] for r in rows], 1)
+    r = [row["rails"] for row in rows]
+    first = np.polyfit(r, [row["first_pass_fixed_cycles"] for row in rows], 1)
+    steady = np.polyfit(r, [row["steady_fixed_cycles"] for row in rows], 1)
     return {
         "design": "RailNetTop(datapath='bf16w', weight_stream=True), 4 tiles, 4 lanes",
         "counter": "REG_CYCLE_COUNT (start to done; CSR programming excluded)",
         "rows": rows,
-        "fixed_cycles_fit": {
-            "per_rail": round(float(fit[0]), 3),
-            "constant": round(float(fit[1]), 1),
+        "first_pass_fixed_fit": {
+            "per_rail": round(float(first[0]), 3),
+            "constant": round(float(first[1]), 1),
+        },
+        "steady_fixed_fit": {
+            "per_rail": round(float(steady[0]), 3),
+            "constant": round(float(steady[1]), 1),
         },
     }
 
@@ -178,13 +272,12 @@ def part_pnr(args) -> dict:
 
     BUILD.mkdir(exist_ok=True)
     rows = []
-    for rails in args.pnr_rails:
-        name = f"bf16w_exact_tile_r{rails}"
+    for lanes, rails in [(n, r) for n in args.pnr_lanes for r in args.pnr_rails]:
+        name = f"bf16w_exact_tile_r{rails}_l{lanes}"
         t0 = time.perf_counter()
+        tile = RailNetBf16wTile(rails=rails, codebook_depth=256, stage_b="exact", lanes=lanes)
         (BUILD / f"{name}.il").write_text(
-            rtlil.convert(
-                RailNetBf16wTile(rails=rails, codebook_depth=256, stage_b="exact"), name=name
-            ),
+            rtlil.convert(tile, name=name),
             encoding="utf-8",
             newline="\n",
         )
@@ -193,12 +286,13 @@ def part_pnr(args) -> dict:
         ebr = re.search(r"DP16KD:\s*(\d+)/", log)
         res["ecp5_ebr"] = int(ebr.group(1)) if ebr else 0
         res["rails"] = rails
+        res["lanes"] = lanes
         res["seconds"] = round(time.perf_counter() - t0, 1)
         rows.append(res)
         print(json.dumps(res), flush=True)
     return {
         "device": "LFE5U-85F-8CABGA381, speed 8, 100 MHz target, one seed",
-        "tile": "RailNetBf16wTile(codebook_depth=256, stage_b='exact'), 3 lanes",
+        "tile": "RailNetBf16wTile(codebook_depth=256, stage_b='exact', lanes=L)",
         "rows": rows,
     }
 
@@ -207,17 +301,28 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
     ap.add_argument("--parts", default="cpu,card,pnr")
-    ap.add_argument("--rails", default="64,96,128,192,256", help="cpu part: starting rail counts")
-    ap.add_argument("--card-rails", default="48,96,192")
-    ap.add_argument("--pnr-rails", default="64,96,128,192,256")
+    ap.add_argument(
+        "--rails", default="96,128,192,256,384,512", help="cpu part: starting rail counts"
+    )
+    ap.add_argument(
+        "--terms", default="4", help="cpu part: route terms allowed per weight (max_terms)"
+    )
+    ap.add_argument("--card-rails", default="48,96,192,256,512")
+    ap.add_argument("--pnr-rails", default="96,128,192,256,384,512,1024")
+    ap.add_argument("--pnr-lanes", default="3,4", help="pnr part: route terms per weight")
     ap.add_argument("--tensor", action="append", help="cpu part (repeatable)")
-    ap.add_argument("--repeat", type=int, default=21)
+    ap.add_argument("--repeat", type=int, default=41)
+    ap.add_argument(
+        "--cache", default=None, help="cpu part: keep compiled variants here and reuse them"
+    )
     ap.add_argument("--note", default="")
     ap.add_argument("--out", default=str(ROOT / "results" / "rails_tradeoff.json"))
     args = ap.parse_args()
     args.rails = [int(r) for r in args.rails.split(",")]
     args.card_rails = [int(r) for r in args.card_rails.split(",")]
     args.pnr_rails = [int(r) for r in args.pnr_rails.split(",")]
+    args.terms = [int(t) for t in args.terms.split(",")]
+    args.pnr_lanes = [int(n) for n in args.pnr_lanes.split(",")]
     args.tensors = args.tensor or list(DEFAULT_TENSORS)
 
     out = Path(args.out)

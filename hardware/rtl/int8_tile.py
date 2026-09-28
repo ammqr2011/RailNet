@@ -119,7 +119,12 @@ class StageAInt8Bram(wiring.Component):
         act_w: int = ACT_W,
         acc_w: int = ACC_W,
         shared_read_port: bool = False,
+        banks: int = 1,
     ):
+        if banks not in (1, 2):
+            raise ValueError("banks must be 1 or 2")
+        if banks == 2 and not shared_read_port:
+            raise ValueError("two accumulator banks share each bank's read port")
         self.rails = rails
         self.ridx_w = max(1, (rails - 1).bit_length())
         # Widths are parameters so the BF16-weight tile (bf16w_tile.py) can reuse
@@ -131,9 +136,17 @@ class StageAInt8Bram(wiring.Component):
         # read ports is built as two copies, so this halves the block RAM of wide
         # accumulators. Safe because Stage B reads only after Stage A has drained.
         self.shared_read_port = shared_read_port
+        # banks=2: two accumulator memories, so Stage B can read (and clear) one while
+        # the next pass's Stage A accumulates into the other. a_bank picks Stage A's
+        # bank (terms and flush), b_bank Stage B's (g_addr, g_data, clear); equal, they
+        # share one memory exactly as banks=1 does. Each is a 1R1W memory: Stage A's
+        # read-modify-write and Stage B's read-and-clear each need a read and a write
+        # port every cycle, more than one dual-port block RAM has.
+        self.banks = banks
 
         super().__init__(
-            {
+            ({"a_bank": In(1), "b_bank": In(1)} if banks == 2 else {})
+            | {
                 "x": In(signed(act_w)),
                 "rail": In(self.ridx_w),
                 "sign": In(1),
@@ -142,10 +155,16 @@ class StageAInt8Bram(wiring.Component):
                 "flushing": Out(1),
                 "g_addr": In(self.ridx_w),
                 "g_data": Out(signed(acc_w)),
+                # Read-and-clear: while Stage B reads G[g_addr], write 0 there (the read
+                # port is not transparent, so the read still returns the old value).
+                # A pass that clears leaves every G at 0, so the next needs no flush.
+                "clear": In(1),
             }
         )
 
     def elaborate(self, platform):
+        if self.banks == 2:
+            return self._elaborate_banked()
         m = Module()
         ACT_W, ACC_W = self.act_w, self.acc_w  # noqa: N806 -- shadow the module defaults
 
@@ -228,10 +247,94 @@ class StageAInt8Bram(wiring.Component):
                 r2_written_data.eq(new_val),
                 r2_written_valid.eq(1),
             ]
+        with m.Elif(self.clear):
+            # Stage B's readout: no term is in flight, so the write port is free
+            m.d.comb += [
+                wr.en.eq(1),
+                wr.addr.eq(self.g_addr),
+                wr.data.eq(0),
+            ]
+            m.d.sync += r2_written_valid.eq(0)
         with m.Else():
             m.d.comb += wr.en.eq(0)
             m.d.sync += r2_written_valid.eq(0)
 
+        return m
+
+    def _elaborate_banked(self):
+        """Two accumulator banks (see __init__). Stage A's pipeline, forwarding and flush
+        are the single-bank lane's, on bank a_bank; Stage B reads and clears b_bank.
+        a_bank changes only between passes, when no term is in flight."""
+        m = Module()
+        ACT_W, ACC_W = self.act_w, self.acc_w  # noqa: N806 -- shadow the module defaults
+        mems = [
+            Memory(shape=signed(ACC_W), depth=self.rails, init=[0] * self.rails) for _ in range(2)
+        ]
+        rds, wrs = [], []
+        for k, mem in enumerate(mems):
+            setattr(m.submodules, f"mem{k}", mem)
+            rds.append(mem.read_port(domain="sync"))
+            wrs.append(mem.write_port())
+
+        fcnt = Signal(range(self.rails + 1))
+        flushing_sig = Signal()
+        m.d.comb += self.flushing.eq(flushing_sig)
+        with m.If(self.flush):
+            m.d.sync += [flushing_sig.eq(1), fcnt.eq(0)]
+        with m.Elif(flushing_sig):
+            m.d.sync += fcnt.eq(fcnt + 1)
+            with m.If(fcnt == self.rails - 1):
+                m.d.sync += flushing_sig.eq(0)
+
+        r1_rail = Signal(self.ridx_w)
+        r1_sign = Signal()
+        r1_x = Signal(signed(ACT_W))
+        r1_valid = Signal()
+        r1_valid_any = Signal()
+        m.d.sync += [
+            r1_valid_any.eq(self.valid),
+            r1_rail.eq(self.rail),
+            r1_sign.eq(self.sign),
+            r1_x.eq(self.x),
+            r1_valid.eq(self.valid & ~flushing_sig & ~self.flush),
+        ]
+
+        r2_written_rail = Signal(self.ridx_w)
+        r2_written_data = Signal(signed(ACC_W))
+        r2_written_valid = Signal()
+        bram_val = Mux(self.a_bank, rds[1].data, rds[0].data)
+        forward_hit = r2_written_valid & (r2_written_rail == r1_rail)
+        effective_old = Signal(signed(ACC_W))
+        m.d.comb += effective_old.eq(Mux(forward_hit, r2_written_data, bram_val))
+        delta = Signal(signed(ACC_W))
+        m.d.comb += delta.eq(Mux(r1_sign, -r1_x, r1_x))
+        new_val = Signal(signed(ACC_W))
+        m.d.comb += new_val.eq(effective_old + delta)
+        m.d.comb += self.g_data.eq(Mux(self.b_bank, rds[1].data, rds[0].data))
+
+        with m.If(r1_valid & ~flushing_sig):
+            m.d.sync += [
+                r2_written_rail.eq(r1_rail),
+                r2_written_data.eq(new_val),
+                r2_written_valid.eq(1),
+            ]
+        with m.Else():
+            m.d.sync += r2_written_valid.eq(0)
+
+        for k in range(2):
+            a_owns = self.a_bank == k
+            b_owns = self.b_bank == k
+            # Stage A's term owns a shared bank's read port while it is issued or in the
+            # read-modify-write stage; Stage B reads it otherwise (as banks=1).
+            m.d.comb += rds[k].addr.eq(
+                Mux(a_owns & (~b_owns | self.valid | r1_valid_any), self.rail, self.g_addr)
+            )
+            with m.If(a_owns & flushing_sig):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(fcnt), wrs[k].data.eq(0)]
+            with m.Elif(a_owns & r1_valid):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(r1_rail), wrs[k].data.eq(new_val)]
+            with m.Elif(b_owns & self.clear):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(self.g_addr), wrs[k].data.eq(0)]
         return m
 
 

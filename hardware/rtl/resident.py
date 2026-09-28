@@ -75,7 +75,9 @@ REG_LOAD_ADDR = 0x44
 REG_X_MODE = 0x48
 REG_LOAD_TARGET = 0x4C  # 0: weight memory, 1: program memory
 REG_PLAYER_BASE = 0x50  # program-memory address of a layer's rails, then its codebook
-REG_PLAYER_GO = 0x54  # n_rails [0:8] | n_codebook [8:24]; starts the engine
+REG_PLAYER_GO = 0x54  # n_rails [0:10] | n_codebook [10:24]; starts the engine
+PLAYER_RAILS_W = 10  # up to 1,023 rails
+PLAYER_CODEBOOK_W = 14  # up to 16,383 codebook entries
 REG_SEQ_SHAPE = 0x58  # output groups [0:16] | rows in the last group [16:24]
 REG_SEQ_GO = 0x5C  # runs every group of the layer from REG_WEIGHT_BASE
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
@@ -120,6 +122,7 @@ class ResidentWeightTop(wiring.Component):
         route_w: int = STREAM_FIELD_W,
         prog_port: str = "onchip",
         fp16_rails: bool = False,
+        overlap: bool = False,
     ):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
@@ -152,8 +155,12 @@ class ResidentWeightTop(wiring.Component):
             codebook_banks=codebook_banks,
             route_w=route_w,
             fp16_rails=fp16_rails,  # the format bit is REG_RAIL_EXP_BASE bit 8, set by the host
+            # the sequencer starts each group's pass as soon as the core takes it: with
+            # overlap, while the previous group's Stage B and results are still under way
+            overlap=overlap,
         )
         self.fp16_rails = fp16_rails
+        self.overlap = overlap
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
@@ -320,7 +327,7 @@ class ResidentWeightTop(wiring.Component):
         player_base = Signal(32 if prog_ext else p_addr_w)
         eng_idx = Signal(16)  # next entry to read
         eng_total = Signal(16)
-        eng_rails = Signal(8)
+        eng_rails = Signal(PLAYER_RAILS_W)
         q_valid = Signal()  # an entry for the tiles this cycle
         q_idx = Signal(16)
         q_data = Signal(self.prog_w)
@@ -467,7 +474,7 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += [x_mode.eq(X_MODE_RECORD), replaying.eq(0)]
             with m.Else():
                 m.d.sync += [x_mode.eq(X_MODE_REPLAY), replaying.eq(1)]
-        with m.Elif(seq_active & seq_running & core.pass_done):
+        with m.Elif(seq_active & seq_running & core.in_ready):
             m.d.sync += [
                 seq_running.eq(0),
                 seq_g.eq(seq_g + 1),
@@ -505,8 +512,8 @@ class ResidentWeightTop(wiring.Component):
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
                         exp_base.eq(snoop_data[24:32]),
-                        eng_rails.eq(snoop_data[0:8]),
-                        eng_total.eq(snoop_data[0:8] + snoop_data[8:24]),
+                        eng_rails.eq(snoop_data[0:PLAYER_RAILS_W]),
+                        eng_total.eq(snoop_data[0:PLAYER_RAILS_W] + snoop_data[PLAYER_RAILS_W:24]),
                         eng_idx.eq(0),
                         eng_busy.eq(1),
                     ]

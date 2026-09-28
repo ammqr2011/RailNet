@@ -1,6 +1,12 @@
-"""A pass of the exact BF16-weight card costs in_features + 2 x rails + 24 cycles, by the
-RTL's own counter: the Stage A flush and the exact Stage B each walk the rails once
-(research/rails_tradeoff.py, CLM-49). Every result is checked against the golden model."""
+"""Cycles per pass of the exact BF16-weight card, by the RTL's own counter.
+
+A pass streams its inputs (one cycle each), then Stage B walks the rails once. Stage B
+also clears each accumulator as it reads it (read-and-clear, CTRL bit 7, which the driver
+sets on a linear's last chunk), so the pass after it skips the flush walk: the first pass
+after reset costs in_features + 2 x rails + 24 cycles, every later one in_features + rails
++ 20 (CLM-49). Without the bit a pass flushes as before. Every result is checked against
+the golden model.
+"""
 
 from __future__ import annotations
 
@@ -10,14 +16,10 @@ import pytest
 pytest.importorskip("amaranth")
 
 
-@pytest.mark.parametrize("rails", [48, 96])
-def test_pass_cycles_grow_two_per_rail(rails):
+def _card(rails):
     from hardware.rtl.cosim import RtlSimBridge
-    from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
-    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
 
-    rng = np.random.default_rng(rails)
-    card = RtlSimBridge(
+    return RtlSimBridge(
         num_tiles=4,
         rails=rails,
         codebook_depth=64,
@@ -26,12 +28,46 @@ def test_pass_cycles_grow_two_per_rail(rails):
         datapath="bf16w",
         lanes=4,
     )
+
+
+@pytest.mark.parametrize("rails", [48, 96])
+def test_a_cleared_pass_skips_the_flush(rails):
+    from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    rng = np.random.default_rng(rails)
+    card = _card(rails)
     try:
-        for in_f in (32, 128):
+        driver = RailNetPCIeDriver(bridge=card)
+        cycles = []
+        for in_f in (32, 128, 32):
             ct = bf16_tensor(rng, 4, in_f, rails=rails, routes=48)
             x = rng.standard_normal(in_f)
-            y = RailNetPCIeDriver(bridge=card).dispatch_linear(x, ct)
-            np.testing.assert_array_equal(y, golden(ct, x))
-            assert card.read_csr(REG_CYCLE_COUNT) == in_f + 2 * rails + 24
+            np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
+            cycles.append(card.read_csr(REG_CYCLE_COUNT))
+        assert cycles[0] == 32 + 2 * rails + 24  # after reset: flush
+        assert cycles[1] == 128 + rails + 20  # cleared by the pass before
+        assert cycles[2] == 32 + rails + 20
+    finally:
+        card.close()
+
+
+def test_without_the_clear_bit_every_pass_flushes(monkeypatch):
+    """An old driver (no bit 7): the card behaves as before, and stays exact."""
+    from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    monkeypatch.setattr(
+        RailNetPCIeDriver, "_ctrl_word", staticmethod(lambda c, n: 1 | (4 if c else 0))
+    )
+    rng = np.random.default_rng(7)
+    card = _card(48)
+    try:
+        driver = RailNetPCIeDriver(bridge=card)
+        for in_f in (32, 128):
+            ct = bf16_tensor(rng, 4, in_f, rails=48, routes=48)
+            x = rng.standard_normal(in_f)
+            np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
+            assert card.read_csr(REG_CYCLE_COUNT) == in_f + 2 * 48 + 24
     finally:
         card.close()

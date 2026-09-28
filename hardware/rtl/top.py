@@ -45,7 +45,15 @@ class RailNetTop(wiring.Component):
         codebook_banks: int = 2,
         route_w: int = STREAM_FIELD_W,
         fp16_rails: bool = False,
+        overlap: bool = False,
     ):
+        if overlap and datapath != "bf16w":
+            raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
+        # overlap: a pass's Stage B (the walk over the rails) and result readout run while
+        # the next pass streams its inputs into the other accumulator bank, so a pass costs
+        # the card its inputs, not inputs + rails. Only the on-card sequencer (seq_start)
+        # starts a pass early; a host start still waits for the previous pass to finish.
+        self.overlap = overlap
         self.num_tiles = num_tiles
         # fp16_rails (exact-weight grids): the tiles also take FP16 rails, selected per
         # layer by bit 8 of REG_RAIL_EXP_BASE; off, the BF16-only RTL is unchanged.
@@ -141,6 +149,9 @@ class RailNetTop(wiring.Component):
                 "seq_mask_en": In(1),
                 "seq_tile_mask": In(num_tiles),
                 "pass_done": Out(1),  # the pass has streamed all its results
+                # a seq_start is taken now: the previous pass is done, or (overlap) has
+                # handed its accumulators to Stage B
+                "in_ready": Out(1),
                 # BF16-weight grids: the rail exponent base from an on-card engine
                 # (ResidentWeightTop) instead of REG_RAIL_EXP_BASE.
                 "ext_rail_exp_base_en": In(1),
@@ -166,6 +177,7 @@ class RailNetTop(wiring.Component):
             lanes=self.lanes,
             codebook_banks=self.codebook_banks,
             fp16_rails=self.fp16_rails,
+            overlap=self.overlap,
         )
         m.submodules.grid = grid
         if self.fp16_rails:
@@ -275,10 +287,14 @@ class RailNetTop(wiring.Component):
             self.m_axis_tvalid.eq(gather.m_axis_tvalid),
             self.m_axis_tlast.eq(gather.m_axis_tlast),
             gather.m_axis_tready.eq(self.m_axis_tready),
-            gather.tile_mask.eq(Mux(self.seq_mask_en, self.seq_tile_mask, csr.tile_mask)),
         ]
+        mask_now = Mux(self.seq_mask_en, self.seq_tile_mask, csr.tile_mask)
 
         # 6. Top-Level Control FSM & Performance Counter
+        if self.overlap:
+            self._overlapped_control(m, csr, grid, broadcaster, gather, mask_now)
+            return m
+        m.d.comb += gather.tile_mask.eq(mask_now)
         state = Signal(range(8), reset=0)
         STATE_IDLE = 0
         STATE_FLUSH = 1
@@ -291,58 +307,40 @@ class RailNetTop(wiring.Component):
 
         cycle_counter = Signal(32, reset=0)
         flush_counter = Signal(range(self.rails + 10), reset=0)
+        # Read-and-clear (BF16-weight tiles): a pass whose Stage B clears leaves every
+        # accumulator at 0, and the next non-accumulating pass skips the R-cycle flush.
+        # clear_pass: this pass clears (the host's CTRL bit 7, or the on-card sequencer,
+        # whose passes never accumulate onto each other). acc_clean: every accumulator
+        # is known to be 0 (never after a soft reset: an aborted pass may have left terms).
+        clears = self.datapath == "bf16w"
+        clear_pass = Signal()
+        acc_clean = Signal(reset=0)
         drain_counter = Signal(range(4), reset=0)
         input_counter = Signal(16, reset=0)
         busy_sig = Signal(1, reset=0)
         done_sig = Signal(1, reset=0)
 
-        m.d.comb += self.pass_done.eq(done_sig)
+        m.d.comb += [self.pass_done.eq(done_sig), self.in_ready.eq(done_sig)]
         m.d.comb += [
             csr.status_busy.eq(busy_sig),
             csr.status_done.eq(done_sig),
             csr.cycle_count.eq(cycle_counter),
         ]
 
-        # A write to any of the three banked memories (route table, codebook,
-        # rail palette -- all addressed Cat(addr, prog_bank) on write and
-        # Cat(addr, active_bank) on read, see int8_tile.py) must never land on
-        # the bank an in-flight compute stream is reading. In manual
-        # (non-auto-swap) mode prog_bank always equals active_bank (see
-        # AxiLiteCsr.elaborate), so without this guard a host write during
-        # STATE_STREAM_IN races the tile's read on the same physical memory;
-        # for the route table specifically that memory is the
-        # sky130_sram_1kbyte_1rw1r_8x1024_8 macro, which has no simulation
-        # model here, so its same-address read/write collision behavior is
-        # otherwise unverified until real silicon. Auto-swap mode is
-        # unaffected since prog_bank is then always the opposite bank.
-        # A single-banked codebook (codebook_banks=1) has no other bank to program into.
-        same_bank = (csr.prog_bank == csr.active_bank) | (1 if self.codebook_banks == 1 else 0)
-        with m.If(busy_sig & same_bank):
-            m.d.comb += [
-                grid.prog_route_en.eq(0),
-                grid.prog_cb_en.eq(0),
-                grid.prog_rail_en.eq(0),
-            ]
-
-        # Default control signals
-        m.d.comb += [
-            grid.flush.eq(0),
-            grid.start_reduction.eq(0),
-            broadcaster.in_valid.eq(0),
-            broadcaster.in_flush.eq(0),
-            broadcaster.in_start_reduction.eq(0),
-            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
-            gather.start_gather.eq(0),
-            self.s_axis_tready.eq(0),
-            csr.hw_bank_swap.eq(0),
-        ]
+        if clears:
+            m.d.comb += grid.acc_clear.eq(clear_pass)
+        self._control_defaults(m, csr, grid, broadcaster, gather, busy_sig)
 
         start = Signal()
         accumulate = Signal()
+        skip_flush = Signal()  # a non-accumulating pass that finds the accumulators at 0
         m.d.comb += [
             start.eq(csr.ctrl_start | self.seq_start),
             accumulate.eq(csr.ctrl_accumulate & ~self.seq_start),
+            skip_flush.eq(accumulate | acc_clean),
         ]
+        with m.If(start & ~busy_sig):
+            m.d.sync += clear_pass.eq((csr.ctrl_clear | self.seq_start) if clears else 0)
 
         # Global soft-reset abort across all states
         with m.If(csr.ctrl_soft_reset):
@@ -354,6 +352,7 @@ class RailNetTop(wiring.Component):
                 flush_counter.eq(0),
                 drain_counter.eq(0),
                 input_counter.eq(0),
+                acc_clean.eq(0),
             ]
         with m.Else():
             with m.Switch(state):
@@ -363,7 +362,7 @@ class RailNetTop(wiring.Component):
                         done_sig.eq(0),
                     ]
                     with m.If(start):
-                        with m.If(accumulate):
+                        with m.If(skip_flush):
                             # Multi-pass chunk: keep Stage-A accumulator contents, do not flush!
                             m.d.sync += [
                                 state.eq(STATE_STREAM_IN),
@@ -431,13 +430,14 @@ class RailNetTop(wiring.Component):
                         grid.start_reduction.eq(1),
                         broadcaster.in_start_reduction.eq(1),
                     ]
-                    m.d.sync += state.eq(STATE_WAIT_RED)
+                    m.d.sync += [state.eq(STATE_WAIT_RED), acc_clean.eq(0)]
 
                 with m.Case(STATE_WAIT_RED):
                     m.d.sync += cycle_counter.eq(cycle_counter + 1)
                     with m.If(grid.all_done):
                         m.d.comb += gather.start_gather.eq(1)
-                        m.d.sync += state.eq(STATE_STREAM_OUT)
+                        # Stage B has read (and, if clearing, zeroed) every accumulator
+                        m.d.sync += [state.eq(STATE_STREAM_OUT), acc_clean.eq(clear_pass)]
 
                 with m.Case(STATE_STREAM_OUT):
                     m.d.sync += cycle_counter.eq(cycle_counter + 1)
@@ -452,7 +452,8 @@ class RailNetTop(wiring.Component):
                     # Autonomous zero-bubble bank swap if armed
                     with m.If(csr.auto_swap_en & csr.bank_ready):
                         m.d.comb += csr.hw_bank_swap.eq(1)
-                        with m.If(csr.ctrl_accumulate):
+                        m.d.sync += clear_pass.eq(csr.ctrl_clear if clears else 0)
+                        with m.If(csr.ctrl_accumulate | acc_clean):
                             m.d.sync += [
                                 state.eq(STATE_STREAM_IN),
                                 busy_sig.eq(1),
@@ -471,7 +472,7 @@ class RailNetTop(wiring.Component):
                             ]
                     # Remain done until next start
                     with m.Elif(start):
-                        with m.If(accumulate):
+                        with m.If(skip_flush):
                             m.d.sync += [
                                 state.eq(STATE_STREAM_IN),
                                 busy_sig.eq(1),
@@ -490,3 +491,195 @@ class RailNetTop(wiring.Component):
                             ]
 
         return m
+
+    def _control_defaults(self, m, csr, grid, broadcaster, gather, busy_sig):
+        """The programming-write guard and every control output's default."""
+        # A write to any of the three banked memories (route table, codebook,
+        # rail palette -- all addressed Cat(addr, prog_bank) on write and
+        # Cat(addr, active_bank) on read, see int8_tile.py) must never land on
+        # the bank an in-flight compute stream is reading. In manual
+        # (non-auto-swap) mode prog_bank always equals active_bank (see
+        # AxiLiteCsr.elaborate), so without this guard a host write during
+        # STATE_STREAM_IN races the tile's read on the same physical memory;
+        # for the route table specifically that memory is the
+        # sky130_sram_1kbyte_1rw1r_8x1024_8 macro, which has no simulation
+        # model here, so its same-address read/write collision behavior is
+        # otherwise unverified until real silicon. Auto-swap mode is
+        # unaffected since prog_bank is then always the opposite bank.
+        # A single-banked codebook (codebook_banks=1) has no other bank to program into.
+        same_bank = (csr.prog_bank == csr.active_bank) | (1 if self.codebook_banks == 1 else 0)
+        with m.If(busy_sig & same_bank):
+            m.d.comb += [
+                grid.prog_route_en.eq(0),
+                grid.prog_cb_en.eq(0),
+                grid.prog_rail_en.eq(0),
+            ]
+
+        # Default control signals
+        m.d.comb += [
+            grid.flush.eq(0),
+            grid.start_reduction.eq(0),
+            broadcaster.in_valid.eq(0),
+            broadcaster.in_flush.eq(0),
+            broadcaster.in_start_reduction.eq(0),
+            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
+            gather.start_gather.eq(0),
+            self.s_axis_tready.eq(0),
+            csr.hw_bank_swap.eq(0),
+        ]
+
+    def _overlapped_control(self, m, csr, grid, broadcaster, gather, mask_now):
+        """Control with two accumulator banks: an input side (flush, stream, drain, hand
+        off) and an output side (Stage B, gather), so the next pass streams while the
+        previous one's Stage B walks the rails and its results go out.
+
+        A pass accumulates into bank ``a_bank``. At hand-off -- once the output side is
+        free -- Stage B starts on it (``b_bank``); a clearing pass (CTRL bit 7, or the
+        sequencer's) then moves Stage A to the other bank, which the pass before cleared,
+        and the input side takes the next start at once. A non-clearing pass leaves
+        Stage A on the bank Stage B reads (the next may accumulate onto it) and waits.
+        ``clean[k]``: every accumulator of bank k is 0 (a pass that finds its bank
+        dirty flushes it first; after reset or a soft reset both count as dirty).
+        """
+        I_IDLE, I_FLUSH, I_STREAM, I_DRAIN, I_HANDOFF, I_WAIT_OUT = range(6)  # noqa: N806
+        O_IDLE, O_WAIT_RED, O_STREAM_OUT = range(3)  # noqa: N806
+        in_state = Signal(range(6))
+        out_state = Signal(range(3))
+        a_bank, b_bank = Signal(), Signal()
+        clean0, clean1 = Signal(), Signal()
+        clear_pass = Signal()  # the input side's pass clears its bank as Stage B reads it
+        out_clear = Signal()  # the output side's pass does
+        out_mask = Signal(self.num_tiles)  # tiles whose results the output side's pass sends
+        cycle_counter = Signal(32)
+        flush_counter = Signal(range(self.rails + 10))
+        drain_counter = Signal(range(4))
+        input_counter = Signal(16)
+        done_sig = Signal()
+        busy_sig = Signal()
+        in_idle = Signal()
+        m.d.comb += [
+            in_idle.eq(in_state == I_IDLE),
+            busy_sig.eq(~in_idle | (out_state != O_IDLE)),
+            self.pass_done.eq(done_sig),
+            self.in_ready.eq(in_idle),
+            csr.status_busy.eq(busy_sig),
+            csr.status_done.eq(done_sig),
+            csr.cycle_count.eq(cycle_counter),
+            grid.acc_a_bank.eq(a_bank),
+            grid.acc_b_bank.eq(b_bank),
+            grid.acc_clear.eq(out_clear),
+            gather.tile_mask.eq(out_mask),
+        ]
+        self._control_defaults(m, csr, grid, broadcaster, gather, busy_sig)
+
+        # A host start (or an auto-swap) waits for the previous pass to finish, as without
+        # overlap; the sequencer's needs only the input side.
+        auto = Signal()
+        go = Signal()
+        m.d.comb += [
+            auto.eq(csr.auto_swap_en & csr.bank_ready & done_sig & ~busy_sig),
+            go.eq(in_idle & (self.seq_start | ((csr.ctrl_start | auto) & ~busy_sig))),
+        ]
+        accumulate = csr.ctrl_accumulate & ~self.seq_start
+        a_clean = Mux(a_bank, clean1, clean0)
+
+        with m.If(busy_sig):  # from a start on an idle card to its last result
+            m.d.sync += cycle_counter.eq(cycle_counter + 1)
+
+        with m.If(csr.ctrl_soft_reset):
+            m.d.sync += [
+                in_state.eq(I_IDLE),
+                out_state.eq(O_IDLE),
+                done_sig.eq(0),
+                cycle_counter.eq(0),
+                flush_counter.eq(0),
+                drain_counter.eq(0),
+                input_counter.eq(0),
+                clean0.eq(0),
+                clean1.eq(0),
+            ]
+        with m.Else():
+            with m.Switch(in_state):
+                with m.Case(I_IDLE):
+                    with m.If(go):
+                        m.d.comb += csr.hw_bank_swap.eq(auto & ~self.seq_start)
+                        m.d.sync += [
+                            clear_pass.eq(self.seq_start | csr.ctrl_clear),
+                            input_counter.eq(0),
+                            done_sig.eq(0),
+                        ]
+                        with m.If(~busy_sig):
+                            m.d.sync += cycle_counter.eq(0)
+                        with m.If(accumulate | a_clean):
+                            m.d.sync += in_state.eq(I_STREAM)
+                        with m.Else():
+                            m.d.sync += [in_state.eq(I_FLUSH), flush_counter.eq(0)]
+                        with m.If(a_bank):
+                            m.d.sync += clean1.eq(0)
+                        with m.Else():
+                            m.d.sync += clean0.eq(0)
+
+                with m.Case(I_FLUSH):  # zeroes bank a_bank only
+                    with m.If(flush_counter == 0):
+                        m.d.comb += [grid.flush.eq(1), broadcaster.in_flush.eq(1)]
+                        m.d.sync += flush_counter.eq(1)
+                    with m.Elif(flush_counter < self.rails + 3):
+                        m.d.sync += flush_counter.eq(flush_counter + 1)
+                    with m.Else():
+                        m.d.sync += [in_state.eq(I_STREAM), input_counter.eq(0)]
+
+                with m.Case(I_STREAM):
+                    m.d.comb += self.s_axis_tready.eq(1)
+                    with m.If(self.s_axis_tvalid):
+                        m.d.comb += [
+                            broadcaster.in_valid.eq(1),
+                            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
+                        ]
+                        m.d.sync += input_counter.eq(input_counter + 1)
+                        with m.If(self.s_axis_tlast | (input_counter + 1 >= csr.in_features)):
+                            m.d.sync += [in_state.eq(I_DRAIN), drain_counter.eq(0)]
+
+                with m.Case(I_DRAIN):  # the last terms reach the accumulators
+                    with m.If(drain_counter < 3):
+                        m.d.sync += drain_counter.eq(drain_counter + 1)
+                    with m.Else():
+                        m.d.sync += in_state.eq(I_HANDOFF)
+
+                with m.Case(I_HANDOFF):  # Stage B is free once the output side is
+                    with m.If(out_state == O_IDLE):
+                        m.d.comb += [
+                            grid.start_reduction.eq(1),
+                            broadcaster.in_start_reduction.eq(1),
+                        ]
+                        m.d.sync += [
+                            b_bank.eq(a_bank),
+                            out_clear.eq(clear_pass),
+                            out_mask.eq(mask_now),
+                            out_state.eq(O_WAIT_RED),
+                        ]
+                        with m.If(clear_pass):
+                            m.d.sync += [a_bank.eq(~a_bank), in_state.eq(I_IDLE)]
+                        with m.Else():
+                            m.d.sync += in_state.eq(I_WAIT_OUT)
+
+                with m.Case(I_WAIT_OUT):  # Stage A's bank is Stage B's until it is done
+                    with m.If(out_state == O_IDLE):
+                        m.d.sync += in_state.eq(I_IDLE)
+
+            with m.Switch(out_state):
+                with m.Case(O_WAIT_RED):
+                    with m.If(grid.all_done):
+                        m.d.comb += gather.start_gather.eq(1)
+                        m.d.sync += out_state.eq(O_STREAM_OUT)
+                        with m.If(out_clear):  # Stage B has zeroed every accumulator
+                            with m.If(b_bank):
+                                m.d.sync += clean1.eq(1)
+                            with m.Else():
+                                m.d.sync += clean0.eq(1)
+
+                with m.Case(O_STREAM_OUT):
+                    with m.If(gather.all_gathered):
+                        m.d.sync += out_state.eq(O_IDLE)
+                        # done: no later pass has started
+                        with m.If((in_idle & ~go) | (in_state == I_WAIT_OUT)):
+                            m.d.sync += done_sig.eq(1)

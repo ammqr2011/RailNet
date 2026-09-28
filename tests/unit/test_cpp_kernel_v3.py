@@ -3,7 +3,7 @@ to the v1 kernels, which tests/unit/test_exact_backends.py ties to the numpy ref
 
 v3 reorders the work, never the additions any accumulator sees: a per-tensor plan lists
 each rail of a row with its signed input indices in v1's (input, term) order, and nine
-lanes run the rails of two rows at a time, each lane's rails one after another across
+lanes run the rails of eight rows at a time, each lane's rails one after another across
 groups of steps, summed in registers. At a group's end a lane stores its accumulator and
 restarts from +0.0 (a bitwise AND) or goes on untouched. Lists are padded with an index
 of a +0.0 slot; a padded add is a no-op because no accumulator is ever -0.0. Negative
@@ -13,7 +13,8 @@ Each of those is checked against v1, bit for bit: signed zeros and infinities, v
 binary orders apart, rails out of range, zero signs, a rail repeated inside one route,
 every max_terms 1-6, odd row counts (a last block of one row), rows with one rail or
 none, one rail much longer than all others, a list longer than a group's step count,
-32,766 rails (the largest store slot), and batches that split into several passes.
+8,191 rails (the largest store slot), batches that split into several passes, and
+accumulator slots no lane writes (zeroed from the plan's list, not by a memset).
 """
 
 from __future__ import annotations
@@ -192,6 +193,41 @@ def test_rows_with_one_rail_or_none(dll):
     )
 
 
+@pytest.mark.parametrize("batch", [False, True])
+def test_empty_slots_are_zeroed_not_left_from_an_earlier_call(dll, batch):
+    """No block is memset: the plan lists the slots no lane stores to (a rail a row never
+    uses, every rail of the rows past the end), and only those are zeroed. A sparse
+    tensor -- 200 rails, 5 inputs, 13 rows -- right after a dense call whose accumulators
+    the allocator hands back, full of other values: any slot left unwritten shows."""
+    rng = np.random.default_rng(3)
+    R, T = 200, 3
+    for trial in range(3):
+        # dense: every slot of every block written with large values
+        G = 400
+        tr = rng.integers(0, R, (G, T)).astype(np.int32).reshape(-1)
+        ts = np.ones(G * T, dtype=np.int8)
+        rails = rng.standard_normal(R) * 1e30
+        in_f, out_f = 600, 40
+        routes = rng.integers(0, G, (out_f, in_f)).astype(np.uint16)
+        plan, off = _plan(dll, routes, tr, ts, out_f, in_f, R, T)
+        X = rng.standard_normal((5, in_f)) * 1e30
+        _b3(dll, X, plan, off, rails, out_f, in_f, R) if batch else _v3(
+            dll, X[0], plan, off, rails, out_f, in_f, R
+        )
+        # sparse
+        in_f, out_f = 5, 13
+        routes = rng.integers(0, G, (out_f, in_f)).astype(np.uint16)
+        plan, off = _plan(dll, routes, tr, ts, out_f, in_f, R, T)
+        X = rng.standard_normal((3, in_f))
+        want = np.stack([_v1(dll, row, routes, tr, ts, rails, out_f, in_f, R, T) for row in X])
+        got = (
+            _b3(dll, X, plan, off, rails, out_f, in_f, R)
+            if batch
+            else np.stack([_v3(dll, row, plan, off, rails, out_f, in_f, R) for row in X])
+        )
+        np.testing.assert_array_equal(_bits(got), _bits(want), err_msg=f"trial {trial}")
+
+
 def test_plan_rejects_what_it_cannot_encode(dll):
     x, _X, routes, (tr, ts, rails, out_f, in_f, R, T) = _raw_case(3)
     off = np.zeros(out_f + 1, dtype=np.int64)
@@ -207,19 +243,20 @@ def test_plan_rejects_what_it_cannot_encode(dll):
     assert words > 0
     short = np.empty(words, dtype=np.uint16)
     assert dll.railnet_fp64_v3_plan(_ptr(r32), 4, *args, _ptr(short), words - 1, 0) == -5
-    # 32,767 rails: the second row's store slots would not fit 16 bits
-    many = (_ptr(tr), _ptr(ts), tr.size // T, out_f, in_f, 32_767, T, _ptr(off))
+    # 8,192 rails: a block's store slots (8 rows, rail-major) would not fit 16 bits
+    many = (_ptr(tr), _ptr(ts), tr.size // T, out_f, in_f, 8_192, T, _ptr(off))
     assert dll.railnet_fp64_v3_plan(_ptr(r32), 4, *many, None, 0, 0) == -2
     y = np.empty(out_f)
-    rails = np.zeros(32_767)
+    rails = np.zeros(8_192)
     head = (_ptr(x), _ptr(short), _ptr(off), _ptr(rails), _ptr(y))
-    assert dll.railnet_linear_fp64_v3(*head, out_f, in_f, 32_767, 0) == -2
+    assert dll.railnet_linear_fp64_v3(*head, out_f, in_f, 8_192, 0) == -2
 
 
 def test_the_largest_store_slot(dll):
-    """32,766 rails, two rows per block: the second row's slots reach 65,533 of 16 bits."""
+    """8,191 rails, eight rows per block: rail-major slots reach 65,527 and the scratch
+    slot 65,528 of 16 bits; 11 rows leave a last block of three."""
     rng = np.random.default_rng(21)
-    R, T, G, out_f, in_f = 32_766, 3, 60, 5, 90
+    R, T, G, out_f, in_f = 8_191, 3, 60, 11, 90
     tr = rng.integers(R - 200, R, (G, T)).astype(np.int32).reshape(-1)
     tr[::7] = rng.integers(0, R, tr[::7].size)
     ts = rng.choice(np.array([-1, 1], dtype=np.int8), G * T)
@@ -335,7 +372,7 @@ def test_a_rail_count_past_the_slot_limit_runs_v2():
         dtype, in_features = "bf16", 1152
 
     t = T()
-    t.rail_count = 32_766
+    t.rail_count = 8_191
     assert _v3_fits(t)
-    t.rail_count = 32_767
+    t.rail_count = 8_192
     assert not _v3_fits(t)

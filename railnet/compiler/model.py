@@ -33,7 +33,12 @@ import numpy as np
 
 from railnet.artifacts.manifest import checksum_manifest, verify_checksum
 from railnet.artifacts.route_packing import compact_remap, pack_route_ids
-from railnet.compiler.compiler import FLOAT_RAIL_DTYPES, RailNetCompiler
+from railnet.compiler.compiler import (
+    DEFAULT_MAX_TERMS,
+    DEFAULT_RAILS,
+    FLOAT_RAIL_DTYPES,
+    RailNetCompiler,
+)
 from railnet.safetensors_reader import (
     FLOAT16_FORMATS,
     list_tensors,
@@ -43,7 +48,9 @@ from railnet.safetensors_reader import (
 
 ATTN_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP_ROLES = ("gate_proj", "up_proj", "down_proj")
-RAIL_LADDER = (96, 128, 192, 256)
+# Rail counts the compile escalates through, above the requested one, until a tensor is
+# lossless (at the default 256 rails and 3 terms Gemma3 1B never needs to).
+RAIL_LADDER = (96, 128, 192, 256, 384, 512)
 # How many times a parallel compile rebuilds a broken worker pool before giving up.
 POOL_RESTARTS = 3
 
@@ -234,8 +241,8 @@ def compile_model(
     safetensors_path: str,
     out_dir: str = "compiled",
     dtype: str = "auto",
-    rails: int = 96,
-    max_terms: int = 4,
+    rails: int = DEFAULT_RAILS,
+    max_terms: int = DEFAULT_MAX_TERMS,
     max_iters: int = 300,
     only: str | None = None,
     limit: int | None = None,
