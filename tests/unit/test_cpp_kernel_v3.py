@@ -14,7 +14,7 @@ binary orders apart, rails out of range, zero signs, a rail repeated inside one 
 every max_terms 1-6, odd row counts (a last block of one row), rows with one rail or
 none, one rail much longer than all others, a list longer than a group's step count,
 8,191 rails (the largest store slot), batches that split into several passes, and
-accumulator slots no lane writes (zeroed from the plan's list, not by a memset).
+accumulator slots no lane writes (a rail a row never uses) after a call that left them dirty.
 """
 
 from __future__ import annotations
@@ -195,10 +195,10 @@ def test_rows_with_one_rail_or_none(dll):
 
 @pytest.mark.parametrize("batch", [False, True])
 def test_empty_slots_are_zeroed_not_left_from_an_earlier_call(dll, batch):
-    """No block is memset: the plan lists the slots no lane stores to (a rail a row never
-    uses, every rail of the rows past the end), and only those are zeroed. A sparse
-    tensor -- 200 rails, 5 inputs, 13 rows -- right after a dense call whose accumulators
-    the allocator hands back, full of other values: any slot left unwritten shows."""
+    """Stage B reads every slot of a block, but a lane stores only to rails a row uses:
+    the rest (and every rail of the rows past the end) must read +0.0. A sparse tensor --
+    200 rails, 5 inputs, 13 rows -- right after a dense call whose accumulators the
+    allocator hands back full of other values: any slot left unzeroed shows."""
     rng = np.random.default_rng(3)
     R, T = 200, 3
     for trial in range(3):

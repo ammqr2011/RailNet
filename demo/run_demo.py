@@ -152,11 +152,12 @@ def rtl_slice_bf16w(model: Path) -> str:
     ids = load_tensor_route_ids(ROOT / "compiled", name)[:8, :128]
     keys = sorted(int(k) for k in np.unique(ids))
     terms = [data["routes"][str(k)] for k in keys]
+    lanes = max(3, max(len(t) for t in terms))  # route terms per weight (3 at the default)
     ct = CompiledTensor.from_parts(
         name=name,
         dtype="bf16",
         rail_count=data["rail_count"],
-        max_terms=4,
+        max_terms=lanes,
         rails=np.asarray(data["rails"], dtype=np.uint16),
         route_keys=np.arange(len(keys)),
         route_len=np.array([len(t) for t in terms]),
@@ -174,7 +175,7 @@ def rtl_slice_bf16w(model: Path) -> str:
         codebook_depth=128,
         route_depth=128,
         datapath="bf16w",
-        lanes=4,
+        lanes=lanes,
     )
     try:
         y = RailNetPCIeDriver(bridge=card).dispatch_linear(x, ct)
@@ -182,8 +183,9 @@ def rtl_slice_bf16w(model: Path) -> str:
         card.close()
     rel = float(np.linalg.norm(y - w @ x) / np.linalg.norm(w @ x))
     return (
-        f"8x128 of layer-0 gate_proj as BF16 rails + routes on the RTL card: {rel:.1e} relative error "
-        "against the checkpoint weights' product (the INT8 card: 1.9%)"
+        f"8x128 of layer-0 gate_proj as {data['rail_count']} BF16 rails + routes on the RTL card "
+        f"({lanes} lanes): {rel:.1e} relative error against the checkpoint weights' product "
+        "(the INT8 card: 1.9%)"
     )
 
 

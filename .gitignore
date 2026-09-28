@@ -20,6 +20,7 @@ compiled/
 compiled_legacy_backup/
 compiled_v2/
 compiled_v4/
+compiled_r*/
 scratch/
 results/
 hardware/rtl/build/

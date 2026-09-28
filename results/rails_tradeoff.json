@@ -1,119 +1,46 @@
 {
   "description": "How many rails? Terms per weight and CPU time against the card's per-pass and area cost.",
-  "measured": "2026-09-26",
+  "measured": "2026-09-28",
   "machine": {
     "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
     "cpu_count": 4,
     "numpy": "2.4.6",
-    "note": "4-vCPU cloud Xeon, nothing else running"
+    "note": "4-vCPU cloud Xeon, nothing else running; v3 kernel with 8-row blocks and a vector Stage B; variants timed interleaved; compile seconds from the first (cached) compile, jobs=1"
   },
   "cpu": {
-    "method": "compile_model(only=tensor, rails=R, jobs=1) into a temporary directory, the artifact loaded as the runtime loads it; terms per weight = active terms of each weight's route; v3 kernel (all threads) timed warm, median of 21 calls, after checking its result bit for bit against rail_linear",
+    "method": "compile_model(only=tensor, rails=R, max_terms=T, jobs=1), the artifact loaded as the runtime loads it; terms per weight = active terms of each weight's route; every variant's v3 result checked bit for bit against rail_linear; then all variants of a tensor timed interleaved (all threads, warm): 61 rounds of one single-token call each (median, interquartile range) and 20 rounds of one 16-token call each, the order rotating every round",
     "rows": [
       {
-        "tensor": "model.layers.0.self_attn.k_proj.weight",
-        "shape": [
-          256,
-          1152
-        ],
-        "rails_requested": 64,
-        "rails_used": 64,
-        "compile_seconds": 17.2,
-        "routes": 2774,
-        "terms_per_weight": 2.532,
-        "v3_plan_bytes_per_weight": 5.79,
-        "v3_ms_median": 0.2,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.k_proj.weight",
-        "shape": [
-          256,
-          1152
-        ],
-        "rails_requested": 96,
-        "rails_used": 96,
-        "compile_seconds": 13.6,
-        "routes": 2774,
-        "terms_per_weight": 2.1691,
-        "v3_plan_bytes_per_weight": 4.936,
-        "v3_ms_median": 0.158,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.k_proj.weight",
-        "shape": [
-          256,
-          1152
-        ],
-        "rails_requested": 128,
-        "rails_used": 128,
-        "compile_seconds": 12.0,
-        "routes": 2774,
-        "terms_per_weight": 1.9709,
-        "v3_plan_bytes_per_weight": 4.516,
-        "v3_ms_median": 0.169,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.k_proj.weight",
-        "shape": [
-          256,
-          1152
-        ],
-        "rails_requested": 192,
-        "rails_used": 192,
-        "compile_seconds": 9.5,
-        "routes": 2774,
-        "terms_per_weight": 1.878,
-        "v3_plan_bytes_per_weight": 4.376,
-        "v3_ms_median": 0.321,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.k_proj.weight",
-        "shape": [
-          256,
-          1152
-        ],
-        "rails_requested": 256,
-        "rails_used": 256,
-        "compile_seconds": 13.7,
-        "routes": 2774,
-        "terms_per_weight": 1.8067,
-        "v3_plan_bytes_per_weight": 4.257,
-        "v3_ms_median": 0.178,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.q_proj.weight",
-        "shape": [
-          1024,
-          1152
-        ],
-        "rails_requested": 64,
-        "rails_used": 64,
-        "compile_seconds": 21.3,
-        "routes": 3361,
-        "terms_per_weight": 2.7961,
-        "v3_plan_bytes_per_weight": 6.509,
-        "v3_ms_median": 0.64,
-        "v3_bit_identical_to_reference": true
-      },
-      {
         "tensor": "model.layers.0.self_attn.q_proj.weight",
         "shape": [
           1024,
           1152
         ],
         "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 96,
-        "compile_seconds": 11.0,
+        "compile_seconds": 9.3,
         "routes": 3361,
         "terms_per_weight": 2.1906,
-        "v3_plan_bytes_per_weight": 5.009,
-        "v3_ms_median": 0.491,
-        "v3_bit_identical_to_reference": true
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 80321,
+          "2": 794282,
+          "3": 304899,
+          "4": 146
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 391477,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.715,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.488,
+        "v3_ms_iqr": [
+          0.44,
+          0.608
+        ],
+        "v3_prefill16_ms_median": 1.75
       },
       {
         "tensor": "model.layers.0.self_attn.q_proj.weight",
@@ -122,28 +49,30 @@
           1152
         ],
         "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 128,
-        "compile_seconds": 12.3,
+        "compile_seconds": 9.6,
         "routes": 3361,
         "terms_per_weight": 2.0175,
-        "v3_plan_bytes_per_weight": 4.626,
-        "v3_ms_median": 0.469,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.q_proj.weight",
-        "shape": [
-          1024,
-          1152
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 133500,
+          "2": 892046,
+          "3": 154072,
+          "4": 30
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 369297,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.353,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.432,
+        "v3_ms_iqr": [
+          0.406,
+          0.522
         ],
-        "rails_requested": 192,
-        "rails_used": 192,
-        "compile_seconds": 10.1,
-        "routes": 3361,
-        "terms_per_weight": 1.8642,
-        "v3_plan_bytes_per_weight": 4.304,
-        "v3_ms_median": 0.479,
-        "v3_bit_identical_to_reference": true
+        "v3_prefill16_ms_median": 1.6
       },
       {
         "tensor": "model.layers.0.self_attn.q_proj.weight",
@@ -152,28 +81,877 @@
           1152
         ],
         "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 256,
-        "compile_seconds": 15.9,
+        "compile_seconds": 12.4,
         "routes": 3361,
         "terms_per_weight": 1.8118,
-        "v3_plan_bytes_per_weight": 4.264,
-        "v3_ms_median": 0.494,
-        "v3_bit_identical_to_reference": true
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 228688,
+          "2": 944296,
+          "3": 6641,
+          "4": 23
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 326724,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.104,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.44,
+        "v3_ms_iqr": [
+          0.402,
+          0.522
+        ],
+        "v3_prefill16_ms_median": 1.79
       },
       {
-        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
         "shape": [
-          1152,
-          1024
+          1024,
+          1152
         ],
-        "rails_requested": 64,
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 16.3,
+        "routes": 3361,
+        "terms_per_weight": 1.6836,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 373289,
+          "2": 806272,
+          "3": 84,
+          "4": 3
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 312937,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.026,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.461,
+        "v3_ms_iqr": [
+          0.426,
+          0.489
+        ],
+        "v3_prefill16_ms_median": 2.19
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 13.7,
+        "routes": 3361,
+        "terms_per_weight": 1.5987,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 473438,
+          "2": 706179,
+          "3": 31
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 295167,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.158,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.529,
+        "v3_ms_iqr": [
+          0.48,
+          0.595
+        ],
+        "v3_prefill16_ms_median": 3.04
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
         "rails_used": 96,
-        "compile_seconds": 97.4,
-        "routes": 3304,
-        "terms_per_weight": 2.2624,
-        "v3_plan_bytes_per_weight": 5.186,
-        "v3_ms_median": 0.51,
-        "v3_bit_identical_to_reference": true
+        "compile_seconds": 10.9,
+        "routes": 3361,
+        "terms_per_weight": 2.5125,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 49418,
+          "2": 476215,
+          "3": 654015
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 400586,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 5.331,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.539,
+        "v3_ms_iqr": [
+          0.485,
+          0.634
+        ],
+        "v3_prefill16_ms_median": 1.82
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 10.1,
+        "routes": 3361,
+        "terms_per_weight": 2.1275,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 105739,
+          "2": 817787,
+          "3": 256122
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 370411,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.589,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.465,
+        "v3_ms_iqr": [
+          0.423,
+          0.548
+        ],
+        "v3_prefill16_ms_median": 1.65
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 8.3,
+        "routes": 3361,
+        "terms_per_weight": 1.8372,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 216491,
+          "2": 938682,
+          "3": 24475
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 326341,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.154,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.456,
+        "v3_ms_iqr": [
+          0.409,
+          0.534
+        ],
+        "v3_prefill16_ms_median": 1.73
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 8.5,
+        "routes": 3361,
+        "terms_per_weight": 1.7268,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 322423,
+          "2": 857103,
+          "3": 122
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 314692,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.09,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.478,
+        "v3_ms_iqr": [
+          0.428,
+          0.558
+        ],
+        "v3_prefill16_ms_median": 2.15
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          1024,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 16.9,
+        "routes": 3361,
+        "terms_per_weight": 1.614,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 455320,
+          "2": 724307,
+          "3": 21
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 298405,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.172,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.539,
+        "v3_ms_iqr": [
+          0.485,
+          0.655
+        ],
+        "v3_prefill16_ms_median": 2.97
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 96,
+        "compile_seconds": 10.3,
+        "routes": 2774,
+        "terms_per_weight": 2.1691,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 22034,
+          "2": 201034,
+          "3": 71783,
+          "4": 61
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 309289,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.659,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.142,
+        "v3_ms_iqr": [
+          0.131,
+          0.174
+        ],
+        "v3_prefill16_ms_median": 0.7
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 9.2,
+        "routes": 2774,
+        "terms_per_weight": 1.9709,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 30709,
+          "2": 242127,
+          "3": 22024,
+          "4": 52
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 293740,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.303,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.133,
+        "v3_ms_iqr": [
+          0.124,
+          0.176
+        ],
+        "v3_prefill16_ms_median": 0.64
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 10.7,
+        "routes": 2774,
+        "terms_per_weight": 1.8067,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 57201,
+          "2": 237523,
+          "3": 181,
+          "4": 7
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 268072,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.112,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.133,
+        "v3_ms_iqr": [
+          0.124,
+          0.165
+        ],
+        "v3_prefill16_ms_median": 0.67
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 13.1,
+        "routes": 2774,
+        "terms_per_weight": 1.6277,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 109816,
+          "2": 185064,
+          "3": 31,
+          "4": 1
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 250718,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.969,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.132,
+        "v3_ms_iqr": [
+          0.124,
+          0.163
+        ],
+        "v3_prefill16_ms_median": 0.82
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 18.5,
+        "routes": 2774,
+        "terms_per_weight": 1.3638,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 187650,
+          "2": 107240,
+          "3": 22
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 227526,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.688,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.148,
+        "v3_ms_iqr": [
+          0.137,
+          0.181
+        ],
+        "v3_prefill16_ms_median": 0.96
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 96,
+        "compile_seconds": 7.3,
+        "routes": 2774,
+        "terms_per_weight": 2.2569,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 16214,
+          "2": 186713,
+          "3": 91985
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 310349,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.791,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.147,
+        "v3_ms_iqr": [
+          0.131,
+          0.176
+        ],
+        "v3_prefill16_ms_median": 0.68
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 9.1,
+        "routes": 2774,
+        "terms_per_weight": 2.0,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 27082,
+          "2": 240738,
+          "3": 27092
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 292541,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.36,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.139,
+        "v3_ms_iqr": [
+          0.124,
+          0.16
+        ],
+        "v3_prefill16_ms_median": 0.71
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 9.2,
+        "routes": 2774,
+        "terms_per_weight": 1.8115,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 55781,
+          "2": 238948,
+          "3": 183
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 267622,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.119,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.137,
+        "v3_ms_iqr": [
+          0.126,
+          0.161
+        ],
+        "v3_prefill16_ms_median": 0.7
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 9.0,
+        "routes": 2774,
+        "terms_per_weight": 1.6637,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 99223,
+          "2": 195651,
+          "3": 38
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 250004,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.072,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.138,
+        "v3_ms_iqr": [
+          0.122,
+          0.181
+        ],
+        "v3_prefill16_ms_median": 0.82
+      },
+      {
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 16.4,
+        "routes": 2774,
+        "terms_per_weight": 1.3856,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 181211,
+          "2": 113693,
+          "3": 8
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 227757,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.757,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.15,
+        "v3_ms_iqr": [
+          0.135,
+          0.184
+        ],
+        "v3_prefill16_ms_median": 0.98
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 96,
+        "compile_seconds": 11.5,
+        "routes": 2687,
+        "terms_per_weight": 2.1537,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 20831,
+          "2": 207967,
+          "3": 66066,
+          "4": 48
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 299584,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.615,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.201,
+        "v3_ms_iqr": [
+          0.184,
+          0.237
+        ],
+        "v3_prefill16_ms_median": 0.58
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 9.2,
+        "routes": 2687,
+        "terms_per_weight": 1.9829,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 28182,
+          "2": 243633,
+          "3": 23061,
+          "4": 36
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 281596,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.316,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.187,
+        "v3_ms_iqr": [
+          0.165,
+          0.218
+        ],
+        "v3_prefill16_ms_median": 0.58
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 13.9,
+        "routes": 2687,
+        "terms_per_weight": 1.782,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 64483,
+          "2": 230259,
+          "3": 162,
+          "4": 8
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 255572,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.076,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.188,
+        "v3_ms_iqr": [
+          0.171,
+          0.251
+        ],
+        "v3_prefill16_ms_median": 0.63
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 12.4,
+        "routes": 2687,
+        "terms_per_weight": 1.6188,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 112477,
+          "2": 182394,
+          "3": 39,
+          "4": 2
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 239784,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.957,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.193,
+        "v3_ms_iqr": [
+          0.175,
+          0.233
+        ],
+        "v3_prefill16_ms_median": 0.73
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 14.3,
+        "routes": 2687,
+        "terms_per_weight": 1.423,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 170188,
+          "2": 124710,
+          "3": 12,
+          "4": 2
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 221430,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.793,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.229,
+        "v3_ms_iqr": [
+          0.197,
+          0.263
+        ],
+        "v3_prefill16_ms_median": 0.94
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 96,
+        "compile_seconds": 10.9,
+        "routes": 2687,
+        "terms_per_weight": 2.2446,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 18270,
+          "2": 186241,
+          "3": 90401
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 303383,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.791,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.204,
+        "v3_ms_iqr": [
+          0.186,
+          0.242
+        ],
+        "v3_prefill16_ms_median": 0.6
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 10.2,
+        "routes": 2687,
+        "terms_per_weight": 2.0491,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 25711,
+          "2": 229011,
+          "3": 40190
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 281946,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.448,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.196,
+        "v3_ms_iqr": [
+          0.176,
+          0.24
+        ],
+        "v3_prefill16_ms_median": 0.58
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 9.3,
+        "routes": 2687,
+        "terms_per_weight": 1.7982,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 59696,
+          "2": 235028,
+          "3": 188
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 257175,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 4.108,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.192,
+        "v3_ms_iqr": [
+          0.173,
+          0.232
+        ],
+        "v3_prefill16_ms_median": 0.63
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 8.2,
+        "routes": 2687,
+        "terms_per_weight": 1.606,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 116236,
+          "2": 178629,
+          "3": 47
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 242925,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.952,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.185,
+        "v3_ms_iqr": [
+          0.176,
+          0.228
+        ],
+        "v3_prefill16_ms_median": 0.72
+      },
+      {
+        "tensor": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          256,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 14.8,
+        "routes": 2687,
+        "terms_per_weight": 1.4018,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 176421,
+          "2": 118478,
+          "3": 13
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 221277,
+        "route_map_bytes": 442496,
+        "v3_plan_bytes_per_weight": 3.778,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.207,
+        "v3_ms_iqr": [
+          0.188,
+          0.235
+        ],
+        "v3_prefill16_ms_median": 0.94
       },
       {
         "tensor": "model.layers.0.self_attn.o_proj.weight",
@@ -182,13 +960,30 @@
           1024
         ],
         "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 96,
-        "compile_seconds": 14.4,
+        "compile_seconds": 11.2,
         "routes": 3304,
         "terms_per_weight": 2.2624,
-        "v3_plan_bytes_per_weight": 5.186,
-        "v3_ms_median": 0.541,
-        "v3_bit_identical_to_reference": true
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 79557,
+          "2": 711116,
+          "3": 388888,
+          "4": 87
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 383125,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.866,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.442,
+        "v3_ms_iqr": [
+          0.387,
+          0.555
+        ],
+        "v3_prefill16_ms_median": 1.78
       },
       {
         "tensor": "model.layers.0.self_attn.o_proj.weight",
@@ -197,28 +992,30 @@
           1024
         ],
         "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 128,
-        "compile_seconds": 18.8,
+        "compile_seconds": 14.7,
         "routes": 3304,
         "terms_per_weight": 2.0511,
-        "v3_plan_bytes_per_weight": 4.738,
-        "v3_ms_median": 0.494,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.self_attn.o_proj.weight",
-        "shape": [
-          1152,
-          1024
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 109374,
+          "2": 900641,
+          "3": 169600,
+          "4": 33
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 357576,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.494,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.41,
+        "v3_ms_iqr": [
+          0.383,
+          0.494
         ],
-        "rails_requested": 192,
-        "rails_used": 192,
-        "compile_seconds": 15.5,
-        "routes": 3304,
-        "terms_per_weight": 1.896,
-        "v3_plan_bytes_per_weight": 4.43,
-        "v3_ms_median": 0.624,
-        "v3_bit_identical_to_reference": true
+        "v3_prefill16_ms_median": 1.62
       },
       {
         "tensor": "model.layers.0.self_attn.o_proj.weight",
@@ -227,28 +1024,878 @@
           1024
         ],
         "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 256,
-        "compile_seconds": 14.0,
+        "compile_seconds": 11.2,
         "routes": 3304,
         "terms_per_weight": 1.8189,
-        "v3_plan_bytes_per_weight": 4.329,
-        "v3_ms_median": 0.435,
-        "v3_bit_identical_to_reference": true
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 218116,
+          "2": 957012,
+          "3": 4500,
+          "4": 20
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 318138,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.165,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.402,
+        "v3_ms_iqr": [
+          0.376,
+          0.514
+        ],
+        "v3_prefill16_ms_median": 1.75
       },
       {
-        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
         "shape": [
           1152,
-          6912
+          1024
         ],
-        "rails_requested": 64,
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 14.0,
+        "routes": 3304,
+        "terms_per_weight": 1.6751,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 383355,
+          "2": 796229,
+          "3": 58,
+          "4": 6
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 301133,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.048,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.416,
+        "v3_ms_iqr": [
+          0.367,
+          0.582
+        ],
+        "v3_prefill16_ms_median": 2.26
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 19.1,
+        "routes": 3304,
+        "terms_per_weight": 1.3762,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 735872,
+          "2": 443755,
+          "3": 21
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 266495,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 3.732,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.467,
+        "v3_ms_iqr": [
+          0.426,
+          0.582
+        ],
+        "v3_prefill16_ms_median": 3.1
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
         "rails_used": 96,
-        "compile_seconds": 156.9,
-        "routes": 4756,
-        "terms_per_weight": 2.4331,
-        "v3_plan_bytes_per_weight": 5.325,
-        "v3_ms_median": 2.912,
-        "v3_bit_identical_to_reference": true
+        "compile_seconds": 12.6,
+        "routes": 3304,
+        "terms_per_weight": 2.4809,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 53600,
+          "2": 505115,
+          "3": 620933
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 389270,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 5.306,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.459,
+        "v3_ms_iqr": [
+          0.426,
+          0.596
+        ],
+        "v3_prefill16_ms_median": 1.8
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 11.8,
+        "routes": 3304,
+        "terms_per_weight": 2.0857,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 90150,
+          "2": 898293,
+          "3": 191205
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 357422,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.566,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.41,
+        "v3_ms_iqr": [
+          0.383,
+          0.511
+        ],
+        "v3_prefill16_ms_median": 1.6
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 12.5,
+        "routes": 3304,
+        "terms_per_weight": 1.8243,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 208010,
+          "2": 970839,
+          "3": 799
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 316976,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.181,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.422,
+        "v3_ms_iqr": [
+          0.376,
+          0.54
+        ],
+        "v3_prefill16_ms_median": 1.73
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 14.6,
+        "routes": 3304,
+        "terms_per_weight": 1.6569,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 404798,
+          "2": 774807,
+          "3": 43
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 300247,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 4.01,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.406,
+        "v3_ms_iqr": [
+          0.373,
+          0.489
+        ],
+        "v3_prefill16_ms_median": 2.24
+      },
+      {
+        "tensor": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          1152,
+          1024
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 16.5,
+        "routes": 3304,
+        "terms_per_weight": 1.3762,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 735872,
+          "2": 443755,
+          "3": 21
+        },
+        "route_id_bits": 12,
+        "artifact_json_bytes": 266495,
+        "route_map_bytes": 1769600,
+        "v3_plan_bytes_per_weight": 3.732,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 0.449,
+        "v3_ms_iqr": [
+          0.406,
+          0.621
+        ],
+        "v3_prefill16_ms_median": 3.2
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 96,
+        "compile_seconds": 26.7,
+        "routes": 4509,
+        "terms_per_weight": 2.459,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 402864,
+          "2": 3502081,
+          "3": 4057531,
+          "4": 148
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 540499,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 5.23,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.564,
+        "v3_ms_iqr": [
+          2.426,
+          2.841
+        ],
+        "v3_prefill16_ms_median": 9.92
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 22.7,
+        "routes": 4509,
+        "terms_per_weight": 2.1785,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 555041,
+          "2": 5431476,
+          "3": 1975963,
+          "4": 144
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 511526,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.698,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.333,
+        "v3_ms_iqr": [
+          2.133,
+          2.49
+        ],
+        "v3_prefill16_ms_median": 9.48
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 20.3,
+        "routes": 4509,
+        "terms_per_weight": 1.8415,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 1278820,
+          "2": 6667490,
+          "3": 16274,
+          "4": 40
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 452266,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.207,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.205,
+        "v3_ms_iqr": [
+          2.109,
+          2.345
+        ],
+        "v3_prefill16_ms_median": 10.22
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 41.9,
+        "routes": 4509,
+        "terms_per_weight": 1.737,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 2094059,
+          "2": 5868418,
+          "3": 139,
+          "4": 8
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 423068,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.153,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.218,
+        "v3_ms_iqr": [
+          2.122,
+          2.36
+        ],
+        "v3_prefill16_ms_median": 13.31
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 61.5,
+        "routes": 4509,
+        "terms_per_weight": 1.5344,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 3707456,
+          "2": 4255127,
+          "3": 40,
+          "4": 1
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 385999,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.939,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.496,
+        "v3_ms_iqr": [
+          2.405,
+          2.751
+        ],
+        "v3_prefill16_ms_median": 18.0
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 83.0,
+        "routes": 4509,
+        "terms_per_weight": 2.3327,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 379078,
+          "2": 4555576,
+          "3": 3027970
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 505997,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 5.002,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.464,
+        "v3_ms_iqr": [
+          2.339,
+          2.705
+        ],
+        "v3_prefill16_ms_median": 10.05
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 20.7,
+        "routes": 4509,
+        "terms_per_weight": 2.3327,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 379078,
+          "2": 4555576,
+          "3": 3027970
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 505997,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 5.002,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.364,
+        "v3_ms_iqr": [
+          2.26,
+          2.582
+        ],
+        "v3_prefill16_ms_median": 10.22
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 18.5,
+        "routes": 4509,
+        "terms_per_weight": 1.8668,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 1065071,
+          "2": 6893102,
+          "3": 4451
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 443330,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.224,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.15,
+        "v3_ms_iqr": [
+          2.04,
+          2.264
+        ],
+        "v3_prefill16_ms_median": 10.73
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 26.4,
+        "routes": 4509,
+        "terms_per_weight": 1.7478,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 2008337,
+          "2": 5954205,
+          "3": 82
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 420977,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.147,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.217,
+        "v3_ms_iqr": [
+          2.126,
+          2.462
+        ],
+        "v3_prefill16_ms_median": 12.78
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 44.6,
+        "routes": 4509,
+        "terms_per_weight": 1.5401,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 3661855,
+          "2": 4300737,
+          "3": 32
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 387139,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.954,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.504,
+        "v3_ms_iqr": [
+          2.399,
+          2.788
+        ],
+        "v3_prefill16_ms_median": 18.12
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 96,
+        "compile_seconds": 27.3,
+        "routes": 4494,
+        "terms_per_weight": 2.5194,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 323078,
+          "2": 3203451,
+          "3": 4413501,
+          "4": 22594
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 554168,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 5.375,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.706,
+        "v3_ms_iqr": [
+          2.528,
+          3.025
+        ],
+        "v3_prefill16_ms_median": 11.12
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 26.0,
+        "routes": 4494,
+        "terms_per_weight": 2.2306,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 433015,
+          "2": 5260890,
+          "3": 2268625,
+          "4": 94
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 516046,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.776,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.452,
+        "v3_ms_iqr": [
+          2.327,
+          2.6
+        ],
+        "v3_prefill16_ms_median": 10.13
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 28.6,
+        "routes": 4494,
+        "terms_per_weight": 1.8992,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 956742,
+          "2": 6851595,
+          "3": 154265,
+          "4": 22
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 444525,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.235,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.385,
+        "v3_ms_iqr": [
+          2.207,
+          2.634
+        ],
+        "v3_prefill16_ms_median": 10.68
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 38.8,
+        "routes": 4494,
+        "terms_per_weight": 1.7211,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 2220763,
+          "2": 5741706,
+          "3": 129,
+          "4": 26
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 421190,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.143,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.284,
+        "v3_ms_iqr": [
+          2.175,
+          2.789
+        ],
+        "v3_prefill16_ms_median": 14.33
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 38.9,
+        "routes": 4494,
+        "terms_per_weight": 1.5411,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 3653794,
+          "2": 4308799,
+          "3": 29,
+          "4": 2
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 388248,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.95,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.768,
+        "v3_ms_iqr": [
+          2.568,
+          2.953
+        ],
+        "v3_prefill16_ms_median": 18.48
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 78.9,
+        "routes": 4494,
+        "terms_per_weight": 2.2995,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 349949,
+          "2": 4877759,
+          "3": 2734916
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 514939,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.915,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.514,
+        "v3_ms_iqr": [
+          2.359,
+          2.814
+        ],
+        "v3_prefill16_ms_median": 10.5
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 17.6,
+        "routes": 4494,
+        "terms_per_weight": 2.2995,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 349949,
+          "2": 4877759,
+          "3": 2734916
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 514939,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.915,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.638,
+        "v3_ms_iqr": [
+          2.52,
+          2.867
+        ],
+        "v3_prefill16_ms_median": 10.03
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 24.2,
+        "routes": 4494,
+        "terms_per_weight": 1.893,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 922223,
+          "2": 6970398,
+          "3": 70003
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 444550,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.24,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.437,
+        "v3_ms_iqr": [
+          2.255,
+          2.611
+        ],
+        "v3_prefill16_ms_median": 10.74
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 26.7,
+        "routes": 4494,
+        "terms_per_weight": 1.765,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 1871591,
+          "2": 6090969,
+          "3": 64
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 417861,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.185,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.412,
+        "v3_ms_iqr": [
+          2.319,
+          2.623
+        ],
+        "v3_prefill16_ms_median": 12.89
+      },
+      {
+        "tensor": "model.layers.0.mlp.up_proj.weight",
+        "shape": [
+          6912,
+          1152
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 36.1,
+        "routes": 4494,
+        "terms_per_weight": 1.5383,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 3676138,
+          "2": 4286458,
+          "3": 28
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 383201,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.934,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.583,
+        "v3_ms_iqr": [
+          2.435,
+          2.886
+        ],
+        "v3_prefill16_ms_median": 18.43
       },
       {
         "tensor": "model.layers.0.mlp.down_proj.weight",
@@ -257,13 +1904,30 @@
           6912
         ],
         "rails_requested": 96,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 96,
-        "compile_seconds": 34.8,
+        "compile_seconds": 30.2,
         "routes": 4756,
         "terms_per_weight": 2.4331,
-        "v3_plan_bytes_per_weight": 5.325,
-        "v3_ms_median": 3.061,
-        "v3_bit_identical_to_reference": true
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 363447,
+          "2": 3787129,
+          "3": 3811768,
+          "4": 280
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 580161,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 5.05,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 3.225,
+        "v3_ms_iqr": [
+          2.828,
+          3.705
+        ],
+        "v3_prefill16_ms_median": 14.73
       },
       {
         "tensor": "model.layers.0.mlp.down_proj.weight",
@@ -272,28 +1936,30 @@
           6912
         ],
         "rails_requested": 128,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 128,
-        "compile_seconds": 33.6,
+        "compile_seconds": 27.0,
         "routes": 4756,
         "terms_per_weight": 2.2001,
-        "v3_plan_bytes_per_weight": 4.94,
-        "v3_ms_median": 2.848,
-        "v3_bit_identical_to_reference": true
-      },
-      {
-        "tensor": "model.layers.0.mlp.down_proj.weight",
-        "shape": [
-          1152,
-          6912
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 501679,
+          "2": 5365802,
+          "3": 2095056,
+          "4": 87
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 543438,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.575,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.849,
+        "v3_ms_iqr": [
+          2.592,
+          3.323
         ],
-        "rails_requested": 192,
-        "rails_used": 192,
-        "compile_seconds": 31.3,
-        "routes": 4756,
-        "terms_per_weight": 1.9809,
-        "v3_plan_bytes_per_weight": 4.289,
-        "v3_ms_median": 2.523,
-        "v3_bit_identical_to_reference": true
+        "v3_prefill16_ms_median": 12.96
       },
       {
         "tensor": "model.layers.0.mlp.down_proj.weight",
@@ -302,13 +1968,249 @@
           6912
         ],
         "rails_requested": 256,
+        "max_terms_allowed": 4,
+        "lossless": true,
         "rails_used": 256,
-        "compile_seconds": 29.4,
+        "compile_seconds": 24.1,
         "routes": 4756,
         "terms_per_weight": 1.8789,
-        "v3_plan_bytes_per_weight": 4.073,
-        "v3_ms_median": 2.525,
-        "v3_bit_identical_to_reference": true
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 1031183,
+          "2": 6864693,
+          "3": 66698,
+          "4": 50
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 473209,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.96,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.512,
+        "v3_ms_iqr": [
+          2.28,
+          3.087
+        ],
+        "v3_prefill16_ms_median": 12.66
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 35.3,
+        "routes": 4756,
+        "terms_per_weight": 1.7771,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 1774878,
+          "2": 6187610,
+          "3": 121,
+          "4": 15
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 445713,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.764,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.367,
+        "v3_ms_iqr": [
+          2.158,
+          2.672
+        ],
+        "v3_prefill16_ms_median": 11.73
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 4,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 28.8,
+        "routes": 4756,
+        "terms_per_weight": 1.5401,
+        "max_terms": 4,
+        "weights_by_terms": {
+          "1": 3661859,
+          "2": 4300726,
+          "3": 35,
+          "4": 4
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 413368,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.377,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.29,
+        "v3_ms_iqr": [
+          2.047,
+          2.59
+        ],
+        "v3_prefill16_ms_median": 12.5
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 96,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 84.3,
+        "routes": 4756,
+        "terms_per_weight": 2.3889,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 400919,
+          "2": 4064381,
+          "3": 3497324
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 547672,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.944,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.899,
+        "v3_ms_iqr": [
+          2.632,
+          3.359
+        ],
+        "v3_prefill16_ms_median": 13.94
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 128,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 128,
+        "compile_seconds": 17.5,
+        "routes": 4756,
+        "terms_per_weight": 2.3889,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 400919,
+          "2": 4064381,
+          "3": 3497324
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 547672,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.944,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 3.041,
+        "v3_ms_iqr": [
+          2.62,
+          3.602
+        ],
+        "v3_prefill16_ms_median": 14.77
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 256,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 256,
+        "compile_seconds": 23.1,
+        "routes": 4756,
+        "terms_per_weight": 1.8993,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 959683,
+          "2": 6845446,
+          "3": 157495
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 469497,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 4.007,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.615,
+        "v3_ms_iqr": [
+          2.264,
+          2.961
+        ],
+        "v3_prefill16_ms_median": 13.08
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 512,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 512,
+        "compile_seconds": 27.1,
+        "routes": 4756,
+        "terms_per_weight": 1.7837,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 1722529,
+          "2": 6240013,
+          "3": 82
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 444717,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.805,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.462,
+        "v3_ms_iqr": [
+          2.257,
+          2.826
+        ],
+        "v3_prefill16_ms_median": 12.35
+      },
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          1152,
+          6912
+        ],
+        "rails_requested": 1024,
+        "max_terms_allowed": 3,
+        "lossless": true,
+        "rails_used": 1024,
+        "compile_seconds": 30.0,
+        "routes": 4756,
+        "terms_per_weight": 1.5456,
+        "max_terms": 3,
+        "weights_by_terms": {
+          "1": 3618411,
+          "2": 4344180,
+          "3": 33
+        },
+        "route_id_bits": 13,
+        "artifact_json_bytes": 415867,
+        "route_map_bytes": 12939392,
+        "v3_plan_bytes_per_weight": 3.417,
+        "v3_bit_identical_to_reference": true,
+        "v3_ms_median": 2.387,
+        "v3_ms_iqr": [
+          2.111,
+          2.777
+        ],
+        "v3_prefill16_ms_median": 12.11
       }
     ]
   },

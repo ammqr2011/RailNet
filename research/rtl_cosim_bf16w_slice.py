@@ -8,7 +8,13 @@ compared with the golden model (bit for bit) and with the float64 product of the
 checkpoint's BF16 weights -- the INT8 card lands 1.9% (relative L2) from that product
 on this slice.
 
-    python research/rtl_cosim_bf16w_slice.py [--weight-stream]
+    python research/rtl_cosim_bf16w_slice.py [--weight-stream | --resident [--overlap]]
+        [--rows 8] [--cols 128] [--artifact compiled]
+
+--resident runs the card as deployed: ResidentWeightTop, the slice's weights in card
+memory, its rails and whole route set loaded by the on-card engine, every output group
+run by the layer sequencer (--overlap: each group's Stage B under the next one's inputs).
+The tiles get as many lanes as the slice's longest route has terms.
 """
 
 from __future__ import annotations
@@ -32,10 +38,21 @@ def main() -> int:
     ap.add_argument("--cols", type=int, default=128)
     ap.add_argument("--token", type=int, default=9259, help="token id whose embedding is the input")
     ap.add_argument("--weight-stream", action="store_true")
+    ap.add_argument("--resident", action="store_true")
+    ap.add_argument("--overlap", action="store_true")
+    ap.add_argument("--artifact", default=str(ROOT / "compiled"))
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    mode = "resident" if args.resident else "weight_stream" if args.weight_stream else "route_table"
     args.out = args.out or str(
-        ROOT / "results" / f"rtl_cosim_bf16w_slice{'_stream' if args.weight_stream else ''}.json"
+        ROOT
+        / "results"
+        / (
+            "rtl_cosim_bf16w_slice"
+            + {"route_table": "", "weight_stream": "_stream", "resident": "_resident"}[mode]
+            + ("_overlap" if args.overlap else "")
+            + ".json"
+        )
     )
 
     from hardware.rtl.cosim import RtlSimBridge
@@ -47,18 +64,19 @@ def main() -> int:
     from railnet.safetensors_reader import read_tensor_raw
     from tests.hardware.test_bf16w_card_cosim import golden
 
-    base = ROOT / "compiled" / "layers" / "layer_00"
+    base = Path(args.artifact) / "layers" / "layer_00"
     data = json.loads((base / "gate_proj.json").read_text(encoding="utf-8"))
-    ids = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.mlp.gate_proj.weight")
+    ids = load_tensor_route_ids(Path(args.artifact), "model.layers.0.mlp.gate_proj.weight")
     ids = ids[: args.rows, : args.cols]
     keys = sorted(int(k) for k in np.unique(ids))
     remap = {k: i for i, k in enumerate(keys)}
     terms = [data["routes"][str(k)] for k in keys]
+    lanes = max(3, max(len(t) for t in terms))  # the tiles' lanes: route terms per weight
     ct = CompiledTensor.from_parts(
         name="model.layers.0.mlp.gate_proj.weight[slice]",
         dtype="bf16",
         rail_count=data["rail_count"],
-        max_terms=4,
+        max_terms=lanes,
         rails=np.asarray(data["rails"], dtype=np.uint16),
         route_keys=np.arange(len(keys)),
         route_len=np.array([len(t) for t in terms]),
@@ -78,19 +96,43 @@ def main() -> int:
         raise SystemExit("the slice's route ids do not reproduce the checkpoint weights")
     x = MmapRowLookup(model_file=args.model).rows_f64([args.token])[0][: args.cols]
 
-    bridge = RtlSimBridge(
-        num_tiles=4,
-        rails=int(data["rail_count"]),
-        codebook_depth=128,
-        route_depth=128,
-        weight_stream=args.weight_stream,
-        datapath="bf16w",
-        lanes=4,
-    )
+    rails_n = int(data["rail_count"])
+    if args.resident:
+        cb_depth = 1 << max(1, (len(keys) - 1).bit_length())  # the slice's whole route set
+        groups = -(-args.rows // 4)
+        bridge = RtlSimBridge(
+            num_tiles=4,
+            rails=rails_n,
+            codebook_depth=cb_depth,
+            resident_words=groups * args.cols,
+            x_depth=args.cols,
+            prog_words=rails_n + len(keys),
+            datapath="bf16w",
+            lanes=lanes,
+            codebook_banks=1,
+            route_w=max(1, (cb_depth - 1).bit_length()),
+            overlap=args.overlap,
+            max_wait_cycles=500_000,
+        )
+    else:
+        bridge = RtlSimBridge(
+            num_tiles=4,
+            rails=rails_n,
+            codebook_depth=128,
+            route_depth=128,
+            weight_stream=args.weight_stream,
+            datapath="bf16w",
+            lanes=lanes,
+            overlap=args.overlap,
+        )
     t0 = time.perf_counter()
     try:
         driver = RailNetPCIeDriver(bridge=bridge)
+        if args.resident:
+            driver.load_resident(ct)
+        c0 = bridge.cycles
         y = driver.dispatch_linear(x, ct)
+        dispatch_cycles = bridge.cycles - c0
         cycles, csr_writes, beats, caps = (
             bridge.cycles,
             bridge.csr_writes,
@@ -102,7 +144,7 @@ def main() -> int:
         bridge.close()
     sim_s = time.perf_counter() - t0
 
-    y_gold = golden(ct, x)
+    y_gold = golden(ct, x, lanes=lanes)
     ref = w @ x  # float64 product of the checkpoint's BF16 weights
     ref_rail = rail_linear(x, ct)  # the CPU runtime's exact path
     rel_l2 = float(np.linalg.norm(y - ref) / np.linalg.norm(ref))
@@ -118,12 +160,19 @@ def main() -> int:
         "tensor": "model.layers.0.mlp.gate_proj.weight",
         "slice": {"rows": args.rows, "cols": args.cols},
         "input": f"embedding row of token {args.token}, first {args.cols} dims",
-        "rails": int(data["rail_count"]),
+        "artifact": str(Path(args.artifact).relative_to(ROOT))
+        if Path(args.artifact).is_relative_to(ROOT)
+        else args.artifact,
+        "rails": rails_n,
+        "lanes": lanes,
+        "routes_in_slice": len(keys),
         "four_term_routes_in_slice": int(sum(len(t) == 4 for t in terms)),
         "hardware_config": caps,
-        "mode": "weight_stream" if args.weight_stream else "route_table",
+        "mode": mode,
+        "overlap": args.overlap,
         "passes": passes,
         "simulated_cycles": cycles,
+        "dispatch_cycles": dispatch_cycles,
         "csr_writes": csr_writes,
         "host_beats": beats,
         "simulation_wall_s": round(sim_s, 1),

@@ -840,10 +840,7 @@ RAILNET_API int railnet_linear_fp64_batch_v2(
 // Plan layout of a block (rows j0 .. j0 + RN3_ROWS - 1), in uint16 words:
 //   n_groups (two words, low first),
 //   per group: len, keep mask (bit k: lane k's rail goes on), RN3_STEP store
-//   slots, len steps of RN3_STEP entries;
-//   n_zero, then n_zero slots no lane stores to (a rail with no term in a row, every
-//   rail of a row past the tensor's end), which the kernels set to +0.0 -- so every
-//   slot Stage B reads is written, and no block is memset.
+//   slots, len steps of RN3_STEP entries.
 // A slot is rail * RN3_ROWS + row_in_block: the block's accumulators rail-major,
 // so Stage B reads one rail of every row as one vector. A lane whose rail goes on,
 // or an idle one, stores to slot rail_count * RN3_ROWS, which Stage B never reads.
@@ -1024,9 +1021,7 @@ static int64_t rn3_schedule(const R* routes, const Rn3Terms& T, int64_t n_routes
         return -4;
     }
     W.steps = steps;
-    // then the block's empty slots: one count word and one word each
-    const int64_t n_zero = (int64_t)RN3_ROWS * rail_count - n_items;
-    return 2 + (int64_t)W.groups.size() * RN3_HDR + steps * RN3_STEP + 1 + n_zero;
+    return 2 + (int64_t)W.groups.size() * RN3_HDR + steps * RN3_STEP;
 }
 
 // Writes the block scheduled in W to w.
@@ -1080,18 +1075,6 @@ static void rn3_fill(const R* routes, const Rn3Terms& T, int64_t in_features, in
             }
         }
     }
-    // Every slot Stage B reads that no lane stores to: a rail with no term in a row, and
-    // every rail of a row past the tensor's end. The kernels zero these instead of the
-    // whole accumulator block.
-    int64_t z = pos + 1;
-    for (int32_t r = 0; r < rail_count; ++r) {
-        for (int b = 0; b < RN3_ROWS; ++b) {
-            if (b >= nb || W.item_of[(size_t)b * rc + (size_t)r] < 0) {
-                w[z++] = (uint16_t)(r * RN3_ROWS + b);
-            }
-        }
-    }
-    w[pos] = (uint16_t)(z - pos - 1);
 }
 
 template <typename R>
@@ -1222,8 +1205,7 @@ static inline double rn3_keep(double a, unsigned keep, int k) {
 }
 
 // One block: every rail's accumulator ends as the sum of its list, stored to its slot.
-// Returns the block's empty-slot list (a count, then the slots).
-static inline const uint16_t* rn3_block(const uint16_t* p, const double* xx, double* acc) {
+static inline void rn3_block(const uint16_t* p, const double* xx, double* acc) {
     const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
     p += 2;
     double a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0, a4 = 0.0, a5 = 0.0, a6 = 0.0, a7 = 0.0,
@@ -1268,16 +1250,6 @@ static inline const uint16_t* rn3_block(const uint16_t* p, const double* xx, dou
         a6 = rn3_keep(a6, keep, 6);
         a7 = rn3_keep(a7, keep, 7);
         a8 = rn3_keep(a8, keep, 8);
-    }
-    return p;
-}
-
-// The slots of a block no lane stores to (see rn3_fill), set to +0.0: with the stores,
-// every slot Stage B reads is written, so the block needs no memset.
-static inline void rn3_zero(const uint16_t* z, double* acc) {
-    const int32_t n = z[0];
-    for (int32_t k = 1; k <= n; ++k) {
-        acc[z[k]] = 0.0;
     }
 }
 
@@ -1369,7 +1341,11 @@ RAILNET_API int railnet_linear_fp64_v3(
             }
             const int64_t j0 = blk * RN3_ROWS;
             const int nb = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
-            rn3_zero(rn3_block(plan + row_offsets[j0], xx, acc), acc);
+            // a rail no term of a row uses is never stored: Stage B reads its +0.0 from
+            // here. (Zeroing only those slots, listed in the plan, measured slower: the
+            // lanes' scattered stores then miss on lines this sequential fill has in L1.)
+            memset(acc, 0, (size_t)(RN3_ROWS * width) * sizeof(double));
+            rn3_block(plan + row_offsets[j0], xx, acc);
             rn3_stage_b_rows(acc, rails, rail_count, nb, y + j0);
         }
         free(acc);
@@ -1392,8 +1368,7 @@ RAILNET_API int railnet_linear_fp64_v3(
 #define RN3_TABLE_BUDGET (512 * 1024)  // bytes of token tables per pass over the rows
 
 // xxb[e * RN3_TB + b] = entry e of token b's signed table; acc[slot * RN3_TB + b].
-// Returns the block's empty-slot list, as rn3_block.
-static const uint16_t* rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
+static void rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
     const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
     p += 2;
 #if defined(__AVX2__)
@@ -1446,14 +1421,6 @@ static const uint16_t* rn3_block_tb(const uint16_t* p, const double* xxb, double
         }
     }
 #endif
-    return p;
-}
-
-static inline void rn3_zero_tb(const uint16_t* z, double* acc) {
-    const int32_t n = z[0];
-    for (int32_t k = 1; k <= n; ++k) {
-        memset(acc + (size_t)z[k] * RN3_TB, 0, RN3_TB * sizeof(double));
-    }
 }
 
 // Stage B of a block for a token block: acc[(r * RN3_ROWS + b) * RN3_TB + t]; each row's
@@ -1568,8 +1535,8 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
                 const int64_t j0 = blk * RN3_ROWS;
                 const int nr = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
                 for (int64_t tb = t0; tb < t1; ++tb) {
-                    rn3_zero_tb(rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc),
-                                acc);
+                    memset(acc, 0, (size_t)(RN3_ROWS * width * RN3_TB) * sizeof(double));
+                    rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc);
                     int64_t nt = n_tokens - tb * RN3_TB;
                     if (nt > RN3_TB) {
                         nt = RN3_TB;
