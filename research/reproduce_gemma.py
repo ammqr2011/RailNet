@@ -23,6 +23,7 @@ import argparse
 import json
 from pathlib import Path
 
+from railnet.compiler.compiler import DEFAULT_MAX_TERMS, DEFAULT_RAILS
 from railnet.compiler.model import compile_model, verify_compiled
 from railnet.runtime.transformer import RailNetModel
 from railnet.verification import verify_forward, verify_generation
@@ -34,8 +35,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=str(ROOT / "model_data/model.safetensors"))
     ap.add_argument("--out", default=str(ROOT / "compiled"))
-    ap.add_argument("--rails", type=int, default=96)
-    ap.add_argument("--terms", type=int, default=4)
+    ap.add_argument("--rails", type=int, default=DEFAULT_RAILS)
+    ap.add_argument("--terms", type=int, default=DEFAULT_MAX_TERMS)
     ap.add_argument("--max-iters", type=int, default=300)
     ap.add_argument("--only", default=None)
     ap.add_argument("--limit", type=int, default=None)
