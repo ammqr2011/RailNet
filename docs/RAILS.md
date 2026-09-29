@@ -93,7 +93,85 @@ places:
   lanes, 3 x 10 = 30 at 256 rails / 3 lanes -- the same block RAM for an 8,192-entry
   codebook, and 17% narrower.
 
-Card measurements at the new default: in progress (this page is updated as they land).
+### Measured on the card
+
+**Real Gemma3 1B rows on the card as deployed** (`research/rtl_cosim_bf16w_slice.py --resident
+--rows 16 --cols 1152`, `results/rtl_cosim_bf16w_slice_resident*.json`): 16 whole rows of
+layer-0 gate_proj -- full 1,152-input dot products -- from the 256-rail compile, on
+`ResidentWeightTop` with 3 lanes: the weights in card memory, the 256 rails and the slice's
+2,070 routes loaded by the on-card engine, the 4 output groups run by the layer sequencer.
+Every output equals the golden model bit for bit, all 16 land on the exact CPU path's BF16
+bits, and they are 2.4e-8 (relative L2) from the float64 product of the checkpoint's
+weights. 8,327 simulated cycles per dispatch, 7,773 with overlapped passes.
+
+**Cycles per layer** (`research/card_layer_cycles.py`, `results/card_layer_cycles.json`):
+layers of 2, 4 and 6 output groups x 512 inputs on the resident card, every result golden,
+fitted exactly (zero residual) to groups x (in_features + per group) + per layer:
+
+| rails | overlap | per group beyond the inputs | per layer |
+|---|---|---|---|
+| 96 | no | 119 | 164 |
+| 96 | yes | 8 | 275 |
+| 256 | no | 279 | 324 |
+| 256 | yes | 8 | 595 |
+
+**The whole 4-tile card placed and routed** (`hardware/fpga/pnr_harness.py --card --datapath
+bf16w --fp16-rails --codebook-depth 8192 --codebook-banks 1 --route-w 13`, ECP5-85F, one
+seed, 62.5 MHz core / 100 MHz host constraints):
+
+| configuration | core clock (post-route) | LUT4 | block RAM | DSP |
+|---|---|---|---|---|
+| 96 rails, 4 lanes | 72.87 MHz | 16,982 | 104 | 13 |
+| **256 rails, 3 lanes** | **71.29 MHz** | **16,073** | **92** | 13 |
+| 256 rails, 3 lanes, overlapped passes | 74.11 MHz | 18,295 | 116 | 13 |
+
+The first 256-rail build missed the 62.5 MHz core clock (59.94 MHz): its critical path was
+one exact-Stage-B cycle holding the rail significand's multiplexer, the DSP multiply of the
+lane sum, the partial-product adders and a 60-bit negation. The rail is now decoded in the
+cycle that reads it, with its sign on the 9/12-bit significand, so the next cycle is the
+multiply alone (the same integers); every configuration above is on that RTL. (The 96/4 card
+of 2026-09-26, before it: 65.99 MHz, 17,635 LUT4.)
+
+**Tokens per second** (`research/card_throughput_model_bf16w.py`, MODELLED from the numbers
+above; weights resident, streaming overlapped as the RTL does it; per-tile resources = the
+4-tile card's / 4):
+
+| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 rails, 3 lanes, overlap |
+|---|---|---|---|
+| ECP5-85F, as many tiles as fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9 tiles, 0.77 | 7 tiles, 0.73 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | **6.3** |
+| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 |
+
+So on the card the default is a wash where block RAM binds -- 256 rails cost 160 cycles
+more per output group, and one lane fewer per tile buys a ninth tile on an ECP5-85F -- and
+with overlapped passes, on an FPGA with block RAM to spare, it is the fastest configuration
+(the rails then cost nothing per group). Overlap doubles each lane's accumulator memory
+(+6 block RAMs per tile at 3 lanes), which is why it loses on the ECP5-85F; sharing one
+codebook between two tiles through a true dual-port block RAM (16 of a tile's ~23 block
+RAMs are its codebook) is the next step for that board.
+
+## End to end at the default
+
+The whole Gemma3 1B at 256 rails / 3 terms (`railnet compile`, 4 jobs):
+
+* **182 / 182 linears lossless at 256 rails, none escalated**, in 708 s (the 96-rail compile:
+  1,141 s, with 2 linears escalated to 128).
+* **Terms per weight 2.425 -> 1.881** (-22.4%) over all 697,761,792 weights; 98.9% of weights
+  use one or two terms (7.7 M use three; at 96 rails 328.7 M used three and 0.43 M four).
+* Artifact JSON 81.5 -> 67.0 MB; route maps unchanged (1.118 GB, 12-13 bits per weight).
+* **Every weight reconstructs the checkpoint's BF16 bits**, from the directory and from the
+  packed 1.156 GB `.rnmodel`: 0 mismatches of 697,761,792 (`railnet verify-source`,
+  `results/verify_source_r256.json`).
+* **Rail forward vs the dense reference: 0 / 262,144 logit BF16 bits differ, 26 / 26 layers
+  exact, greedy generation identical** (`research/reproduce_gemma.py --backend auto`,
+  `results/gemma_repro_r256.json`); v3 and v2 kernels bit-identical on the whole model's
+  float64 logits (`results/v3_full_model_identity_r256.json`).
+* **Decode 9.9% faster**: 504.0 -> 454.1 ms per token (median of 40 steps each, both models
+  in one process, steps alternated; `research/rails_decode_ab.py --interleaved`,
+  `results/rails_decode_ab_interleaved.json`); the first prompt including building every v3
+  plan 20.4 -> 14.2 s; the same 41 tokens. Separate processes on this VM drifted by up to
+  25% between runs (`results/rails_decode_ab.json`: 475.1 vs 466.5 ms medians), which is why
+  the in-process comparison is the one quoted.
 
 ## Scalability limits
 

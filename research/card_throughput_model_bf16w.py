@@ -53,7 +53,7 @@ CONFIGS = {
     "96 rails, 4 lanes (old default)": {
         "artifact": ["compiled_r96", "compiled"],
         "rails": 96,
-        "pnr": "fpga_railnet_card4_bf16w_fp16_pnr.json",
+        "pnr": "fpga_railnet_card4_bf16w_fp16_r96_l4_pnr.json",
         "cycles": "rails=96, overlap=False",
     },
     "256 rails, 3 lanes (default)": {

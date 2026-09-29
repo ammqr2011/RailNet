@@ -328,18 +328,45 @@ single-banked codebook, enough for every layer, routes at **68.89 MHz with the s
 true-dual-port block RAM serving two tiles' codebook reads per cycle would halve it again (not
 built); a larger FPGA (UltraRAM / M20K-rich) has room for it as is.
 
+**Rails, lanes and overlapped passes (2026-09-29, [RAILS.md](RAILS.md), CLM-53).** The
+compiler now defaults to 256 rails with at most 3 route terms, so the exact tile needs three
+Stage A lanes, not four. Two RTL changes go with it:
+
+* **Read-and-clear.** Stage B zeroes each accumulator as it reads it (`StageAInt8Bram.clear`;
+  CTRL bit 7, set by the driver on a linear's last chunk and always by the sequencer), and the
+  top tracks that the accumulators are clean, so the next pass skips the flush walk: a pass
+  costs in_features + rails + 20 cycles instead of in_features + 2 x rails + 24.
+* **Overlapped passes** (`overlap=True` on the tile, grid, `RailNetTop`, `ResidentWeightTop`,
+  `pnr_harness.py --overlap`): each lane has two accumulator banks; a clearing pass hands its
+  bank to Stage B and the sequencer's next pass streams into the other at once (a split
+  input / output control FSM; host-started passes still wait for the previous one). An output
+  group then costs in_features + 8 cycles at any rail count (`results/card_layer_cycles.json`).
+  It doubles each lane's accumulator block RAM.
+
+The exact Stage B also decodes each rail -- its significand, sign and shift -- in the cycle that
+reads it, so the next cycle is the multiply alone: the first 256-rail card missed 62.5 MHz
+(59.94) on a path through the significand multiplexer, the multiply and a 60-bit negation.
+
+Whole 4-tile card (`pnr_harness.py --card --datapath bf16w --fp16-rails`, 8,192-entry
+codebook, ECP5-85F, one seed): 96 rails / 4 lanes 72.87 MHz, 16,982 LUT4, 104 EBR; **256 rails
+/ 3 lanes 71.29 MHz, 16,073 LUT4, 92 EBR**; 256 / 3 with overlap 74.11 MHz, 18,295 LUT4, 116 EBR.
+Real Gemma3 rows at the default -- 16 whole rows of layer-0 gate_proj, 1,152 inputs, 256 rails,
+2,070 routes loaded by the on-card engine -- are exact on the resident card, 16 / 16 on the CPU
+exact path's BF16 bits (`results/rtl_cosim_bf16w_slice_resident*.json`).
+
 **Throughput of the exact-weight card** (`research/card_throughput_model_bf16w.py`, MODELLED):
-a pass costs in_features + 216 cycles by the RTL's counter (96 rails; INT8: + 81), a weight
-costs 13 bits of card-memory traffic (`route_w=13` addresses the 8,192-entry codebook; INT8: 8),
-and the engine loads each layer's real route set. Streaming overlaps compute, as built:
+each configuration from its own whole-card P&R and its layer cycles measured on the resident
+card (groups x (in_features + per group) + per layer), a weight costs 13 bits of card-memory
+traffic (`route_w=13` addresses the 8,192-entry codebook; INT8: 8), and the engine loads each
+layer's real route set. Streaming overlaps compute, as built:
 
-| Setup | Exact-weight card, tok/s | INT8 card, same setup |
-|---|---|---|
-| ECP5-85F (exact: 8 tiles; INT8: 38) | 0.69 | 1.58 |
-| 64 tiles, larger FPGA | 5.2 | 7.3 |
-| 256 tiles, larger FPGA | 15.7 | 25.3 |
+| Setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlapped passes | INT8 card, same setup |
+|---|---|---|---|---|
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7; INT8: 38) | 0.77 | 0.77 | 0.73 | 1.58 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 25.3 |
 
-About half the INT8 card's rate at the same tile count, for output on the exact result.
+About half to three quarters of the INT8 card's rate at the same tile count, for output on the exact result. On the block-RAM-bound ECP5-85F overlap costs more tiles than it saves cycles; sharing one codebook between two tiles (16 of a tile's ~23 block RAMs) is the open step there.
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places

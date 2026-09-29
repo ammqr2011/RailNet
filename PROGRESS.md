@@ -1,7 +1,28 @@
-# RailNet — İlerleme Durumu (2026-09-24)
+# RailNet — İlerleme Durumu (2026-09-29)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Varsayılan 256 rail / 3 terim — ölçülerek seçildi, uçtan uca doğrulandı; kartta örtüşmeli geçişler (2026-09-29)
+
+- **Karar (docs/RAILS.md, CLM-49/52):** 96/128/256/512/1024 rail × 3/4 terim, katman 0'ın 7 doğrusalı;
+  her varyantın v3 sonucu bit bit kontrol, zamanlamalar dönüşümlü (sıralı koşular aynı ayarda %30'a
+  varan fark verdi). 96/4 → 256/3: terim/ağırlık −%23, tek token 9.77 → 8.41 ms, prefill16 40.6 → 39.3,
+  derleme 126 → 105 s, v3 plan −%20. 512/1024 prefill'de %12/%40 yavaş; 96/3 MLP'de kayıpsız değil.
+- **Tüm model 256/3:** 182/182 kayıpsız, yükseltme yok, **708 s** (96: 1,141 s); terim/ağırlık 2.425 →
+  1.881; kaynak bitleri 0 uyuşmazlık (dizin + .rnmodel); yoğun referansa 0/262,144, 26/26; v3 == v2;
+  **decode 504 → 454 ms/token (−%9.9)**, ilk prompt (tüm planlar) 20.4 → 14.2 s, tokenler aynı.
+  `compiled/` artık 256-rail; eski `compiled_r96/`.
+- **Kart:** read-and-clear (geçiş = girdi + R + 20), `overlap=True` (grup başına girdi + 8, her rail
+  sayısında), REG_PLAYER_GO 10-bit rail alanı (eski alan 256'yı 0 okuyordu; test 10/10 yakalıyor),
+  Stage B'de rail çözümü okuma çevrimine alındı (ilk 256-rail kart 59.94 MHz ile kaçırmıştı).
+  Tüm kart P&R: 96/4 72.87 MHz 16,982 LUT 104 EBR; **256/3 71.29 MHz 16,073 LUT 92 EBR**; örtüşmeli
+  74.11 MHz 18,295 LUT 116 EBR. Gerçek Gemma satırları (16 × 1,152) resident kartta tam, 16/16 CPU ile
+  aynı BF16 bitleri. Model tok/s (96/4, 256/3, 256/3+örtüşme): ECP5-85F 0.77/0.77/0.73; 64 tile 5.8/5.2/6.3.
+- **Reddedilen fikir (ölçüldü):** blok memset yerine sadece yazılmayan slotları sıfırlamak daha YAVAŞ
+  (dağınık yazımlar önbellekte kaçırıyor); geri alındı.
+- **Sıradaki:** iki tile'ın codebook'u paylaşması (ECP5'te EBR sınırı: tile başına ~23 EBR'nin 16'sı
+  codebook) → daha çok tile ve örtüşmenin ECP5'te de kazanması.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

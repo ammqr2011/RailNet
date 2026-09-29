@@ -1,4 +1,4 @@
-# Devir notu — RailNet (2026-09-26, ~10:00 UTC, bulut oturumu)
+# Devir notu — RailNet (2026-09-29, bulut oturumu)
 
 > İşi devralacak ajan içindir. Bu dosya git'te tutulur (kullanıcı kararı, 2026-09-26). Gizli bilgi
 > (anahtar, token) yazmayın. Kalıcı proje bilgisi `PROGRESS.md`'ye, ölçüm sonuçları `results/`'a
@@ -49,6 +49,9 @@
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
+2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
+26 Eylül'den yavaştı); ilk prompt (tüm planlar) 14.2 s. Aşağıdaki kırılım 96-rail ölçümüdür.
+
 Token başına ~355 ms: v3 doğrusallar ~270 ms (komut sınırlı: soğuk 271 / sıcak 221 ms, iş
 parçacığıyla ölçekleniyor — plan bant genişliği sınırlı DEĞİL), LM head ~33 ms, gelu ~25 ms, geri
 kalan ~25 ms. İlk token 11.6 s (`generate()` planları arka planda kuruyor; 31 s idi): rota yükleme ~3–4 s, CompiledTensor ~2 s, v2 ile prefill.
@@ -60,9 +63,10 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
 2. **v3 adım döngüsü ölçüldü, sınırda:** AVX-512 gather 2.5× yavaş (bu Xeon), movzx/bayt-ofset
    varyantları kazandırmıyor. Doğrusal hız için geriye terim/ağırlık (derleyici: daha çok rail?) kalıyor.
-3. **Varsayılan rail sayısı kararı** (CLM-49 verisiyle): 128 rail CPU'da ~%7–10 kazanç, kartta
-   1,152 girdide +%5 çevrim; değiştirirse tüm model yeniden derlenmeli (19 dk) ve kart kanıtları
-   yeni sayıyla yinelenmeli.
+3. **Varsayılan rail sayısı: YAPILDI (2026-09-29)** — 256 rail / 3 terim (docs/RAILS.md, CLM-52/53).
+   `compiled/` artık 256-rail derleme, eskisi `compiled_r96/`. Kartta sıradaki: iki tile'ın bir
+   codebook'u gerçek çift portlu EBR'den paylaşması (ECP5-85F EBR-sınırlı; tile başına ~23 EBR'nin
+   16'sı codebook) ve örtüşmeli geçişlerin ECP5'te de kazanması.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).

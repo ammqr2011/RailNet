@@ -76,8 +76,19 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 
 
 ### 2. Full-Model Exactness (Gemma3 1B)
+* **Default since 2026-09-29: 256 rails, at most 3 route terms per weight** — chosen by
+  measuring 96/128/256/512/1024 rails x 3/4 terms on every layer-0 linear (compile, terms,
+  size, CPU decode and prefill, card cycles, FPGA area; [docs/RAILS.md](docs/RAILS.md),
+  CLM-49, CLM-52). The whole model at the default: **182 / 182 linears lossless at 256
+  rails, none escalated, in 708 s on 4 jobs** (96 rails: 1,141 s); 22% fewer route terms per
+  weight (2.425 -> 1.881); every weight on the checkpoint's BF16 bits; 0 / 262,144 logit bits
+  from the dense reference, 26 / 26 layers; exact decode 9.9% faster than the 96-rail compile
+  (504.0 -> 454.1 ms per token, both in one process) with the same tokens
+  (`results/gemma_repro_r256.json`, `results/verify_source_r256.json`,
+  `results/rails_decode_ab_interleaved.json`). The records below were made on the 96-rail
+  compile (now `compiled_r96/`).
 * **182 / 182 linear tensors compiled lossless** via the rail-count escalation ladder
-  (most at 96 rails, ~7 need 128–192) — `railnet compile --resume`
+  (at the old default: most at 96 rails, ~7 need 128–192) — `railnet compile --resume`
 * **26 / 26 layer hidden states + 262144 / 262144 logit bits identical between the RailNet
   rail path and a dense reference of the same graph**, greedy generation identical
   (`results/gemma_repro.json`, reproduced 2026-09-14 after the KV-cache fix in `34e068d`,
@@ -376,7 +387,7 @@ synthetic model and needs none of that.
 
 ```bash
 railnet inspect  model_data/model.safetensors --model gemma3
-railnet compile  model_data/model.safetensors --dtype bf16 --rails 96 --terms 4 --out compiled
+railnet compile  model_data/model.safetensors --out compiled --jobs 4   # 256 rails, 3 terms
 railnet verify   compiled/manifest.json
 
 # decode every compiled weight and check it against the source checkpoint's BF16 bits
@@ -398,11 +409,11 @@ compile a subset while iterating. Measured on this host, the same `(256, 1152)` 
 basis-learning loop (2026-09-15) and **524 s** with the current default (2026-09-22), at an
 **identical** route cost: the old loop's "exact stop" tested greedy coverage and never fired,
 so it always ran all 300 iterations (`docs/research/COMPILER_EXACT_STOP_2026-09-22.md`).
-Larger MLP tensors take longer, and a tensor that is not exact at 96 rails still runs the
-full search before escalating — a full from-scratch 1B compile remains a many-hour job, not a
-demo-time one, so the Quick Demo above assumes an already-compiled `compiled/` directory
-(see `railnet compile --resume`). `--exact-stop first` is much faster still, at the cost of
-1.6–20 % longer routes.
+Larger MLP tensors take longer, and a tensor that is not exact at its rail count still runs
+the full search before escalating. Since then the compiler's search runs natively and its
+repair trials re-route only what they can change (CLM-45, CLM-48): the whole 1B model compiles
+in **708 s on 4 jobs** at the default 256 rails / 3 terms (2026-09-29), 1,141 s at the old
+96 / 4. `--exact-stop first` is faster still, at the cost of 1.6–20 % longer routes.
 
 Python:
 
@@ -410,7 +421,7 @@ Python:
 from railnet.compiler.model import compile_model
 from railnet.runtime import RailNetModel
 
-compile_model("model_data/model.safetensors", out_dir="compiled", rails=96, max_terms=4)
+compile_model("model_data/model.safetensors", out_dir="compiled")  # rails=256, max_terms=3
 
 model = RailNetModel.load("compiled")
 logits = model.forward([2, 133, 40])  # final-token logits, no dense weights
@@ -423,7 +434,7 @@ Single tensor:
 from railnet.compiler import RailNetCompiler
 
 compiler = RailNetCompiler(model="gemma3")
-tensor = compiler.compile_tensor(raw_bits, dtype="bf16", rails=96, max_terms=4)
+tensor = compiler.compile_tensor(raw_bits, dtype="bf16", rails=256, max_terms=3)
 ```
 
 ## Benchmarks & Claim Verification
