@@ -21,16 +21,22 @@ from railnet.runtime.bf16_tile_model import (
     int_to_f32_bits,
     rail_exp_base,
     rail_scale_exp,
+    term_width,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _word(terms):
-    """27-bit codebook word from [(rail, +1/-1), ...]."""
+def _word(terms, tw=9):
+    """Codebook word from [(rail, +1/-1), ...]: ``tw`` bits per term (term_width(rails):
+    rail | negative | active from the low bits; 9 -- the 27-bit INT8 layout -- up to 128
+    rails)."""
     w = 0
+    rail_mask = (1 << (tw - 2)) - 1
     for k, (rail, sgn) in enumerate(terms):
-        w |= ((rail & 0x7F) | ((1 if sgn < 0 else 0) << 7) | (1 << 8)) << (9 * k)
+        w |= ((rail & rail_mask) | ((1 if sgn < 0 else 0) << (tw - 2)) | (1 << (tw - 1))) << (
+            tw * k
+        )
     return w
 
 
@@ -189,6 +195,7 @@ def test_bf16w_tile_float_stage_b_real_gemma_row():
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
     row0 = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")[0]
     rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
+    tw = term_width(len(rails_bf16))
 
     picked, local, codebook, cols = [], {}, [], []
     for i, key in enumerate(row0):
@@ -197,7 +204,7 @@ def test_bf16w_tile_float_stage_b_real_gemma_row():
             continue
         if int(key) not in local:
             local[int(key)] = len(codebook)
-            codebook.append(_word(terms))
+            codebook.append(_word(terms, tw))
         picked.append((local[int(key)], terms))
         cols.append(i)
         if len(picked) == 64:
@@ -342,8 +349,9 @@ def test_bf16w_tile_exact_stage_b_takes_a_palette_padded_with_zero_rails():
 
 
 def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
-    """64 consecutive weights of a layer-0 q_proj row -- every one, a four-term
-    route included, through the 4-lane tile -- with 32-bit block-fixed activations.
+    """64 consecutive weights of a layer-0 q_proj row -- every one, a route of the
+    artifact's longest length included (3 terms at the default 256 rails, 4 in a 96-rail
+    compile), through a tile with that many lanes -- with 32-bit block-fixed activations.
     Bit-exact to the golden model, and equal to the exact rational dot product of
     the checkpoint weights with those integers, rounded once to float32."""
     base = ROOT / "compiled" / "layers" / "layer_00"
@@ -353,26 +361,28 @@ def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
 
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
     ids = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")
-    # The first row whose weights include a four-term route, and a 64-input window around it.
+    # The first row whose weights include a longest route, and a 64-input window around it.
     lens = np.array([len(data["routes"][str(k)]) for k in range(len(data["routes"]))])
+    lanes = int(lens.max())
     row, col = next(
-        (j, int(np.flatnonzero(lens[ids[j]] == 4)[0]))
+        (j, int(np.flatnonzero(lens[ids[j]] == lanes)[0]))
         for j in range(ids.shape[0])
-        if (lens[ids[j]] == 4).any()
+        if (lens[ids[j]] == lanes).any()
     )
     c0 = min(max(0, col - 32), ids.shape[1] - 64)
     window = ids[row, c0 : c0 + 64]
     _assert_real_weights(data, "q_proj", "self_attn", row, list(range(c0, c0 + 64)), window)
     rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
+    tw = term_width(len(rails_bf16))
     local, codebook, route_ids, terms_of = {}, [], [], []
     for key in window:
         terms = data["routes"][str(int(key))]
         if int(key) not in local:
             local[int(key)] = len(codebook)
-            codebook.append(_word(terms))
+            codebook.append(_word(terms, tw))
         route_ids.append(local[int(key)])
         terms_of.append(terms)
-    assert max(len(t) for t in terms_of) == 4, "the slice should exercise a four-term route"
+    assert max(len(t) for t in terms_of) == lanes, "the slice should hold a longest route"
 
     rng = np.random.default_rng(13)
     xf = rng.standard_normal(64) * 2.0 ** rng.integers(-6, 3, 64)
@@ -382,10 +392,17 @@ def test_bf16w_tile_exact_stage_b_real_gemma_row_all_weights():
 
     errors = []
     (y,) = _run_rows(
-        rails_bf16, codebook, x, [route_ids], stage_b="exact", lanes=4, exp_base=eb, errors=errors
+        rails_bf16,
+        codebook,
+        x,
+        [route_ids],
+        stage_b="exact",
+        lanes=max(3, lanes),
+        exp_base=eb,
+        errors=errors,
     )
     assert errors == [0]
-    assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=4))
+    assert y == int(exact_tile_row(x, route_ids, codebook, rails_bf16, lanes=max(3, lanes)))
 
     # Independent check with exact rationals: the integer the card rounds is the
     # dot product times 2^(134 - base), and it must round to the same float32.

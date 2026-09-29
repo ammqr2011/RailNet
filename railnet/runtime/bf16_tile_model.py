@@ -208,7 +208,11 @@ def fixed_tile_row(x_int, route_ids, codebook_words, rails_bf16, lanes: int = LA
     multiplier, added into +0.0 in rail order.
     """
     x = np.asarray(x_int, dtype=np.int64)
-    rail, neg, active = decode_terms(np.asarray(codebook_words)[np.asarray(route_ids)], lanes)
+    # the tile's codebook words carry term_width(rails) bits per term, as exact_tile_row reads
+    # them (9 up to 128 rails; wider beyond -- the default 256 rails need 10)
+    rail, neg, active = decode_terms(
+        np.asarray(codebook_words)[np.asarray(route_ids)], lanes, term_width(len(rails_bf16))
+    )
     G = np.zeros(len(rails_bf16), dtype=np.int64)
     for t in range(lanes):
         sel = active[:, t]

@@ -246,11 +246,20 @@ def test_full_tile_synthetic():
     assert np.isclose(got_y, expected_y, atol=1e-2), f"Expected Y={expected_y}, got {got_y}"
 
 
+def _legacy_artifact():
+    """A Gemma compile this tile can hold: its codebook words have 7-bit rail fields (at
+    most 128 rails) -- the 96-rail compile, kept as compiled_r96/ since the default became
+    256 rails."""
+    for d in ("compiled_r96", "compiled"):
+        q = ROOT / d / "layers" / "layer_00" / "q_proj.json"
+        if q.exists() and json.loads(q.read_text(encoding="utf-8"))["rail_count"] <= 128:
+            return ROOT / d
+    pytest.skip("no Gemma layer_00 q_proj compiled at <= 128 rails")
+
+
 def test_full_tile_real_tensor_slice():
     """Verify RailNetFullTile using actual rails and routes from layer_00 q_proj."""
-    q_proj_path = ROOT / "compiled" / "layers" / "layer_00" / "q_proj.json"
-    if not q_proj_path.exists():
-        pytest.skip("Gemma layer_00 q_proj.json not present")
+    q_proj_path = _legacy_artifact() / "layers" / "layer_00" / "q_proj.json"
 
     with open(q_proj_path, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -497,13 +506,12 @@ def test_full_tile_real_gemma_row_bit_exact():
     float64 dot product with the checkpoint's BF16 weights."""
     from railnet.runtime.bf16_tile_model import bf16_bits_to_f32, f32_to_bf16_bits, tile_row
 
-    base = ROOT / "compiled" / "layers" / "layer_00"
-    if not (base / "q_proj.json").exists():
-        pytest.skip("Gemma layer_00 q_proj not present")
+    art = _legacy_artifact()
+    base = art / "layers" / "layer_00"
     from railnet.artifacts.route_packing import load_tensor_route_ids
 
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
-    row0 = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")[0]
+    row0 = load_tensor_route_ids(art, "model.layers.0.self_attn.q_proj.weight")[0]
     rails_bf16 = np.asarray(data["rails"], dtype=np.uint16)
 
     picked, local, codebook = [], {}, []
