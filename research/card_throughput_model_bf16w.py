@@ -11,7 +11,10 @@ configurations, each with its own measured inputs:
 * 256 rails, 3 lanes, overlapped passes (``overlap=True``: two accumulator banks per lane,
   each output group's Stage B under the next group's inputs);
 * either of the last two with one codebook per pair of tiles (``codebook_share=2``: a true
-  dual-port block RAM serves both tiles' codebook reads).
+  dual-port block RAM serves both tiles' codebook reads);
+* codebook per pair with the two-level coded weight stream (``route_code_short=10``:
+  hardware/rtl/route_code.py decodes 11- or 14-bit codes in front of the core, the
+  driver putting a layer's 1,024 most frequent routes at the codebook's lowest addresses).
 
 Inputs:
 
@@ -20,9 +23,10 @@ Inputs:
   simulated layers of 2, 4 and 6 groups); the whole 4-tile card's LUT4 / block RAM and
   post-route core clock from nextpnr on ECP5-85F for each configuration
   (results/fpga_railnet_card4_bf16w_fp16*_pnr.json); each linear's real rail and
-  distinct-route counts from the compiled Gemma3 1B at that rail count;
+  distinct-route counts from the compiled Gemma3 1B at that rail count; the coded stream's
+  bits per weight over every weight of the model (results/route_id_entropy.json);
 * assumed -- tile counts, card memory bandwidth, 13 bits of route id per weight fetched
-  (an 8,192-entry codebook address), 0.5 us per register write, the 4-tile card's clock
+  uncoded (an 8,192-entry codebook address), 0.5 us per register write, the 4-tile card's clock
   for larger grids, and per-tile resources = the whole 4-tile card's / 4 (conservative:
   the clock crossing, fetch engine and sequencer are counted as if every tile had them).
 
@@ -42,7 +46,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MMIO_WRITE_US = 0.5
 WRITES_PER_LINEAR = 6
-ROUTE_ID_BYTES = 13 / 8  # route_w=13: an 8,192-entry codebook address
+ROUTE_ID_BITS = 13  # route_w=13: an 8,192-entry codebook address
 ECP5_85F = {"lut4": 83640, "ebr": 208}
 USABLE_LUT = 0.85
 SCENARIOS = {
@@ -82,6 +86,13 @@ CONFIGS = {
         "pnr": "fpga_railnet_card4_bf16w_fp16_overlap_cbshare_r256_l3_pnr.json",
         "cycles": "rails=256, overlap=True",
     },
+    "256 rails, 3 lanes, codebook per pair, coded route ids": {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
+        "cycles": "rails=256, overlap=False",
+        "route_code_short": 10,
+    },
 }
 
 
@@ -106,6 +117,17 @@ def linears(candidates, rails):
     raise SystemExit(f"no compiled artifact at {rails} rails among {candidates}")
 
 
+def route_bits(cfg) -> float:
+    """Bits of weight stream per weight: route_w uncoded, measured for the coded stream."""
+    short = cfg.get("route_code_short")
+    if not short:
+        return float(ROUTE_ID_BITS)
+    ent = load("route_id_entropy.json")["summary"]
+    if ent.get("card_code_short_bits") != short or ent.get("streamed_today_bits") != ROUTE_ID_BITS:
+        raise SystemExit(f"route_id_entropy.json was not measured at short={short}")
+    return float(ent["card_code_bits"])
+
+
 def main() -> int:
     cycles = load("card_layer_cycles.json")["fits"]
     int8 = load("card_throughput_model.json")["scenarios"]
@@ -114,6 +136,7 @@ def main() -> int:
         art_name, layers = linears(cfg["artifact"], cfg["rails"])
         weights = sum(o * i for o, i, _r, _c in layers)
         fit = cycles[cfg["cycles"]]
+        bits = route_bits(cfg)
         pnr = load(cfg["pnr"])
         if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
             raise SystemExit(f"{cfg['pnr']}: did not place, route and meet timing")
@@ -142,7 +165,7 @@ def main() -> int:
                 for o, i, _r, _c in layers
             )
             compute_s = cyc / f_hz
-            memory_s = weights * ROUTE_ID_BYTES / (bw * 1e9)
+            memory_s = weights * bits / 8 / (bw * 1e9)
             engine_s = sum(r + c + 2 for _o, _i, r, c in layers) / f_hz
             host_s = len(layers) * WRITES_PER_LINEAR * MMIO_WRITE_US * 1e-6
             as_built = max(compute_s + engine_s, memory_s) + host_s
@@ -175,6 +198,7 @@ def main() -> int:
         report_configs[cname] = {
             "artifact": art_name,
             "layer_cycles_fit": fit,
+            "weight_stream_bits_per_weight": bits,
             "pnr": cfg["pnr"],
             "core_clock_MHz_post_route": fmax,
             "card4_resources": res,
@@ -194,7 +218,7 @@ def main() -> int:
         "weights per token; LM head and attention math not included",
         "assumptions": {
             "mmio_write_us": MMIO_WRITE_US,
-            "route_id_bytes_per_weight": ROUTE_ID_BYTES,
+            "route_id_bits_per_weight_uncoded": ROUTE_ID_BITS,
             "usable_lut_fraction": USABLE_LUT,
             "clock_for_larger_grids": "the 4-tile card's post-route core clock",
             "per_tile_resources": "the whole 4-tile card's / 4",

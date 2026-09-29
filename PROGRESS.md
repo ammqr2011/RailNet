@@ -30,10 +30,19 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   habersiz sürücü yanlış sonuç veriyor (test).
 - **Rota kimliği akışı ölçüldü (`research/route_id_entropy.py`):** bugün 13 bit/ağırlık; katman başına sabit
   genişlik 12.82 (−%1.4), tek çevrimde çözülebilen iki seviyeli kod 11.35 (−%12.7), order-0 entropi 10.44
-  (−%19.7). Beklenen kazanç ECP5'te ~%8, 256 tile'da ~%13 (henüz yapılmadı: tile başına ayrı bit akışı gerekiyor).
+  (−%19.7).
+- **Kodlu ağırlık akışı (CLM-55, YAPILDI):** `ResidentWeightTop(route_code_short=10)`: rota kimliği 0+10 bit
+  (katmanın en sık 1,024 rotası; sürücü codebook'u sıklığa göre diziyor) ya da 1+13 bit; katman başına tek
+  sürekli bit akışı. `hardware/rtl/route_code.py: RouteCodeDecoder` FIFO ile çekirdek arasında çevrim başına
+  bir vuruş çözüyor. Tüm model: **11.39 bit/ağırlık** (−%12.4). Gerçek Gemma satırları: 4,608 → 4,327 kelime,
+  16/16 tam, aynı 8,327 çevrim. Tüm kart: 73.48 MHz, 16,668 LUT4 (+1,603), 62 EBR. İlk yapı 51.64 MHz'de
+  kaçırdı (beat uzunluğu DSP çarpıcısına gitti + çözme ile çekirdek el sıkışması tek yol) → sabit tablo +
+  kayıtlı çıkış. Host'un başlattığı grup (`REG_X_MODE`) kodu kapatıyor (test onsuz kırılıyor). Kodlayıcı ve
+  kodsuz paketleme vektörel (8 M kimlik ~4 s; eskiden ağırlık başına Python döngüsü). Model: ECP5 0.97 →
+  **1.05 tok/s** (yeniden hesap sınırlı), 256 tile 15.7 → **17.6**.
 - **Demo yeni varsayılanla uçtan uca (235 s):** adım 2b eklendi — tam doğru CPU yolu " Paris.\n\nThe largest
   city in France is Paris." üretiyor, 389 ms/token (2.57 tok/s, exact fp64).
-- **Sıradaki:** iki seviyeli rota kimliği kodu (tile başına bit akışı) ya da gerçek bir kartta ölçüm.
+- **Sıradaki:** 12 tile'lı kartın gerçek P&R'ı (modelin ECP5-85F varsayımı), sonra gerçek bir kartta ölçüm.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

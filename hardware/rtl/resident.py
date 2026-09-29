@@ -68,6 +68,7 @@ from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.axi import REG_IN_FEATURES
 from hardware.rtl.int8_tile import ACC_W
+from hardware.rtl.route_code import RouteCodeDecoder
 from hardware.rtl.top import STREAM_FIELD_W, RailNetTop
 
 REG_WEIGHT_BASE = 0x40
@@ -78,8 +79,8 @@ REG_PLAYER_BASE = 0x50  # program-memory address of a layer's rails, then its co
 REG_PLAYER_GO = 0x54  # n_rails [0:10] | n_codebook [10:24]; starts the engine
 PLAYER_RAILS_W = 10  # up to 1,023 rails
 PLAYER_CODEBOOK_W = 14  # up to 16,383 codebook entries
-REG_SEQ_SHAPE = 0x58  # output groups [0:16] | rows in the last group [16:24]
-REG_SEQ_GO = 0x5C  # runs every group of the layer from REG_WEIGHT_BASE
+REG_SEQ_SHAPE = 0x58  # output groups [0:16] | rows in the last group [16:24] | coded [24]
+REG_SEQ_GO = 0x5C  # runs every group of the layer from REG_WEIGHT_BASE; coded: data = words
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
 PROG_WORD_W = 27  # a codebook entry; a rail uses the low 8 bits
 
@@ -124,6 +125,7 @@ class ResidentWeightTop(wiring.Component):
         fp16_rails: bool = False,
         overlap: bool = False,
         codebook_share: int = 1,
+        route_code_short: int = 0,
     ):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
@@ -165,6 +167,10 @@ class ResidentWeightTop(wiring.Component):
         self.fp16_rails = fp16_rails
         self.overlap = overlap
         self.codebook_share = codebook_share
+        # route_code_short > 0: the weight stream may be two-level coded (route_code.py):
+        # REG_SEQ_SHAPE bit 24 turns the decoder on for a layer, REG_SEQ_GO's data then
+        # gives the layer's stream length in words. 0 builds no decoder.
+        self.route_code_short = route_code_short
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
@@ -423,14 +429,33 @@ class ResidentWeightTop(wiring.Component):
         out_from_replay = Signal()
         load = Signal()
         take = Signal()
-        w_ok = fifo.r_rdy  # this beat's weight word has arrived
+        w_ok = Signal()  # this beat's weight word has arrived (decoded, when coded)
+        w_word = Signal(self.word_w)
+        code_on = Signal()  # this layer's stream is two-level coded
+        if self.route_code_short:
+            dec = RouteCodeDecoder(
+                word_w=self.word_w,
+                tiles=self.num_tiles,
+                route_w=self.route_w,
+                short_w=self.route_code_short,
+            )
+            m.submodules.route_code = dec
+            m.d.comb += [
+                dec.in_data.eq(fifo.r_data),
+                dec.in_valid.eq(fifo.r_rdy & code_on),
+                dec.out_ready.eq(take & code_on),
+                w_ok.eq(Mux(code_on, dec.out_valid, fifo.r_rdy)),
+                w_word.eq(Mux(code_on, dec.out_data, fifo.r_data)),
+                fifo.r_en.eq(Mux(code_on, dec.in_ready & fifo.r_rdy, take)),
+            ]
+        else:
+            m.d.comb += [w_ok.eq(fifo.r_rdy), w_word.eq(fifo.r_data), fifo.r_en.eq(take)]
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
             take.eq(load & src_valid & w_ok),
             self.s_axis_tready.eq(
                 load & w_ok & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)
             ),
-            fifo.r_en.eq(take),
             x_rd.en.eq(load),
             x_rd.addr.eq(k[:x_addr_w]),
             x_wr.en.eq(take & ~replaying & (x_mode == X_MODE_RECORD)),
@@ -445,7 +470,7 @@ class ResidentWeightTop(wiring.Component):
                 out_valid.eq(src_valid & w_ok),
                 out_last.eq(src_last),
                 out_x.eq(src_x),
-                out_w.eq(fifo.r_data),
+                out_w.eq(w_word),
                 out_from_replay.eq(replaying),
             ]
         with m.If(take):
@@ -501,6 +526,8 @@ class ResidentWeightTop(wiring.Component):
                     m.d.sync += player_base.eq(snoop_data)
                 with m.Case(REG_SEQ_SHAPE):
                     m.d.sync += [seq_groups.eq(snoop_data[0:16]), seq_last_n.eq(snoop_data[16:24])]
+                    if self.route_code_short:
+                        m.d.sync += code_on.eq(snoop_data[24])
                 with m.Case(REG_SEQ_GO):
                     m.d.sync += [
                         seq_active.eq(seq_groups != 0),
@@ -511,8 +538,11 @@ class ResidentWeightTop(wiring.Component):
                         armed.eq(seq_groups != 0),
                         req_idx.eq(0),
                         stream_base.eq(weight_base),
-                        req_limit.eq(seq_groups * in_features),
+                        # a coded stream's length is data-dependent: the host gives it
+                        req_limit.eq(Mux(code_on, snoop_data, seq_groups * in_features)),
                     ]
+                    if self.route_code_short:
+                        m.d.comb += dec.clear.eq(1)  # a new layer's stream
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
                         exp_base.eq(snoop_data[24:32]),
@@ -533,6 +563,9 @@ class ResidentWeightTop(wiring.Component):
                         stream_base.eq(weight_base),
                         req_limit.eq(in_features),
                     ]
+                    if self.route_code_short:
+                        # one group from the host: always one word per input, never coded
+                        m.d.sync += code_on.eq(0)
                 with m.Case(REG_IN_FEATURES):
                     m.d.sync += in_features.eq(snoop_data[0:16])
 

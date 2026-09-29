@@ -785,6 +785,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Needs codebook_banks=1 (the resident card's setting: the next layer's codebook cannot be written while one runs) and an even tile count. Port B's transparency is only a synthesis constraint: the grid never programs while a pass reads. Per-tile resources in the model are the whole 4-tile card's / 4, so they include the clock crossing and on-card engines.",
     },
+    {
+        "claim_id": "CLM-55",
+        "category": "Card: two-level coded weight stream",
+        "claim": "The resident card reads each weight's route id as an 11- or 14-bit two-level code instead of a 13-bit address, 12.4% less card-memory traffic over the whole model, decoded on the card at one beat per cycle with every result unchanged",
+        "claimed_value": "11.3895 bits per weight over all 697,761,792 weights of the 256-rail Gemma3 1B (short width 10, route_w 13; order-0 entropy 10.44); real gate_proj rows 16 x 1,152: 4,608 -> 4,327 card-memory words, 16/16 exact, 8,327 dispatch cycles coded and uncoded; whole 4-tile card (256 rails, 3 lanes, codebook per pair, ECP5-85F, one seed) 73.48 MHz, 16,668 LUT4, 62 EBR (uncoded 73.27 MHz, 15,065 LUT4, 62 EBR); modelled ECP5-85F 0.97 -> 1.05 tok/s, 256 tiles 15.7 -> 17.6 tok/s",
+        "source": "hardware/rtl/route_code.py (RouteCodeDecoder), hardware/rtl/resident.py (route_code_short; REG_SEQ_SHAPE bit 24, REG_SEQ_GO length), railnet/runtime/route_code.py (encode_stream, pack_beats), railnet/runtime/pcie.py (load_resident codebook ordered by frequency, coded stream); research/route_id_entropy.py; research/rtl_cosim_bf16w_slice.py --route-code-short 10; results/route_id_entropy.json, results/rtl_cosim_bf16w_slice_resident_cbshare_code10.json, results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_pnr.json, results/card_throughput_model_bf16w.json; tests/hardware/test_route_code.py",
+        "reproduction_command": "pytest tests/hardware/test_route_code.py -q",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "12 pass: the decoder returns every beat of random streams (mixed, all long, all short, a second geometry) under input gaps and output stalls; the uncoded packing places tile t at bits t x route_w; the code is shorter when short codes dominate; the resident card runs a coded layer exact, in fewer words, across another layer and back, at 16 rails / 4 lanes and at 256 rails / 3 lanes with shared codebooks and overlap; a host-started group after a coded layer is uncoded",
+        "actual_result": "CONFIRMED 2026-09-29. First whole-card build 51.64 MHz (FAIL at 62.5): the beat length n_long x 3 became a DSP multiplier and decode, the core's handshake and the buffer update were one path; with a constant table and a registered beat 73.48 MHz. A first decoder buffer of a beat plus one word slowed the real slice to 11,797 dispatch cycles; a beat plus two words: 8,327, as uncoded.",
+        "evidence_tier": "MEASURED (bits per weight on the compiled model) + SIMULATED (cycle-accurate RTL through the driver) + PLACED & ROUTED (nextpnr-ecp5, one seed) + MODELLED (tok/s)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Only the on-card layer sequencer runs a coded stream; the driver codes a layer only when it will dispatch it that way. The 4-tile decoder's LUTs are counted per tile as card/4 in the model; the decoder's logic grows faster than linearly with tiles (each tile's code has up to tile-index + 1 start positions), so a 12-tile card is the case to place and route.",
+    },
 ]
 
 

@@ -40,6 +40,10 @@ def main() -> int:
     ap.add_argument("--weight-stream", action="store_true")
     ap.add_argument("--resident", action="store_true")
     ap.add_argument("--overlap", action="store_true")
+    ap.add_argument("--codebook-share", type=int, default=1, choices=(1, 2))
+    ap.add_argument(
+        "--route-code-short", type=int, default=0, help="--resident: coded weight stream"
+    )
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -51,6 +55,8 @@ def main() -> int:
             "rtl_cosim_bf16w_slice"
             + {"route_table": "", "weight_stream": "_stream", "resident": "_resident"}[mode]
             + ("_overlap" if args.overlap else "")
+            + ("_cbshare" if args.codebook_share == 2 else "")
+            + (f"_code{args.route_code_short}" if args.route_code_short else "")
             + ".json"
         )
     )
@@ -112,6 +118,8 @@ def main() -> int:
             codebook_banks=1,
             route_w=max(1, (cb_depth - 1).bit_length()),
             overlap=args.overlap,
+            codebook_share=args.codebook_share,
+            route_code_short=args.route_code_short,
             max_wait_cycles=500_000,
         )
     else:
@@ -128,8 +136,7 @@ def main() -> int:
     t0 = time.perf_counter()
     try:
         driver = RailNetPCIeDriver(bridge=bridge)
-        if args.resident:
-            driver.load_resident(ct)
+        handle = driver.load_resident(ct) if args.resident else None
         c0 = bridge.cycles
         y = driver.dispatch_linear(x, ct)
         dispatch_cycles = bridge.cycles - c0
@@ -173,6 +180,9 @@ def main() -> int:
         "passes": passes,
         "simulated_cycles": cycles,
         "dispatch_cycles": dispatch_cycles,
+        "card_memory_words": None if handle is None else handle["words"],
+        "card_memory_words_uncoded": None if handle is None else -(-args.rows // 4) * args.cols,
+        "card_memory_word_bits": caps.get("word_w"),
         "csr_writes": csr_writes,
         "host_beats": beats,
         "simulation_wall_s": round(sim_s, 1),

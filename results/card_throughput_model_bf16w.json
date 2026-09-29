@@ -5,7 +5,7 @@
   "model": "Gemma3 1B, exact BF16 weights, 32-bit activations; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
   "assumptions": {
     "mmio_write_us": 0.5,
-    "route_id_bytes_per_weight": 1.625,
+    "route_id_bits_per_weight_uncoded": 13,
     "usable_lut_fraction": 0.85,
     "clock_for_larger_grids": "the 4-tile card's post-route core clock",
     "per_tile_resources": "the whole 4-tile card's / 4",
@@ -20,6 +20,7 @@
         "per_layer": 164.0,
         "max_residual": 0.0
       },
+      "weight_stream_bits_per_weight": 13.0,
       "pnr": "fpga_railnet_card4_bf16w_fp16_r96_l4_pnr.json",
       "core_clock_MHz_post_route": 72.87,
       "card4_resources": {
@@ -79,6 +80,7 @@
         "per_layer": 324.0,
         "max_residual": 0.0
       },
+      "weight_stream_bits_per_weight": 13.0,
       "pnr": "fpga_railnet_card4_bf16w_fp16_r256_l3_pnr.json",
       "core_clock_MHz_post_route": 71.29,
       "card4_resources": {
@@ -138,6 +140,7 @@
         "per_layer": 595.0,
         "max_residual": 0.0
       },
+      "weight_stream_bits_per_weight": 13.0,
       "pnr": "fpga_railnet_card4_bf16w_fp16_overlap_r256_l3_pnr.json",
       "core_clock_MHz_post_route": 74.11,
       "card4_resources": {
@@ -197,6 +200,7 @@
         "per_layer": 324.0,
         "max_residual": 0.0
       },
+      "weight_stream_bits_per_weight": 13.0,
       "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_r256_l3_pnr.json",
       "core_clock_MHz_post_route": 73.27,
       "card4_resources": {
@@ -256,6 +260,7 @@
         "per_layer": 595.0,
         "max_residual": 0.0
       },
+      "weight_stream_bits_per_weight": 13.0,
       "pnr": "fpga_railnet_card4_bf16w_fp16_overlap_cbshare_r256_l3_pnr.json",
       "core_clock_MHz_post_route": 74.47,
       "card4_resources": {
@@ -303,6 +308,66 @@
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 15.652,
           "bound": "weight memory",
+          "int8_card_rtl_as_built_tok_s": 25.299
+        }
+      }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 791.0,
+        "per_group_beyond_inputs": 279.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
+      "core_clock_MHz_post_route": 73.48,
+      "card4_resources": {
+        "lut4": 16668,
+        "dff": 7161,
+        "dist_ram16": 0,
+        "ebr_bram18k": 62,
+        "dsp_mult18x18": 13
+      },
+      "per_tile_estimate": {
+        "lut4": 4167.0,
+        "ebr": 15.5
+      },
+      "tiles_that_fit_ecp5_85f": 12,
+      "ecp5_85f_bound_by": "block RAM",
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "tiles": 12,
+          "weight_memory_GBps": 1.1,
+          "compute_ms": 938.5,
+          "weight_memory_ms": 903.1,
+          "codebook_engine_ms": 9.99,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 1.054,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 1.575
+        },
+        "Mid-range PCIe FPGA card, 64 tiles": {
+          "tiles": 64,
+          "weight_memory_GBps": 9.0,
+          "compute_ms": 176.4,
+          "weight_memory_ms": 110.4,
+          "codebook_engine_ms": 9.99,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 5.349,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 7.317
+        },
+        "Large PCIe FPGA card, 256 tiles": {
+          "tiles": 256,
+          "weight_memory_GBps": 17.9,
+          "compute_ms": 46.2,
+          "weight_memory_ms": 55.5,
+          "codebook_engine_ms": 9.99,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 17.623,
+          "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
       }

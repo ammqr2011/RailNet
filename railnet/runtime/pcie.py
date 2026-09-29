@@ -41,6 +41,8 @@ from typing import Any, Optional, Dict
 
 import numpy as np
 
+from railnet.runtime.route_code import encode_stream, pack_beats
+
 # AXI-Lite Register Offsets (hardware/rtl/axi.py:16)
 REG_CTRL = 0x00
 REG_STATUS = 0x04
@@ -1714,13 +1716,22 @@ class RailNetPCIeDriver:
             rails = self._hw_rails(compiled, caps)
         out_f = int(compiled.out_features)
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
-        used = np.unique(route_ids)
+        used, local = np.unique(route_ids, return_inverse=True)
+        local = local.reshape(route_ids.shape)
+        if int(caps.get("route_code_short", 0)):
+            # A coded weight stream gives the codebook's lowest addresses the short codes:
+            # put the layer's most frequent routes there (a stable order, so ties keep
+            # route order).
+            order = np.argsort(-np.bincount(local.reshape(-1), minlength=used.size), kind="stable")
+            rank = np.empty_like(order)
+            rank[order] = np.arange(order.size)
+            used, local = used[order], rank[local]
         entries = [self._cb_entry(compiled, int(r), caps) for r in used]
         handle = self._load_resident_parts(
             id(compiled),
             out_f,
             int(compiled.in_features),
-            np.searchsorted(used, route_ids),
+            local,
             rails,
             entries,
             caps,
@@ -1761,11 +1772,29 @@ class RailNetPCIeDriver:
         if not hasattr(self, "_resident"):
             self._resident, self._resident_next = {}, 0
         base = self._resident_next
-        if base + groups * in_f > capacity:
+        code_short = int(caps.get("route_code_short", 0))
+        sequencer = bool(caps.get("layer_sequencer")) and self._bridge_dma
+        # the stream's beats: group by group, input by input, every tile's codebook address
+        # (rows past the tensor's end send address 0)
+        beats = np.zeros((groups * in_f, tiles), dtype=np.int64)
+        for g in range(groups):
+            rows = local[g * tiles : (g + 1) * tiles]
+            beats[g * in_f : (g + 1) * in_f, : rows.shape[0]] = rows.T
+        if code_short and sequencer and self.bridge is not None:
+            # Two-level coded stream (hardware/rtl/route_code.py), which only the layer
+            # sequencer runs (dispatch_linear's path on a DMA bridge): each address as
+            # 0 + code_short bits (below 2^code_short) or 1 + rw bits, packed across words.
+            # The card decodes it in front of the core.
+            words = encode_stream(beats, tiles, rw, code_short, rw * tiles)
+        else:
+            # one word per beat: tile t's address at bits [t * rw, (t + 1) * rw)
+            code_short = 0
+            words = pack_beats(beats, tiles, rw)
+        if base + len(words) > capacity:
             raise MemoryError(
-                f"layer needs {groups * in_f} weight words, {capacity - base} left of {capacity}"
+                f"layer needs {len(words)} weight words, {capacity - base} left of {capacity}"
             )
-        next_free = base + groups * in_f
+        next_free = base + len(words)
         if not hasattr(self.bridge, "load_words"):
             raise NotImplementedError(
                 "loading weights into card memory needs a bridge with load_words: "
@@ -1774,14 +1803,6 @@ class RailNetPCIeDriver:
                 "LitePCIeBridge's legacy methods follow the old route-table wrapper, which "
                 "has no card memory."
             )
-        words = []
-        for g in range(groups):
-            rows = local[g * tiles : (g + 1) * tiles]
-            for k in range(in_f):
-                word = 0
-                for t in range(rows.shape[0]):
-                    word |= int(rows[t, k]) << (rw * t)
-                words.append(word)
         self.write_csr(REG_LOAD_ADDR, base)
         self.bridge.load_words(words, timeout=self.timeout)
         handle = {
@@ -1791,6 +1812,7 @@ class RailNetPCIeDriver:
             "entries": list(entries),
             "rails": [int(r) for r in rails],
             "words": len(words),
+            "code_short": code_short,  # 0: one word per (group, input)
             "prog": None,
         }
         if caps.get("prog_engine"):
@@ -1866,8 +1888,12 @@ class RailNetPCIeDriver:
             last_n = out_f - (groups - 1) * tiles
             self.write_csr(REG_WEIGHT_BASE, handle["base"])
             self.write_csr(REG_IN_FEATURES, in_f)
-            self.write_csr(REG_SEQ_SHAPE, (groups & 0xFFFF) | ((last_n & 0xFF) << 16))
-            self.write_csr(REG_SEQ_GO, 1)
+            coded = bool(handle.get("code_short"))
+            self.write_csr(
+                REG_SEQ_SHAPE, (groups & 0xFFFF) | ((last_n & 0xFF) << 16) | (int(coded) << 24)
+            )
+            # a coded stream's length in words, which the card cannot work out itself
+            self.write_csr(REG_SEQ_GO, handle["words"] if coded else 1)
             self.bridge.stream_activations(x16, timeout=self.timeout)
             y = self.bridge.read_results(out_f, scale=1.0, timeout=self.timeout)
             self.last_dispatch = {
@@ -1879,6 +1905,8 @@ class RailNetPCIeDriver:
             }
             return np.asarray(y, dtype=np.float64) * scale
 
+        if handle.get("code_short"):
+            raise RuntimeError("a coded weight stream needs the on-card layer sequencer")
         y = np.empty(out_f, dtype=np.float64)
         for g, g0 in enumerate(range(0, out_f, tiles)):
             n = min(tiles, out_f - g0)

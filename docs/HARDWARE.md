@@ -357,14 +357,15 @@ exact path's BF16 bits (`results/rtl_cosim_bf16w_slice_resident*.json`).
 **Throughput of the exact-weight card** (`research/card_throughput_model_bf16w.py`, MODELLED):
 each configuration from its own whole-card P&R and its layer cycles measured on the resident
 card (groups x (in_features + per group) + per layer), a weight costs 13 bits of card-memory
-traffic (`route_w=13` addresses the 8,192-entry codebook; INT8: 8), and the engine loads each
+traffic (`route_w=13` addresses the 8,192-entry codebook; 11.39 with the coded stream, measured
+over the whole model; INT8: 8), and the engine loads each
 layer's real route set. Streaming overlaps compute, as built:
 
-| Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | INT8 card |
-|---|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8; INT8: 38) | 0.77 | 0.77 | 0.73 | **0.97** | 0.84 | 1.58 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 7.3 |
-| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | 25.3 |
+| Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | INT8 card |
+|---|---|---|---|---|---|---|---|
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | **1.05** | 1.58 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 25.3 |
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
@@ -382,13 +383,37 @@ About half to three quarters of the INT8 card's rate at the same tile count, for
 **What the weight stream could shrink to** (`research/route_id_entropy.py`,
 `results/route_id_entropy.json`, measured on the 256-rail compile): the card streams 13 bits
 per weight (an 8,192-entry codebook address). Over all 697,761,792 weights, the tightest fixed
-width per layer is 12.82 bits (-1.4%), a two-level code a tile could decode at one weight per
-cycle -- a flag, then a 9-10-bit address among the most frequent routes or the full 13 bits --
-11.35 bits (-12.7%), and the order-0 entropy of the route ids 10.44 bits (-19.7%). With shared
-codebooks the ECP5-85F card is bound by this stream (1,031 ms per token against 941 ms of
-compute), so the two-level code would make it compute-bound (~+8%); at 256 tiles, where the
-stream also binds, ~+13%. Not built: it needs one bit stream per tile instead of one word per
-input carrying every tile's id.
+width per layer is 12.82 bits (-1.4%), a two-level code with the best short width per layer
+11.35 bits (-12.7%), the card's code below (one short width, 10 bits, for every layer) 11.39
+bits (-12.4%), and the order-0 entropy of the route ids 10.44 bits (-19.7%).
+
+**The coded weight stream** (`ResidentWeightTop(route_code_short=10)`, also `RtlSimBridge`,
+`pnr_harness.py --route-code-short 10`; `hardware/rtl/route_code.py`; CLM-55). Each route id
+goes as a 0 flag and 10 bits when its codebook address is below 1,024 -- the driver puts a
+layer's most frequent routes there (`load_resident`) -- or a 1 flag and the full 13 bits:
+11 or 14 bits, LSB first, one continuous stream per layer carrying, input by input, every
+tile's code. `RouteCodeDecoder` sits between the prefetch FIFO and the core and turns card
+memory words back into one beat of route ids per cycle: a bit buffer (a worst-case beat plus
+two words) takes a word at its fill level and drops a beat's bits from the bottom (tiles + 1
+possible shift amounts), and a decoded beat waits in an output register. The layer sequencer
+runs it: `REG_SEQ_SHAPE` bit 24 marks a coded layer and `REG_SEQ_GO` carries the stream's
+length in words, which the card cannot work out itself; a group the host starts itself
+(`REG_X_MODE`) is always uncoded. Measured:
+
+* real Gemma3 1B rows (16 whole rows of layer-0 gate_proj, 1,152 inputs, 2,070 routes, so
+  12-bit addresses in this slice): **4,608 -> 4,327 card-memory words**, 16 / 16 on the CPU
+  exact path's BF16 bits, **8,327 dispatch cycles, as uncoded** -- the decoder keeps up
+  (`results/rtl_cosim_bf16w_slice_resident_cbshare_code10.json`); at 12-bit addresses a short
+  code saves one bit and a long one costs one, hence -6% here against -12.4% at 13 bits;
+* whole 4-tile card, 256 rails / 3 lanes, codebook per pair: **73.48 MHz, 16,668 LUT4
+  (+1,603), 62 EBR** (unchanged). The first build missed timing (51.64 MHz): yosys mapped the
+  beat length, `n_long x 3`, to a DSP multiplier, and the decode, the core's handshake and the
+  buffer update were one combinational path; the length is now a table of tiles + 1
+  constants and the beat is registered before the core sees it.
+
+Modelled (table above): on the ECP5-85F 0.97 -> **1.05 tok/s** (+8.7%; 903 ms of weight
+streaming per token against 939 ms of compute, so compute-bound again); at 256 tiles 15.7 ->
+**17.6 tok/s** (+12.6%). At 64 tiles, compute-bound already, nothing changes.
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places

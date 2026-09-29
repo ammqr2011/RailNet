@@ -65,6 +65,7 @@ class RtlSimBridge:
         fp16_rails: bool = False,
         overlap: bool = False,
         codebook_share: int = 1,
+        route_code_short: int = 0,
     ):
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
@@ -92,6 +93,7 @@ class RtlSimBridge:
                 fp16_rails=fp16_rails,
                 overlap=overlap,
                 codebook_share=codebook_share,
+                route_code_short=route_code_short,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -114,6 +116,7 @@ class RtlSimBridge:
                 fp16_rails=fp16_rails,
                 overlap=overlap,
                 codebook_share=codebook_share,
+                route_code_short=route_code_short,
             )
         else:
             self.dut = RailNetTop(
@@ -160,6 +163,8 @@ class RtlSimBridge:
             "overlap": bool(overlap),
             # tiles 2p and 2p+1 read one codebook: a pass's codebook is per pair of tiles
             "codebook_share": int(codebook_share),
+            # the weight stream may be two-level coded, short codes of this many bits
+            "route_code_short": int(route_code_short) if resident_words else 0,
             "prog_words": prog_words if resident_words and prog_port == "onchip" else 0,
             # card-memory word and model-load word widths (railnet/runtime/card_dma.py byte formats)
             "word_w": getattr(self.dut, "word_w", None),

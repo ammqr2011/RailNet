@@ -136,11 +136,11 @@ of 2026-09-26, before it: 65.99 MHz, 17,635 LUT4.)
 above; weights resident, streaming overlapped as the RTL does it; per-tile resources = the
 4-tile card's / 4):
 
-| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlap | **256 / 3, codebook per pair** | 256 / 3, pair + overlap |
-|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9, 0.77 | 7, 0.73 | **12, 0.97 (memory-bound)** | 8, 0.84 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** |
-| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 |
+| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | **256 / 3, pair + coded stream** |
+|---|---|---|---|---|---|---|
+| ECP5-85F, tiles that fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9, 0.77 | 7, 0.73 | 12, 0.97 (memory-bound) | 8, 0.84 | **12, 1.05** |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 |
+| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** |
 
 **One codebook per pair of tiles** (`codebook_share=2`, 2026-09-29, CLM-54): every tile of a
 resident layer holds the same route set, so two tiles read one codebook through the two
@@ -155,6 +155,16 @@ instead of 9, and the card becomes bound by its 1.1 GB/s card memory, not by com
 (941 ms of compute per token against 1,031 ms of weight streaming). The driver builds a
 host pass's codebook per pair (the union of both rows' routes in the chunk); a driver that
 ignores the sharing gets wrong results (`tests/hardware/test_shared_codebook.py`).
+
+**A coded weight stream** (`route_code_short=10`, 2026-09-29, CLM-55; docs/HARDWARE.md): the
+card now reads each route id as 11 bits (a flag and a 10-bit address among the layer's 1,024
+most frequent routes, which the driver puts at the codebook's lowest addresses) or 14 (a
+flag and the full address): **11.39 bits per weight over the whole 256-rail model instead of
+13** (the order-0 entropy is 10.44). A decoder between the prefetch FIFO and the core
+restores one beat per cycle: real Gemma3 rows exact, 4,608 -> 4,327 card-memory words in the
+same 8,327 dispatch cycles; whole card 73.48 MHz, 16,668 LUT4 (+1,603), 62 block RAMs.
+Modelled: the 12-tile ECP5-85F card is compute-bound again, 0.97 -> 1.05 tok/s; 256 tiles
+15.7 -> 17.6.
 
 So the default wins on the card too once its codebooks are shared: at 256 rails a lane
 fewer and half the codebooks let 12 tiles fit where 8 did at 96 rails / 4 lanes. Overlap

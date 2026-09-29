@@ -11,7 +11,10 @@ from uniform, so fewer bits should do. For every linear of a compiled model this
 * two-level  -- a code a card can decode at one weight per cycle: the 2^s most frequent
                 routes get a flag bit and an s-bit index (the codebook ordered by frequency,
                 so the index is their codebook address), every other route the flag and the
-                full fixed-width address -- per layer, the best s.
+                full fixed-width address -- per layer, the best s;
+* card code  -- the code the resident card decodes (hardware/rtl/route_code.py): one s for
+                every layer (--short-bits, 10) and long codes of the card's full route_w
+                (13), so 11 or 14 bits per weight.
 
 Weighted over every weight of the model, against the 13 bits streamed today.
 
@@ -33,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def layer_stats(counts: np.ndarray) -> dict:
+def layer_stats(counts: np.ndarray, short_w: int = 10, route_w: int = 13) -> dict:
     n = int(counts.sum())
     k = int(np.count_nonzero(counts))
     p = np.sort(counts[counts > 0])[::-1] / n
@@ -53,6 +56,13 @@ def layer_stats(counts: np.ndarray) -> dict:
         "entropy_bits": round(entropy, 4),
         "two_level_bits": round(best_bits, 4),
         "two_level_short_bits": best_s,
+        # the card's code: ranks below 2^short_w (the codebook ordered by frequency) short
+        "card_code_bits": round(
+            1
+            + short_w * float(cum[min(len(cum), 1 << short_w) - 1])
+            + route_w * (1 - float(cum[min(len(cum), 1 << short_w) - 1])),
+            4,
+        ),
         "top_256_cover": round(float(cum[min(len(cum), 256) - 1]), 4),
     }
 
@@ -63,20 +73,27 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
     ap.add_argument("--streamed-bits", type=int, default=13, help="today's route_w")
+    ap.add_argument(
+        "--short-bits", type=int, default=10, help="the card's short code (route_code_short)"
+    )
     ap.add_argument("--out", default=str(ROOT / "results" / "route_id_entropy.json"))
     args = ap.parse_args()
     root = Path(args.artifact)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))["tensors"]
-    rows, tot = [], {"weights": 0, "fixed": 0.0, "entropy": 0.0, "two_level": 0.0}
+    rows, tot = [], {"weights": 0, "fixed": 0.0, "entropy": 0.0, "two_level": 0.0, "card": 0.0}
     for name, e in manifest.items():
         ids = np.asarray(load_route_ids(str(root), e)).reshape(-1).astype(np.int64)
-        row = {"tensor": name, **layer_stats(np.bincount(ids))}
+        row = {
+            "tensor": name,
+            **layer_stats(np.bincount(ids), args.short_bits, args.streamed_bits),
+        }
         rows.append(row)
         w = row["weights"]
         tot["weights"] += w
         tot["fixed"] += w * row["fixed_bits"]
         tot["entropy"] += w * row["entropy_bits"]
         tot["two_level"] += w * row["two_level_bits"]
+        tot["card"] += w * row["card_code_bits"]
     w = tot["weights"]
     summary = {
         "weights": w,
@@ -84,8 +101,10 @@ def main() -> int:
         "fixed_per_layer_bits": round(tot["fixed"] / w, 4),
         "entropy_bits": round(tot["entropy"] / w, 4),
         "two_level_bits": round(tot["two_level"] / w, 4),
+        "card_code_short_bits": args.short_bits,
+        "card_code_bits": round(tot["card"] / w, 4),
     }
-    for key in ("fixed_per_layer_bits", "entropy_bits", "two_level_bits"):
+    for key in ("fixed_per_layer_bits", "entropy_bits", "two_level_bits", "card_code_bits"):
         summary[key.replace("_bits", "_vs_today")] = round(
             summary[key] / args.streamed_bits - 1.0, 4
         )
