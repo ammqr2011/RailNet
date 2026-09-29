@@ -7,6 +7,8 @@ is read back from a results file: every number is computed now.
      two real tensors decode to the checkpoint's exact BF16 bits.   [Measured]
   2. Exact inference   -- RailNet's rail forward pass against a dense reference
      of the same graph: logit bits that differ, layers exact.       [Measured]
+  2b. Exact generation -- the product path: text from the exact CPU kernels,
+     the first token and the time per decode token on this machine. [Measured]
   3. The accelerator   -- a slice of real Gemma weights, INT8-compiled, driven
      by the real PCIe driver code into the RTL design, exact.       [Simulated]
   3b. Exact weights    -- the same slice as the model's own BF16 rails on the
@@ -97,6 +99,38 @@ def exact_forward(rnmodel: Path, model: Path, prompt: str) -> str:
     return (
         f"{r['logit_bf16_mismatch']} / {r['vocab']:,} logit bits differ; {layers} of "
         f"{m.n_layers} layers exact; verdict {r['verdict']}"
+    )
+
+
+@step("2b. Exact generation on the CPU (text, time per token)", "Measured")
+def exact_generate(rnmodel: Path, model: Path, prompt: str, tokens: int) -> str:
+    """The product path: the exact fp64 kernels (bit-identical to the numpy reference)
+    generating from the single-file model, with the warm-up, the prompt and each decode
+    step timed on this machine."""
+    import statistics
+
+    from railnet.runtime.generation import _encode, _step_logits, _warmup_kernel
+    from railnet.runtime.transformer import RailNetModel
+
+    m = RailNetModel.load(str(rnmodel), source_model=str(model))
+    t0 = time.perf_counter()
+    _warmup_kernel(m, "rail")
+    ids, tok = _encode(m, prompt, None)
+    caches = [None] * m.n_layers
+    logits = _step_logits(m, m.embed(ids), caches, 0, "rail")
+    first = time.perf_counter() - t0
+    out, pos, ms = [int(np.argmax(logits))], len(ids), []
+    for _ in range(tokens - 1):
+        s0 = time.perf_counter()
+        logits = _step_logits(m, m.embed([out[-1]]), caches, pos, "rail")
+        ms.append((time.perf_counter() - s0) * 1000.0)
+        out.append(int(np.argmax(logits)))
+        pos += 1
+    text = m.get_tokenizer().decode(out)
+    med = statistics.median(ms) if ms else float("nan")
+    return (
+        f"{prompt!r} -> {text!r}; first token {first:.1f} s (every exact plan built), then "
+        f"{med:.0f} ms per token ({1000.0 / med:.2f} tok/s, {m.n_layers} layers, exact fp64)"
     )
 
 
@@ -224,13 +258,14 @@ def main() -> int:
     ap.add_argument("--card", default=str(ROOT / "scratch" / "gemma3_1b.rncard"))
     ap.add_argument("--prompt", default="The capital of France is")
     ap.add_argument("--tokens", type=int, default=6)
-    ap.add_argument("--quick", action="store_true", help="skip the long steps (2, 3c and 4)")
+    ap.add_argument("--quick", action="store_true", help="skip the long steps (2, 2b, 3c and 4)")
     args = ap.parse_args()
     model, rnmodel, card = Path(args.model), Path(args.rnmodel), Path(args.card)
 
     lossless(rnmodel, model)
     if not args.quick:
         exact_forward(rnmodel, model, args.prompt)
+        exact_generate(rnmodel, model, args.prompt, args.tokens)
     rtl_slice(model)
     rtl_slice_bf16w(model)
     if not args.quick:

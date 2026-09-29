@@ -379,6 +379,17 @@ Requires `codebook_banks=1` (no programming while a pass runs) and an even tile 
 
 About half to three quarters of the INT8 card's rate at the same tile count, for output on the exact result. On the block-RAM-bound ECP5-85F overlap costs more tiles than it saves cycles; the shared codebook is what helps there.
 
+**What the weight stream could shrink to** (`research/route_id_entropy.py`,
+`results/route_id_entropy.json`, measured on the 256-rail compile): the card streams 13 bits
+per weight (an 8,192-entry codebook address). Over all 697,761,792 weights, the tightest fixed
+width per layer is 12.82 bits (-1.4%), a two-level code a tile could decode at one weight per
+cycle -- a flag, then a 9-10-bit address among the most frequent routes or the full 13 bits --
+11.35 bits (-12.7%), and the order-0 entropy of the route ids 10.44 bits (-19.7%). With shared
+codebooks the ECP5-85F card is bound by this stream (1,031 ms per token against 941 ms of
+compute), so the two-level code would make it compute-bound (~+8%); at 256 tiles, where the
+stream also binds, ~+13%. Not built: it needs one bit stream per tile instead of one word per
+input carrying every tile's id.
+
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
 and routes on ECP5-85F at **64.98 MHz** post-route, 16,001 LUT4 / 6,403 FF / **40 EBR** / 12 DSP.

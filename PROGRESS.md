@@ -28,8 +28,12 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   73.27 MHz; örtüşmeli 86 EBR. ECP5-85F'e 12 tile (önce 9), model 0.77 → **0.97 tok/s**, artık kart
   belleği bant genişliği sınırlı. Sürücü host geçişlerinde codebook'u çift başına kuruyor; paylaşımdan
   habersiz sürücü yanlış sonuç veriyor (test).
-- **Sıradaki:** kart belleği bant genişliği (ECP5 dev kartında artık darboğaz: rota kimliği başına 13 bit)
-  ve codebook adres genişliğinin/sıkıştırmasının azaltılması; gerçek bir kartta ölçüm.
+- **Rota kimliği akışı ölçüldü (`research/route_id_entropy.py`):** bugün 13 bit/ağırlık; katman başına sabit
+  genişlik 12.82 (−%1.4), tek çevrimde çözülebilen iki seviyeli kod 11.35 (−%12.7), order-0 entropi 10.44
+  (−%19.7). Beklenen kazanç ECP5'te ~%8, 256 tile'da ~%13 (henüz yapılmadı: tile başına ayrı bit akışı gerekiyor).
+- **Demo yeni varsayılanla uçtan uca (235 s):** adım 2b eklendi — tam doğru CPU yolu " Paris.\n\nThe largest
+  city in France is Paris." üretiyor, 389 ms/token (2.57 tok/s, exact fp64).
+- **Sıradaki:** iki seviyeli rota kimliği kodu (tile başına bit akışı) ya da gerçek bir kartta ölçüm.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

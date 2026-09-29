@@ -1,0 +1,1837 @@
+{
+  "description": "How many bits per weight does the card really need to stream? Route-id statistics.",
+  "measured": "2026-09-29",
+  "artifact": "compiled",
+  "summary": {
+    "weights": 697761792,
+    "streamed_today_bits": 13,
+    "fixed_per_layer_bits": 12.8216,
+    "entropy_bits": 10.4377,
+    "two_level_bits": 11.3505,
+    "fixed_per_layer_vs_today": -0.0137,
+    "entropy_vs_today": -0.1971,
+    "two_level_vs_today": -0.1269
+  },
+  "tensors": [
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2774,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2556,
+      "two_level_bits": 11.0527,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3976
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3304,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2925,
+      "two_level_bits": 11.0854,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3972
+    },
+    {
+      "tensor": "model.layers.0.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4509,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4847,
+      "two_level_bits": 11.4065,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3457
+    },
+    {
+      "tensor": "model.layers.0.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4756,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5405,
+      "two_level_bits": 11.4544,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3296
+    },
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3361,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3088,
+      "two_level_bits": 11.0889,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3908
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2687,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2307,
+      "two_level_bits": 11.0375,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3988
+    },
+    {
+      "tensor": "model.layers.0.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4494,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4798,
+      "two_level_bits": 11.4042,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3447
+    },
+    {
+      "tensor": "model.layers.1.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2715,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2158,
+      "two_level_bits": 11.0203,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4069
+    },
+    {
+      "tensor": "model.layers.1.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4750,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4683,
+      "two_level_bits": 11.4086,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3508
+    },
+    {
+      "tensor": "model.layers.1.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4598,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4944,
+      "two_level_bits": 11.4233,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3451
+    },
+    {
+      "tensor": "model.layers.1.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3545,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2959,
+      "two_level_bits": 11.0871,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3936
+    },
+    {
+      "tensor": "model.layers.1.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3454,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3625,
+      "two_level_bits": 11.154,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3688
+    },
+    {
+      "tensor": "model.layers.1.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2702,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2008,
+      "two_level_bits": 11.0045,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4122
+    },
+    {
+      "tensor": "model.layers.1.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4511,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5058,
+      "two_level_bits": 11.4318,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.341
+    },
+    {
+      "tensor": "model.layers.2.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2912,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3036,
+      "two_level_bits": 11.0985,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3946
+    },
+    {
+      "tensor": "model.layers.2.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3449,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2636,
+      "two_level_bits": 11.0532,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4023
+    },
+    {
+      "tensor": "model.layers.2.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4537,
+      "fixed_bits": 13,
+      "entropy_bits": 10.49,
+      "two_level_bits": 11.4209,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3451
+    },
+    {
+      "tensor": "model.layers.2.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4741,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4124,
+      "two_level_bits": 11.3818,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3658
+    },
+    {
+      "tensor": "model.layers.2.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3663,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4115,
+      "two_level_bits": 11.1957,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3605
+    },
+    {
+      "tensor": "model.layers.2.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2859,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2798,
+      "two_level_bits": 11.0795,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4007
+    },
+    {
+      "tensor": "model.layers.2.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4516,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4996,
+      "two_level_bits": 11.4276,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3428
+    },
+    {
+      "tensor": "model.layers.3.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4112,
+      "fixed_bits": 13,
+      "entropy_bits": 10.2419,
+      "two_level_bits": 11.2827,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.4057
+    },
+    {
+      "tensor": "model.layers.3.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2814,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3049,
+      "two_level_bits": 11.1008,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3854
+    },
+    {
+      "tensor": "model.layers.3.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4455,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4802,
+      "two_level_bits": 11.4134,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3495
+    },
+    {
+      "tensor": "model.layers.3.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3254,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2668,
+      "two_level_bits": 11.0622,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3948
+    },
+    {
+      "tensor": "model.layers.3.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3473,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3264,
+      "two_level_bits": 11.0994,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3899
+    },
+    {
+      "tensor": "model.layers.3.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2721,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2428,
+      "two_level_bits": 11.0512,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3942
+    },
+    {
+      "tensor": "model.layers.3.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4476,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4683,
+      "two_level_bits": 11.4059,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3517
+    },
+    {
+      "tensor": "model.layers.4.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4555,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4709,
+      "two_level_bits": 11.4101,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3451
+    },
+    {
+      "tensor": "model.layers.4.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2983,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3811,
+      "two_level_bits": 11.1715,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3669
+    },
+    {
+      "tensor": "model.layers.4.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3843,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5328,
+      "two_level_bits": 11.2819,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3374
+    },
+    {
+      "tensor": "model.layers.4.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4596,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5126,
+      "two_level_bits": 11.4345,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3422
+    },
+    {
+      "tensor": "model.layers.4.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3656,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4608,
+      "two_level_bits": 11.2225,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3585
+    },
+    {
+      "tensor": "model.layers.4.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4529,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5045,
+      "two_level_bits": 11.4307,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3432
+    },
+    {
+      "tensor": "model.layers.4.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2899,
+      "fixed_bits": 12,
+      "entropy_bits": 10.349,
+      "two_level_bits": 11.1483,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3705
+    },
+    {
+      "tensor": "model.layers.5.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4498,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4704,
+      "two_level_bits": 11.4065,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3535
+    },
+    {
+      "tensor": "model.layers.5.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3099,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4215,
+      "two_level_bits": 11.192,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3589
+    },
+    {
+      "tensor": "model.layers.5.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4727,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4924,
+      "two_level_bits": 11.4249,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3437
+    },
+    {
+      "tensor": "model.layers.5.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3682,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4506,
+      "two_level_bits": 11.2171,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.363
+    },
+    {
+      "tensor": "model.layers.5.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3417,
+      "fixed_bits": 12,
+      "entropy_bits": 10.418,
+      "two_level_bits": 11.1971,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3558
+    },
+    {
+      "tensor": "model.layers.5.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2739,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3022,
+      "two_level_bits": 11.1186,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.381
+    },
+    {
+      "tensor": "model.layers.5.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4470,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4479,
+      "two_level_bits": 11.3917,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3578
+    },
+    {
+      "tensor": "model.layers.6.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4528,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4338,
+      "two_level_bits": 11.3969,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3596
+    },
+    {
+      "tensor": "model.layers.6.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2896,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2997,
+      "two_level_bits": 11.09,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3974
+    },
+    {
+      "tensor": "model.layers.6.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4584,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5064,
+      "two_level_bits": 11.4275,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3422
+    },
+    {
+      "tensor": "model.layers.6.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3580,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3423,
+      "two_level_bits": 11.1027,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.395
+    },
+    {
+      "tensor": "model.layers.6.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3511,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3551,
+      "two_level_bits": 11.1379,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.376
+    },
+    {
+      "tensor": "model.layers.6.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2803,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2673,
+      "two_level_bits": 11.0764,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4019
+    },
+    {
+      "tensor": "model.layers.7.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4066,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2453,
+      "two_level_bits": 11.0355,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4055
+    },
+    {
+      "tensor": "model.layers.6.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4496,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4905,
+      "two_level_bits": 11.4173,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3447
+    },
+    {
+      "tensor": "model.layers.7.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2755,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3086,
+      "two_level_bits": 11.1132,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3836
+    },
+    {
+      "tensor": "model.layers.7.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4527,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4912,
+      "two_level_bits": 11.412,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3459
+    },
+    {
+      "tensor": "model.layers.7.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3384,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3002,
+      "two_level_bits": 11.0929,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3871
+    },
+    {
+      "tensor": "model.layers.7.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 4059,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5816,
+      "two_level_bits": 11.3024,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3339
+    },
+    {
+      "tensor": "model.layers.7.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2676,
+      "fixed_bits": 12,
+      "entropy_bits": 10.1834,
+      "two_level_bits": 10.9908,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4161
+    },
+    {
+      "tensor": "model.layers.7.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4510,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4562,
+      "two_level_bits": 11.3888,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3517
+    },
+    {
+      "tensor": "model.layers.8.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2913,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3946,
+      "two_level_bits": 11.1718,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3628
+    },
+    {
+      "tensor": "model.layers.8.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4531,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4607,
+      "two_level_bits": 11.4035,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.349
+    },
+    {
+      "tensor": "model.layers.8.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4612,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5117,
+      "two_level_bits": 11.4287,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3432
+    },
+    {
+      "tensor": "model.layers.8.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 4066,
+      "fixed_bits": 12,
+      "entropy_bits": 10.6117,
+      "two_level_bits": 11.3298,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.326
+    },
+    {
+      "tensor": "model.layers.8.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3466,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3922,
+      "two_level_bits": 11.1545,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3673
+    },
+    {
+      "tensor": "model.layers.8.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2725,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2673,
+      "two_level_bits": 11.0806,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3881
+    },
+    {
+      "tensor": "model.layers.8.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4544,
+      "fixed_bits": 13,
+      "entropy_bits": 10.474,
+      "two_level_bits": 11.4051,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3489
+    },
+    {
+      "tensor": "model.layers.9.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4604,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4636,
+      "two_level_bits": 11.4123,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3515
+    },
+    {
+      "tensor": "model.layers.9.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4624,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4829,
+      "two_level_bits": 11.415,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3531
+    },
+    {
+      "tensor": "model.layers.9.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3028,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4106,
+      "two_level_bits": 11.194,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3681
+    },
+    {
+      "tensor": "model.layers.9.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3607,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4383,
+      "two_level_bits": 11.1938,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.36
+    },
+    {
+      "tensor": "model.layers.9.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3461,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3806,
+      "two_level_bits": 11.154,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3723
+    },
+    {
+      "tensor": "model.layers.9.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2852,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3058,
+      "two_level_bits": 11.1057,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3923
+    },
+    {
+      "tensor": "model.layers.9.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4469,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4399,
+      "two_level_bits": 11.3866,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3602
+    },
+    {
+      "tensor": "model.layers.10.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3013,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4157,
+      "two_level_bits": 11.2059,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3595
+    },
+    {
+      "tensor": "model.layers.10.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4576,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4362,
+      "two_level_bits": 11.3987,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3592
+    },
+    {
+      "tensor": "model.layers.10.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3389,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3303,
+      "two_level_bits": 11.1018,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3864
+    },
+    {
+      "tensor": "model.layers.10.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4672,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5568,
+      "two_level_bits": 11.4585,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3321
+    },
+    {
+      "tensor": "model.layers.10.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3713,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4676,
+      "two_level_bits": 11.2299,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3582
+    },
+    {
+      "tensor": "model.layers.10.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2918,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3523,
+      "two_level_bits": 11.1549,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3696
+    },
+    {
+      "tensor": "model.layers.10.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4603,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5024,
+      "two_level_bits": 11.4219,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3421
+    },
+    {
+      "tensor": "model.layers.11.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4313,
+      "fixed_bits": 13,
+      "entropy_bits": 10.3291,
+      "two_level_bits": 11.339,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3866
+    },
+    {
+      "tensor": "model.layers.11.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3306,
+      "fixed_bits": 12,
+      "entropy_bits": 10.6539,
+      "two_level_bits": 11.3684,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.2991
+    },
+    {
+      "tensor": "model.layers.11.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4645,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5157,
+      "two_level_bits": 11.4399,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3467
+    },
+    {
+      "tensor": "model.layers.11.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3461,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3239,
+      "two_level_bits": 11.1023,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3864
+    },
+    {
+      "tensor": "model.layers.11.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3792,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5456,
+      "two_level_bits": 11.2735,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3439
+    },
+    {
+      "tensor": "model.layers.11.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2962,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3939,
+      "two_level_bits": 11.1931,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3611
+    },
+    {
+      "tensor": "model.layers.11.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4534,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4564,
+      "two_level_bits": 11.3986,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3583
+    },
+    {
+      "tensor": "model.layers.12.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2989,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3723,
+      "two_level_bits": 11.154,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3802
+    },
+    {
+      "tensor": "model.layers.12.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4149,
+      "fixed_bits": 13,
+      "entropy_bits": 10.293,
+      "two_level_bits": 11.3019,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3865
+    },
+    {
+      "tensor": "model.layers.12.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3457,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2933,
+      "two_level_bits": 11.059,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4007
+    },
+    {
+      "tensor": "model.layers.12.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4780,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5614,
+      "two_level_bits": 11.4638,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3348
+    },
+    {
+      "tensor": "model.layers.12.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2827,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2911,
+      "two_level_bits": 11.093,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3963
+    },
+    {
+      "tensor": "model.layers.12.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3664,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4384,
+      "two_level_bits": 11.1849,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3612
+    },
+    {
+      "tensor": "model.layers.12.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4578,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5068,
+      "two_level_bits": 11.4307,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3433
+    },
+    {
+      "tensor": "model.layers.13.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4255,
+      "fixed_bits": 13,
+      "entropy_bits": 10.3563,
+      "two_level_bits": 11.3386,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3718
+    },
+    {
+      "tensor": "model.layers.13.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2866,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3421,
+      "two_level_bits": 11.1366,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3803
+    },
+    {
+      "tensor": "model.layers.13.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3402,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2825,
+      "two_level_bits": 11.0514,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4021
+    },
+    {
+      "tensor": "model.layers.13.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4614,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4825,
+      "two_level_bits": 11.4152,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3547
+    },
+    {
+      "tensor": "model.layers.13.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3484,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3535,
+      "two_level_bits": 11.1106,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3823
+    },
+    {
+      "tensor": "model.layers.13.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2705,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2215,
+      "two_level_bits": 11.0298,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4105
+    },
+    {
+      "tensor": "model.layers.13.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4455,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4356,
+      "two_level_bits": 11.3837,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3613
+    },
+    {
+      "tensor": "model.layers.14.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4013,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2574,
+      "two_level_bits": 11.0575,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3955
+    },
+    {
+      "tensor": "model.layers.14.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2845,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3724,
+      "two_level_bits": 11.1728,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3633
+    },
+    {
+      "tensor": "model.layers.14.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3544,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3389,
+      "two_level_bits": 11.1153,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3915
+    },
+    {
+      "tensor": "model.layers.14.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4679,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5017,
+      "two_level_bits": 11.4199,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3461
+    },
+    {
+      "tensor": "model.layers.14.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3435,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3829,
+      "two_level_bits": 11.1347,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3759
+    },
+    {
+      "tensor": "model.layers.14.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2779,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2632,
+      "two_level_bits": 11.0595,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3951
+    },
+    {
+      "tensor": "model.layers.14.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4466,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4558,
+      "two_level_bits": 11.3892,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.352
+    },
+    {
+      "tensor": "model.layers.15.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2939,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3698,
+      "two_level_bits": 11.1622,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3794
+    },
+    {
+      "tensor": "model.layers.15.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4518,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4495,
+      "two_level_bits": 11.4031,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3547
+    },
+    {
+      "tensor": "model.layers.15.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4651,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4846,
+      "two_level_bits": 11.4186,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3547
+    },
+    {
+      "tensor": "model.layers.15.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3413,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2791,
+      "two_level_bits": 11.0648,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4025
+    },
+    {
+      "tensor": "model.layers.15.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3683,
+      "fixed_bits": 12,
+      "entropy_bits": 10.47,
+      "two_level_bits": 11.2201,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3504
+    },
+    {
+      "tensor": "model.layers.15.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2892,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3135,
+      "two_level_bits": 11.1151,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3911
+    },
+    {
+      "tensor": "model.layers.15.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4431,
+      "fixed_bits": 13,
+      "entropy_bits": 10.436,
+      "two_level_bits": 11.3862,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3619
+    },
+    {
+      "tensor": "model.layers.16.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4419,
+      "fixed_bits": 13,
+      "entropy_bits": 10.3905,
+      "two_level_bits": 11.3754,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3718
+    },
+    {
+      "tensor": "model.layers.16.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2786,
+      "fixed_bits": 12,
+      "entropy_bits": 10.279,
+      "two_level_bits": 11.0794,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3889
+    },
+    {
+      "tensor": "model.layers.16.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3799,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4639,
+      "two_level_bits": 11.2319,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3525
+    },
+    {
+      "tensor": "model.layers.16.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3452,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3282,
+      "two_level_bits": 11.0988,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3881
+    },
+    {
+      "tensor": "model.layers.16.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4598,
+      "fixed_bits": 13,
+      "entropy_bits": 10.5379,
+      "two_level_bits": 11.4457,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3342
+    },
+    {
+      "tensor": "model.layers.16.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2730,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2277,
+      "two_level_bits": 11.034,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3976
+    },
+    {
+      "tensor": "model.layers.16.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4489,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4854,
+      "two_level_bits": 11.4062,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3444
+    },
+    {
+      "tensor": "model.layers.17.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4006,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2307,
+      "two_level_bits": 11.0273,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4062
+    },
+    {
+      "tensor": "model.layers.17.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3236,
+      "fixed_bits": 12,
+      "entropy_bits": 10.7122,
+      "two_level_bits": 11.415,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.2876
+    },
+    {
+      "tensor": "model.layers.17.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4722,
+      "fixed_bits": 13,
+      "entropy_bits": 10.544,
+      "two_level_bits": 11.4553,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3378
+    },
+    {
+      "tensor": "model.layers.17.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3646,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4115,
+      "two_level_bits": 11.1959,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3584
+    },
+    {
+      "tensor": "model.layers.17.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3722,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5889,
+      "two_level_bits": 11.345,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3293
+    },
+    {
+      "tensor": "model.layers.17.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 3100,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4449,
+      "two_level_bits": 11.2125,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3555
+    },
+    {
+      "tensor": "model.layers.17.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4644,
+      "fixed_bits": 13,
+      "entropy_bits": 10.504,
+      "two_level_bits": 11.4293,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3439
+    },
+    {
+      "tensor": "model.layers.18.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2929,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4035,
+      "two_level_bits": 11.1987,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3652
+    },
+    {
+      "tensor": "model.layers.18.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4547,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4542,
+      "two_level_bits": 11.3997,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3514
+    },
+    {
+      "tensor": "model.layers.18.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4613,
+      "fixed_bits": 13,
+      "entropy_bits": 10.495,
+      "two_level_bits": 11.417,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3469
+    },
+    {
+      "tensor": "model.layers.18.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3570,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4901,
+      "two_level_bits": 11.2456,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3398
+    },
+    {
+      "tensor": "model.layers.18.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 4093,
+      "fixed_bits": 12,
+      "entropy_bits": 10.561,
+      "two_level_bits": 11.3076,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3322
+    },
+    {
+      "tensor": "model.layers.18.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2968,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3504,
+      "two_level_bits": 11.1288,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3885
+    },
+    {
+      "tensor": "model.layers.18.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4501,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4732,
+      "two_level_bits": 11.4041,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3479
+    },
+    {
+      "tensor": "model.layers.19.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3033,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3899,
+      "two_level_bits": 11.1779,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3663
+    },
+    {
+      "tensor": "model.layers.19.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4611,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4805,
+      "two_level_bits": 11.4095,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3495
+    },
+    {
+      "tensor": "model.layers.19.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3608,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3574,
+      "two_level_bits": 11.1369,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.386
+    },
+    {
+      "tensor": "model.layers.19.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4035,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2489,
+      "two_level_bits": 11.0506,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3978
+    },
+    {
+      "tensor": "model.layers.19.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3687,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3858,
+      "two_level_bits": 11.157,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3801
+    },
+    {
+      "tensor": "model.layers.19.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2925,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3849,
+      "two_level_bits": 11.1849,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.362
+    },
+    {
+      "tensor": "model.layers.19.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4468,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4668,
+      "two_level_bits": 11.4023,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3496
+    },
+    {
+      "tensor": "model.layers.20.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4355,
+      "fixed_bits": 13,
+      "entropy_bits": 10.3336,
+      "two_level_bits": 11.3409,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3868
+    },
+    {
+      "tensor": "model.layers.20.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2772,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2828,
+      "two_level_bits": 11.0814,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3912
+    },
+    {
+      "tensor": "model.layers.20.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3453,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2849,
+      "two_level_bits": 11.0672,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4006
+    },
+    {
+      "tensor": "model.layers.20.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4468,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4223,
+      "two_level_bits": 11.3751,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3661
+    },
+    {
+      "tensor": "model.layers.20.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3405,
+      "fixed_bits": 12,
+      "entropy_bits": 10.321,
+      "two_level_bits": 11.087,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3899
+    },
+    {
+      "tensor": "model.layers.20.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2683,
+      "fixed_bits": 12,
+      "entropy_bits": 10.231,
+      "two_level_bits": 11.037,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4006
+    },
+    {
+      "tensor": "model.layers.20.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4340,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4095,
+      "two_level_bits": 11.3677,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3661
+    },
+    {
+      "tensor": "model.layers.21.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4050,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2403,
+      "two_level_bits": 11.0441,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3999
+    },
+    {
+      "tensor": "model.layers.21.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4637,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4928,
+      "two_level_bits": 11.4207,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.347
+    },
+    {
+      "tensor": "model.layers.21.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3041,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4099,
+      "two_level_bits": 11.192,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3685
+    },
+    {
+      "tensor": "model.layers.21.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3924,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4433,
+      "two_level_bits": 11.2097,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3639
+    },
+    {
+      "tensor": "model.layers.21.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3793,
+      "fixed_bits": 12,
+      "entropy_bits": 10.498,
+      "two_level_bits": 11.2498,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3447
+    },
+    {
+      "tensor": "model.layers.21.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2995,
+      "fixed_bits": 12,
+      "entropy_bits": 10.378,
+      "two_level_bits": 11.1718,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3747
+    },
+    {
+      "tensor": "model.layers.21.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4524,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4807,
+      "two_level_bits": 11.4151,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.347
+    },
+    {
+      "tensor": "model.layers.22.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4105,
+      "fixed_bits": 13,
+      "entropy_bits": 10.2608,
+      "two_level_bits": 11.3021,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.4046
+    },
+    {
+      "tensor": "model.layers.22.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2890,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2733,
+      "two_level_bits": 11.065,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4049
+    },
+    {
+      "tensor": "model.layers.22.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4612,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4929,
+      "two_level_bits": 11.4217,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3469
+    },
+    {
+      "tensor": "model.layers.22.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3432,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2773,
+      "two_level_bits": 11.0648,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3971
+    },
+    {
+      "tensor": "model.layers.22.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3554,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4127,
+      "two_level_bits": 11.163,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3666
+    },
+    {
+      "tensor": "model.layers.22.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2794,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2708,
+      "two_level_bits": 11.074,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4014
+    },
+    {
+      "tensor": "model.layers.22.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4530,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4811,
+      "two_level_bits": 11.4154,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.347
+    },
+    {
+      "tensor": "model.layers.23.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4500,
+      "fixed_bits": 13,
+      "entropy_bits": 10.419,
+      "two_level_bits": 11.3835,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3635
+    },
+    {
+      "tensor": "model.layers.23.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3209,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5883,
+      "two_level_bits": 11.3357,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.322
+    },
+    {
+      "tensor": "model.layers.23.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3788,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4638,
+      "two_level_bits": 11.2446,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3555
+    },
+    {
+      "tensor": "model.layers.23.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4631,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4811,
+      "two_level_bits": 11.412,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3498
+    },
+    {
+      "tensor": "model.layers.23.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3838,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5949,
+      "two_level_bits": 11.3288,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3181
+    },
+    {
+      "tensor": "model.layers.23.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 3040,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4389,
+      "two_level_bits": 11.2313,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.359
+    },
+    {
+      "tensor": "model.layers.23.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4485,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4683,
+      "two_level_bits": 11.4059,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3502
+    },
+    {
+      "tensor": "model.layers.24.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 3976,
+      "fixed_bits": 12,
+      "entropy_bits": 10.196,
+      "two_level_bits": 10.9952,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4157
+    },
+    {
+      "tensor": "model.layers.24.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 2717,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2389,
+      "two_level_bits": 11.0408,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4014
+    },
+    {
+      "tensor": "model.layers.24.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4481,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4405,
+      "two_level_bits": 11.3777,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3565
+    },
+    {
+      "tensor": "model.layers.24.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3641,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3874,
+      "two_level_bits": 11.1732,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3667
+    },
+    {
+      "tensor": "model.layers.24.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3386,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2866,
+      "two_level_bits": 11.0607,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3979
+    },
+    {
+      "tensor": "model.layers.24.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 2680,
+      "fixed_bits": 12,
+      "entropy_bits": 10.2131,
+      "two_level_bits": 11.0164,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.4035
+    },
+    {
+      "tensor": "model.layers.24.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4361,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4267,
+      "two_level_bits": 11.3702,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3568
+    },
+    {
+      "tensor": "model.layers.25.mlp.down_proj.weight",
+      "weights": 7962624,
+      "routes": 4380,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4162,
+      "two_level_bits": 11.3759,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3572
+    },
+    {
+      "tensor": "model.layers.25.mlp.gate_proj.weight",
+      "weights": 7962624,
+      "routes": 4456,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4697,
+      "two_level_bits": 11.398,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3496
+    },
+    {
+      "tensor": "model.layers.25.self_attn.k_proj.weight",
+      "weights": 294912,
+      "routes": 3132,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4812,
+      "two_level_bits": 11.2504,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3485
+    },
+    {
+      "tensor": "model.layers.25.self_attn.o_proj.weight",
+      "weights": 1179648,
+      "routes": 3506,
+      "fixed_bits": 12,
+      "entropy_bits": 10.3196,
+      "two_level_bits": 11.0945,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3944
+    },
+    {
+      "tensor": "model.layers.25.self_attn.q_proj.weight",
+      "weights": 1179648,
+      "routes": 3927,
+      "fixed_bits": 12,
+      "entropy_bits": 10.5887,
+      "two_level_bits": 11.2905,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3333
+    },
+    {
+      "tensor": "model.layers.25.self_attn.v_proj.weight",
+      "weights": 294912,
+      "routes": 3072,
+      "fixed_bits": 12,
+      "entropy_bits": 10.4528,
+      "two_level_bits": 11.2382,
+      "two_level_short_bits": 9,
+      "top_256_cover": 0.3495
+    },
+    {
+      "tensor": "model.layers.25.mlp.up_proj.weight",
+      "weights": 7962624,
+      "routes": 4391,
+      "fixed_bits": 13,
+      "entropy_bits": 10.4452,
+      "two_level_bits": 11.3821,
+      "two_level_short_bits": 10,
+      "top_256_cover": 0.3527
+    }
+  ]
+}
