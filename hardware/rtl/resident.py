@@ -123,6 +123,7 @@ class ResidentWeightTop(wiring.Component):
         prog_port: str = "onchip",
         fp16_rails: bool = False,
         overlap: bool = False,
+        codebook_share: int = 1,
     ):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
@@ -158,9 +159,12 @@ class ResidentWeightTop(wiring.Component):
             # the sequencer starts each group's pass as soon as the core takes it: with
             # overlap, while the previous group's Stage B and results are still under way
             overlap=overlap,
+            # one codebook per pair of tiles: every tile of a layer holds the same route set
+            codebook_share=codebook_share,
         )
         self.fp16_rails = fp16_rails
         self.overlap = overlap
+        self.codebook_share = codebook_share
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)

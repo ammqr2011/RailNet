@@ -214,6 +214,78 @@ class RouteDecoderN(wiring.Component):
         return m
 
 
+class RouteDecoderPair(wiring.Component):
+    """Two tiles' route decoders on one codebook: a true dual-port block RAM serves both
+    tiles' reads every cycle, so a pair of tiles holds one copy of the codebook, not two.
+
+    Port A reads tile A's route id and, when ``prog_en``, writes the codebook: one
+    read/write port, its address the programming address while writing (the grid only
+    programs while no pass runs -- codebook_banks=1). Port B reads tile B's route id. The
+    outputs are RouteDecoderN's, one set per tile (``a_t{k}_*``, ``b_t{k}_*``), one cycle
+    after the route id.
+    """
+
+    def __init__(self, rails: int, depth: int, lanes: int):
+        self.rails, self.depth, self.lanes = rails, depth, lanes
+        self.ridx_w = max(1, (rails - 1).bit_length())
+        self.term_w = term_width(rails)
+        ports = {
+            "route_id_a": In(16),
+            "valid_in_a": In(1),
+            "route_id_b": In(16),
+            "valid_in_b": In(1),
+            "prog_en": In(1),
+            "prog_addr": In(16),
+            "prog_data": In(self.term_w * lanes),
+        }
+        for side in "ab":
+            for k in range(lanes):
+                ports |= {
+                    f"{side}_t{k}_rail": Out(self.ridx_w),
+                    f"{side}_t{k}_sign": Out(1),
+                    f"{side}_t{k}_valid": Out(1),
+                }
+        super().__init__(ports)
+
+    def elaborate(self, platform):
+        m = Module()
+        cb_addr_w = max(1, (self.depth - 1).bit_length())
+        tw = self.term_w
+        cb_depth = 1 << cb_addr_w
+        cb = Memory(shape=unsigned(tw * self.lanes), depth=cb_depth, init=[0] * cb_depth)
+        m.submodules.cb = cb
+        # Port A: one address for tile A's read and the programming write, so synthesis
+        # makes it a single read/write port of the block RAM; port B is tile B's read.
+        addr_a = Signal(cb_addr_w)
+        m.d.comb += addr_a.eq(
+            Mux(self.prog_en, self.prog_addr[:cb_addr_w], self.route_id_a[:cb_addr_w])
+        )
+        wr = cb.write_port()
+        rd_a = cb.read_port(domain="sync")
+        # Port B is transparent to the write: synthesis (yosys memory_libmap) keeps the two
+        # tiles on one true dual-port block RAM only if B need not return the old value when
+        # A writes its address in the same cycle -- DP16KD does not order its two ports --
+        # and adds a small bypass instead. The grid never writes while a pass reads.
+        rd_b = cb.read_port(domain="sync", transparent_for=(wr,))
+        m.d.comb += [
+            wr.en.eq(self.prog_en),
+            wr.addr.eq(addr_a),
+            wr.data.eq(self.prog_data),
+            rd_a.addr.eq(addr_a),
+            rd_b.addr.eq(self.route_id_b[:cb_addr_w]),
+        ]
+        for side, rd, valid_in in (("a", rd_a, self.valid_in_a), ("b", rd_b, self.valid_in_b)):
+            v_in = Signal(name=f"v_in_{side}")
+            m.d.sync += v_in.eq(valid_in)
+            for k in range(self.lanes):
+                m.d.comb += [
+                    getattr(self, f"{side}_t{k}_rail").eq(rd.data[tw * k : tw * k + self.ridx_w]),
+                    getattr(self, f"{side}_t{k}_sign").eq(rd.data[tw * k + tw - 2]),
+                    getattr(self, f"{side}_t{k}_valid").eq(rd.data[tw * k + tw - 1] & v_in),
+                ]
+        return m
+
+
 class _StageBBase(wiring.Component):
     """Ports and rail memory shared by both Stage B variants."""
 
@@ -474,6 +546,7 @@ class RailNetBf16wTile(wiring.Component):
         codebook_banks: int = 2,
         fp16_rails: bool = False,
         overlap: bool = False,
+        external_decoder: bool = False,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -490,22 +563,39 @@ class RailNetBf16wTile(wiring.Component):
         # one pass reads and clears acc_b_bank while the next pass's Stage A accumulates
         # into acc_a_bank. The control (RailNetTop overlap=True) owns both bank bits.
         self.overlap = overlap
+        # external_decoder: the tile has no codebook of its own; the grid decodes its route
+        # ids (RouteDecoderPair, one codebook for two tiles) and drives t{k}_rail / _sign /
+        # _valid, one cycle after the route id, as the tile's own decoder would.
+        self.external_decoder = external_decoder
+        ridx_w = max(1, (rails - 1).bit_length())
+        if external_decoder:
+            decoder_ports = {}
+            for k in range(lanes):
+                decoder_ports |= {
+                    f"t{k}_rail": In(ridx_w),
+                    f"t{k}_sign": In(1),
+                    f"t{k}_valid": In(1),
+                }
+        else:
+            decoder_ports = {
+                "route_id": In(16),
+                "valid_in": In(1),
+                "prog_cb_en": In(1),
+                "prog_cb_addr": In(16),
+                "prog_cb_data": In(term_width(rails) * lanes),
+            }
         super().__init__(
             ({"rail_fp16": In(1)} if fp16_rails else {})
             | ({"acc_a_bank": In(1), "acc_b_bank": In(1)} if overlap else {})
+            | decoder_ports
             | {
                 "x": In(signed(act_w)),
-                "route_id": In(16),
-                "valid_in": In(1),
                 "flush": In(1),
                 "flushing": Out(1),
                 "start_reduction": In(1),
                 "busy": Out(1),
                 "done": Out(1),
                 "y": Out(unsigned(32)),
-                "prog_cb_en": In(1),
-                "prog_cb_addr": In(16),
-                "prog_cb_data": In(term_width(rails) * lanes),
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
                 "prog_rail_data": In(unsigned(16)),
@@ -521,19 +611,25 @@ class RailNetBf16wTile(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        dec = RouteDecoderN(
-            rails=self.rails, depth=self.codebook_depth, lanes=self.lanes, banks=self.codebook_banks
-        )
-        m.submodules.dec = dec
-        m.d.comb += [
-            dec.route_id.eq(self.route_id),
-            dec.valid_in.eq(self.valid_in),
-            dec.prog_en.eq(self.prog_cb_en),
-            dec.prog_addr.eq(self.prog_cb_addr),
-            dec.prog_data.eq(self.prog_cb_data),
-            dec.active_bank.eq(self.active_bank),
-            dec.prog_bank.eq(self.prog_bank),
-        ]
+        if self.external_decoder:
+            dec = self  # the grid's decoder drives t{k}_rail / _sign / _valid
+        else:
+            dec = RouteDecoderN(
+                rails=self.rails,
+                depth=self.codebook_depth,
+                lanes=self.lanes,
+                banks=self.codebook_banks,
+            )
+            m.submodules.dec = dec
+            m.d.comb += [
+                dec.route_id.eq(self.route_id),
+                dec.valid_in.eq(self.valid_in),
+                dec.prog_en.eq(self.prog_cb_en),
+                dec.prog_addr.eq(self.prog_cb_addr),
+                dec.prog_data.eq(self.prog_cb_data),
+                dec.active_bank.eq(self.active_bank),
+                dec.prog_bank.eq(self.prog_bank),
+            ]
 
         lanes = [
             StageAInt8Bram(
@@ -608,6 +704,7 @@ __all__ = [
     "IntToFp32Pipe",
     "RailNetBf16wTile",
     "RouteDecoderN",
+    "RouteDecoderPair",
     "StageBBf16w",
     "StageBExact",
     "term_width",

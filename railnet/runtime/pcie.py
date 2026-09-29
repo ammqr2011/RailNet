@@ -1405,17 +1405,29 @@ class RailNetPCIeDriver:
         most codebook_depth distinct ones. Every entry is written, empty ones
         too, so nothing from a previous layer survives."""
         route_ids = np.asarray(compiled.route_ids).reshape(int(compiled.out_features), -1)
-        for t, j in enumerate(rows):
-            used, local = np.unique(route_ids[j, k0:k1], return_inverse=True)
+        for t0, group, used, local in self._codebook_groups(route_ids, rows, k0, k1, caps):
+            entries = [self._cb_entry(compiled, int(r), caps) for r in used]
+            self._write_prog_block(t0, 1, 0, entries, caps)
+            for t, ids in zip(range(t0, t0 + len(group)), local):
+                self._write_prog_block(t, 0, 0, [int(c) for c in ids], caps)
+
+    @staticmethod
+    def _codebook_groups(route_ids: np.ndarray, rows, k0: int, k1: int, caps: Dict[str, int]):
+        """The pass's codebooks: one per tile, or (``codebook_share`` = 2) one per pair of
+        tiles, which then read the same codebook memory. Yields (first tile, the group's
+        rows, the group's routes in codebook order, each row's codebook addresses)."""
+        share = int(caps.get("codebook_share", 1))
+        rows = list(rows)
+        for t0 in range(0, len(rows), share):
+            group = rows[t0 : t0 + share]
+            used = np.unique(route_ids[group, k0:k1])
             if used.size > caps["codebook_depth"]:
                 raise ValueError(
-                    f"row {j}, inputs {k0}:{k1} use {used.size} distinct routes; the tile "
+                    f"rows {group}, inputs {k0}:{k1} use {used.size} distinct routes; the tile "
                     f"codebook holds {caps['codebook_depth']} -- use a smaller route_depth chunk "
                     "or a larger codebook"
                 )
-            entries = [self._cb_entry(compiled, int(r), caps) for r in used]
-            self._write_prog_block(t, 1, 0, entries, caps)
-            self._write_prog_block(t, 0, 0, [int(c) for c in local], caps)
+            yield t0, group, used, [np.searchsorted(used, route_ids[j, k0:k1]) for j in group]
 
     @staticmethod
     def _ctrl_word(c_idx: int, n_chunks: int) -> int:
@@ -1432,18 +1444,20 @@ class RailNetPCIeDriver:
         more distinct routes than the tile codebook holds -- real tensors use a
         different route for almost every weight, so on them the codebook, not
         the route table, sets the chunk length."""
+        share = int(caps.get("codebook_share", 1))  # tiles per codebook
+        rows = list(rows)
         chunks, k0 = [], 0
         while k0 < in_f:
-            seen: list[set[int]] = [set() for _ in rows]
+            seen: list[set[int]] = [set() for _ in range(0, len(rows), share)]
             k1 = k0
             while k1 < in_f and k1 - k0 < caps["route_depth"]:
-                ids = [int(route_ids[j, k1]) for j in rows]
-                if any(
-                    len(sn) + (g not in sn) > caps["codebook_depth"] for sn, g in zip(seen, ids)
-                ):
+                new: list[set[int]] = [set() for _ in seen]
+                for t, j in enumerate(rows):
+                    new[t // share].add(int(route_ids[j, k1]))
+                if any(len(sn | nw) > caps["codebook_depth"] for sn, nw in zip(seen, new)):
                     break
-                for sn, g in zip(seen, ids):
-                    sn.add(g)
+                for sn, nw in zip(seen, new):
+                    sn |= nw
                 k1 += 1
             chunks.append((k0, k1))
             k0 = k1
@@ -1541,10 +1555,10 @@ class RailNetPCIeDriver:
                     ids = local_ids[g0 : g0 + n, k0:k1]
                 else:
                     ids = np.empty((n, k1 - k0), dtype=np.int64)
-                    for t, j in enumerate(rows):
-                        u, ids[t] = np.unique(route_ids[j, k0:k1], return_inverse=True)
+                    for t0, group, u, local in self._codebook_groups(route_ids, rows, k0, k1, caps):
                         entries = [self._cb_entry(compiled, int(r), caps) for r in u]
-                        self._write_prog_block(t, 1, 0, entries, caps)
+                        self._write_prog_block(t0, 1, 0, entries, caps)
+                        ids[t0 : t0 + len(group)] = local
                 self.write_csr(REG_IN_FEATURES, k1 - k0)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)

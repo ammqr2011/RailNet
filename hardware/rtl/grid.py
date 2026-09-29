@@ -21,7 +21,7 @@ from hardware.rtl.int8_tile import (
 )
 from hardware.rtl.bf16w_tile import ACC_W as BF16W_ACC_W
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
-from hardware.rtl.bf16w_tile import RailNetBf16wTile, term_width
+from hardware.rtl.bf16w_tile import RailNetBf16wTile, RouteDecoderPair, term_width
 
 ROUTE_DEPTH_DEFAULT = 512
 
@@ -46,7 +46,19 @@ class RailNetGrid(wiring.Component):
         codebook_banks: int = 2,
         fp16_rails: bool = False,
         overlap: bool = False,
+        codebook_share: int = 1,
     ):
+        if codebook_share not in (1, 2):
+            raise ValueError("codebook_share must be 1 or 2")
+        if codebook_share == 2 and (datapath != "bf16w" or codebook_banks != 1 or num_tiles % 2):
+            raise ValueError(
+                "shared codebooks need BF16-weight tiles, codebook_banks=1 (programming only "
+                "while no pass runs) and an even tile count"
+            )
+        # codebook_share=2: tiles 2p and 2p+1 read one codebook through the two ports of a
+        # true dual-port block RAM (RouteDecoderPair): half the codebook memory. A codebook
+        # write to either tile of a pair writes the pair's.
+        self.codebook_share = codebook_share
         if overlap and datapath != "bf16w":
             raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
         # overlap: two accumulator banks per lane; acc_a_bank / acc_b_bank pick Stage A's
@@ -136,6 +148,7 @@ class RailNetGrid(wiring.Component):
         m = Module()
 
         done_signals = []
+        shared_dec = []  # (tile, route id, valid, programming select), codebook_share=2
         range_errors = []
         r_addr_w = max(1, (self.route_depth - 1).bit_length())
 
@@ -253,6 +266,7 @@ class RailNetGrid(wiring.Component):
                     codebook_banks=self.codebook_banks,
                     fp16_rails=self.fp16_rails,
                     overlap=self.overlap,
+                    external_decoder=self.codebook_share == 2,
                 )
                 m.d.comb += [
                     tile.rail_exp_base.eq(self.rail_exp_base),
@@ -269,10 +283,19 @@ class RailNetGrid(wiring.Component):
             setattr(m.submodules, f"tile_{i}", tile)
 
             # Connect tile inputs
+            tile_route = route_q if self.route_source == "stream" else route_rd_data
+            if self.codebook_share == 2:
+                shared_dec.append((tile, tile_route, valid_q, is_targeted))
+            else:
+                m.d.comb += [
+                    tile.route_id.eq(tile_route),
+                    tile.valid_in.eq(valid_q),
+                    tile.prog_cb_en.eq(self.prog_cb_en & is_targeted),
+                    tile.prog_cb_addr.eq(self.prog_cb_addr),
+                    tile.prog_cb_data.eq(self.prog_cb_data),
+                ]
             m.d.comb += [
                 tile.x.eq(x_q),
-                tile.route_id.eq(route_q if self.route_source == "stream" else route_rd_data),
-                tile.valid_in.eq(valid_q),
                 tile.flush.eq(self.flush),
                 tile.start_reduction.eq(self.start_reduction),
                 tile.active_bank.eq(self.active_bank),
@@ -281,15 +304,31 @@ class RailNetGrid(wiring.Component):
                 getattr(self, f"tile_busy_{i}").eq(tile.busy),
                 getattr(self, f"tile_y_{i}").eq(tile.y),
                 # Programming
-                tile.prog_cb_en.eq(self.prog_cb_en & is_targeted),
-                tile.prog_cb_addr.eq(self.prog_cb_addr),
-                tile.prog_cb_data.eq(self.prog_cb_data),
                 tile.prog_rail_en.eq(self.prog_rail_en & is_targeted),
                 tile.prog_rail_addr.eq(self.prog_rail_addr),
                 tile.prog_rail_data.eq(self.prog_rail_data),
             ]
 
             done_signals.append(tile.done)
+
+        # One codebook per pair of tiles (codebook_share=2)
+        for p in range(len(shared_dec) // 2):
+            (ta, ra, va, sel_a), (tb, rb, vb, sel_b) = shared_dec[2 * p], shared_dec[2 * p + 1]
+            dec = RouteDecoderPair(rails=self.rails, depth=self.codebook_depth, lanes=self.lanes)
+            setattr(m.submodules, f"codebook_{p}", dec)
+            m.d.comb += [
+                dec.route_id_a.eq(ra),
+                dec.valid_in_a.eq(va),
+                dec.route_id_b.eq(rb),
+                dec.valid_in_b.eq(vb),
+                dec.prog_en.eq(self.prog_cb_en & (sel_a | sel_b)),
+                dec.prog_addr.eq(self.prog_cb_addr),
+                dec.prog_data.eq(self.prog_cb_data),
+            ]
+            for side, t in (("a", ta), ("b", tb)):
+                for k in range(self.lanes):
+                    for f in ("rail", "sign", "valid"):
+                        m.d.comb += getattr(t, f"t{k}_{f}").eq(getattr(dec, f"{side}_t{k}_{f}"))
 
         # all_done flag: 1 when all tiles assert done
         all_d = Signal(1)

@@ -226,6 +226,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   BF16 bits (`results/bf16w_card_quality.json`). The 4-tile grid routes at 64.98 MHz / 40 EBR on
   ECP5 (~18 tiles fit). Found on the way: the RTL float32 multiplier truncated instead of
   rounding (half of all products 1 ULP low); fixed.
+* **The exact card at the new default (2026-09-29; CLM-53, CLM-54, `docs/RAILS.md`)**: 256
+  rails need 3 Stage A lanes instead of 4; Stage B clears the accumulators as it reads them
+  (a pass costs in + rails + 20 cycles), overlapped passes hide the rails entirely (in + 8 per
+  output group), and **two tiles share one codebook** through a true dual-port block RAM.
+  Whole 4-tile card on ECP5-85F: **15,065 LUT4, 62 EBR, 73.27 MHz** (96 rails / 4 lanes: 16,982
+  LUT4, 104 EBR). Real Gemma3 gate_proj rows (16 x 1,152 inputs) are exact on the resident card
+  at 256 rails. Modelled: 12 tiles fit an ECP5-85F (8 before) for ~0.97 tok/s, bound by the
+  board's card memory rather than compute; 6.3 tok/s at 64 tiles with overlap.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

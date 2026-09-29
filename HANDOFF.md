@@ -64,9 +64,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 2. **v3 adım döngüsü ölçüldü, sınırda:** AVX-512 gather 2.5× yavaş (bu Xeon), movzx/bayt-ofset
    varyantları kazandırmıyor. Doğrusal hız için geriye terim/ağırlık (derleyici: daha çok rail?) kalıyor.
 3. **Varsayılan rail sayısı: YAPILDI (2026-09-29)** — 256 rail / 3 terim (docs/RAILS.md, CLM-52/53).
-   `compiled/` artık 256-rail derleme, eskisi `compiled_r96/`. Kartta sıradaki: iki tile'ın bir
-   codebook'u gerçek çift portlu EBR'den paylaşması (ECP5-85F EBR-sınırlı; tile başına ~23 EBR'nin
-   16'sı codebook) ve örtüşmeli geçişlerin ECP5'te de kazanması.
+   `compiled/` artık 256-rail derleme, eskisi `compiled_r96/`. Codebook paylaşımı da YAPILDI
+   (CLM-54: 62 EBR, ECP5'e 12 tile, ~0.97 tok/s modellenmiş). Kartta sıradaki darboğaz: kart belleği
+   bant genişliği (rota kimliği başına 13 bit).
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).

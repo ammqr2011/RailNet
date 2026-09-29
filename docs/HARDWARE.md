@@ -360,13 +360,24 @@ card (groups x (in_features + per group) + per layer), a weight costs 13 bits of
 traffic (`route_w=13` addresses the 8,192-entry codebook; INT8: 8), and the engine loads each
 layer's real route set. Streaming overlaps compute, as built:
 
-| Setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlapped passes | INT8 card, same setup |
-|---|---|---|---|---|
-| ECP5-85F, tiles that fit (exact: 8 / 9 / 7; INT8: 38) | 0.77 | 0.77 | 0.73 | 1.58 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 7.3 |
-| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 25.3 |
+| Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | INT8 card |
+|---|---|---|---|---|---|---|
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8; INT8: 38) | 0.77 | 0.77 | 0.73 | **0.97** | 0.84 | 1.58 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | 25.3 |
 
-About half to three quarters of the INT8 card's rate at the same tile count, for output on the exact result. On the block-RAM-bound ECP5-85F overlap costs more tiles than it saves cycles; sharing one codebook between two tiles (16 of a tile's ~23 block RAMs) is the open step there.
+**One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
+`ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
+same route set in every tile's codebook, so two tiles now read one through the two ports of
+a true dual-port block RAM (`RouteDecoderPair`): port A is tile 2p's read and the
+programming write (one address), port B tile 2p+1's read, declared transparent to the write
+so that yosys keeps both tiles on one set of block RAMs (without that it copies the memory:
+30 block RAMs for the pair instead of 15). Whole card at 256 rails / 3 lanes: 92 -> **62
+EBR**, 16,073 -> 15,065 LUT4, 73.27 MHz; with overlap 116 -> 86 EBR, 74.47 MHz. 12 tiles fit
+an ECP5-85F instead of 9, and it becomes bound by card-memory bandwidth, not compute.
+Requires `codebook_banks=1` (no programming while a pass runs) and an even tile count.
+
+About half to three quarters of the INT8 card's rate at the same tile count, for output on the exact result. On the block-RAM-bound ECP5-85F overlap costs more tiles than it saves cycles; the shared codebook is what helps there.
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places

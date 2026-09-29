@@ -9,7 +9,9 @@ configurations, each with its own measured inputs:
 * 96 rails, 4 lanes -- the default until 2026-09-28 (routes of up to 4 terms);
 * 256 rails, 3 lanes -- the default now (docs/RAILS.md);
 * 256 rails, 3 lanes, overlapped passes (``overlap=True``: two accumulator banks per lane,
-  each output group's Stage B under the next group's inputs).
+  each output group's Stage B under the next group's inputs);
+* either of the last two with one codebook per pair of tiles (``codebook_share=2``: a true
+  dual-port block RAM serves both tiles' codebook reads).
 
 Inputs:
 
@@ -68,6 +70,18 @@ CONFIGS = {
         "pnr": "fpga_railnet_card4_bf16w_fp16_overlap_r256_l3_pnr.json",
         "cycles": "rails=256, overlap=True",
     },
+    "256 rails, 3 lanes, codebook per pair of tiles": {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_r256_l3_pnr.json",
+        "cycles": "rails=256, overlap=False",
+    },
+    "256 rails, 3 lanes, codebook per pair, overlapped passes": {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        "pnr": "fpga_railnet_card4_bf16w_fp16_overlap_cbshare_r256_l3_pnr.json",
+        "cycles": "rails=256, overlap=True",
+    },
 }
 
 
@@ -112,6 +126,8 @@ def main() -> int:
                 ECP5_85F["ebr"] / per_tile["ebr"],
             )
         )
+        if pnr.get("harness", {}).get("codebook_share") == 2:
+            fit_ecp5 -= fit_ecp5 % 2  # tiles come in pairs
         bound_by = (
             "block RAM"
             if ECP5_85F["ebr"] / per_tile["ebr"] < ECP5_85F["lut4"] * USABLE_LUT / per_tile["lut4"]

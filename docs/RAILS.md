@@ -136,19 +136,29 @@ of 2026-09-26, before it: 65.99 MHz, 17,635 LUT4.)
 above; weights resident, streaming overlapped as the RTL does it; per-tile resources = the
 4-tile card's / 4):
 
-| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 rails, 3 lanes, overlap |
-|---|---|---|---|
-| ECP5-85F, as many tiles as fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9 tiles, 0.77 | 7 tiles, 0.73 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | **6.3** |
-| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 |
+| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlap | **256 / 3, codebook per pair** | 256 / 3, pair + overlap |
+|---|---|---|---|---|---|
+| ECP5-85F, tiles that fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9, 0.77 | 7, 0.73 | **12, 0.97 (memory-bound)** | 8, 0.84 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** |
+| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 |
 
-So on the card the default is a wash where block RAM binds -- 256 rails cost 160 cycles
-more per output group, and one lane fewer per tile buys a ninth tile on an ECP5-85F -- and
-with overlapped passes, on an FPGA with block RAM to spare, it is the fastest configuration
-(the rails then cost nothing per group). Overlap doubles each lane's accumulator memory
-(+6 block RAMs per tile at 3 lanes), which is why it loses on the ECP5-85F; sharing one
-codebook between two tiles through a true dual-port block RAM (16 of a tile's ~23 block
-RAMs are its codebook) is the next step for that board.
+**One codebook per pair of tiles** (`codebook_share=2`, 2026-09-29, CLM-54): every tile of a
+resident layer holds the same route set, so two tiles read one codebook through the two
+ports of a true dual-port block RAM (`RouteDecoderPair`). Synthesis keeps the pair on one
+set of block RAMs only if the second port need not return the old value when the first
+writes the same address (DP16KD does not order its ports); that port is declared
+transparent to the write, which yosys emulates with a small bypass -- the grid never
+writes while a pass reads. A pair's codebook: 15 block RAMs, as for one tile (30 without
+the transparency). Whole card, 256 rails / 3 lanes: **92 -> 62 block RAMs**, 16,073 ->
+15,065 LUT4, 73.27 MHz; with overlap 116 -> 86, 74.47 MHz. On the ECP5-85F 12 tiles fit
+instead of 9, and the card becomes bound by its 1.1 GB/s card memory, not by compute
+(941 ms of compute per token against 1,031 ms of weight streaming). The driver builds a
+host pass's codebook per pair (the union of both rows' routes in the chunk); a driver that
+ignores the sharing gets wrong results (`tests/hardware/test_shared_codebook.py`).
+
+So the default wins on the card too once its codebooks are shared: at 256 rails a lane
+fewer and half the codebooks let 12 tiles fit where 8 did at 96 rails / 4 lanes. Overlap
+wins on FPGAs with block RAM to spare.
 
 ## End to end at the default
 

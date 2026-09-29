@@ -770,6 +770,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Overlap doubles each lane's accumulator memory (+6 EBR per tile at 3 lanes), so on the block-RAM-bound ECP5-85F it fits 7 tiles instead of 9 and loses; it wins where block RAM is plentiful. Host-started passes (CSR start) still wait for the previous pass; only the on-card sequencer overlaps. Sharing one codebook between two tiles (16 of ~23 EBR per tile) is the open step for the ECP5-85F.",
     },
+    {
+        "claim_id": "CLM-54",
+        "category": "Card: one codebook per pair of tiles",
+        "claim": "Two exact tiles read one codebook through the two ports of a true dual-port block RAM, which cuts the 4-tile exact card's block RAM by a third at 256 rails and fits 12 tiles on an ECP5-85F instead of 9, with every result unchanged",
+        "claimed_value": "Whole card (256 rails, 3 lanes, 8,192-entry codebooks, FP16-capable, ECP5-85F, one seed): 16,073 -> 15,065 LUT4, 92 -> 62 EBR, 71.29 -> 73.27 MHz core; with overlapped passes 116 -> 86 EBR, 74.47 MHz; one pair's codebook alone 15 DP16KD (30 when yosys copies it); modelled ECP5-85F throughput 0.77 -> 0.97 tok/s (12 tiles, bound by the 1.1 GB/s card memory)",
+        "source": "hardware/rtl/bf16w_tile.py (RouteDecoderPair; RailNetBf16wTile external_decoder), hardware/rtl/grid.py (codebook_share), hardware/rtl/top.py, hardware/rtl/resident.py, hardware/rtl/cosim.py, hardware/fpga/pnr_harness.py --codebook-share 2; railnet/runtime/pcie.py (_codebook_groups, _plan_chunks); results/fpga_railnet_card4_bf16w_fp16{,_overlap}_cbshare_r256_l3_pnr.json; research/card_throughput_model_bf16w.py; tests/hardware/test_shared_codebook.py",
+        "reproduction_command": "pytest tests/hardware/test_shared_codebook.py -q",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "6 pass: route-table and weight-stream host passes with per-pair codebooks split into chunks, exact; a driver told nothing of the sharing is wrong; the resident card at 256 rails / 3 lanes with shared codebooks exact with and without overlap; the grid refuses sharing with two codebook banks, an odd tile count or INT8 tiles",
+        "actual_result": "CONFIRMED 2026-09-29. First synthesis of the pair decoder: 30 DP16KD, the memory copied -- yosys memory_libmap drops configurations sharing a port with the write when the other port's read must return the old value on a same-address collision, which DP16KD cannot guarantee across ports; a two-read-port ROM mapped to 14. With port B transparent to the write: 15. Then the whole-card P&R above; all existing card co-simulations unchanged.",
+        "evidence_tier": "SIMULATED (cycle-accurate RTL through the driver) + PLACED & ROUTED (nextpnr-ecp5, one seed) + MODELLED (tok/s)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Needs codebook_banks=1 (the resident card's setting: the next layer's codebook cannot be written while one runs) and an even tile count. Port B's transparency is only a synthesis constraint: the grid never programs while a pass reads. Per-tile resources in the model are the whole 4-tile card's / 4, so they include the clock crossing and on-card engines.",
+    },
 ]
 
 

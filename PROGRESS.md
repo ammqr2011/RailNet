@@ -21,8 +21,15 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   aynı BF16 bitleri. Model tok/s (96/4, 256/3, 256/3+örtüşme): ECP5-85F 0.77/0.77/0.73; 64 tile 5.8/5.2/6.3.
 - **Reddedilen fikir (ölçüldü):** blok memset yerine sadece yazılmayan slotları sıfırlamak daha YAVAŞ
   (dağınık yazımlar önbellekte kaçırıyor); geri alındı.
-- **Sıradaki:** iki tile'ın codebook'u paylaşması (ECP5'te EBR sınırı: tile başına ~23 EBR'nin 16'sı
-  codebook) → daha çok tile ve örtüşmenin ECP5'te de kazanması.
+- **Codebook paylaşımı (CLM-54, YAPILDI):** iki tile bir codebook'u gerçek çift portlu EBR'den okuyor
+  (`RouteDecoderPair`, `codebook_share=2`). İlk sentez belleği kopyaladı (çift başına 30 EBR): yosys,
+  B portunun aynı adrese yazılırken eski değeri döndürmesini istiyor, DP16KD bunu portlar arası
+  garanti etmiyor; B yazmaya "şeffaf" tanımlandı → 15 EBR. Tüm kart 256/3: **92 → 62 EBR**, 15,065 LUT4,
+  73.27 MHz; örtüşmeli 86 EBR. ECP5-85F'e 12 tile (önce 9), model 0.77 → **0.97 tok/s**, artık kart
+  belleği bant genişliği sınırlı. Sürücü host geçişlerinde codebook'u çift başına kuruyor; paylaşımdan
+  habersiz sürücü yanlış sonuç veriyor (test).
+- **Sıradaki:** kart belleği bant genişliği (ECP5 dev kartında artık darboğaz: rota kimliği başına 13 bit)
+  ve codebook adres genişliğinin/sıkıştırmasının azaltılması; gerçek bir kartta ölçüm.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 
