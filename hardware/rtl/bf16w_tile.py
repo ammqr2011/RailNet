@@ -346,8 +346,8 @@ class StageBExact(_StageBBase):
     datapath unchanged.
 
     T    issue rail index
-    T+1  s = G0 + G1 + ... registered, with the rail's bits
-    T+2  p = s * (+/- significand) registered, with the shift (range-checked)
+    T+1  s = G0 + G1 + ... registered, with the rail decoded: +/- significand, shift
+    T+2  p = s * (+/- significand) registered (the multiply alone), shift range-checked
     T+3  t = p << shift registered
     T+4  acc += t
     then acc -> float32 through IntToFp32Pipe (3 cycles), and done.
@@ -379,32 +379,40 @@ class StageBExact(_StageBBase):
         rail_data, issued_valid, issued_last = self._issue(m)
         m.submodules.to_f = to_f = IntToFp32Pipe(wide_w)
 
-        s1_valid, s1_last, s1_sum, s1_rail = Signal(), Signal(), Signal(signed(sum_w)), Signal(16)
-        m.d.sync += [
-            s1_valid.eq(issued_valid),
-            s1_last.eq(issued_last),
-            s1_sum.eq(self._g_sum()),
-            s1_rail.eq(rail_data),
-        ]
-
-        e = s1_rail[7:15]
+        # T+1: the rail is decoded as it leaves its memory, and its sign goes onto the
+        # significand (a signed sig_w + 1 bit number), so T+2 is the multiply alone --
+        # s * (+/- sig) is the same integer as +/- (s * sig).
+        e = rail_data[7:15]
         sig = Signal(sig_w)
         e_eff = Signal(8)
         if not self.fp16_rails:
-            m.d.comb += sig.eq(Cat(s1_rail[0:7], e != 0))  # hidden bit unless subnormal
+            m.d.comb += sig.eq(Cat(rail_data[0:7], e != 0))  # hidden bit unless subnormal
             m.d.comb += e_eff.eq(Mux(e == 0, 1, e))
         else:
-            e_h = s1_rail[10:15]
+            e_h = rail_data[10:15]
             m.d.comb += [
                 sig.eq(
-                    Mux(self.rail_fp16, Cat(s1_rail[0:10], e_h != 0), Cat(s1_rail[0:7], e != 0))
+                    Mux(
+                        self.rail_fp16,
+                        Cat(rail_data[0:10], e_h != 0),
+                        Cat(rail_data[0:7], e != 0),
+                    )
                 ),
                 e_eff.eq(Mux(self.rail_fp16, Mux(e_h == 0, 1, e_h), Mux(e == 0, 1, e))),
             ]
         k = Signal(signed(10))
         m.d.comb += k.eq(e_eff - self.rail_exp_base)
-        p_mag = Signal(signed(prod_w))
-        m.d.comb += p_mag.eq(s1_sum * sig)
+        s1_valid, s1_last, s1_sum = Signal(), Signal(), Signal(signed(sum_w))
+        s1_ssig, s1_k, s1_nonzero = Signal(signed(sig_w + 1)), Signal(signed(10)), Signal()
+        m.d.sync += [
+            s1_valid.eq(issued_valid),
+            s1_last.eq(issued_last),
+            s1_sum.eq(self._g_sum()),
+            s1_ssig.eq(Mux(rail_data[15], -sig, sig)),
+            s1_k.eq(k),
+            s1_nonzero.eq(rail_data[0:15] != 0),
+        ]
+
         s2_valid, s2_last, s2_p, s2_k = (
             Signal(),
             Signal(),
@@ -415,14 +423,14 @@ class StageBExact(_StageBBase):
         m.d.sync += [
             s2_valid.eq(s1_valid),
             s2_last.eq(s1_valid & s1_last),
-            s2_p.eq(Mux(s1_rail[15], -p_mag, p_mag)),
-            s2_k.eq(k[: self.shift_w]),
+            s2_p.eq(s1_sum * s1_ssig),
+            s2_k.eq(s1_k[: self.shift_w]),
         ]
         with m.If(self._starting):
             m.d.sync += range_err.eq(0)
         # A zero rail (+0 / -0) adds nothing whatever its shift, so it is never out of range:
         # a palette padded with zeros next to rails 2^-7..2^-3 would otherwise always flag.
-        with m.Elif(s1_valid & (s1_rail[0:15] != 0) & ((k < 0) | (k > self.shift_max))):
+        with m.Elif(s1_valid & s1_nonzero & ((s1_k < 0) | (s1_k > self.shift_max))):
             m.d.sync += range_err.eq(1)
 
         s3_valid, s3_last, s3_t = Signal(), Signal(), Signal(signed(term_w))
