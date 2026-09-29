@@ -77,7 +77,7 @@ def golden(ct, x, lanes=4):
 
 
 def run(ct, x, **bridge_kw):
-    bridge = RtlSimBridge(datapath="bf16w", lanes=4, **bridge_kw)
+    bridge = RtlSimBridge(**({"datapath": "bf16w", "lanes": 4} | bridge_kw))
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
         y = drv.dispatch_linear(x, ct)
@@ -122,8 +122,9 @@ def test_bf16w_refuses_rails_the_stage_b_cannot_cover():
 
 def _gemma_slice(rows, cols):
     """``rows`` x ``cols`` of layer-0 q_proj: the first rows, and the first column window
-    in which one of their weights needs a four-term route. The ids go through
-    load_tensor_route_ids -- the .routeids.npy file is bit-packed."""
+    in which one of their weights needs the artifact's longest route (3 terms at the
+    default 256 rails, 4 in a 96-rail compile). The ids go through load_tensor_route_ids --
+    the .routeids.npy file is bit-packed."""
     from railnet.artifacts.route_packing import load_tensor_route_ids
 
     base = ROOT / "compiled" / "layers" / "layer_00"
@@ -132,7 +133,8 @@ def _gemma_slice(rows, cols):
     data = json.loads((base / "q_proj.json").read_text(encoding="utf-8"))
     full = load_tensor_route_ids(ROOT / "compiled", "model.layers.0.self_attn.q_proj.weight")[:rows]
     lens = np.array([len(data["routes"][str(k)]) for k in range(len(data["routes"]))])
-    col = int(np.flatnonzero((lens[full] == 4).any(axis=0))[0])
+    longest = int(lens[full].max())
+    col = int(np.flatnonzero((lens[full] == longest).any(axis=0))[0])
     c0 = min(max(0, col - cols // 2), full.shape[1] - cols)
     ids = full[:, c0 : c0 + cols]
     model = ROOT / "model_data" / "model.safetensors"
@@ -159,7 +161,7 @@ def _gemma_slice(rows, cols):
         name="gemma_q_proj_slice",
         dtype="bf16",
         rail_count=data["rail_count"],
-        max_terms=4,
+        max_terms=longest,
         rails=np.asarray(data["rails"], dtype=np.uint16),
         route_keys=np.arange(len(keys)),
         route_len=np.array([len(t) for t in terms]),
@@ -171,23 +173,33 @@ def _gemma_slice(rows, cols):
 
 
 def test_bf16w_real_gemma_slice_every_weight():
-    """8 x 128 of layer-0 q_proj -- its real weights as BF16 rails and routes, a
-    four-term route included: exact against the golden model, and within the 32-bit
-    activation rounding of the CPU's exact float64 product with those weights."""
+    """8 x 128 of layer-0 q_proj -- its real weights as BF16 rails and routes, a route of
+    the artifact's longest length included, on tiles with that many lanes: exact against
+    the golden model, and within the 32-bit activation rounding of the CPU's exact float64
+    product with those weights."""
     ct = _gemma_slice(8, 128)
-    assert int(ct.term_active.sum(axis=1).max()) == 4
+    lanes = int(ct.max_terms)
+    assert int(ct.term_active.sum(axis=1).max()) == lanes
     rng = np.random.default_rng(17)
     x = rng.standard_normal(128) * 2.0 ** rng.integers(-6, 3, 128)
-    y, info, writes = run(ct, x, num_tiles=4, rails=96, codebook_depth=128, route_depth=128)
+    y, info, writes = run(
+        ct,
+        x,
+        num_tiles=4,
+        rails=int(ct.rail_count),
+        codebook_depth=128,
+        route_depth=128,
+        lanes=lanes,
+    )
     assert info == {"passes": 2, "output_groups": 2}
-    np.testing.assert_array_equal(y, golden(ct, x))
+    np.testing.assert_array_equal(y, golden(ct, x, lanes=lanes))
     ref = rail_linear(x, ct)
     rel = np.abs(y - ref) / np.abs(ref)
     assert rel.max() < 1e-6, rel.max()
 
 
 def _run_resident(ct, x, **bridge_kw):
-    bridge = RtlSimBridge(datapath="bf16w", lanes=4, **bridge_kw)
+    bridge = RtlSimBridge(**({"datapath": "bf16w", "lanes": 4} | bridge_kw))
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
         drv.load_resident(ct)
@@ -255,18 +267,20 @@ def test_bf16w_resident_card_real_gemma_slice():
     """8 x 128 of layer-0 gate_proj -- real weights (checked against the checkpoint) as BF16
     rails and routes -- resident on the card: exact against the golden model."""
     ct = _gemma_slice(8, 128)
+    lanes = int(ct.max_terms)
     used = int(np.unique(np.asarray(ct.route_ids)).size)
     x = np.random.default_rng(19).standard_normal(128)
     y, info, writes, _ = _run_resident(
         ct,
         x,
         num_tiles=4,
-        rails=96,
+        rails=int(ct.rail_count),
         codebook_depth=1024,
         resident_words=1024,
         x_depth=128,
         prog_words=2048,
+        lanes=lanes,
     )
     assert used <= 1024 and info["sequencer"]
-    np.testing.assert_array_equal(y, golden(ct, x))
+    np.testing.assert_array_equal(y, golden(ct, x, lanes=lanes))
     assert writes == 6
