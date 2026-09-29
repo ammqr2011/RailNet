@@ -153,3 +153,25 @@ def test_overlap_needs_the_exact_grid():
 
     with pytest.raises(ValueError, match="BF16-weight"):
         RailNetTop(datapath="int8", overlap=True)
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_the_resident_card_at_the_default_rails(overlap):
+    """256 rails and 3 lanes (the compiler's default), weights resident, the on-card engine
+    loading the rails: 256 does not fit REG_PLAYER_GO's old 8-bit rail field, which read it
+    as 0 rails -- every rail would have gone into the codebook. Exact either way."""
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    rng = np.random.default_rng(256)
+    ct = bf16_tensor(rng, 10, 288, rails=256, routes=60, max_terms=3)
+    bridge = _bridge(overlap, rails=256, lanes=3, resident_words=1024, x_depth=288)
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        drv.load_resident(ct)
+        for _ in range(2):
+            x = rng.standard_normal(288) * 2.0 ** rng.integers(-6, 3, 288)
+            np.testing.assert_array_equal(drv.dispatch_linear(x, ct), golden(ct, x, lanes=3))
+            assert drv.last_dispatch["sequencer"]
+    finally:
+        bridge.close()

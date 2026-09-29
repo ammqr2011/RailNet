@@ -1,0 +1,1652 @@
+{
+  "ok": true,
+  "compiled_dir": "compiled_r256",
+  "source_model": "model_data/model.safetensors",
+  "tensors_checked": 182,
+  "tensors_failed": 0,
+  "failed_tensors": [],
+  "weights_checked": 697761792,
+  "bit_mismatches": 0,
+  "bf16_bit_mismatches": 0,
+  "per_tensor_written_to": "results/verify_source_r256.json",
+  "per_tensor": {
+    "model.layers.0.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2774,
+      "route_encoding": "compact"
+    },
+    "model.layers.0.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3304,
+      "route_encoding": "compact"
+    },
+    "model.layers.0.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4509,
+      "route_encoding": "compact"
+    },
+    "model.layers.0.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4756,
+      "route_encoding": "compact"
+    },
+    "model.layers.0.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3361,
+      "route_encoding": "compact"
+    },
+    "model.layers.0.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2687,
+      "route_encoding": "compact"
+    },
+    "model.layers.0.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4494,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2715,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4750,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4598,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3545,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3454,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2702,
+      "route_encoding": "compact"
+    },
+    "model.layers.1.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4511,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2912,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3449,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4537,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4741,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3663,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2859,
+      "route_encoding": "compact"
+    },
+    "model.layers.2.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4516,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4112,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2814,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4455,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3254,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3473,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2721,
+      "route_encoding": "compact"
+    },
+    "model.layers.3.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4476,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4555,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2983,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3843,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4596,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3656,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4529,
+      "route_encoding": "compact"
+    },
+    "model.layers.4.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2899,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4498,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3099,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4727,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3682,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3417,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2739,
+      "route_encoding": "compact"
+    },
+    "model.layers.5.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4470,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4528,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2896,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4584,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3580,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3511,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2803,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4066,
+      "route_encoding": "compact"
+    },
+    "model.layers.6.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4496,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2755,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4527,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3384,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4059,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2676,
+      "route_encoding": "compact"
+    },
+    "model.layers.7.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4510,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2913,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4531,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4612,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4066,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3466,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2725,
+      "route_encoding": "compact"
+    },
+    "model.layers.8.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4544,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4604,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4624,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3028,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3607,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3461,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2852,
+      "route_encoding": "compact"
+    },
+    "model.layers.9.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4469,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3013,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4576,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3389,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4672,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3713,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2918,
+      "route_encoding": "compact"
+    },
+    "model.layers.10.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4603,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4313,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3306,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4645,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3461,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3792,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2962,
+      "route_encoding": "compact"
+    },
+    "model.layers.11.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4534,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2989,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4149,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3457,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4780,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2827,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3664,
+      "route_encoding": "compact"
+    },
+    "model.layers.12.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4578,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4255,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2866,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3402,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4614,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3484,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2705,
+      "route_encoding": "compact"
+    },
+    "model.layers.13.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4455,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4013,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2845,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3544,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4679,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3435,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2779,
+      "route_encoding": "compact"
+    },
+    "model.layers.14.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4466,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2939,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4518,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4651,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3413,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3683,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2892,
+      "route_encoding": "compact"
+    },
+    "model.layers.15.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4431,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4419,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2786,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3799,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3452,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4598,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2730,
+      "route_encoding": "compact"
+    },
+    "model.layers.16.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4489,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4006,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3236,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4722,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3646,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3722,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3100,
+      "route_encoding": "compact"
+    },
+    "model.layers.17.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4644,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2929,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4547,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4613,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3570,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4093,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2968,
+      "route_encoding": "compact"
+    },
+    "model.layers.18.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4501,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3033,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4611,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3608,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4035,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3687,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2925,
+      "route_encoding": "compact"
+    },
+    "model.layers.19.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4468,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4355,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2772,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3453,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4468,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3405,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2683,
+      "route_encoding": "compact"
+    },
+    "model.layers.20.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4340,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4050,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4637,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3041,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3924,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3793,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2995,
+      "route_encoding": "compact"
+    },
+    "model.layers.21.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4524,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4105,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2890,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4612,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3432,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3554,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2794,
+      "route_encoding": "compact"
+    },
+    "model.layers.22.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4530,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4500,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3209,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3788,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4631,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3838,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3040,
+      "route_encoding": "compact"
+    },
+    "model.layers.23.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4485,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3976,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2717,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4481,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3641,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3386,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 2680,
+      "route_encoding": "compact"
+    },
+    "model.layers.24.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4361,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.mlp.down_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4380,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.mlp.gate_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4456,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.self_attn.k_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3132,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.self_attn.o_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3506,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.self_attn.q_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 1179648,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3927,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.self_attn.v_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 294912,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 3072,
+      "route_encoding": "compact"
+    },
+    "model.layers.25.mlp.up_proj.weight": {
+      "ok": true,
+      "dtype": "bf16",
+      "weights": 7962624,
+      "bit_mismatches": 0,
+      "bf16_bit_mismatches": 0,
+      "distinct_routes": 4391,
+      "route_encoding": "compact"
+    }
+  }
+}
