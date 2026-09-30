@@ -61,6 +61,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   kodlu akış, sürücüye yapılandırma verilmeden (registerlardan) — logitler emülatörle bit-bit aynı, tokenler aynı.
 - **Artix-7 (LitePCIe'nin ECP5 PHY'si yok):** kesin kart Yosys synth_xilinx ile: tile başına 2,367 LUT + 7.25 BRAM36
   + 3 DSP → XC7A100T'ye 18, XC7A200T'ye 46 tile (yalnız eşleme; zamanlama yok, Vivado yok).
+- **Artix-7 kart üstü (YAZILDI, derlenmedi):** `hardware/fpga/boards/railnet_acorn.py` — SQRL Acorn CLE-215+
+  için LiteX SoC: LitePCIe (BAR0 → CSR, kart registerları BAR0+0x10000), DMA0 aktivasyon/sonuç, DMA1 → DDR3
+  model yükleme (`CardMemoryLoader`), kartın ağırlık okumaları LiteDRAM native portundan kendi saat alanında,
+  IRQ → MSI. Verilog/XDC/Vivado betiği üretiliyor; Yosys kartla birlikte ayrıntılandırıyor (tüm portlar doğru
+  genişlikte). Vivado yok → bitstream/zamanlama yok. migen 2024 commit'ine sabitlendi.
 - **12 tile'lı kart P&R (CLM-56 için, sürüyor):** paketleme 178/208 DP16KD (%85), 46,021/83,640 LUT (%55).
   router1 tıkanıklıkla yavaş ilerliyor; router2 ile paralel koşu var.
 - **Sıradaki:** 12 tile sonucu → CLM-56 (zamanlama tutmazsa Stage B float yuvarlamasını boru hattına bölmek);

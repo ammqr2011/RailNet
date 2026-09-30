@@ -148,6 +148,24 @@ per tile**, 792 LUTs and 2 block RAMs besides. That is **18 tiles on an XC7A100T
 RAM bound) and **46 on an XC7A200T** (LUT bound, 85% usable) -- against 12 on the ECP5-85F.
 Whether they meet a clock there needs Vivado.
 
+**The board top, for one such board** (`hardware/fpga/boards/railnet_acorn.py`; SQRL Acorn
+CLE-215+, XC7A200T, PCIe x4, 1 GB DDR3; LiteX's `sqrl_acorn` target for clocks and pins).
+It is what items 1-4 above describe, written: LitePCIe's endpoint with BAR0 on the SoC's CSR
+region, the card's registers at **BAR0 + 0x10000** (an AXI-Lite slave, 12-bit addresses),
+**DMA0** for activations in and results out (128-bit DMA words converted to and from the
+card's 32-bit streams, the first 32-bit word of a transfer in bits [31:0]), **DMA1** for the
+model load into DDR3 (converted to card-memory words of the card's stride and written from
+the word in the `railnet_loader_base` CSR upward), the card's `w_req` / `w_resp` on a
+LiteDRAM native read port as wide as that stride in the card's own clock domain (75 MHz by
+default; LiteDRAM crosses the clocks), and the card's `irq` as an MSI next to the DMA ones.
+`python -m hardware.fpga.boards.railnet_acorn --card-verilog <export --exact-card>` writes
+the SoC's Verilog, XDC and Vivado script and has Yosys elaborate it with the card: every
+module resolves (7-series primitives, the PCIe IP as a black box) and every card port is
+connected at its own width (`tests/hardware/test_railnet_acorn.py`, which also simulates the
+loader's address counter and word conversion). **Generated, not built**: no Vivado here, so
+no timing, no bitstream, no board; LitePCIe's DMA word order above is its documented
+convention, to be checked with its DMA loopback on the board.
+
 ## 7. What has been verified, and how
 
 | Claim | Evidence (all simulated or tool output; no board) |
