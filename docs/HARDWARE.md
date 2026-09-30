@@ -562,6 +562,13 @@ verification chunk one query row at a time against exactly the keys a one-token 
 differ in their last bits), and the card and the exact CPU path compute every row of a linear
 on its own. Tested on the CPU exact path, the card model and the batched card RTL (four
 tokens per pass: one pass per linear per chunk, the tokens of plain greedy decoding).
+Measured on Gemma3 1B (CLM-63; `research/speculative_decode.py`,
+`results/speculative_decode.json`): five prompts, 200 new tokens, every token identical to
+`generate`'s; tokens per pass **1.22** with one guess (B = 2) and **1.31** with three (B = 4),
+from 1.04 on a story to 2.0 on a repetition. A four-token overlapped pass costs 1.023 times a
+one-token one, so one sequence decodes ~1.28x faster on the B = 4 card than on the B = 1 card
+(modelled from the measured pass cycles). Prompt lookup is a weak guesser on open text; a
+draft model would guess better, at its own cost.
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places

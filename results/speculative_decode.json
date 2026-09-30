@@ -1,0 +1,140 @@
+{
+  "description": "Speculative (prompt-lookup) decoding on Gemma3 1B: tokens per verification pass, measured.",
+  "measured": "2026-09-30",
+  "artifact": "compiled",
+  "new_tokens": 48,
+  "prompts": {
+    "fact": {
+      "prompt": "The capital of France is",
+      "text": " Paris.\n\nThe largest city in France is Paris.\n\nThe most popular city in France is Paris.\n\nThe most expensive city in France is Paris.\n\nThe most beautiful city in France is Paris.\n\nThe most charming city in France",
+      "tokens": 48,
+      "plain_s": 156.2,
+      "batch_2": {
+        "identical_to_generate": true,
+        "verification_passes": 31,
+        "drafted": 20,
+        "accepted": 16,
+        "tokens_per_pass": 1.5,
+        "wall_s": 87.6
+      },
+      "batch_4": {
+        "identical_to_generate": true,
+        "verification_passes": 24,
+        "drafted": 37,
+        "accepted": 23,
+        "tokens_per_pass": 1.92,
+        "wall_s": 74.3
+      }
+    },
+    "list": {
+      "prompt": "Here are the days of the week: Monday, Tuesday,",
+      "text": " Wednesday, Thursday, Friday, Saturday, Sunday.\n\nThe days of the week are:\n- Monday\n- Tuesday\n- Wednesday\n- Thursday\n- Friday\n- Saturday\n- Sunday\n\nThere are 7 days in a week",
+      "tokens": 48,
+      "plain_s": 96.5,
+      "batch_2": {
+        "identical_to_generate": true,
+        "verification_passes": 39,
+        "drafted": 24,
+        "accepted": 8,
+        "tokens_per_pass": 1.2,
+        "wall_s": 97.0
+      },
+      "batch_4": {
+        "identical_to_generate": true,
+        "verification_passes": 38,
+        "drafted": 64,
+        "accepted": 9,
+        "tokens_per_pass": 1.231,
+        "wall_s": 99.0
+      }
+    },
+    "code": {
+      "prompt": "def fibonacci(n):\n    if n < 2:\n        return n\n    return",
+      "text": " fibonacci(n-1) + fibonacci(n-2)\n\ndef main():\n    num_terms = int(input(\"Enter the number of Fibonacci terms to generate: \"))\n    if num_terms <= 0",
+      "tokens": 48,
+      "plain_s": 105.4,
+      "batch_2": {
+        "identical_to_generate": true,
+        "verification_passes": 40,
+        "drafted": 14,
+        "accepted": 7,
+        "tokens_per_pass": 1.171,
+        "wall_s": 111.0
+      },
+      "batch_4": {
+        "identical_to_generate": true,
+        "verification_passes": 38,
+        "drafted": 36,
+        "accepted": 9,
+        "tokens_per_pass": 1.231,
+        "wall_s": 107.1
+      }
+    },
+    "repeat": {
+      "prompt": "Repeat after me exactly: the quick brown fox jumps over the lazy dog. The quick brown fox",
+      "text": " jumps over the lazy dog.\n",
+      "tokens": 8,
+      "plain_s": 22.2,
+      "batch_2": {
+        "identical_to_generate": true,
+        "verification_passes": 4,
+        "drafted": 3,
+        "accepted": 3,
+        "tokens_per_pass": 1.6,
+        "wall_s": 19.3
+      },
+      "batch_4": {
+        "identical_to_generate": true,
+        "verification_passes": 3,
+        "drafted": 6,
+        "accepted": 4,
+        "tokens_per_pass": 2.0,
+        "wall_s": 18.6
+      }
+    },
+    "story": {
+      "prompt": "Once upon a time, in a small village by the sea, there lived",
+      "text": " a young woman named Elara. She was known for her beautiful singing voice and her kind heart. But Elara harbored a secret sorrow \u2013 she was the last of her line, a descendant of the Sea Singers, a magical people who",
+      "tokens": 48,
+      "plain_s": 104.3,
+      "batch_2": {
+        "identical_to_generate": true,
+        "verification_passes": 45,
+        "drafted": 13,
+        "accepted": 2,
+        "tokens_per_pass": 1.043,
+        "wall_s": 104.4
+      },
+      "batch_4": {
+        "identical_to_generate": true,
+        "verification_passes": 45,
+        "drafted": 39,
+        "accepted": 2,
+        "tokens_per_pass": 1.043,
+        "wall_s": 107.1
+      }
+    }
+  },
+  "summary": {
+    "batch_2": {
+      "draft": 1,
+      "tokens": 200,
+      "passes": 164,
+      "tokens_per_pass": 1.22,
+      "guesses_kept": 0.486,
+      "card_pass_cost_vs_batch1_overlapped": 1.007,
+      "modelled_decode_speedup_vs_batch1_overlapped_card": 1.211
+    },
+    "batch_4": {
+      "draft": 3,
+      "tokens": 200,
+      "passes": 153,
+      "tokens_per_pass": 1.307,
+      "guesses_kept": 0.258,
+      "card_pass_cost_vs_batch1_overlapped": 1.023,
+      "modelled_decode_speedup_vs_batch1_overlapped_card": 1.278
+    }
+  },
+  "all_identical_to_generate": true,
+  "evidence_tier": "MEASURED (tokens per verification pass on the exact CPU path, identical tokens checked) + MODELLED (card decode speed-up from the measured pass cycles)"
+}
