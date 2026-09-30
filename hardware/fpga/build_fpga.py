@@ -112,6 +112,32 @@ def parse_nextpnr_clocks(log_text: str) -> dict[str, dict]:
     return clocks
 
 
+def parse_nextpnr_critical_paths(log_text: str) -> dict[str, dict]:
+    """Each clock's critical path in the routed design, from a nextpnr log:
+    ``{clock net: {"total_ns", "logic_ns", "routing_ns", "source", "sink"}}`` (source and
+    sink: the path's first and last cell). Empty when the log has no routed report."""
+    _head, sep, tail = log_text.partition("Routing complete")
+    paths: dict[str, dict] = {}
+    if not sep:
+        return paths
+    blocks = re.split(r"Critical path report for ", tail)[1:]
+    for block in blocks:
+        m = re.match(r"clock '([^']+)'", block)
+        split = re.search(r"([\d.]+) ns logic, ([\d.]+) ns routing", block)
+        if not m or not split:
+            continue  # cross-domain paths go through the card's synchronizers
+        cells = re.findall(r"(?:Source|Sink) (\S+)", block[: split.start()])
+        logic, routing = float(split.group(1)), float(split.group(2))
+        paths[m.group(1)] = {
+            "total_ns": round(logic + routing, 2),
+            "logic_ns": logic,
+            "routing_ns": routing,
+            "source": cells[0].rsplit(".", 1)[0] if cells else None,
+            "sink": cells[-1].rsplit(".", 1)[0] if cells else None,
+        }
+    return paths
+
+
 def _derive_pnr_status(pnr_exit_code: int, pnr_errors: list[str], routed_success: bool) -> str:
     """Classify a P&R run.
 
@@ -409,6 +435,14 @@ def synth_and_pnr_ecp5(
     pnr_errors = [ln.strip() for ln in pnr_text.splitlines() if ln.lstrip().startswith("ERROR:")]
     pnr_status = _derive_pnr_status(pnr_exit_code, pnr_errors, routed_success)
     failed = pnr_status == "PNR_FAILED"
+    # routed, but a clock missed its target: the routed timing is still a measurement of
+    # this design (the clock it reached, its critical path), and is kept
+    timing_only = (
+        failed
+        and routed_success
+        and pnr_exit_code == 0
+        and all("Max frequency for clock" in e for e in pnr_errors)
+    )
 
     res = {
         "module": name,
@@ -424,8 +458,9 @@ def synth_and_pnr_ecp5(
         # Numbers parsed from a failed run describe nothing; do not publish them.
         "achieved_fmax_mhz": None if failed else fmax,
         "fmax_post_placement_estimate_mhz": fmax_placed if len(clocks) <= 1 else None,
-        "clocks": None if failed or len(clocks) <= 1 else clocks,
+        "clocks": None if (failed and not timing_only) or len(clocks) <= 1 else clocks,
         "critical_path_ns": None if failed else crit_delay,
+        "critical_paths": parse_nextpnr_critical_paths(pnr_text) if routed_success else None,
         "timing_met": False if failed else timing_met,
         "routed_success": routed_success,
         "resources": {
@@ -441,7 +476,10 @@ def synth_and_pnr_ecp5(
         # Tier 6 ("FPGA-MEASURED") requires a physical board, which this project
         # does not have.
         "evidence_tier": (
-            "NONE (P&R did not complete)"
+            "PLACED & ROUTED, TIMING MISSED at the target (nextpnr-ecp5 static timing of the "
+            "routed design; no physical board)"
+            if timing_only
+            else "NONE (P&R did not complete)"
             if failed
             else "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)"
         ),
