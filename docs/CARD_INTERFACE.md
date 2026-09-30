@@ -136,6 +136,18 @@ The driver reads a layer's results before starting the next layer.
    Yosys (`results/fpga_card_wrapper_artix7_synth.json`: 3,330 logic LUTs + 205 LUT-RAM cells,
    3,553 FF, 9 DSP48E1, 5 block RAMs; no timing).
 
+**Which board.** The open-source PCIe core LiteX offers (LitePCIe 2024.12) has PHYs for Xilinx
+7-series and UltraScale(+) and Intel Cyclone V, **none for ECP5**; LiteDRAM does drive ECP5
+DDR3. So the ECP5-85F, where the card is placed and routed, would need the vendor's PCIe IP
+or another host link (Ethernet: LiteEth supports ECP5), and an open-source PCIe card is an
+Artix-7 board. The exact card as placed and routed (`export --exact-card`), mapped with Yosys
+`synth_xilinx` at 4 and 8 tiles (`research/artix7_card_fit.py`,
+`results/artix7_card_fit.json`; SYNTHESIZED, no placement or timing, PCIe core and DRAM
+controller not counted): **2,367 LUTs (LUT RAM included), 7.25 36 Kb block RAMs and 3 DSP
+per tile**, 792 LUTs and 2 block RAMs besides. That is **18 tiles on an XC7A100T** (block
+RAM bound) and **46 on an XC7A200T** (LUT bound, 85% usable) -- against 12 on the ECP5-85F.
+Whether they meet a clock there needs Vivado.
+
 ## 7. What has been verified, and how
 
 | Claim | Evidence (all simulated or tool output; no board) |
@@ -147,3 +159,5 @@ The driver reads a layer's results before starting the next layer.
 | Exported Verilog matches the wrapper's ports and widths | `tests/hardware/test_card_wrapper_verilog.py` |
 | DRAM latency 1–200 cycles, half bandwidth: exact | `tests/hardware/test_dram_latency_cosim.py`, `results/dram_latency_sweep.json` (CLM-32) |
 | Fits and routes with both clocks on ECP5-85F | `results/fpga_railnet_card4*_pnr.json` |
+| The card reports its configuration; a contradicting driver configuration is refused | `tests/hardware/test_card_caps_rtl.py` (CLM-57) |
+| Exact card fits 18 / 46 tiles on XC7A100T / XC7A200T (technology mapping only) | `results/artix7_card_fit.json` |

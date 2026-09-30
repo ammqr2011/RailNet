@@ -251,9 +251,11 @@ def build_card(
     codebook_share: int = 1,
     route_code_short: int = 0,
     seed: int | None = None,
+    router: str | None = None,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
-    nextpnr's placement seed; a non-default seed gets its own build files)."""
+    nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
+    files)."""
     from hardware.fpga.build_fpga import synth_and_pnr_ecp5
 
     name = (
@@ -266,6 +268,7 @@ def build_card(
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
         + (f"_s{seed}" if seed is not None else "")
+        + (f"_{router}" if router not in (None, "router1") else "")
         + "_harness"
     )
     lpf = write_lpf(BUILD / f"{name}.lpf", host_mhz)
@@ -295,6 +298,7 @@ def build_card(
         lpf=lpf,
         synth_opts=synth_opts,
         seed=seed,
+        router=router,
     )
     res["harness"] = {
         "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
@@ -484,6 +488,12 @@ def main() -> int:
     )
     ap.add_argument("--seed", type=int, default=None, help="--card: nextpnr placement seed")
     ap.add_argument(
+        "--router",
+        choices=("router1", "router2"),
+        default=None,
+        help="--card: nextpnr router (router2 copes better with congestion)",
+    )
+    ap.add_argument(
         "--seeds",
         default=None,
         help="--card: place and route once per seed (e.g. 1,2,3) and write the spread of the "
@@ -517,6 +527,7 @@ def main() -> int:
             codebook_share=args.codebook_share,
             route_code_short=args.route_code_short,
             seed=args.seed,
+            router=args.router,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"

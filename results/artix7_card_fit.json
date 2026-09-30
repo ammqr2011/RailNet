@@ -1,0 +1,85 @@
+{
+  "description": "How many exact tiles fit an Artix-7 PCIe board? The card, technology-mapped for 7-series.",
+  "measured": "2026-09-30",
+  "evidence_tier": "SYNTHESIZED (Yosys synth_xilinx technology mapping of the card wrapper, out of context; no placement, routing or timing; PCIe core and DRAM controller not included)",
+  "card": {
+    "datapath": "bf16w",
+    "rails": 256,
+    "lanes": 3,
+    "codebook_depth": 8192,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "fp16_rails": true,
+    "codebook_share": 2,
+    "route_code_short": 10
+  },
+  "runs": [
+    {
+      "tiles": 4,
+      "lut": 10261,
+      "lut_logic": 10081,
+      "ff": 5785,
+      "bram36": 31.0,
+      "dsp": 13,
+      "lutram_cells": {
+        "RAM32M": 45
+      },
+      "wall_s": 191.3
+    },
+    {
+      "tiles": 8,
+      "lut": 19730,
+      "lut_logic": 19478,
+      "ff": 10266,
+      "bram36": 60.0,
+      "dsp": 25,
+      "lutram_cells": {
+        "RAM32M": 63
+      },
+      "wall_s": 370.1
+    }
+  ],
+  "per_tile": {
+    "lut": 2367.2,
+    "bram36": 7.2,
+    "dsp": 3.0
+  },
+  "fixed": {
+    "lut": 792.0,
+    "bram36": 2.0,
+    "dsp": 1.0
+  },
+  "usable_lut_fraction": 0.85,
+  "parts": {
+    "XC7A100T": {
+      "lut": 63400,
+      "bram36": 135,
+      "dsp": 240
+    },
+    "XC7A200T": {
+      "lut": 133800,
+      "bram36": 365,
+      "dsp": 740
+    }
+  },
+  "tiles_that_fit": {
+    "XC7A100T": {
+      "tiles": 18,
+      "bound_by": "bram36",
+      "limits": {
+        "lut": 22.4,
+        "bram36": 18.3,
+        "dsp": 79.7
+      }
+    },
+    "XC7A200T": {
+      "tiles": 46,
+      "bound_by": "lut",
+      "limits": {
+        "lut": 47.7,
+        "bram36": 50.1,
+        "dsp": 246.3
+      }
+    }
+  }
+}
