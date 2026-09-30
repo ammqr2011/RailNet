@@ -27,8 +27,12 @@ import numpy as np
 class _Gather:
     """``linear(name, x)`` for N sequence threads: one card call per linear per step."""
 
-    def __init__(self, card: Any, sequences: int):
+    # the step's LM head, gathered like a linear: every sequence's last row in one pass
+    LM_HEAD = "__lm_head__"
+
+    def __init__(self, card: Any, sequences: int, lm_head=None):
         self.card = card
+        self.lm_head = lm_head  # (n, hidden) -> (n, vocab), RailNetModel.logits_rows
         self.active = sequences
         self.local = threading.local()
         self._cv = threading.Condition()
@@ -36,6 +40,7 @@ class _Gather:
         self._results: dict[int, Any] = {}
         self.card_calls = 0  # linears run on the card
         self.rows = 0  # activation vectors they carried
+        self.lm_head_calls = 0  # LM head passes, each for every sequence still generating
 
     # the sequence a thread runs
     def bind(self, seq: int) -> None:
@@ -69,9 +74,14 @@ class _Gather:
                 raise RuntimeError(f"sequences out of step: {sorted(names)}")
             xs = [self._pending[s][1] for s in order]
             rows = [np.atleast_2d(x) for x in xs]
-            y = np.asarray(self.card.linear(names.pop(), np.vstack(rows)))
-            self.card_calls += 1
-            self.rows += sum(len(r) for r in rows)
+            name = names.pop()
+            if name == self.LM_HEAD:  # on the host: the table read once for every sequence
+                y = np.asarray(self.lm_head(np.vstack(rows)))
+                self.lm_head_calls += 1
+            else:
+                y = np.asarray(self.card.linear(name, np.vstack(rows)))
+                self.card_calls += 1
+                self.rows += sum(len(r) for r in rows)
             pos = 0
             for s, x, r in zip(order, xs, rows):
                 part = y[pos : pos + len(r)]
@@ -89,7 +99,9 @@ def generate_batch(
 ) -> dict:
     """Greedy decode of several prompts together on ``model``'s card (``attach_card``).
 
-    Returns ``{"results": [one generate() dict per prompt], "card_calls", "rows"}``:
+    Returns ``{"results": [one generate() dict per prompt], "card_calls", "rows",
+    "lm_head_calls"}`` (the LM head runs on the host once per step for every sequence
+    still generating: its table is read once per step, not once per sequence):
     card_calls is the number of card linear calls (one per linear per step, shared by the
     sequences), rows the activation vectors they carried.
     """
@@ -103,8 +115,7 @@ def generate_batch(
     model.preload()  # lazily loaded layers must not load in several threads at once
     encoded = [_encode(model, p, tokenizer) for p in prompts]
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
-    gather = _Gather(card, len(prompts))
-    host = threading.Lock()  # the LM head runs one sequence at a time
+    gather = _Gather(card, len(prompts), lm_head=model.logits_rows)
     results: list = [None] * len(prompts)
     errors: list = []
 
@@ -114,14 +125,14 @@ def generate_batch(
             ids, tok = encoded[seq]
             caches: list = [None] * model.n_layers
             h, _ = model.run_layers(model.embed(ids), caches, 0, backend="card")
-            with host:
-                logits = model.logits(h)
+            # the LM head of every sequence's last row, gathered: logits_rows gives each
+            # row logits(h[-1:])'s bits
+            logits = gather.linear(_Gather.LM_HEAD, h[-1:])
             out = [int(np.argmax(logits))]
             pos = len(ids)
             while len(out) < max_new_tokens and out[-1] not in eos_ids:
                 h, _ = model.run_layers(model.embed([out[-1]]), caches, pos, backend="card")
-                with host:
-                    logits = model.logits(h)
+                logits = gather.linear(_Gather.LM_HEAD, h[-1:])
                 out.append(int(np.argmax(logits)))
                 pos += 1
             res = {"prompt": prompts[seq], "prompt_tokens": ids, "tokens": out}
@@ -147,7 +158,12 @@ def generate_batch(
         model.attach_card(card)
     if errors:
         raise errors[0]
-    return {"results": results, "card_calls": gather.card_calls, "rows": gather.rows}
+    return {
+        "results": results,
+        "card_calls": gather.card_calls,
+        "rows": gather.rows,
+        "lm_head_calls": gather.lm_head_calls,
+    }
 
 
 __all__ = ["generate_batch"]

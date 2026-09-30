@@ -70,6 +70,8 @@ def test_sequences_generated_together_get_the_tokens_they_get_alone(compiled):
     # generating
     assert counting.rows[0] == sum(len(p) for p in prompts)
     assert res["rows"] == sum(counting.rows)
+    # one LM head pass per step for every sequence (its table read once per step)
+    assert res["lm_head_calls"] == steps
 
 
 def test_a_sequence_that_stops_early_does_not_hold_the_others(compiled):
