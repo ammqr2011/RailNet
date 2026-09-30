@@ -99,8 +99,17 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   (seed 1, 75 MHz) yönlenemedi (42 aşırı kullanılan tel); seed 2 / 62.5 MHz sürüyor. Araçlar /home/user/openxc7 altında
   (konteyner geçici; yeniden kurulum: nextpnr-xilinx klon + prjxray-db sparse artix7 + meta, cmake -DARCH=xilinx,
   pypy3 bbaexport ~1.5 dk, bbasm).
-- **Sıradaki:** grup başına çözücülü 12 tile kartın P&R sonucu (62.5+ MHz hedef); Artix-7'de 12 tile; Stage B yuvarlama
-  yolu (4 tile'da da kritik: ECP5 ve Artix-7); gerçek kart.
+- **Stage B float dönüşümü 4 aşama (CLM-60, YAPILDI):** `IntToFp32Pipe`'ın son aşaması (118-bit normalize kaydırma +
+  sticky OR + yuvarlama taşıması) normalize ve yuvarla+paketle olarak ikiye bölündü. 4 tile ECP5, seed 1/2/3:
+  69.70/78.57/73.46 → **81.39/90.51/88.37 MHz** (medyan 73.46 → **88.37**, +%20), 16,264 LUT4, 7,587 FF (+516), 59 EBR.
+  Artix-7 (açık araç): 61.19 → 71.41 MHz. Geçiş bir döngü uzun (girdi + R + 21; katman uyumu grup başına +280).
+  Model: 64 tile 5.3 → 6.4 tok/s, 256 tile 17.8. Yeni kritik yol: ECP5'te codebook EBR çıkışı (clk→Q 4.26 ns,
+  çıkış kaydı yok) → terim çözme → akümülatör bellek adres mux'ı (12.3 ns); Artix-7'de kodlu akış çözücüsünün döngüsü.
+  **Aday iyileştirme:** codebook terimlerini kulvarlardan önce bir kez daha kaydetmek (x iki döngü gecikir; top'un
+  drain sayacı ızgaradan gelen parametre olmalı, INT8 kartı değişmemeli).
+- **Sıradaki:** grup başına çözücülü 12 tile kartın P&R sonuçları (eski RTL 62.5 ve 50 MHz; güncel RTL seed 2 / 50 MHz
+  sürüyor); Artix-7'de 12 tile (iki yerleşim yönlenemedi: 42 ve 5 aşırı kullanılan tel, eski RTL; güncel RTL koşuyor);
+  codebook çıkış kaydı; gerçek kart.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 
