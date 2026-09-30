@@ -42,7 +42,7 @@ from typing import Any, Optional, Dict
 import numpy as np
 
 from railnet.runtime.card_caps import check_caps, decode_caps
-from railnet.runtime.route_code import encode_stream, pack_beats
+from railnet.runtime.route_code import encode_groups, encode_stream, pack_beats
 
 # AXI-Lite Register Offsets (hardware/rtl/axi.py:16)
 REG_CTRL = 0x00
@@ -85,6 +85,7 @@ REG_PLAYER_GO = 0x54  # n_rails [0:10] | n_codebook [10:24] | rail exponent base
 PLAYER_RAILS_W, PLAYER_CODEBOOK_W = 10, 14
 REG_SEQ_SHAPE = 0x58
 REG_SEQ_GO = 0x5C
+REG_CODE_LEN = 0x80  # coded stream of decoder group g >= 1: its length, at + 4 (g - 1)
 X_MODE_RECORD, X_MODE_REPLAY = 1, 2
 
 # DMA hardening constants
@@ -1818,11 +1819,19 @@ class RailNetPCIeDriver:
             # Two-level coded stream (hardware/rtl/route_code.py), which only the layer
             # sequencer runs (dispatch_linear's path on a DMA bridge): each address as
             # 0 + code_short bits (below 2^code_short) or 1 + rw bits, packed across words.
-            # The card decodes it in front of the core.
-            words = encode_stream(beats, tiles, rw, code_short, rw * tiles)
+            # The card decodes it in front of the core -- with route_code_groups > 1, one
+            # decoder per group of tiles, each on its own stream, stored one after another.
+            code_groups = int(caps.get("route_code_groups") or 1)
+            if code_groups > 1:
+                streams = encode_groups(beats, tiles, code_groups, rw, code_short, rw * tiles)
+            else:
+                streams = [encode_stream(beats, tiles, rw, code_short, rw * tiles)]
+            code_lens = [len(st) for st in streams]
+            words = [w for st in streams for w in st]
         else:
             # one word per beat: tile t's address at bits [t * rw, (t + 1) * rw)
             code_short = 0
+            code_lens = []
             words = pack_beats(beats, tiles, rw)
         if base + len(words) > capacity:
             raise MemoryError(
@@ -1847,6 +1856,7 @@ class RailNetPCIeDriver:
             "rails": [int(r) for r in rails],
             "words": len(words),
             "code_short": code_short,  # 0: one word per (group, input)
+            "code_lens": code_lens,  # coded: each decoder group's stream, in words
             "prog": None,
         }
         if caps.get("prog_engine"):
@@ -1926,8 +1936,13 @@ class RailNetPCIeDriver:
             self.write_csr(
                 REG_SEQ_SHAPE, (groups & 0xFFFF) | ((last_n & 0xFF) << 16) | (int(coded) << 24)
             )
-            # a coded stream's length in words, which the card cannot work out itself
-            self.write_csr(REG_SEQ_GO, handle["words"] if coded else 1)
+            # a coded stream's length in words, which the card cannot work out itself: the
+            # later decoder groups' first, then group 0's with the go
+            lens = handle.get("code_lens") or [handle["words"]]
+            if coded:
+                for g, n in enumerate(lens[1:]):
+                    self.write_csr(REG_CODE_LEN + 4 * g, n)
+            self.write_csr(REG_SEQ_GO, lens[0] if coded else 1)
             self.bridge.stream_activations(x16, timeout=self.timeout)
             y = self.bridge.read_results(out_f, scale=1.0, timeout=self.timeout)
             self.last_dispatch = {

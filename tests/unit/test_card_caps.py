@@ -38,6 +38,7 @@ EXACT_CARD = {
     "codebook_share": 2,
     "rail_share": True,
     "route_code_short": 10,
+    "route_code_groups": 3,
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -65,6 +66,7 @@ GRID = EXACT_CARD | {
     "codebook_share": 1,
     "rail_share": False,
     "route_code_short": 0,
+    "route_code_groups": 0,
     "word_w": None,
     "load_w": None,
 }
@@ -95,7 +97,13 @@ def test_the_check_allows_less_but_never_different_or_more():
     assert (
         check_caps(
             card,
-            {"layer_sequencer": False, "resident_words": 1024, "route_code_short": 0, "foo": 1},
+            {
+                "layer_sequencer": False,
+                "resident_words": 1024,
+                "route_code_short": 0,
+                "route_code_groups": 3,
+                "foo": 1,
+            },
         )
         == []
     )
@@ -107,7 +115,8 @@ def test_the_check_allows_less_but_never_different_or_more():
             "overlap": True,  # a feature the card lacks
             "codebook_depth": 16384,  # more than it has
             "route_code_short": 9,  # a different code
+            "route_code_groups": 1,  # one stream where the card decodes three
         },
     )
-    assert len(problems) == 5, problems
+    assert len(problems) == 6, problems
     assert "codebook_share=1 but the card reports 2" in problems[0]

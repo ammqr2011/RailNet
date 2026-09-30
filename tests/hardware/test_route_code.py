@@ -96,6 +96,27 @@ def test_the_uncoded_packing_puts_tile_t_at_bits_t_times_route_w(tiles, route_w)
     assert pack_beats(addr, tiles, route_w) == want
 
 
+@pytest.mark.parametrize(
+    "tiles,groups,route_w,short_w", [(4, 2, 13, 10), (12, 3, 13, 10), (6, 6, 5, 2)]
+)
+def test_each_decoder_group_has_its_own_stream_in_lanes(tiles, groups, route_w, short_w):
+    """encode_groups: group g's stream is its own tiles' ids coded alone, in lanes of
+    word_w / groups bits, lane c of a card word at bits [c * lane_w, ...)."""
+    from railnet.runtime.route_code import encode_groups
+
+    rng = np.random.default_rng(tiles * groups)
+    addr = _addresses(rng, 77, tiles, route_w, short_w, 0.6)
+    word_w = tiles * route_w
+    lane_w, gsize = word_w // groups, tiles // groups
+    streams = encode_groups(addr, tiles, groups, route_w, short_w, word_w)
+    assert len(streams) == groups
+    for g, words in enumerate(streams):
+        lanes = [(w >> (c * lane_w)) & ((1 << lane_w) - 1) for w in words for c in range(groups)]
+        want = encode_stream(addr[:, g * gsize : (g + 1) * gsize], gsize, route_w, short_w, lane_w)
+        assert lanes[: len(want)] == want and not any(lanes[len(want) :])
+        assert len(words) == -(-len(want) // groups)
+
+
 def _resident(**kw):
     from hardware.rtl.cosim import RtlSimBridge
 
@@ -125,6 +146,21 @@ def _resident(**kw):
             "overlap": True,
             "prog_words": 1024,
         },
+        # a decoder per pair of tiles, each on its own stream
+        {"route_code_short": 3, "route_code_groups": 2},
+        # a decoder per tile, the streams through a slow external port with latency: the
+        # channels' requests interleave and many are outstanding at once
+        {
+            "route_code_short": 3,
+            "route_code_groups": 4,
+            "lanes": 3,
+            "codebook_share": 2,
+            "route_w": 8,
+            "weight_port": "external",
+            "prog_port": "external",
+            "dram_latency": 7,
+            "dram_interval": 2,
+        },
     ],
 )
 def test_the_resident_card_runs_a_coded_weight_stream(extra):
@@ -147,6 +183,8 @@ def test_the_resident_card_runs_a_coded_weight_stream(extra):
         ha = drv.load_resident(a)
         drv.load_resident(b)
         assert ha["code_short"] == extra["route_code_short"]
+        assert len(ha["code_lens"]) == extra.get("route_code_groups", 1)
+        assert sum(ha["code_lens"]) == ha["words"]
         groups = -(-a.out_features // 4)
         assert ha["words"] < groups * a.in_features, ha["words"]
         for ct in (a, b, a):
@@ -158,10 +196,13 @@ def test_the_resident_card_runs_a_coded_weight_stream(extra):
         bridge.close()
 
 
-def test_a_host_dispatched_group_after_a_coded_layer_is_uncoded(monkeypatch):
+@pytest.mark.parametrize("groups", [1, 2])
+def test_a_host_dispatched_group_after_a_coded_layer_is_uncoded(monkeypatch, groups):
     """The decoder stays on after a coded layer until the next layer's REG_SEQ_SHAPE; a group
     the host starts itself (REG_X_MODE) streams one word per input and must turn it off.
-    Without the sequencer the driver loads the layer uncoded and dispatches group by group."""
+    Without the sequencer the driver loads the layer uncoded and dispatches group by group.
+    With a decoder per group of tiles, words a decoder left unread (its stream's last word
+    ends in padding lanes) must not reach the next stream."""
     from railnet.runtime.pcie import RailNetPCIeDriver
     from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
 
@@ -169,7 +210,7 @@ def test_a_host_dispatched_group_after_a_coded_layer_is_uncoded(monkeypatch):
     a = bf16_tensor(rng, 8, 64, routes=30)
     a.route_ids = np.minimum(rng.geometric(0.15, a.route_ids.shape) - 1, 29)
     b = bf16_tensor(rng, 6, 48, routes=20)
-    bridge = _resident(route_code_short=3)
+    bridge = _resident(route_code_short=3, route_code_groups=groups)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
         assert drv.load_resident(a)["code_short"] == 3

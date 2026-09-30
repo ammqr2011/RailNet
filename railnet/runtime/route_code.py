@@ -53,6 +53,33 @@ def encode_stream(addresses, tiles: int, route_w: int, short_w: int, word_w: int
     return _words(bits[np.arange(bits.shape[1]) < lengths[:, None]], word_w)
 
 
+def encode_groups(
+    addresses, tiles: int, groups: int, route_w: int, short_w: int, word_w: int
+) -> list[list[int]]:
+    """The coded stream of a card with one decoder per group of ``tiles // groups`` tiles:
+    per group, its tiles' ids (columns ``g * gsize ...``) coded on their own, in lanes of
+    ``word_w // groups`` bits, ``groups`` lanes per card word (lane c at bits
+    [c * lane_w, (c + 1) * lane_w)). Returns each group's card words; the card fetches the
+    groups' streams independently, so each is only as long as its own ids need."""
+    a = np.asarray(addresses, dtype=np.int64)
+    if tiles % groups or word_w % groups:
+        raise ValueError(f"{tiles} tiles / {word_w}-bit words do not split into {groups} groups")
+    if a.ndim != 2 or a.shape[1] != tiles:
+        raise ValueError(f"addresses must be (beats, {tiles}), got {a.shape}")
+    gsize, lane_w = tiles // groups, word_w // groups
+    out = []
+    for g in range(groups):
+        lanes = encode_stream(a[:, g * gsize : (g + 1) * gsize], gsize, route_w, short_w, lane_w)
+        lanes += [0] * (-len(lanes) % groups)
+        out.append(
+            [
+                sum(lanes[i + c] << (c * lane_w) for c in range(groups))
+                for i in range(0, len(lanes), groups)
+            ]
+        )
+    return out
+
+
 def pack_beats(addresses, tiles: int, route_w: int) -> list[int]:
     """The uncoded stream: one word per beat, tile t's address at bits [t*route_w, ...)."""
     a = np.asarray(addresses, dtype=np.int64)
@@ -69,4 +96,4 @@ def stream_bits(addresses, short_w: int, route_w: int) -> int:
     return int(a.size + np.where(a < (1 << short_w), short_w, route_w).sum())
 
 
-__all__ = ["encode_stream", "pack_beats", "stream_bits"]
+__all__ = ["encode_groups", "encode_stream", "pack_beats", "stream_bits"]

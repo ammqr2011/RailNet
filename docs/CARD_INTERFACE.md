@@ -45,9 +45,10 @@ codebook per pair of tiles, coded weight stream, 4 tiles) 73.48 / 134.46 MHz (CL
 | 0x50 | PLAYER_BASE | address of a layer's program (rails, then codebook) |
 | 0x54 | PLAYER_GO | [9:0] rails (up to 1,023), [23:10] codebook entries (up to 16,383), [31:24] rail exponent base (BF16 or FP16, per RAIL_EXP_BASE bit 8); starts the engine |
 | 0x58 | SEQ_SHAPE | [15:0] output groups, [23:16] rows in the last group, [24] the layer's weight stream is two-level coded (cards built with `route_code_short`) |
-| 0x5C | SEQ_GO | runs every output group of the layer; for a coded layer the written value is its stream length in card-memory words |
+| 0x5C | SEQ_GO | runs every output group of the layer; for a coded layer the written value is its stream length in card-memory words (with `route_code_groups` G > 1: decoder group 0's stream) |
 | 0x60 | CARD_ID | read only: 0x524E4301 ("RNC", capability layout 1); 0 on a card without capability registers |
-| 0x64–0x7C | CAPS0–CAPS6 | read only, fixed at synthesis: what the card is -- tiles, lanes, rails, route-id bits, codebook depth and sharing, coded-stream short width, FP16 rails, overlap, card-memory and load word widths, memory sizes, datapath (field layout: `railnet/runtime/card_caps.py`) |
+| 0x64–0x7C | CAPS0–CAPS6 | read only, fixed at synthesis: what the card is -- tiles, lanes, rails, route-id bits, codebook depth and sharing, coded-stream short width and decoder groups, FP16 rails, overlap, card-memory and load word widths, memory sizes, datapath (field layout: `railnet/runtime/card_caps.py`) |
+| 0x80 + 4 (g − 1) | CODE_LEN g | cards with `route_code_groups` G > 1, g = 1 … G − 1: the length in card-memory words of decoder group g's coded stream, which follows group g − 1's in card memory; written before SEQ_GO |
 
 **The card describes itself.** The driver reads CARD_ID and CAPS once (`RailNetPCIeDriver.card_caps()`)
 and drives the card from them; `CardDmaBridge(transport)` takes its byte formats (`word_w`,

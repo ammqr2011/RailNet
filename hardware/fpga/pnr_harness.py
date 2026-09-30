@@ -253,6 +253,7 @@ def build_card(
     seed: int | None = None,
     router: str | None = None,
     rail_share: bool = False,
+    route_code_groups: int = 1,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -266,6 +267,7 @@ def build_card(
         + ("_overlap" if overlap else "")
         + ("_cbshare" if codebook_share == 2 else "")
         + (f"_code{route_code_short}" if route_code_short else "")
+        + (f"_cg{route_code_groups}" if route_code_groups > 1 else "")
         + ("_railshare" if rail_share else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
@@ -291,6 +293,7 @@ def build_card(
         **({"codebook_share": 2} if codebook_share == 2 else {}),
         **({"route_code_short": route_code_short} if route_code_short else {}),
         **({"rail_share": True} if rail_share else {}),
+        **({"route_code_groups": route_code_groups} if route_code_groups > 1 else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -323,6 +326,7 @@ def build_card(
         "codebook_share": codebook_share,
         "route_code_short": route_code_short,
         "rail_share": rail_share,
+        "route_code_groups": route_code_groups,
         "scope": (
             "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
             "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
@@ -495,6 +499,13 @@ def main() -> int:
         action="store_true",
         help="--card, bf16w: one rail memory for every tile instead of one per tile",
     )
+    ap.add_argument(
+        "--route-code-groups",
+        type=int,
+        default=1,
+        help="--card, coded stream: one decoder per this many groups of tiles, each on its "
+        "own stream (1: one decoder for every tile)",
+    )
     ap.add_argument("--seed", type=int, default=None, help="--card: nextpnr placement seed")
     ap.add_argument(
         "--router",
@@ -538,6 +549,7 @@ def main() -> int:
             seed=args.seed,
             router=args.router,
             rail_share=args.rail_share,
+            route_code_groups=args.route_code_groups,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
@@ -600,6 +612,7 @@ def _card_kwargs(args) -> dict:
         codebook_share=args.codebook_share,
         route_code_short=args.route_code_short,
         rail_share=args.rail_share,
+        route_code_groups=args.route_code_groups,
     )
 
 

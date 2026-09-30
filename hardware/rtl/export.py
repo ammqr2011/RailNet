@@ -245,6 +245,7 @@ def export_card_verilog(
     codebook_share: int = 1,
     route_code_short: int = 0,
     rail_share: bool = False,
+    route_code_groups: int = 1,
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
@@ -284,6 +285,7 @@ def export_card_verilog(
         codebook_share=codebook_share,
         route_code_short=route_code_short,
         rail_share=rail_share,
+        route_code_groups=route_code_groups,
     )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
@@ -332,6 +334,7 @@ def export_card_verilog(
             "codebook_share": codebook_share,
             "route_code_short": route_code_short,
             "rail_share": rail_share,
+            "route_code_groups": route_code_groups,
         },
         "hw_caps": dut.hw_caps(),
     }
@@ -426,6 +429,12 @@ def main():
         "--rail-share", action="store_true", help="--card: one rail memory for every tile"
     )
     parser.add_argument(
+        "--route-code-groups",
+        type=int,
+        default=1,
+        help="--card, coded stream: one decoder per this many groups of tiles, own streams",
+    )
+    parser.add_argument(
         "--exact-card",
         action="store_true",
         help="--card with the exact card as placed and routed (docs/RAILS.md): BF16 weights, "
@@ -465,6 +474,7 @@ def main():
             codebook_share=args.codebook_share,
             route_code_short=args.route_code_short,
             rail_share=args.rail_share,
+            route_code_groups=args.route_code_groups,
         )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"

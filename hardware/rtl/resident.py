@@ -61,8 +61,9 @@ designed (docs/HARDWARE.md). Evidence tier: SIMULATED.
 from __future__ import annotations
 
 from amaranth import Cat, Module, Mux, Signal, signed, unsigned
+from amaranth.hdl import ResetInserter
 from amaranth.lib import wiring
-from amaranth.lib.fifo import SyncFIFOBuffered
+from amaranth.lib.fifo import SyncFIFO, SyncFIFOBuffered
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
@@ -81,6 +82,9 @@ PLAYER_RAILS_W = 10  # up to 1,023 rails
 PLAYER_CODEBOOK_W = 14  # up to 16,383 codebook entries
 REG_SEQ_SHAPE = 0x58  # output groups [0:16] | rows in the last group [16:24] | coded [24]
 REG_SEQ_GO = 0x5C  # runs every group of the layer from REG_WEIGHT_BASE; coded: data = words
+# route_code_groups > 1: the coded stream of decoder group g >= 1 is REG_CODE_LEN + 4 (g - 1)
+# words long and follows group g - 1's (REG_SEQ_GO's data is group 0's length)
+REG_CODE_LEN = 0x80
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
 PROG_WORD_W = 27  # a codebook entry; a rail uses the low 8 bits
 
@@ -127,7 +131,12 @@ class ResidentWeightTop(wiring.Component):
         codebook_share: int = 1,
         route_code_short: int = 0,
         rail_share: bool = False,
+        route_code_groups: int = 1,
     ):
+        if route_code_groups < 1 or num_tiles % route_code_groups:
+            raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
+        if route_code_groups > 1 and not route_code_short:
+            raise ValueError("route_code_groups > 1 splits a coded stream: set route_code_short")
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
         if prog_port not in ("onchip", "external"):
@@ -174,6 +183,9 @@ class ResidentWeightTop(wiring.Component):
         # REG_SEQ_SHAPE bit 24 turns the decoder on for a layer, REG_SEQ_GO's data then
         # gives the layer's stream length in words. 0 builds no decoder.
         self.route_code_short = route_code_short
+        # route_code_groups = G > 1: one decoder per G-th of the tiles, each on its own
+        # stream, fetched independently (a decoder's area and delay grow with its tiles)
+        self.route_code_groups = route_code_groups
         self.act_w = self.core.act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
@@ -226,6 +238,7 @@ class ResidentWeightTop(wiring.Component):
             "weight_port": self.weight_port,
             "prog_port": self.prog_port,
             "route_code_short": int(self.route_code_short),
+            "route_code_groups": self.route_code_groups if self.route_code_short else 0,
             "prog_words": self.prog_words if self.prog_port == "onchip" else 0,
             "word_w": self.word_w,
             "load_w": self.load_w,
@@ -282,38 +295,74 @@ class ResidentWeightTop(wiring.Component):
         p_owns_resp = Signal()
 
         # ---- weight fetch: request/response port + prefetch FIFO ----
-        fifo = SyncFIFOBuffered(width=self.word_w, depth=self.fifo_depth)
-        m.submodules.wfifo = fifo
         # A fetch stream is a contiguous run of weight words: one pass (per-group
         # control, armed by REG_X_MODE) or a whole layer (armed by REG_SEQ_GO --
         # the groups' words are consecutive in memory, so the next group's words
         # stream into the FIFO while the current pass is still running and a
         # DRAM's latency is paid once per layer, not once per group).
-        req_idx = Signal(32)  # next word of the stream to request
-        req_limit = Signal(32)  # words in the stream
-        stream_base = Signal(32)
-        armed = Signal()
-        outstanding = Signal(range(self.fifo_depth + 2))
+        # With route_code_groups = G > 1 a coded layer is G streams, one per decoder,
+        # each with its own channel (counters, FIFO); the channels share the port,
+        # lowest first, and a tag FIFO says which channel each in-order response is for.
+        # Channel 0 alone carries an uncoded stream.
+        G = self.route_code_groups
+        fifos = [SyncFIFOBuffered(width=self.word_w, depth=self.fifo_depth) for _ in range(G)]
+        flush = Signal()  # G > 1: a new stream empties the channels' FIFOs
+        if G == 1:
+            m.submodules.wfifo = fifos[0]
+        else:
+            for g, f in enumerate(fifos):
+                m.submodules[f"wfifo{g}"] = ResetInserter(flush)(f)
+        fifo = fifos[0]
+        req_idx = [Signal(32, name=f"req_idx{g}") for g in range(G)]  # next word to request
+        req_limit = [Signal(32, name=f"req_limit{g}") for g in range(G)]  # words in the stream
+        stream_base = [Signal(32, name=f"stream_base{g}") for g in range(G)]
+        armed = [Signal(name=f"armed{g}") for g in range(G)]
+        outstanding = [Signal(range(self.fifo_depth + 2), name=f"outstanding{g}") for g in range(G)]
+        code_len = [Signal(32, name=f"code_len{g}") for g in range(1, G)]
+        elig = [Signal(name=f"req_elig{g}") for g in range(G)]
+        grant = [Signal(name=f"req_grant{g}") for g in range(G)]
         req_valid = Signal()
         req_ready = Signal()
+        req_addr = Signal(32)
         resp_valid = Signal()
         resp_data = Signal(self.word_w)
-        m.d.comb += req_valid.eq(
-            armed & (req_idx < req_limit) & (outstanding + fifo.level < self.fifo_depth)
-        )
+        for g in range(G):
+            m.d.comb += [
+                elig[g].eq(
+                    armed[g]
+                    & (req_idx[g] < req_limit[g])
+                    & (outstanding[g] + fifos[g].level < self.fifo_depth)
+                ),
+                grant[g].eq(elig[g] & ~Cat(*elig[:g]).any() if g else elig[0]),
+            ]
+            with m.If(grant[g]):
+                m.d.comb += req_addr.eq(stream_base[g] + req_idx[g])
+        m.d.comb += req_valid.eq(Cat(*elig).any())
         req_fire = req_valid & req_ready
-        with m.If(req_fire):
-            m.d.sync += req_idx.eq(req_idx + 1)
-            # A stream requests exactly req_limit words, then stops: a later
-            # register write for the next layer must not resume it with the next
-            # layer's weight base (that stale word would sit in the FIFO).
-            with m.If(req_idx + 1 >= req_limit):
-                m.d.sync += armed.eq(0)
-        with m.If(req_fire & ~resp_valid):
-            m.d.sync += outstanding.eq(outstanding + 1)
-        with m.Elif(resp_valid & ~req_fire):
-            m.d.sync += outstanding.eq(outstanding - 1)
-        m.d.comb += [fifo.w_en.eq(resp_valid), fifo.w_data.eq(resp_data)]
+        resp_to = [resp_valid] * G
+        if G > 1:
+            tags = SyncFIFO(width=(G - 1).bit_length(), depth=G * (self.fifo_depth + 2))
+            m.submodules.wtags = ResetInserter(flush)(tags)
+            m.d.comb += [tags.w_en.eq(req_fire), tags.r_en.eq(resp_valid)]
+            for g in range(1, G):
+                with m.If(grant[g]):
+                    m.d.comb += tags.w_data.eq(g)
+            resp_to = [resp_valid & (tags.r_data == g) for g in range(G)]
+        for g in range(G):
+            fire = req_fire & grant[g]
+            with m.If(fire):
+                m.d.sync += req_idx[g].eq(req_idx[g] + 1)
+                # A stream requests exactly req_limit words, then stops: a later
+                # register write for the next layer must not resume it with the next
+                # layer's weight base (that stale word would sit in the FIFO).
+                with m.If(req_idx[g] + 1 >= req_limit[g]):
+                    m.d.sync += armed[g].eq(0)
+            with m.If(fire & ~resp_to[g]):
+                m.d.sync += outstanding[g].eq(outstanding[g] + 1)
+            with m.Elif(resp_to[g] & ~fire):
+                m.d.sync += outstanding[g].eq(outstanding[g] - 1)
+            m.d.comb += [fifos[g].w_en.eq(resp_to[g]), fifos[g].w_data.eq(resp_data)]
+        fetch_idle = ~Cat(*armed).any() & Cat(*(o == 0 for o in outstanding)).all()
 
         m.d.comb += self.s_axis_load_tready.eq(1)
         if self.weight_port == "onchip":
@@ -330,7 +379,7 @@ class ResidentWeightTop(wiring.Component):
                 w_wr.data.eq(self.s_axis_load_tdata[: self.word_w]),
                 req_ready.eq(1),
                 w_rd.en.eq(req_fire),
-                w_rd.addr.eq(stream_base + req_idx),
+                w_rd.addr.eq(req_addr),
                 resp_valid.eq(resp_q),
                 resp_data.eq(w_rd.data),
             ]
@@ -340,7 +389,7 @@ class ResidentWeightTop(wiring.Component):
             # responses are in order, so every response that arrives while the
             # engine has requests outstanding is the engine's.
             m.d.comb += [
-                self.w_req_addr.eq(Mux(p_req_valid, p_req_addr, stream_base + req_idx)),
+                self.w_req_addr.eq(Mux(p_req_valid, p_req_addr, req_addr)),
                 self.w_req_valid.eq(req_valid | p_req_valid),
                 req_ready.eq(self.w_req_ready & ~p_req_valid),
                 p_req_ready.eq(self.w_req_ready),
@@ -385,7 +434,7 @@ class ResidentWeightTop(wiring.Component):
             p_outstanding = Signal(16)
             m.d.comb += [
                 # the fetch must be idle: disarmed, with no response still owed to it
-                p_req_valid.eq(eng_busy & (eng_idx < eng_total) & ~armed & (outstanding == 0)),
+                p_req_valid.eq(eng_busy & (eng_idx < eng_total) & fetch_idle),
                 p_req_addr.eq(player_base + eng_idx),
                 p_owns_resp.eq(p_outstanding != 0),
                 q_valid.eq(p_resp_valid),
@@ -455,7 +504,40 @@ class ResidentWeightTop(wiring.Component):
         w_ok = Signal()  # this beat's weight word has arrived (decoded, when coded)
         w_word = Signal(self.word_w)
         code_on = Signal()  # this layer's stream is two-level coded
-        if self.route_code_short:
+        chunks = []  # G > 1: the lane of its channel's head word each decoder reads next
+        if self.route_code_short and G > 1:
+            # decoder g: tiles [g * gsize, (g + 1) * gsize), its stream in lane_w-bit lanes,
+            # G lanes per card word; the combined beat goes when every decoder has its part
+            gsize, lane_w = self.num_tiles // G, self.word_w // G
+            decs = []
+            for g in range(G):
+                dec = RouteCodeDecoder(
+                    word_w=lane_w, tiles=gsize, route_w=self.route_w, short_w=self.route_code_short
+                )
+                m.submodules[f"route_code{g}"] = dec
+                decs.append(dec)
+                chunk = Signal(range(G), name=f"code_lane{g}")
+                chunks.append(chunk)
+                pop = dec.in_valid & dec.in_ready
+                with m.If(pop):
+                    m.d.sync += chunk.eq(Mux(chunk == G - 1, 0, chunk + 1))
+                m.d.comb += [
+                    dec.in_data.eq(fifos[g].r_data.word_select(chunk, lane_w)),
+                    dec.in_valid.eq(fifos[g].r_rdy & code_on),
+                    dec.out_ready.eq(take & code_on),
+                    dec.clear.eq(flush),
+                ]
+                if g:
+                    m.d.comb += fifos[g].r_en.eq(pop & (chunk == G - 1))
+            dec_valid = Cat(*(d.out_valid for d in decs)).all()
+            m.d.comb += [
+                w_ok.eq(Mux(code_on, dec_valid, fifo.r_rdy)),
+                w_word.eq(Mux(code_on, Cat(*(d.out_data for d in decs)), fifo.r_data)),
+                fifo.r_en.eq(
+                    Mux(code_on, decs[0].in_valid & decs[0].in_ready & (chunks[0] == G - 1), take)
+                ),
+            ]
+        elif self.route_code_short:
             dec = RouteCodeDecoder(
                 word_w=self.word_w,
                 tiles=self.num_tiles,
@@ -540,7 +622,8 @@ class ResidentWeightTop(wiring.Component):
         with m.If(commit):
             with m.Switch(snoop_addr[0:8]):
                 with m.Case(REG_WEIGHT_BASE):
-                    m.d.sync += [weight_base.eq(snoop_data), k.eq(0), armed.eq(0)]
+                    m.d.sync += [weight_base.eq(snoop_data), k.eq(0)]
+                    m.d.sync += [a.eq(0) for a in armed]
                 with m.Case(REG_LOAD_ADDR):
                     m.d.sync += load_ptr.eq(snoop_data)
                 with m.Case(REG_LOAD_TARGET):
@@ -558,13 +641,26 @@ class ResidentWeightTop(wiring.Component):
                         seq_g.eq(0),
                         seq_wbase.eq(weight_base),
                         # one stream for the whole layer
-                        armed.eq(seq_groups != 0),
-                        req_idx.eq(0),
-                        stream_base.eq(weight_base),
+                        armed[0].eq(seq_groups != 0),
+                        req_idx[0].eq(0),
+                        stream_base[0].eq(weight_base),
                         # a coded stream's length is data-dependent: the host gives it
-                        req_limit.eq(Mux(code_on, snoop_data, seq_groups * in_features)),
+                        req_limit[0].eq(Mux(code_on, snoop_data, seq_groups * in_features)),
                     ]
-                    if self.route_code_short:
+                    if G > 1:
+                        # decoder group g's stream follows group g - 1's
+                        base = weight_base + snoop_data
+                        for g in range(1, G):
+                            m.d.sync += [
+                                armed[g].eq(code_on & (seq_groups != 0)),
+                                req_idx[g].eq(0),
+                                stream_base[g].eq(base),
+                                req_limit[g].eq(code_len[g - 1]),
+                            ]
+                            base = base + code_len[g - 1]
+                        m.d.comb += flush.eq(1)  # the last layer's leftover lanes
+                        m.d.sync += [o.eq(0) for o in outstanding] + [c.eq(0) for c in chunks]
+                    elif self.route_code_short:
                         m.d.comb += dec.clear.eq(1)  # a new layer's stream
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
@@ -581,16 +677,23 @@ class ResidentWeightTop(wiring.Component):
                         x_mode.eq(snoop_data[0:2]),
                         k.eq(0),
                         replaying.eq(snoop_data[0:2] == X_MODE_REPLAY),
-                        armed.eq(1),
-                        req_idx.eq(0),
-                        stream_base.eq(weight_base),
-                        req_limit.eq(in_features),
+                        armed[0].eq(1),
+                        req_idx[0].eq(0),
+                        stream_base[0].eq(weight_base),
+                        req_limit[0].eq(in_features),
                     ]
+                    if G > 1:
+                        m.d.comb += flush.eq(1)
+                        m.d.sync += [a.eq(0) for a in armed[1:]]
+                        m.d.sync += [o.eq(0) for o in outstanding] + [c.eq(0) for c in chunks]
                     if self.route_code_short:
                         # one group from the host: always one word per input, never coded
                         m.d.sync += code_on.eq(0)
                 with m.Case(REG_IN_FEATURES):
                     m.d.sync += in_features.eq(snoop_data[0:16])
+                for g in range(1, G):
+                    with m.Case(REG_CODE_LEN + 4 * (g - 1)):
+                        m.d.sync += code_len[g - 1].eq(snoop_data)
 
         # ---- results pass straight through ----
         m.d.comb += [

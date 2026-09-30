@@ -27,7 +27,10 @@ decode are separate paths (as one path, the first whole-card build met 51.6 MHz 
 The buffer is the decoder's area: alone on an ECP5-85F the decoder takes 2,431 LUT4 at 4
 tiles (106.81 MHz) and 14,864 at 12 (63.58 MHz; research/route_decoder_pnr.py), most of it
 the shifter that puts an incoming word at the fill level -- one decoder for many tiles does
-not scale; one per group of tiles, each on its own stream, would. A window of whole words with an offset into the oldest (the beat shifted out by
+not scale. ``ResidentWeightTop(route_code_groups=G)`` therefore gives each group of
+tiles / G tiles its own decoder on its own stream (railnet/runtime/route_code.py:
+encode_groups), fetched independently; the combined beat goes when every decoder has its
+part. A window of whole words with an offset into the oldest (the beat shifted out by
 the offset) took 8,812 LUT4 but 38.15 MHz: that shifter then sits on the loop from one
 beat's length to the next beat's start, where here the flags are read straight from the
 aligned buffer.

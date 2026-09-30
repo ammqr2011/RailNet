@@ -50,6 +50,7 @@ CONFIGS = {
         route_w=8,
         route_code_short=3,
         rail_share=True,
+        route_code_groups=2,
     ),
 }
 
@@ -95,7 +96,9 @@ def test_a_driver_told_nothing_reads_the_card_and_is_exact():
         drv = RailNetPCIeDriver(bridge=_Silent(rtl))
         assert drv.hw_caps()["codebook_share"] == 2 and drv.hw_caps()["route_code_short"] == 3
         ct = _tensor(rng)
-        assert drv.load_resident(ct)["code_short"] == 3
+        assert drv.hw_caps()["route_code_groups"] == 2
+        handle = drv.load_resident(ct)
+        assert handle["code_short"] == 3 and len(handle["code_lens"]) == 2
         for _ in range(2):
             x = rng.standard_normal(96) * 2.0 ** rng.integers(-6, 3, 96)
             np.testing.assert_array_equal(drv.dispatch_linear(x, ct), golden(ct, x, lanes=3))

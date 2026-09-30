@@ -66,6 +66,7 @@ class RtlSimBridge:
         codebook_share: int = 1,
         route_code_short: int = 0,
         rail_share: bool = False,
+        route_code_groups: int = 1,
     ):
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
@@ -95,6 +96,7 @@ class RtlSimBridge:
                 codebook_share=codebook_share,
                 route_code_short=route_code_short,
                 rail_share=rail_share,
+                route_code_groups=route_code_groups,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -119,6 +121,7 @@ class RtlSimBridge:
                 codebook_share=codebook_share,
                 route_code_short=route_code_short,
                 rail_share=rail_share,
+                route_code_groups=route_code_groups,
             )
         else:
             self.dut = RailNetTop(

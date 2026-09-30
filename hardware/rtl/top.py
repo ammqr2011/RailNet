@@ -197,6 +197,7 @@ class RailNetTop(wiring.Component):
             "codebook_share": int(self.codebook_share),
             "rail_share": bool(self.rail_share),
             "route_code_short": 0,
+            "route_code_groups": 0,
             "prog_words": 0,
             "word_w": None,
             "load_w": None,

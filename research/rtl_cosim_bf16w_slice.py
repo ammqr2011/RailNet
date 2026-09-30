@@ -47,6 +47,13 @@ def main() -> int:
     ap.add_argument(
         "--rail-share", action="store_true", help="--resident: one rail memory for every tile"
     )
+    ap.add_argument("--tiles", type=int, default=4, help="--resident: the card's tile count")
+    ap.add_argument(
+        "--route-code-groups",
+        type=int,
+        default=1,
+        help="--resident, coded stream: one decoder per this many groups of tiles",
+    )
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -60,7 +67,9 @@ def main() -> int:
             + ("_overlap" if args.overlap else "")
             + ("_cbshare" if args.codebook_share == 2 else "")
             + (f"_code{args.route_code_short}" if args.route_code_short else "")
+            + (f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else "")
             + ("_railshare" if args.rail_share else "")
+            + (f"_t{args.tiles}" if args.tiles != 4 else "")
             + (f"_rows{args.rows}" if args.rows != 16 and args.resident else "")
             + ".json"
         )
@@ -110,9 +119,9 @@ def main() -> int:
     rails_n = int(data["rail_count"])
     if args.resident:
         cb_depth = 1 << max(1, (len(keys) - 1).bit_length())  # the slice's whole route set
-        groups = -(-args.rows // 4)
+        groups = -(-args.rows // args.tiles)
         bridge = RtlSimBridge(
-            num_tiles=4,
+            num_tiles=args.tiles,
             rails=rails_n,
             codebook_depth=cb_depth,
             resident_words=groups * args.cols,
@@ -126,6 +135,7 @@ def main() -> int:
             codebook_share=args.codebook_share,
             route_code_short=args.route_code_short,
             rail_share=args.rail_share,
+            route_code_groups=args.route_code_groups,
             max_wait_cycles=5_000_000,
         )
     else:
@@ -187,7 +197,10 @@ def main() -> int:
         "simulated_cycles": cycles,
         "dispatch_cycles": dispatch_cycles,
         "card_memory_words": None if handle is None else handle["words"],
-        "card_memory_words_uncoded": None if handle is None else -(-args.rows // 4) * args.cols,
+        "card_memory_words_uncoded": None
+        if handle is None
+        else -(-args.rows // args.tiles) * args.cols,
+        "code_stream_words": None if handle is None else handle.get("code_lens"),
         "card_memory_word_bits": caps.get("word_w"),
         "csr_writes": csr_writes,
         "host_beats": beats,
