@@ -1,0 +1,32 @@
+{
+  "description": "What a card leaves the host to do per token: Gemma3 1B's work outside the linears.",
+  "measured": "2026-09-30",
+  "cpu": {
+    "logical_cpus": 4
+  },
+  "method": "decode steps of Gemma3 1B with every linear answered at once (zeros): what is left is the host's per-token work; medians of the timed steps",
+  "per_context": [
+    {
+      "context": 16,
+      "embed_norms_attention_gelu_ms": 9.39,
+      "lm_head_and_argmax_ms": 37.67,
+      "host_ms_per_token": 47.06,
+      "card_linear_calls_per_token": 182
+    },
+    {
+      "context": 256,
+      "embed_norms_attention_gelu_ms": 13.51,
+      "lm_head_and_argmax_ms": 36.18,
+      "host_ms_per_token": 49.7,
+      "card_linear_calls_per_token": 182
+    },
+    {
+      "context": 1024,
+      "embed_norms_attention_gelu_ms": 17.15,
+      "lm_head_and_argmax_ms": 67.22,
+      "host_ms_per_token": 84.37,
+      "card_linear_calls_per_token": 182
+    }
+  ],
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

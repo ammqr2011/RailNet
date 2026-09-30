@@ -214,33 +214,38 @@ class TransformerContext:
     def attend(
         self,
         qh: np.ndarray,
-        kh_rep: np.ndarray,
-        vh_rep: np.ndarray,
+        kh: np.ndarray,
+        vh: np.ndarray,
         pos_offset: int,
         cap: float | None = None,
         sliding_window: int | None = None,
     ) -> np.ndarray:
         """Causal scaled dot-product attention of ``seq`` new queries (heads, seq, head_dim)
-        over ``kv_len`` keys and values, the last ``seq`` of them the new tokens'."""
-        seq, kv_len = qh.shape[1], kh_rep.shape[1]
+        over ``kv_len`` keys and values (kv_heads, kv_len, head_dim), the last ``seq`` of
+        them the new tokens'. Query head h reads key/value head h // kv_groups: the
+        kv_groups query heads of a key head go through one matrix product with it, so the
+        cache is never copied per query head (np.repeat copied all of it every step)."""
+        seq, kv_len = qh.shape[1], kh.shape[1]
         if self.row_exact and seq > 1:
-            out = np.empty((qh.shape[0], seq, vh_rep.shape[2]), dtype=np.result_type(qh, vh_rep))
+            out = np.empty((qh.shape[0], seq, vh.shape[2]), dtype=np.result_type(qh, vh))
             for i in range(seq):
                 n = kv_len - seq + i + 1  # the keys up to and including row i's token
                 out[:, i : i + 1] = self.attend(
                     np.ascontiguousarray(qh[:, i : i + 1]),
-                    np.ascontiguousarray(kh_rep[:, :n]),
-                    np.ascontiguousarray(vh_rep[:, :n]),
+                    np.ascontiguousarray(kh[:, :n]),
+                    np.ascontiguousarray(vh[:, :n]),
                     pos_offset + i,
                     cap=cap,
                     sliding_window=sliding_window,
                 )
             return out
-        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
+        heads, kvh = qh.shape[0], kh.shape[0]
+        qg = np.ascontiguousarray(qh).reshape(kvh, (heads // kvh) * seq, qh.shape[2])
+        scores = np.matmul(qg, kh.transpose(0, 2, 1)).reshape(heads, seq, kv_len) * self.q_scale
         scores = softcap(scores, cap)
         scores = causal_mask(scores, seq, kv_len, pos_offset, sliding_window=sliding_window)
-        probs = softmax_last(scores)
-        return np.matmul(probs, vh_rep)
+        probs = softmax_last(scores).reshape(kvh, (heads // kvh) * seq, kv_len)
+        return np.matmul(probs, vh).reshape(heads, seq, vh.shape[2])
 
     def forward_block(
         self,
@@ -329,13 +334,8 @@ class GemmaContext(TransformerContext):
         # `cache is not None` left every decode step attending to itself only.
         kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
 
-        kh_rep = np.repeat(kh, self.kv_groups, axis=0)
-        vh_rep = np.repeat(vh, self.kv_groups, axis=0)
-
         window = None if self.is_global_layer(layer_idx) else self.sliding_window
-        ctx_out = self.attend(
-            qh, kh_rep, vh_rep, pos_offset, cap=self.attn_softcap, sliding_window=window
-        )
+        ctx_out = self.attend(qh, kh, vh, pos_offset, cap=self.attn_softcap, sliding_window=window)
 
         attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
         o = lin("o_proj", attn_out)
@@ -414,10 +414,7 @@ class LlamaContext(TransformerContext):
         # `cache is not None` left every decode step attending to itself only.
         kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
 
-        kh_rep = np.repeat(kh, self.kv_groups, axis=0)
-        vh_rep = np.repeat(vh, self.kv_groups, axis=0)
-
-        ctx_out = self.attend(qh, kh_rep, vh_rep, pos_offset)
+        ctx_out = self.attend(qh, kh, vh, pos_offset)
 
         attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
         o = lin("o_proj", attn_out)
@@ -500,10 +497,7 @@ class QwenContext(TransformerContext):
         # `cache is not None` left every decode step attending to itself only.
         kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
 
-        kh_rep = np.repeat(kh, self.kv_groups, axis=0)
-        vh_rep = np.repeat(vh, self.kv_groups, axis=0)
-
-        ctx_out = self.attend(qh, kh_rep, vh_rep, pos_offset)
+        ctx_out = self.attend(qh, kh, vh, pos_offset)
 
         attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
         o = lin("o_proj", attn_out)
