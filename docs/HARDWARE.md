@@ -396,7 +396,12 @@ About half to three quarters of the INT8 card's rate at the same tile count, for
 per weight (an 8,192-entry codebook address). Over all 697,761,792 weights, the tightest fixed
 width per layer is 12.82 bits (-1.4%), a two-level code with the best short width per layer
 11.35 bits (-12.7%), the card's code below (one short width, 10 bits, for every layer) 11.39
-bits (-12.4%), and the order-0 entropy of the route ids 10.44 bits (-19.7%).
+bits (-12.4%), and the order-0 entropy of the route ids 10.44 bits (-19.7%). A three-class
+prefix code the card could decode the same way ("0" + 9 bits, "10" + 10 bits, "11" + 13
+bits, one setting for every layer) would stream **10.92 bits** (-4.1% on the card's code); a
+four-class code with 2-bit tags does no better (10.92), nor does a setting per layer
+(10.915) -- a few percent on the memory-bound rows, for a decoder with a prefix sum of
+class lengths instead of a popcount (not built).
 
 **The coded weight stream** (`ResidentWeightTop(route_code_short=10)`, also `RtlSimBridge`,
 `pnr_harness.py --route-code-short 10`; `hardware/rtl/route_code.py`; CLM-55). Each route id

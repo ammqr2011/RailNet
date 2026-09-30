@@ -1,6 +1,6 @@
 {
   "description": "How many bits per weight does the card really need to stream? Route-id statistics.",
-  "measured": "2026-09-29",
+  "measured": "2026-09-30",
   "artifact": "compiled",
   "summary": {
     "weights": 697761792,
@@ -10,6 +10,23 @@
     "two_level_bits": 11.3505,
     "card_code_short_bits": 10,
     "card_code_bits": 11.3895,
+    "three_class": {
+      "global_setting": [
+        9,
+        10
+      ],
+      "global_bits": 10.9218,
+      "per_layer_bits": 10.915
+    },
+    "four_class": {
+      "global_setting": [
+        8,
+        8,
+        10
+      ],
+      "global_bits": 10.9218,
+      "per_layer_bits": 10.912
+    },
     "fixed_per_layer_vs_today": -0.0137,
     "entropy_vs_today": -0.1971,
     "two_level_vs_today": -0.1269,
