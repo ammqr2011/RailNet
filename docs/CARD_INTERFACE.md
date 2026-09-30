@@ -23,13 +23,14 @@ endpoint, DMA engine and DRAM controller are board-dependent and not part of thi
 `pcie_clk` and `core_clk` are unrelated; every crossing is inside the card (Gray-coded FIFOs).
 Constrain them as asynchronous clock groups. PERST# resets both domains. Placed & routed on an
 ECP5-85F with both clocks: INT8 card 89.79 MHz core / 135.78 MHz host, exact-weight card
-70.69 / 134.93 MHz (CLM-38, CLM-39).
+70.69 / 134.93 MHz (CLM-38, CLM-39); the exact card as it is now (256 rails, 3 lanes,
+codebook per pair of tiles, coded weight stream, 4 tiles) 73.48 / 134.46 MHz (CLM-55).
 
 ## 2. Registers (BAR0, 32-bit)
 
 | Offset | Name | Use |
 |---|---|---|
-| 0x00 | CTRL | bit 0 start, 1 soft reset, 2 accumulate, 3 IRQ enable, 4 arm next bank, 5 auto swap, 6 manual swap |
+| 0x00 | CTRL | bit 0 start, 1 soft reset, 2 accumulate, 3 IRQ enable, 4 arm next bank, 5 auto swap, 6 manual swap, 7 read-and-clear (Stage B zeroes each accumulator as it reads it; the sequencer always does) |
 | 0x04 | STATUS | bit 0 busy, 1 done, 2 active bank, 3 bank ready, 4 range_error (BF16 rails); [15:8] tile count |
 | 0x08 | IN_FEATURES | inputs per activation vector |
 | 0x0C | OUT_FEATURES | outputs in a pass |
@@ -42,9 +43,21 @@ ECP5-85F with both clocks: INT8 card 89.79 MHz core / 135.78 MHz host, exact-wei
 | 0x48 | X_MODE | per-group control: 0 pass, 1 record, 2 replay activations |
 | 0x4C | LOAD_TARGET | on-chip program memory only: 0 weights, 1 program memory |
 | 0x50 | PLAYER_BASE | address of a layer's program (rails, then codebook) |
-| 0x54 | PLAYER_GO | [7:0] rails, [23:8] codebook entries, [31:24] rail exponent base (BF16 or FP16, per RAIL_EXP_BASE bit 8); starts the engine |
-| 0x58 | SEQ_SHAPE | [15:0] output groups, [23:16] rows in the last group |
-| 0x5C | SEQ_GO | runs every output group of the layer |
+| 0x54 | PLAYER_GO | [9:0] rails (up to 1,023), [23:10] codebook entries (up to 16,383), [31:24] rail exponent base (BF16 or FP16, per RAIL_EXP_BASE bit 8); starts the engine |
+| 0x58 | SEQ_SHAPE | [15:0] output groups, [23:16] rows in the last group, [24] the layer's weight stream is two-level coded (cards built with `route_code_short`) |
+| 0x5C | SEQ_GO | runs every output group of the layer; for a coded layer the written value is its stream length in card-memory words |
+| 0x60 | CARD_ID | read only: 0x524E4301 ("RNC", capability layout 1); 0 on a card without capability registers |
+| 0x64–0x7C | CAPS0–CAPS6 | read only, fixed at synthesis: what the card is -- tiles, lanes, rails, route-id bits, codebook depth and sharing, coded-stream short width, FP16 rails, overlap, card-memory and load word widths, memory sizes, datapath (field layout: `railnet/runtime/card_caps.py`) |
+
+**The card describes itself.** The driver reads CARD_ID and CAPS once (`RailNetPCIeDriver.card_caps()`)
+and drives the card from them; `CardDmaBridge(transport)` takes its byte formats (`word_w`,
+`load_w`) from them too. A configuration given to the driver anyway (a bridge's `hw_caps`,
+`hw_caps=`) may leave a feature off or claim less memory than the card has, but a different
+geometry (tiles, rails, lanes, route-id width, codebook sharing, datapath, word widths) or a
+feature the card lacks is refused with the offending keys -- such a mismatch otherwise gives
+wrong numbers, not an error (`tests/hardware/test_card_caps_rtl.py`,
+`tests/hardware/test_shared_codebook.py`). `python -m hardware.rtl.export --exact-card`
+exports the card as placed and routed; its JSON holds the same description (`hw_caps`).
 
 ## 3. Bytes on each channel (`railnet/runtime/card_dma.py`)
 

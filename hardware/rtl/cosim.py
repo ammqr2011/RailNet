@@ -28,7 +28,6 @@ from typing import Any
 import numpy as np
 from amaranth.sim import Simulator
 
-from hardware.rtl.bf16w_tile import term_width
 from hardware.rtl.top import RailNetTop
 
 _STOP = object()
@@ -133,43 +132,9 @@ class RtlSimBridge:
                 overlap=overlap,
                 codebook_share=codebook_share,
             )
-        # What the driver cannot read from the RTL (it has no capability
-        # register beyond REG_STATUS's tile count) and must be told.
-        self.hw_caps = {
-            "num_tiles": num_tiles,
-            "rails": rails,
-            "codebook_depth": codebook_depth,
-            "route_depth": route_depth,
-            "max_terms": lanes,
-            "datapath": datapath,
-            "lanes": lanes,
-            "act_w": getattr(self.dut, "act_w", 16),
-            "term_w": term_width(rails) if datapath == "bf16w" else 9,
-            "route_w": route_w,  # bits per route id on a weight word / stream beat
-            "prog_block": True,  # REG_PROG_DATA_INC + broadcast are in this RTL
-            "weight_stream": weight_stream and not resident_words,
-            "stream_width": getattr(self.dut, "stream_w", 32),
-            "resident_words": resident_words,
-            "x_depth": x_depth if resident_words else 0,
-            # on-card program memory + engine (ResidentWeightTop)
-            "prog_engine": bool(resident_words),
-            "layer_sequencer": bool(resident_words),
-            "weight_port": weight_port if resident_words else None,
-            # "external": program words live in card memory with the weights
-            "prog_port": prog_port if resident_words else None,
-            # exact-weight tiles that also decode FP16 rails (REG_RAIL_EXP_BASE bit 8)
-            "fp16_rails": bool(fp16_rails),
-            # the sequencer overlaps each pass's Stage B with the next pass's inputs
-            "overlap": bool(overlap),
-            # tiles 2p and 2p+1 read one codebook: a pass's codebook is per pair of tiles
-            "codebook_share": int(codebook_share),
-            # the weight stream may be two-level coded, short codes of this many bits
-            "route_code_short": int(route_code_short) if resident_words else 0,
-            "prog_words": prog_words if resident_words and prog_port == "onchip" else 0,
-            # card-memory word and model-load word widths (railnet/runtime/card_dma.py byte formats)
-            "word_w": getattr(self.dut, "word_w", None),
-            "load_w": getattr(self.dut, "load_w", None),
-        }
+        # The configuration the RTL reports in its capability registers (0x60-0x7C,
+        # railnet/runtime/card_caps.py), which a driver can also read back itself.
+        self.hw_caps = self.dut.hw_caps()
         self.max_wait_cycles = max_wait_cycles
         self.is_connected = True
         self.link_up = True

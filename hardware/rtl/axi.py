@@ -70,7 +70,11 @@ class AxiLiteCsr(wiring.Component):
         data_w: int = DATA_W,
         num_tiles: int = 4,
         fp16_rails: bool = False,
+        caps_words: dict | None = None,
     ):
+        # caps_words: read-only registers (address -> constant) that describe the card to
+        # its driver (railnet/runtime/card_caps.py: CARD_ID and the CAPS words)
+        self.caps_words = dict(caps_words or {})
         self.addr_w = addr_w
         self.data_w = data_w
         self.num_tiles = num_tiles
@@ -366,6 +370,9 @@ class AxiLiteCsr(wiring.Component):
                         m.d.sync += self.rdata.eq(Cat(reg_rail_exp_base, reg_rail_fp16))
                     else:
                         m.d.sync += self.rdata.eq(reg_rail_exp_base)
+                for addr, word in sorted(self.caps_words.items()):
+                    with m.Case(addr):
+                        m.d.sync += self.rdata.eq(Const(word, 32))
                 with m.Default():
                     m.d.sync += self.rdata.eq(0)
 

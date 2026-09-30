@@ -77,6 +77,7 @@ class RailNetCardTop(wiring.Component):
         # what the co-sim bridge and the driver read off the resident top
         self.act_w, self.load_w, self.word_w = self.core.act_w, self.core.load_w, self.core.word_w
         self.datapath, self.route_w = self.core.datapath, self.core.route_w
+        self.hw_caps = self.core.hw_caps  # what its capability registers report
         ports = {
             "s_axi_awaddr": In(12),
             "s_axi_awvalid": In(1),

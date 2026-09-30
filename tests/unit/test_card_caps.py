@@ -1,0 +1,111 @@
+"""The capability registers' encoding and the driver's check of a configuration against them."""
+
+from __future__ import annotations
+
+import pytest
+
+from railnet.runtime.card_caps import (
+    CARD_ID,
+    REG_CARD_ID,
+    check_caps,
+    decode_caps,
+    encode_caps,
+)
+
+EXACT_CARD = {
+    "num_tiles": 12,
+    "rails": 256,
+    "codebook_depth": 8192,
+    "route_depth": 16,
+    "max_terms": 3,
+    "datapath": "bf16w",
+    "lanes": 3,
+    "act_w": 32,
+    "term_w": 11,
+    "route_w": 13,
+    "prog_block": True,
+    "weight_stream": False,
+    "stream_width": 32,
+    "codebook_banks": 1,
+    "resident_words": 1 << 20,
+    "x_depth": 2048,
+    "prog_engine": True,
+    "layer_sequencer": True,
+    "weight_port": "external",
+    "prog_port": "external",
+    "fp16_rails": True,
+    "overlap": False,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "prog_words": 0,
+    "word_w": 156,
+    "load_w": 156,
+}
+
+GRID = EXACT_CARD | {
+    "num_tiles": 256,
+    "rails": 32,
+    "datapath": "int8",
+    "act_w": 16,
+    "term_w": 9,
+    "route_w": 16,
+    "codebook_depth": 64,
+    "route_depth": 512,
+    "weight_stream": True,
+    "stream_width": 16 + 16 * 256,
+    "codebook_banks": 2,
+    "resident_words": 0,
+    "x_depth": 0,
+    "prog_engine": False,
+    "layer_sequencer": False,
+    "weight_port": None,
+    "prog_port": None,
+    "fp16_rails": False,
+    "codebook_share": 1,
+    "route_code_short": 0,
+    "word_w": None,
+    "load_w": None,
+}
+
+
+@pytest.mark.parametrize("caps", [EXACT_CARD, GRID])
+def test_the_registers_read_back_every_key(caps):
+    words = encode_caps(caps)
+    assert words[REG_CARD_ID] == CARD_ID
+    assert all(0 <= w < 1 << 32 for w in words.values())
+    assert decode_caps(lambda a: words.get(a, 0)) == caps
+
+
+def test_a_card_without_the_registers_reads_as_none():
+    assert decode_caps(lambda a: 0) is None
+
+
+def test_a_value_that_does_not_fit_is_refused_not_truncated():
+    with pytest.raises(ValueError, match="rails=4096 does not fit"):
+        encode_caps(EXACT_CARD | {"rails": 4096})
+    with pytest.raises(ValueError, match="weight_port"):
+        encode_caps(EXACT_CARD | {"weight_port": "pcie"})
+
+
+def test_the_check_allows_less_but_never_different_or_more():
+    card = EXACT_CARD
+    # a feature left off, less memory, an unused coded stream: fine
+    assert (
+        check_caps(
+            card,
+            {"layer_sequencer": False, "resident_words": 1024, "route_code_short": 0, "foo": 1},
+        )
+        == []
+    )
+    problems = check_caps(
+        card,
+        {
+            "codebook_share": 1,  # geometry
+            "rails": 96,
+            "overlap": True,  # a feature the card lacks
+            "codebook_depth": 16384,  # more than it has
+            "route_code_short": 9,  # a different code
+        },
+    )
+    assert len(problems) == 5, problems
+    assert "codebook_share=1 but the card reports 2" in problems[0]

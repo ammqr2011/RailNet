@@ -29,6 +29,8 @@ from typing import Any, Dict, Optional, Protocol
 
 import numpy as np
 
+from railnet.runtime.card_caps import decode_caps
+
 REG_LOAD_ADDR = 0x44  # hardware/rtl/resident.py
 REG_LOAD_TARGET = 0x4C
 ACT_BYTES = 4  # one activation per 32-bit beat
@@ -97,11 +99,19 @@ class DmaTransport(Protocol):
 class CardDmaBridge:
     """The bridge ``RailNetPCIeDriver(bridge=...)`` drives, over a ``DmaTransport``.
 
-    ``hw_caps`` must give ``word_w`` and ``load_w`` (railnet_card_top.json from the Verilog
-    export has them) besides the driver's usual limits.
+    ``hw_caps`` must give ``word_w`` and ``load_w`` besides the driver's usual limits. Left
+    out, they are read from the card's capability registers (railnet/runtime/card_caps.py);
+    a card without them needs railnet_card_top.json from the Verilog export.
     """
 
-    def __init__(self, transport: DmaTransport, hw_caps: Dict[str, Any]):
+    def __init__(self, transport: DmaTransport, hw_caps: Optional[Dict[str, Any]] = None):
+        if hw_caps is None:
+            hw_caps = decode_caps(transport.mmio_read)
+            if hw_caps is None:
+                raise ValueError(
+                    "the card has no capability registers: pass hw_caps "
+                    "(railnet_card_top.json from the Verilog export)"
+                )
         for key in ("word_w", "load_w"):
             if key not in hw_caps:
                 raise ValueError(f"hw_caps needs {key!r}: the card's widths fix the byte formats")

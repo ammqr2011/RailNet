@@ -66,9 +66,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 3. **Varsayılan rail sayısı: YAPILDI (2026-09-29)** — 256 rail / 3 terim (docs/RAILS.md, CLM-52/53).
    `compiled/` artık 256-rail derleme, eskisi `compiled_r96/`. Codebook paylaşımı da YAPILDI
    (CLM-54: 62 EBR, ECP5'e 12 tile, ~0.97 tok/s modellenmiş). Kodlu ağırlık akışı da YAPILDI (CLM-55:
-   11.39 bit/ağırlık, 73.48 MHz, ~1.05 tok/s modellenmiş; kart yeniden hesap sınırlı). Sıradaki: 12 tile'lı
-   kartın gerçek P&R'ı (modelin "12 tile sığar" varsayımı; çözücünün mantığı tile sayısıyla doğrusaldan hızlı
-   büyüyor).
+   11.39 bit/ağırlık, 73.48 MHz; kart yeniden hesap sınırlı). Kart kendini tanıtıyor (CLM-57: yetenek
+   registerları, sürücü çelişen yapılandırmayı reddediyor). Sıradaki: 12 tile'lı kartın gerçek P&R'ı
+   (CLM-56; paketlemede sığdı, 178 EBR / 46k LUT), seed oynaklığı, sonra gerçek kart.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).

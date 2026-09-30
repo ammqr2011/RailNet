@@ -240,6 +240,10 @@ def export_card_verilog(
     route_w: int = 16,
     fifo_depth: int = 32,
     prog_port: str = "external",
+    fp16_rails: bool = False,
+    overlap: bool = False,
+    codebook_share: int = 1,
+    route_code_short: int = 0,
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
@@ -247,7 +251,8 @@ def export_card_verilog(
     widths that depend on the configuration are returned (and written next to the
     Verilog as JSON) so the wrapper's parameters can be set to match. By default
     each layer's rails and codebook are read from card DRAM too (``prog_port``), so
-    the program store is as large as card memory.
+    the program store is as large as card memory. The JSON also holds ``hw_caps``, what
+    the card's capability registers report to the driver (railnet/runtime/card_caps.py).
     """
     import json
 
@@ -273,6 +278,10 @@ def export_card_verilog(
         codebook_banks=codebook_banks,
         route_w=route_w,
         prog_port=prog_port,
+        fp16_rails=fp16_rails,
+        overlap=overlap,
+        codebook_share=codebook_share,
+        route_code_short=route_code_short,
     )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
@@ -316,7 +325,12 @@ def export_card_verilog(
             "route_w": route_w,
             "fifo_depth": fifo_depth,
             "prog_port": prog_port,
+            "fp16_rails": fp16_rails,
+            "overlap": overlap,
+            "codebook_share": codebook_share,
+            "route_code_short": route_code_short,
         },
+        "hw_caps": dut.hw_caps(),
     }
     out_file.with_suffix(".json").write_text(json.dumps(params, indent=2), encoding="utf-8")
     v_code = out_file.read_text(encoding="utf-8")
@@ -393,8 +407,42 @@ def main():
     parser.add_argument(
         "--route-w", type=int, default=16, help="--card: route-id bits per tile in a weight word"
     )
+    parser.add_argument("--codebook-banks", type=int, default=2, help="--card: 1 or 2")
+    parser.add_argument("--fp16-rails", action="store_true", help="--card: FP16 rails too")
+    parser.add_argument("--overlap", action="store_true", help="--card: overlapped passes")
+    parser.add_argument(
+        "--codebook-share", type=int, default=1, help="--card: tiles per codebook (1 or 2)"
+    )
+    parser.add_argument(
+        "--route-code-short",
+        type=int,
+        default=0,
+        help="--card: two-level coded weight stream, short codes of this many bits (0: off)",
+    )
+    parser.add_argument(
+        "--exact-card",
+        action="store_true",
+        help="--card with the exact card as placed and routed (docs/RAILS.md): BF16 weights, "
+        "256 rails, 3 lanes, 8,192-entry codebooks shared by pairs of tiles, one bank, "
+        "13-bit route ids, FP16 rails, 10-bit short codes",
+    )
     args = parser.parse_args()
 
+    if args.exact_card:
+        args.card = True
+        exact = dict(
+            datapath="bf16w",
+            rails=256,
+            lanes=3,
+            codebook_depth=8192,
+            codebook_banks=1,
+            route_w=13,
+            fp16_rails=True,
+            codebook_share=2,
+            route_code_short=10,
+        )
+        for key, value in exact.items():
+            setattr(args, key, value)
     if args.card:
         export_card_verilog(
             out_path=args.out or "hardware/rtl/build/railnet_card_top.v",
@@ -404,6 +452,11 @@ def main():
             datapath=args.datapath,
             lanes=args.lanes,
             route_w=args.route_w,
+            codebook_banks=args.codebook_banks,
+            fp16_rails=args.fp16_rails,
+            overlap=args.overlap,
+            codebook_share=args.codebook_share,
+            route_code_short=args.route_code_short,
         )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"

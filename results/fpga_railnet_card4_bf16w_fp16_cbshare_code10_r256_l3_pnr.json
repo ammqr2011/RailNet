@@ -11,30 +11,30 @@
   "fmax_post_placement_estimate_mhz": null,
   "clocks": {
     "$glbnet$core_clk": {
-      "post_route_mhz": 73.48,
+      "post_route_mhz": 71.88,
       "constraint_mhz": 62.5,
       "pass": true,
-      "post_placement_mhz": 61.59
+      "post_placement_mhz": 64.62
     },
     "$glbnet$clk$TRELLIS_IO_IN": {
-      "post_route_mhz": 134.46,
+      "post_route_mhz": 152.32,
       "constraint_mhz": 100.0,
       "pass": true,
-      "post_placement_mhz": 127.31
+      "post_placement_mhz": 148.88
     }
   },
   "critical_path_ns": null,
   "timing_met": true,
   "routed_success": true,
   "resources": {
-    "lut4": 16668,
+    "lut4": 16338,
     "dff": 7161,
     "dist_ram16": 0,
     "ebr_bram18k": 62,
     "dsp_mult18x18": 13
   },
-  "synthesis_wall_s": 47.14,
-  "pnr_wall_s": 291.56,
+  "synthesis_wall_s": 52.23,
+  "pnr_wall_s": 273.77,
   "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
   "lpf_validation": {
     "exists": true,
@@ -63,6 +63,6 @@
     "route_code_short": 10,
     "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
   },
-  "measured": "2026-09-29",
-  "wall_s": 341.4
+  "measured": "2026-09-30",
+  "wall_s": 329.7
 }

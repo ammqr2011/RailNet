@@ -1,7 +1,7 @@
 {
   "description": "What would the exact-weight (BF16-weight) card do per token? A model on measured inputs.",
   "evidence_tier": "MODELLED (measured RTL layer cycles, nextpnr clock and resources of each card configuration, real layer shapes, rails and route counts; assumed tile counts, memory bandwidth, MMIO cost)",
-  "computed": "2026-09-29",
+  "computed": "2026-09-30",
   "model": "Gemma3 1B, exact BF16 weights, 32-bit activations; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
   "assumptions": {
     "mmio_write_us": 0.5,
@@ -322,16 +322,16 @@
       },
       "weight_stream_bits_per_weight": 11.3895,
       "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
-      "core_clock_MHz_post_route": 73.48,
+      "core_clock_MHz_post_route": 71.88,
       "card4_resources": {
-        "lut4": 16668,
+        "lut4": 16338,
         "dff": 7161,
         "dist_ram16": 0,
         "ebr_bram18k": 62,
         "dsp_mult18x18": 13
       },
       "per_tile_estimate": {
-        "lut4": 4167.0,
+        "lut4": 4084.5,
         "ebr": 15.5
       },
       "tiles_that_fit_ecp5_85f": 12,
@@ -340,33 +340,33 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 938.5,
+          "compute_ms": 959.4,
           "weight_memory_ms": 903.1,
-          "codebook_engine_ms": 9.99,
+          "codebook_engine_ms": 10.21,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 1.054,
+          "rtl_as_built_tok_s": 1.031,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 176.4,
+          "compute_ms": 180.4,
           "weight_memory_ms": 110.4,
-          "codebook_engine_ms": 9.99,
+          "codebook_engine_ms": 10.21,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.349,
+          "rtl_as_built_tok_s": 5.233,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
           "weight_memory_GBps": 17.9,
-          "compute_ms": 46.2,
+          "compute_ms": 47.2,
           "weight_memory_ms": 55.5,
-          "codebook_engine_ms": 9.99,
+          "codebook_engine_ms": 10.21,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 17.623,
+          "rtl_as_built_tok_s": 17.243,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 25.299
         }

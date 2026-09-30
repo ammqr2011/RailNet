@@ -41,6 +41,7 @@ from typing import Any, Optional, Dict
 
 import numpy as np
 
+from railnet.runtime.card_caps import check_caps, decode_caps
 from railnet.runtime.route_code import encode_stream, pack_beats
 
 # AXI-Lite Register Offsets (hardware/rtl/axi.py:16)
@@ -1293,12 +1294,45 @@ class RailNetPCIeDriver:
     # runs in groups of num_tiles rows; a row longer than the route table runs
     # in chunks accumulated in the tiles' Stage-A memory (REG_CTRL bit 2).
 
+    def card_caps(self) -> Dict[str, Any]:
+        """The configuration the card reports in its capability registers (0x60-0x7C,
+        railnet/runtime/card_caps.py), read once; {} for a card without them."""
+        if getattr(self, "_card_caps", None) is None:
+            self._card_caps = self._read_card_caps()
+        return self._card_caps
+
+    def _read_card_caps(self) -> Dict[str, Any]:
+        xdma = self.hardware_backend == "xdma" and self._fd_user is not None
+        if not xdma and not hasattr(self.bridge, "read_csr"):
+            return {}
+        try:
+            caps = decode_caps(self.read_csr)
+        except (RuntimeError, OSError, TimeoutError) as exc:  # no CSR channel to read
+            self.last_error = f"capability registers: {exc}"
+            return {}
+        return caps or {}
+
     def hw_caps(self) -> Dict[str, int]:
-        """Hardware limits: DEFAULT_HW_CAPS <- bridge.hw_caps <- hw_caps=...;
-        the tile count comes from REG_STATUS unless given."""
+        """Hardware limits: DEFAULT_HW_CAPS <- the card's capability registers <-
+        bridge.hw_caps <- hw_caps=...; the tile count comes from REG_STATUS unless given.
+
+        A configuration given by the bridge or by hw_caps= may leave a feature off or claim
+        less memory than the card has, but a different geometry, or a feature the card does
+        not have, would drive it wrongly: that is an error, not a silent wrong result."""
         caps = dict(DEFAULT_HW_CAPS)
-        caps.update(getattr(self.bridge, "hw_caps", None) or {})
-        caps.update(getattr(self, "_hw_caps_override", {}))
+        card = self.card_caps()
+        caps.update(card)
+        given = (
+            ("bridge.hw_caps", getattr(self.bridge, "hw_caps", None) or {}),
+            ("hw_caps=", getattr(self, "_hw_caps_override", {})),
+        )
+        for source, claimed in given:
+            problems = check_caps(card, claimed) if card else []
+            if problems:
+                raise ValueError(
+                    f"{source} contradicts the card's capability registers: " + "; ".join(problems)
+                )
+            caps.update(claimed)
         if not caps.get("num_tiles"):
             caps["num_tiles"] = ((self.read_csr(REG_STATUS) >> 8) & 0xFF) or 4
         return caps

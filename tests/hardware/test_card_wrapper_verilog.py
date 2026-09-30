@@ -33,8 +33,19 @@ def _elaborate(workdir: Path, params: dict) -> str:
     [
         {"datapath": "int8", "rails": 16, "route_w": 8},
         {"datapath": "bf16w", "rails": 16, "route_w": 9, "lanes": 4, "codebook_banks": 1},
+        # the exact card's options (export.py --exact-card), with small memories
+        {
+            "datapath": "bf16w",
+            "rails": 256,
+            "route_w": 13,
+            "lanes": 3,
+            "codebook_banks": 1,
+            "fp16_rails": True,
+            "codebook_share": 2,
+            "route_code_short": 10,
+        },
     ],
-    ids=["int8", "bf16w"],
+    ids=["int8", "bf16w", "exact-card"],
 )
 def test_card_wrapper_matches_the_exported_card_top(tmp_path, kw):
     params = export_card_verilog(
@@ -45,9 +56,12 @@ def test_card_wrapper_matches_the_exported_card_top(tmp_path, kw):
         prog_words=64,
         **kw,
     )
-    assert (
-        json.loads((tmp_path / "railnet_card_top.json").read_text())["LOAD_W"] == params["LOAD_W"]
-    )
+    written = json.loads((tmp_path / "railnet_card_top.json").read_text())
+    assert written["LOAD_W"] == params["LOAD_W"]
+    # what the card's capability registers will report to the driver
+    assert written["hw_caps"]["word_w"] == params["WORD_W"]
+    for key in ("datapath", "rails", "lanes", "route_w", "codebook_share", "route_code_short"):
+        assert written["hw_caps"][key] == kw.get(key, written["config"][key]), key
     log = _elaborate(tmp_path, params)
     assert "Resizing cell port" not in log, [ln for ln in log.splitlines() if "Resizing" in ln]
 

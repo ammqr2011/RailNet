@@ -54,8 +54,9 @@ def test_host_passes_with_a_codebook_per_pair(weight_stream):
 
 
 def test_a_driver_that_ignores_the_sharing_is_wrong(monkeypatch):
-    """The same card, but the driver told nothing about the sharing: it writes one codebook
-    per tile, and the second tile of a pair overwrites the first's."""
+    """The same card, but the driver told it has one codebook per tile. The card's capability
+    registers say otherwise, so the driver refuses; on a card without them it would write one
+    codebook per tile, and the second tile of a pair would overwrite the first's."""
     from railnet.runtime.pcie import RailNetPCIeDriver
     from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
 
@@ -65,8 +66,11 @@ def test_a_driver_that_ignores_the_sharing_is_wrong(monkeypatch):
     try:
         ct = bf16_tensor(rng, 4, 40)
         x = rng.standard_normal(40) * 2.0 ** rng.integers(-8, 4, 40)
-        y = RailNetPCIeDriver(bridge=bridge).dispatch_linear(x, ct)
-        assert not np.array_equal(y, golden(ct, x))
+        with pytest.raises(ValueError, match="codebook_share=1 but the card reports 2"):
+            RailNetPCIeDriver(bridge=bridge).dispatch_linear(x, ct)
+        blind = RailNetPCIeDriver(bridge=bridge)
+        monkeypatch.setattr(blind, "_read_card_caps", lambda: {})  # a card without them
+        assert not np.array_equal(blind.dispatch_linear(x, ct), golden(ct, x))
     finally:
         bridge.close()
 

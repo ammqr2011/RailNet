@@ -207,6 +207,26 @@ class ResidentWeightTop(wiring.Component):
                 }
             )
         super().__init__(ports)
+        # the core's capability registers describe the whole resident card
+        self.core.card_caps = self.hw_caps()
+
+    def hw_caps(self) -> dict:
+        """This card as its driver sees it (the driver's hw_caps keys): the core's grid,
+        driven through card memory, the program engine and the layer sequencer."""
+        return self.core.hw_caps() | {
+            "weight_stream": False,  # the host streams activations; the card fetches weights
+            "stream_width": 32,
+            "resident_words": self.weight_words,
+            "x_depth": self.x_depth,
+            "prog_engine": True,
+            "layer_sequencer": True,
+            "weight_port": self.weight_port,
+            "prog_port": self.prog_port,
+            "route_code_short": int(self.route_code_short),
+            "prog_words": self.prog_words if self.prog_port == "onchip" else 0,
+            "word_w": self.word_w,
+            "load_w": self.load_w,
+        }
 
     def elaborate(self, platform):
         m = Module()

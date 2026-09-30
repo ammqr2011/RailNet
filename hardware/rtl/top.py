@@ -17,6 +17,7 @@ from hardware.rtl.axi import AxiLiteCsr
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
 from hardware.rtl.bf16w_tile import term_width
 from hardware.rtl.grid import RailNetGrid
+from railnet.runtime.card_caps import encode_caps
 from hardware.rtl.int8_tile import ACC_W, ACT_W, RAILS_DEFAULT
 from hardware.rtl.noc import PipelinedBroadcaster, ResultGatherConcentrator
 
@@ -161,12 +162,50 @@ class RailNetTop(wiring.Component):
                 "ext_rail_exp_base": In(8),
             }
         )
+        # What the capability registers report (railnet/runtime/card_caps.py); a top that
+        # wraps this one (ResidentWeightTop) replaces it with its own, fuller description.
+        self.card_caps: dict | None = None
+
+    def hw_caps(self) -> dict:
+        """This grid as its driver sees it (the driver's hw_caps keys)."""
+        return {
+            "num_tiles": self.num_tiles,
+            "rails": self.rails,
+            "codebook_depth": self.codebook_depth,
+            "route_depth": self.route_depth,
+            "max_terms": self.lanes,
+            "datapath": self.datapath,
+            "lanes": self.lanes,
+            "act_w": self.act_w,
+            "term_w": term_width(self.rails) if self.datapath == "bf16w" else 9,
+            "route_w": self.route_w,  # bits per route id on a weight word / stream beat
+            "prog_block": True,  # REG_PROG_DATA_INC + broadcast (hardware/rtl/axi.py)
+            "weight_stream": self.weight_stream,
+            "stream_width": self.stream_w,
+            "codebook_banks": self.codebook_banks,
+            "resident_words": 0,
+            "x_depth": 0,
+            "prog_engine": False,
+            "layer_sequencer": False,
+            "weight_port": None,
+            "prog_port": None,
+            "fp16_rails": bool(self.fp16_rails),
+            "overlap": bool(self.overlap),
+            "codebook_share": int(self.codebook_share),
+            "route_code_short": 0,
+            "prog_words": 0,
+            "word_w": None,
+            "load_w": None,
+        }
 
     def elaborate(self, platform):
         m = Module()
 
         # 1. Instantiate Submodules
-        csr = AxiLiteCsr(num_tiles=self.num_tiles, fp16_rails=self.fp16_rails)
+        caps = self.card_caps if self.card_caps is not None else self.hw_caps()
+        csr = AxiLiteCsr(
+            num_tiles=self.num_tiles, fp16_rails=self.fp16_rails, caps_words=encode_caps(caps)
+        )
         m.submodules.csr = csr
 
         grid = RailNetGrid(

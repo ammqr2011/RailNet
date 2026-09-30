@@ -42,7 +42,20 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   **1.05 tok/s** (yeniden hesap sınırlı), 256 tile 15.7 → **17.6**.
 - **Demo yeni varsayılanla uçtan uca (235 s):** adım 2b eklendi — tam doğru CPU yolu " Paris.\n\nThe largest
   city in France is Paris." üretiyor, 389 ms/token (2.57 tok/s, exact fp64).
-- **Sıradaki:** 12 tile'lı kartın gerçek P&R'ı (modelin ECP5-85F varsayımı), sonra gerçek bir kartta ölçüm.
+- **Kart kendini tanıtıyor (CLM-57, YAPILDI, 2026-09-30):** 0x60 `CARD_ID` + 0x64–0x7C `CAPS0–6` salt
+  okunur registerlar: tile, şerit, rail, route_w, codebook derinliği/bankası/paylaşımı, kodlu akış, FP16, overlap,
+  kelime genişlikleri, bellek boyutları, datapath. Sürücü bir kez okuyor (`card_caps()`); köprünün ya da
+  `hw_caps=`'in verdiği yapılandırma özelliği kapatabilir/belleği küçük söyleyebilir, ama farklı geometri ya da
+  kartta olmayan özellik HATA (önceden `codebook_share=1` sessizce yanlış sonuç veriyordu). `CardDmaBridge`
+  genişlikleri karttan okuyor; `RtlSimBridge.hw_caps` artık RTL'in kendisinden. `export --exact-card` ölçülen
+  kartı üretiyor; `docs/CARD_INTERFACE.md` register haritası düzeltildi (PLAYER_GO 10-bit, SEQ_SHAPE bit 24,
+  SEQ_GO uzunluk, CTRL bit 7). 4 tile'lı kart registerlarla: 71.88 MHz, 16,338 LUT4, 62 EBR (kritik yol Stage B
+  float yuvarlamasında; fark yerleşim gürültüsü). Model güncel yapıyla: ECP5 1.03 tok/s, 256 tile 17.2.
+- **12 tile'lı kart P&R (CLM-56 için, sürüyor):** paketleme 178/208 DP16KD (%85), 46,021/83,640 LUT (%55) —
+  kaynak olarak sığıyor; yerleştirme/yönlendirme ve saat sonucu bekleniyor (ilk koşu konteyner yeniden
+  başlarken öldü).
+- **Sıradaki:** 12 tile'lı P&R sonucu → CLM-56; model ECP5 senaryosunu ölçülen 12 tile'lı kartla beslemek;
+  P&R'da seed oynaklığını ölçmek (tek seed ±%2 saat); sonra gerçek bir kartta ölçüm.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

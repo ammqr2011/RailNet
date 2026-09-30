@@ -363,9 +363,9 @@ layer's real route set. Streaming overlaps compute, as built:
 
 | Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | INT8 card |
 |---|---|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | **1.05** | 1.58 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 7.3 |
-| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 25.3 |
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | **1.03** | 1.58 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.2 | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.2** | 25.3 |
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
@@ -406,14 +406,19 @@ length in words, which the card cannot work out itself; a group the host starts 
   (`results/rtl_cosim_bf16w_slice_resident_cbshare_code10.json`); at 12-bit addresses a short
   code saves one bit and a long one costs one, hence -6% here against -12.4% at 13 bits;
 * whole 4-tile card, 256 rails / 3 lanes, codebook per pair: **73.48 MHz, 16,668 LUT4
-  (+1,603), 62 EBR** (unchanged). The first build missed timing (51.64 MHz): yosys mapped the
+  (+1,603), 62 EBR** (unchanged; `..._code10_r256_l3_precaps_pnr.json`). The same card with
+  the capability registers (CLM-57): 71.88 MHz, 16,338 LUT4, 62 EBR -- its critical path is in
+  a tile's Stage B float rounding, two thirds of it routing, so the difference is one seed's
+  placement, not the registers. The first build missed timing (51.64 MHz): yosys mapped the
   beat length, `n_long x 3`, to a DSP multiplier, and the decode, the core's handshake and the
   buffer update were one combinational path; the length is now a table of tiles + 1
   constants and the beat is registered before the core sees it.
 
-Modelled (table above): on the ECP5-85F 0.97 -> **1.05 tok/s** (+8.7%; 903 ms of weight
-streaming per token against 939 ms of compute, so compute-bound again); at 256 tiles 15.7 ->
-**17.6 tok/s** (+12.6%). At 64 tiles, compute-bound already, nothing changes.
+Modelled (table above, with the current build's 71.88 MHz): on the ECP5-85F 0.97 -> **1.03
+tok/s** (+6%; 903 ms of weight streaming per token against 959 ms of compute, so
+compute-bound again); at 256 tiles 15.7 -> **17.2 tok/s** (+10%). At 64 tiles, compute-bound
+already, nothing gained. (At the first build's 73.48 MHz: 1.05 and 17.6 -- the clock of one
+placement seed moves these by ~2%.)
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
