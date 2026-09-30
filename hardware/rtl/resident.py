@@ -342,6 +342,8 @@ class ResidentWeightTop(wiring.Component):
         armed = [Signal(name=f"armed{g}") for g in range(G)]
         outstanding = [Signal(range(self.fifo_depth + 2), name=f"outstanding{g}") for g in range(G)]
         code_len = [Signal(32, name=f"code_len{g}") for g in range(1, G)]
+        base_run = Signal(32)  # the next group's stream base, while they are being set
+        base_step = Signal(range(max(2, G)))  # the group whose base is set next; 0: done
         elig = [Signal(name=f"req_elig{g}") for g in range(G)]
         grant = [Signal(name=f"req_grant{g}") for g in range(G)]
         req_valid = Signal()
@@ -354,6 +356,7 @@ class ResidentWeightTop(wiring.Component):
                 elig[g].eq(
                     armed[g]
                     & ~flush
+                    & (base_step == 0)
                     & (req_idx[g] < req_limit[g])
                     & (outstanding[g] + fifos[g].level < self.fifo_depth)
                 ),
@@ -362,6 +365,20 @@ class ResidentWeightTop(wiring.Component):
             with m.If(grant[g]):
                 m.d.comb += req_addr.eq(stream_base[g] + req_idx[g])
         m.d.comb += req_valid.eq(Cat(*elig).any())
+        # G > 1: the later groups' stream bases, summed one per cycle after REG_SEQ_GO --
+        # as a chain of G - 1 adders in the write's cycle they were the 14-tile card's
+        # critical path. No word is requested until they are all set.
+        if G > 1:
+            code_len_now = Signal(32)
+            for g in range(1, G):
+                with m.If(base_step == g):
+                    m.d.comb += code_len_now.eq(code_len[g - 1])
+                    m.d.sync += stream_base[g].eq(base_run)
+            with m.If(base_step != 0):
+                m.d.sync += [
+                    base_run.eq(base_run + code_len_now),
+                    base_step.eq(Mux(base_step == G - 1, 0, base_step + 1)),
+                ]
         req_fire = req_valid & req_ready
         resp_to = [resp_valid] * G
         if G > 1:
@@ -739,15 +756,15 @@ class ResidentWeightTop(wiring.Component):
                     ]
                     if G > 1:
                         # decoder group g's stream follows group g - 1's
-                        base = weight_base + snoop_data
+                        # group g's stream starts where group g - 1's ends; the bases are
+                        # summed one per cycle after the write (base_step), not as a chain
+                        m.d.sync += [base_run.eq(weight_base + snoop_data), base_step.eq(1)]
                         for g in range(1, G):
                             m.d.sync += [
                                 armed[g].eq(code_on & (seq_groups != 0)),
                                 req_idx[g].eq(0),
-                                stream_base[g].eq(base),
                                 req_limit[g].eq(code_len[g - 1]),
                             ]
-                            base = base + code_len[g - 1]
                         m.d.comb += flush_req.eq(1)  # the last layer's leftover lanes
                         m.d.sync += [o.eq(0) for o in outstanding]
                     elif self.route_code_short:
