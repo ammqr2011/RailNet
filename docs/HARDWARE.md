@@ -490,6 +490,21 @@ RTL -- every output on the CPU exact path's BF16 bits (**256 / 256**), bit-exact
 model, card memory 73,728 -> 69,251 words, 95,253 dispatch cycles
 (`results/rtl_cosim_bf16w_slice_resident_cbshare_code10_railshare_rows256.json`).
 
+**14 tiles on the ECP5-85F** (CLM-64). The 12-tile card's clock went 58.81 -> 59.69 MHz as
+its critical paths were taken off one by one: the start pulse no longer clears every tile's
+Stage B accumulator (the pass's first term loads it), the programming engine's writes reach
+the tiles from registers, then a lane's accumulator read-modify-write was critical (3.24 ns
+of logic, 13.52 of routing -- lane logic and block RAM far apart), so each lane now
+registers its new value and writes it a cycle later (`rmw_reg`: two earlier writes
+forwarded, their hits compared a cycle early; one cycle more per pass). With that the card
+takes **14 tiles** (seven coded-stream decoders): **194 / 208 EBR, 59,635 LUT4, 60.67 MHz**
+post-route (seed 1), its critical path REG_SEQ_GO's chain of stream-base adders, now summed
+one per cycle. 112 real gate_proj rows on it are bit-exact (Verilator). Modelled on the
+placed card: **1.008 tok/s**, the first ECP5-85F row above one token a second. On the
+Artix-7 the same change first routed slower (53.22 MHz): there the coded-stream flush,
+decoded straight from the AXI write, fanned out to every decoder's and FIFO's reset (17.6 ns
+of routing); the flush now comes from a register.
+
 **All of Gemma3 1B on the card RTL** (CLM-61; `hardware/rtl/verilator_sim.py`,
 `research/rtl_full_model_verilator.py`). Amaranth's simulator runs the 12-tile card at a few
 thousand cycles a second: slices of layers, not a model. `VerilatorBridge` compiles the same

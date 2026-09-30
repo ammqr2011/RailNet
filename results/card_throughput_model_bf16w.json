@@ -676,6 +676,55 @@
         }
       }
     },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms and accumulator writes, a decoder per 2 tiles": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": {
+        "pnr": "fpga_railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_r256_l3_s1_router2_50mhz_pnr.json",
+        "tiles": 14,
+        "target_MHz": 50.0,
+        "met_target": false,
+        "core_clock_MHz_post_route": 60.67,
+        "lut4": 59635,
+        "lut4_of_83640": 0.713,
+        "ebr": 194,
+        "ebr_of_208": 0.933
+      },
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "tiles": 14,
+          "tokens_per_pass": 1,
+          "weight_memory_GBps": 1.1,
+          "compute_ms": 979.3,
+          "weight_memory_ms": 903.1,
+          "codebook_engine_ms": 12.1,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 1.008,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 1.575
+        },
+        "Mid-range PCIe FPGA card, 64 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        },
+        "Large PCIe FPGA card, 256 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        }
+      }
+    },
     "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, a decoder per 4 tiles, 2 tokens per pass": {
       "artifact": "compiled",
       "layer_cycles_fit": {

@@ -157,6 +157,24 @@ CONFIGS = {
 # tokens (prefill) or B independent sequences share every weight word the card reads. Not
 # one sequence's decode, whose tokens come one at a time. Their cycles come from
 # results/card_batched_cycles.json; each gets a row only where its batched card was placed.
+# 14 tiles on the ECP5-85F (194 / 208 EBR): a decoder per 2 tiles, registered terms and
+# registered accumulator writes (one cycle more per group each)
+CONFIGS[
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms "
+    "and accumulator writes, a decoder per 2 tiles"
+] = {
+    "artifact": ["compiled", "compiled_r256"],
+    "rails": 256,
+    "pnr": None,
+    "cycles": "rails=256, overlap=False",
+    "route_code_short": 10,
+    "needs_placed_ecp5_card": True,
+    "pnr_ecp5_card": [
+        "fpga_railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_r256_l3_s1_"
+        "router2_50mhz_pnr.json",
+    ],
+    "extra_cycles_per_group": 2,
+}
 _BASE_NAME = (
     "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, "
     "a decoder per 4 tiles"
