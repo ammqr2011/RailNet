@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 from pathlib import Path
 
@@ -195,6 +196,73 @@ def cmd_info(args):
     print(json.dumps(info, indent=2))
 
 
+# a small exact card for --sim: every feature of the card as placed, few tiles and rails
+SIM_CARD = dict(
+    num_tiles=4,
+    rails=32,
+    datapath="bf16w",
+    lanes=3,
+    codebook_depth=128,
+    codebook_banks=1,
+    codebook_share=2,
+    rail_share=True,
+    route_w=8,
+    route_code_short=5,
+    route_code_groups=2,
+    term_reg=True,
+    rmw_reg=True,
+    overlap=True,
+    resident_words=8192,
+    x_depth=256,
+)
+
+
+def cmd_card_selftest(args):
+    """Run railnet/runtime/card_selftest.py against a simulated card or a board."""
+    from railnet.runtime.card_selftest import run_selftest
+    from railnet.runtime.pcie import RailNetPCIeDriver
+
+    card = dict(SIM_CARD, batch=args.batch)
+    close = None
+    if args.litepcie:
+        from railnet.runtime.card_dma import CardDmaBridge
+        from railnet.runtime.litepcie_card import LitePCIeCardTransport
+
+        dma0, dma1, csr = args.litepcie
+        bridge = CardDmaBridge(LitePCIeCardTransport.open(dma0, dma1, csr))
+    elif args.sim == "verilator":
+        # the simulated cards live in the repository's hardware/ tree, not in the package
+        verilator = importlib.import_module("hardware.rtl.verilator_sim")
+        bridge = verilator.VerilatorBridge(**card)
+        close = bridge.close
+    elif args.sim == "card-top":
+        from railnet.runtime.card_dma import CardDmaBridge
+
+        cosim = importlib.import_module("hardware.rtl.cosim")
+        rtl = cosim.RtlSimBridge(
+            card_top=True, weight_port="external", prog_port="external", dram_latency=12, **card
+        )
+        bridge, close = CardDmaBridge(cosim.RtlDmaTransport(rtl)), rtl.close
+    else:
+        cosim = importlib.import_module("hardware.rtl.cosim")
+        bridge = cosim.RtlSimBridge(
+            weight_port="external", prog_port="external", dram_latency=12, **card
+        )
+        close = bridge.close
+    try:
+        report = run_selftest(
+            RailNetPCIeDriver(bridge=bridge), vectors=args.vectors, seed=args.seed
+        )
+    finally:
+        if close is not None:
+            close()
+    text = json.dumps(report, indent=2, default=str)
+    print(text)
+    if args.json:
+        Path(args.json).write_text(text + "\n", encoding="utf-8")
+    return 0 if report["verdict"] == "PASS" else 1
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="railnet")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -384,6 +452,28 @@ def build_parser():
     )
     s.add_argument("--quiet", action="store_true")
     s.set_defaults(func=cmd_pack_card)
+    s = sub.add_parser(
+        "card-selftest",
+        help="check an exact card end to end against the golden model (a board or its RTL)",
+    )
+    s.add_argument(
+        "--litepcie",
+        nargs=3,
+        metavar=("DMA0", "DMA1", "CSR_CSV"),
+        help="a board: the LitePCIe DMA channel devices and the SoC's csr.csv",
+    )
+    s.add_argument(
+        "--sim",
+        choices=("rtl", "verilator", "card-top"),
+        default="rtl",
+        help="without --litepcie: the card's RTL in simulation (card-top: behind its clock "
+        "crossing and DMA byte interface)",
+    )
+    s.add_argument("--batch", type=int, default=1, help="--sim: tokens per pass of the card")
+    s.add_argument("--vectors", type=int, default=8)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--json", help="also write the report here")
+    s.set_defaults(func=cmd_card_selftest)
     s = sub.add_parser("artifact")
     s.add_argument("sub")
     s.add_argument("path")

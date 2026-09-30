@@ -222,6 +222,26 @@ for 31 more. Simulated: the gate and pad in Migen with stale, repeated and multi
 frames, and a whole layer through the transport onto the card RTL behind a model of them
 (`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`).
 
+### First thing on a board: `railnet card-selftest`
+
+```
+python -m railnet.cli card-selftest --litepcie /dev/litepcie0 /dev/litepcie1 build/csr.csv
+```
+
+`railnet/runtime/card_selftest.py` drives the card through the driver inference uses and
+needs no model files: it reads CARD_ID and the capability registers (a card without them,
+or not an exact card, fails there), makes a layer shaped to what the card reports -- its
+rails, lanes, codebook depth, three full output groups and a partial one -- loads it into
+card memory with `load_resident`, dispatches random activation vectors over 20 binades and
+compares every result with the golden model bit for bit, then on a batched card a whole
+batch in one pass. The report (JSON) gives the verdict, the rows that differed, the load time
+and the dispatch times the host saw; the exit code is 0 only on PASS. The same command runs
+on the card's RTL (`--sim rtl | card-top | verilator`, a small card with every feature of the
+one placed: codebook per pair, one rail memory, coded stream with two decoders, registered
+terms and accumulator writes, overlap; `--batch B`), and `tests/hardware/test_card_selftest.py`
+checks that it passes there, fails on a single flipped result bit, and refuses a card that is
+not an exact card.
+
 ## 7. What has been verified, and how
 
 | Claim | Evidence (all simulated or tool output; no board) |
