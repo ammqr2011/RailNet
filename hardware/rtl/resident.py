@@ -133,6 +133,7 @@ class ResidentWeightTop(wiring.Component):
         rail_share: bool = False,
         route_code_groups: int = 1,
         term_reg: bool = False,
+        batch: int = 1,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -178,7 +179,13 @@ class ResidentWeightTop(wiring.Component):
             rail_share=rail_share,
             # each tile registers its decoded route terms (a cycle more of Stage A)
             term_reg=term_reg,
+            # B tokens per weight pass: the host streams B activations per input (token-
+            # interleaved: input 0 of tokens 0..B-1, then input 1, ...), the engine hands the
+            # core all B with the input's weight word, and the results come back token by
+            # token within each output group
+            batch=batch,
         )
+        self.batch = batch
         self.fp16_rails = fp16_rails
         self.overlap = overlap
         self.codebook_share = codebook_share
@@ -190,6 +197,7 @@ class ResidentWeightTop(wiring.Component):
         # stream, fetched independently (a decoder's area and delay grow with its tiles)
         self.route_code_groups = route_code_groups
         self.act_w = self.core.act_w
+        self.x_w = self.core.x_w  # a beat's activations: B x act_w
         # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
         self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
         self.load_w = max(self.word_w, self.prog_w)
@@ -245,6 +253,7 @@ class ResidentWeightTop(wiring.Component):
             "prog_words": self.prog_words if self.prog_port == "onchip" else 0,
             "word_w": self.word_w,
             "load_w": self.load_w,
+            "batch": self.batch,
         }
 
     def elaborate(self, platform):
@@ -473,7 +482,8 @@ class ResidentWeightTop(wiring.Component):
             m.d.sync += load_ptr.eq(load_ptr + 1)
 
         # ---- activation buffer (record / replay) ----
-        xmem = Memory(shape=unsigned(self.act_w), depth=self.x_depth, init=[])
+        # one entry per input: all B tokens' activations of it (batch > 1)
+        xmem = Memory(shape=unsigned(self.x_w), depth=self.x_depth, init=[])
         m.submodules.xmem = xmem
         x_wr = xmem.write_port()
         x_rd = xmem.read_port(domain="sync")
@@ -485,13 +495,38 @@ class ResidentWeightTop(wiring.Component):
 
         # ---- source: host beats, or replayed ones ----
         src_valid = Signal()
-        src_x = Signal(self.act_w)
+        src_x = Signal(self.x_w)
         src_last = Signal()
+        # batch = B > 1: the host sends an input's B activations as B consecutive beats; the
+        # first B - 1 wait in asm, and the input goes to the core with the B-th
+        B, AW = self.batch, self.act_w  # noqa: N806
+        host_valid = Signal()
+        host_x = Signal(self.x_w)
+        asm_full = Signal()
+        if B > 1:
+            asm_n = Signal(range(B))  # beats of the current input held
+            asm = Signal((B - 1) * AW)
+            m.d.comb += [
+                asm_full.eq(asm_n == B - 1),
+                host_valid.eq(self.s_axis_tvalid & asm_full),
+                host_x.eq(Cat(asm, self.s_axis_tdata[0:AW])),
+            ]
+            with m.If(self.s_axis_tvalid & self.s_axis_tready & ~asm_full):
+                m.d.sync += [
+                    asm.word_select(asm_n, AW).eq(self.s_axis_tdata[0:AW]),
+                    asm_n.eq(asm_n + 1),
+                ]
+            with m.Elif(self.s_axis_tvalid & self.s_axis_tready):
+                m.d.sync += asm_n.eq(0)
+        else:
+            m.d.comb += [
+                asm_full.eq(1),
+                host_valid.eq(self.s_axis_tvalid),
+                host_x.eq(self.s_axis_tdata[0:AW]),
+            ]
         m.d.comb += [
-            src_valid.eq(
-                ~seq_setup & Mux(replaying, 1, self.s_axis_tvalid & (x_mode != X_MODE_REPLAY))
-            ),
-            src_x.eq(self.s_axis_tdata[0 : self.act_w]),
+            src_valid.eq(~seq_setup & Mux(replaying, 1, host_valid & (x_mode != X_MODE_REPLAY))),
+            src_x.eq(host_x),
             src_last.eq(Mux(replaying, k + 1 >= in_features, self.s_axis_tlast)),
         ]
 
@@ -499,7 +534,7 @@ class ResidentWeightTop(wiring.Component):
         # edge a beat is captured, so their data lines up with that beat ----
         out_valid = Signal()
         out_last = Signal()
-        out_x = Signal(self.act_w)
+        out_x = Signal(self.x_w)
         out_w = Signal(self.word_w)
         out_from_replay = Signal()
         load = Signal()
@@ -577,8 +612,10 @@ class ResidentWeightTop(wiring.Component):
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
             take.eq(load & src_valid & w_ok),
+            # an input's first B - 1 beats wait only for room in asm; its last goes with its
+            # weight word
             self.s_axis_tready.eq(
-                load & w_ok & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)
+                Mux(asm_full, load & w_ok, 1) & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)
             ),
             x_rd.en.eq(load),
             x_rd.addr.eq(k[:x_addr_w]),
@@ -654,6 +691,8 @@ class ResidentWeightTop(wiring.Component):
                     if self.route_code_short:
                         m.d.sync += code_on.eq(snoop_data[24])
                 with m.Case(REG_SEQ_GO):
+                    if B > 1:
+                        m.d.sync += asm_n.eq(0)
                     m.d.sync += [
                         seq_active.eq(seq_groups != 0),
                         seq_running.eq(0),
@@ -692,6 +731,8 @@ class ResidentWeightTop(wiring.Component):
                     if prog_ext:
                         m.d.sync += q_idx.eq(0)  # counts responses: the entry each one fills
                 with m.Case(REG_X_MODE):
+                    if B > 1:
+                        m.d.sync += asm_n.eq(0)
                     m.d.sync += [
                         x_mode.eq(snoop_data[0:2]),
                         k.eq(0),

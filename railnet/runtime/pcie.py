@@ -1685,11 +1685,32 @@ class RailNetPCIeDriver:
 
         return block_fixed(x, act_w)
 
+    @staticmethod
+    def _card_batch(caps: Dict[str, Any]) -> int:
+        """Tokens per weight pass (1 on a card built before batching, which reports 0)."""
+        return int(caps.get("batch") or 1)
+
     def _hw_linear_bf16w(self, x: np.ndarray, compiled: Any, caps: Dict[str, int]) -> np.ndarray:
         from railnet.runtime.bf16_tile_model import rail_scale_exp
 
-        xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
+        batch = self._card_batch(caps)
         resident = getattr(self, "_resident", {}).get(id(compiled))
+        if batch > 1:
+            # a batched card takes B tokens per pass (fewer are padded with zeros), each with
+            # its own block-fixed scale
+            if resident is None:
+                raise RuntimeError(
+                    "a batched card runs resident layers only: load_resident(compiled) first"
+                )
+            xs = np.atleast_2d(np.asarray(x, dtype=np.float64))
+            if xs.shape[0] > batch:
+                raise ValueError(f"{xs.shape[0]} vectors for a card that takes {batch} per pass")
+            q = [self._block_fixed(row, int(caps["act_w"])) for row in xs]
+            xq = np.zeros((batch, xs.shape[1]), dtype=np.int64)
+            xq[: xs.shape[0]] = np.stack([a for a, _ in q])
+            x_scale = np.array([sc for _, sc in q], dtype=np.float64)[:, None]
+        else:
+            xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
         if resident is not None:
             base = int(resident["rail_exp_base"])
             fmt = resident.get("rail_format", "bf16")
@@ -1705,7 +1726,11 @@ class RailNetPCIeDriver:
                 .view(np.float32)
                 .astype(np.float64)
             )
-            return f32 * 2.0 ** (base - rail_scale_exp(fmt)) * x_scale
+            y = f32 * 2.0 ** (base - rail_scale_exp(fmt))
+            if batch > 1:
+                y = y[: x_scale.shape[0]] * x_scale  # the padding tokens' rows dropped
+                return y if np.ndim(x) == 2 else y[0]
+            return y * x_scale
         if int(caps.get("resident_words", 0)):
             raise RuntimeError(
                 "load_resident(compiled) first: this card fetches weights from its own memory"
@@ -1925,6 +1950,12 @@ class RailNetPCIeDriver:
             self._write_prog_block(None, 1, 0, handle["entries"], caps)
         groups = -(-out_f // tiles)
         scale = np.asarray(getattr(compiled, "scale", 1.0), dtype=np.float64)
+        batch = self._card_batch(caps)
+        if batch > 1:
+            # (B, in_f) -> beats input by input, the B tokens of each input in a row
+            if x16.shape != (batch, in_f):
+                raise ValueError(f"a batched pass takes ({batch}, {in_f}) activations")
+            x16 = np.ascontiguousarray(np.asarray(x16).T).reshape(-1)
         if caps.get("layer_sequencer") and self._bridge_dma and self.bridge is not None:
             # The card runs every output group itself; the host streams the
             # activations once and collects all out_features results. No
@@ -1944,19 +1975,23 @@ class RailNetPCIeDriver:
                     self.write_csr(REG_CODE_LEN + 4 * g, n)
             self.write_csr(REG_SEQ_GO, lens[0] if coded else 1)
             self.bridge.stream_activations(x16, timeout=self.timeout)
-            y = self.bridge.read_results(out_f, scale=1.0, timeout=self.timeout)
+            y = self.bridge.read_results(out_f * batch, scale=1.0, timeout=self.timeout)
             self.last_dispatch = {
                 "passes": groups,
                 "output_groups": groups,
                 "codebook": "on-card engine" if prog is not None else "global",
                 "activations_sent_once": True,
                 "sequencer": True,
+                "tokens_per_pass": batch,
             }
-            return np.asarray(y, dtype=np.float64) * scale
+            y = np.asarray(y, dtype=np.float64)
+            if batch > 1:
+                y = self._unbatch(y, out_f, tiles, batch)
+            return y * scale
 
         if handle.get("code_short"):
             raise RuntimeError("a coded weight stream needs the on-card layer sequencer")
-        y = np.empty(out_f, dtype=np.float64)
+        y = np.empty((batch, out_f), dtype=np.float64)
         for g, g0 in enumerate(range(0, out_f, tiles)):
             n = min(tiles, out_f - g0)
             self.write_csr(REG_WEIGHT_BASE, handle["base"] + g * in_f)
@@ -1966,15 +2001,29 @@ class RailNetPCIeDriver:
             self.write_csr(REG_X_MODE, X_MODE_RECORD if g == 0 else X_MODE_REPLAY)
             self.write_csr(REG_CTRL, self._ctrl_word(0, 1))  # one chunk: start + clear
             if g == 0:
-                self.stream_activations(x16)
-            y[g0 : g0 + n] = self.read_results(n, scale=1.0)
+                self.stream_activations(x16, in_features=in_f)
+            # a group's results: token 0's n rows, then token 1's, ...
+            y[:, g0 : g0 + n] = self.read_results(n * batch, scale=1.0).reshape(batch, n)
         self.last_dispatch = {
             "passes": -(-out_f // tiles),
             "output_groups": -(-out_f // tiles),
             "codebook": "on-card engine" if prog is not None else "global",
             "activations_sent_once": True,
+            "tokens_per_pass": batch,
         }
-        return y * scale
+        return (y if batch > 1 else y[0]) * scale
+
+    @staticmethod
+    def _unbatch(y: np.ndarray, out_f: int, tiles: int, batch: int) -> np.ndarray:
+        """A batched layer's results as they come off the card -- per output group, token 0's
+        rows, then token 1's, ... -- as (batch, out_f)."""
+        out = np.empty((batch, out_f), dtype=np.float64)
+        pos = 0
+        for g0 in range(0, out_f, tiles):
+            n = min(tiles, out_f - g0)
+            out[:, g0 : g0 + n] = y[pos : pos + n * batch].reshape(batch, n)
+            pos += n * batch
+        return out
 
     # ---- card images (railnet.artifacts.card_image) ----------------------
 
@@ -2040,9 +2089,11 @@ class RailNetPCIeDriver:
             )
         self.bridge.stream_words(words, timeout=self.timeout)
 
-    def stream_activations(self, x: np.ndarray) -> None:
-        """Stream input activation vector into accelerator via AXI4-Stream DMA (H2C)."""
-        self.write_csr(REG_IN_FEATURES, len(x))
+    def stream_activations(self, x: np.ndarray, in_features: Optional[int] = None) -> None:
+        """Stream input activation vector into accelerator via AXI4-Stream DMA (H2C).
+        ``in_features``: the inputs per pass when it is not len(x) (a batched card takes
+        B beats per input)."""
+        self.write_csr(REG_IN_FEATURES, len(x) if in_features is None else int(in_features))
         if not self.is_hardware:
             self.bridge.stream_activations(x)
             return
@@ -2166,6 +2217,12 @@ class RailNetPCIeDriver:
         x_arr = np.asarray(x)
         if x_arr.ndim == 2:
             out = np.empty((x_arr.shape[0], compiled.out_features), dtype=np.float64)
+            batch = self._card_batch(self.hw_caps()) if self.is_hardware else 1
+            if batch > 1:
+                # a batched card: B vectors per weight pass
+                for r0 in range(0, x_arr.shape[0], batch):
+                    out[r0 : r0 + batch] = self._hw_linear(x_arr[r0 : r0 + batch], compiled)
+                return out
             for r in range(x_arr.shape[0]):
                 out[r] = self._dispatch_single_vector(x_arr[r], compiled)
             return out

@@ -1,0 +1,153 @@
+"""Several sequences generated together, their linears sharing the card's passes.
+
+A batched card (``ResidentWeightTop(batch=B)``, docs/CARD_INTERFACE.md section 5) reads each
+weight word once for B tokens. One sequence's decode offers it one token per step, so the
+other B - 1 slots of every pass go unused. Decoding B sequences in step offers it B: at each
+step every sequence runs its own forward pass -- its own KV cache, attention and norms, on
+the host -- and every linear they reach together goes to the card as one call with all
+their rows, which the driver splits into passes of B tokens.
+
+``generate_batch`` runs each sequence's forward pass in a thread of its own and gathers
+their calls to ``card.linear`` at a barrier: a linear runs once every sequence still
+generating has asked for it (they ask for the same linears in the same order: the same
+model, one step each), and each gets its rows back. The card computes every token on its own
+-- its own block-fixed scale, its own accumulators -- so each sequence's logits and tokens
+are exactly what ``RailNetModel.generate`` gives it alone.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import threading
+from typing import Any
+
+import numpy as np
+
+
+class _Gather:
+    """``linear(name, x)`` for N sequence threads: one card call per linear per step."""
+
+    def __init__(self, card: Any, sequences: int):
+        self.card = card
+        self.active = sequences
+        self.local = threading.local()
+        self._cv = threading.Condition()
+        self._pending: dict[int, tuple[str, np.ndarray]] = {}
+        self._results: dict[int, Any] = {}
+        self.card_calls = 0  # linears run on the card
+        self.rows = 0  # activation vectors they carried
+
+    # the sequence a thread runs
+    def bind(self, seq: int) -> None:
+        self.local.seq = seq
+
+    def linear(self, name: str, x: np.ndarray) -> np.ndarray:
+        seq = self.local.seq
+        with self._cv:
+            self._pending[seq] = (name, np.asarray(x))
+            if len(self._pending) == self.active:
+                self._run()
+            while seq not in self._results:
+                self._cv.wait()
+            out = self._results.pop(seq)
+        if isinstance(out, BaseException):
+            raise out
+        return out
+
+    def leave(self) -> None:
+        """A sequence is done: the others no longer wait for it."""
+        with self._cv:
+            self.active -= 1
+            if self.active and len(self._pending) == self.active:
+                self._run()
+
+    def _run(self) -> None:  # holds the lock
+        order = sorted(self._pending)
+        names = {self._pending[s][0] for s in order}
+        try:
+            if len(names) != 1:
+                raise RuntimeError(f"sequences out of step: {sorted(names)}")
+            xs = [self._pending[s][1] for s in order]
+            rows = [np.atleast_2d(x) for x in xs]
+            y = np.asarray(self.card.linear(names.pop(), np.vstack(rows)))
+            self.card_calls += 1
+            self.rows += sum(len(r) for r in rows)
+            pos = 0
+            for s, x, r in zip(order, xs, rows):
+                part = y[pos : pos + len(r)]
+                self._results[s] = part[0] if np.ndim(x) == 1 else part
+                pos += len(r)
+        except BaseException as exc:  # every waiting sequence gets it
+            for s in order:
+                self._results[s] = exc
+        self._pending.clear()
+        self._cv.notify_all()
+
+
+def generate_batch(
+    model, prompts: list, max_new_tokens: int = 32, tokenizer=None, backend: str = "card"
+) -> dict:
+    """Greedy decode of several prompts together on ``model``'s card (``attach_card``).
+
+    Returns ``{"results": [one generate() dict per prompt], "card_calls", "rows"}``:
+    card_calls is the number of card linear calls (one per linear per step, shared by the
+    sequences), rows the activation vectors they carried.
+    """
+    from railnet.runtime.generation import _encode
+
+    if backend != "card":
+        raise ValueError("generate_batch shares the card's passes: backend='card'")
+    card = getattr(model, "_card", None)
+    if card is None:
+        raise ValueError("generate_batch needs attach_card(...) first")
+    model.preload()  # lazily loaded layers must not load in several threads at once
+    encoded = [_encode(model, p, tokenizer) for p in prompts]
+    eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
+    gather = _Gather(card, len(prompts))
+    host = threading.Lock()  # the LM head runs one sequence at a time
+    results: list = [None] * len(prompts)
+    errors: list = []
+
+    def run(seq: int) -> None:
+        gather.bind(seq)
+        try:
+            ids, tok = encoded[seq]
+            caches: list = [None] * model.n_layers
+            h, _ = model.run_layers(model.embed(ids), caches, 0, backend="card")
+            with host:
+                logits = model.logits(h)
+            out = [int(np.argmax(logits))]
+            pos = len(ids)
+            while len(out) < max_new_tokens and out[-1] not in eos_ids:
+                h, _ = model.run_layers(model.embed([out[-1]]), caches, pos, backend="card")
+                with host:
+                    logits = model.logits(h)
+                out.append(int(np.argmax(logits)))
+                pos += 1
+            res = {"prompt": prompts[seq], "prompt_tokens": ids, "tokens": out}
+            if tok is not None:
+                with contextlib.suppress(Exception):
+                    res["text"] = tok.decode(out)
+            results[seq] = res
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            gather.leave()
+
+    model.attach_card(gather)
+    try:
+        threads = [
+            threading.Thread(target=run, args=(s,), daemon=True) for s in range(len(prompts))
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        model.attach_card(card)
+    if errors:
+        raise errors[0]
+    return {"results": results, "card_calls": gather.card_calls, "rows": gather.rows}
+
+
+__all__ = ["generate_batch"]

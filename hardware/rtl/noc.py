@@ -7,7 +7,7 @@ Provides:
   results from completed tiles and streams them sequentially onto AXI4-Stream.
 """
 
-from amaranth import Module, Signal, signed
+from amaranth import Const, Module, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -82,8 +82,12 @@ class ResultGatherConcentrator(wiring.Component):
         m_axis_tlast: AXI4-Stream last packet flag.
     """
 
-    def __init__(self, num_tiles: int = 4):
+    def __init__(self, num_tiles: int = 4, batch: int = 1):
         self.num_tiles = num_tiles
+        # batch = B > 1: each tile_y holds B results (token b at bits [32 b, 32 b + 32)); the
+        # gather sends them token by token -- token 0 of every active tile, then token 1, ...
+        # -- and tlast marks the last token's last tile
+        self.batch = batch
 
         ports = {
             "tile_mask": In(num_tiles),
@@ -97,7 +101,7 @@ class ResultGatherConcentrator(wiring.Component):
         }
         for i in range(num_tiles):
             ports[f"tile_done_{i}"] = In(1)
-            ports[f"tile_y_{i}"] = In(signed(ACC_W))
+            ports[f"tile_y_{i}"] = In(signed(ACC_W) if batch == 1 else unsigned(ACC_W * batch))
 
         super().__init__(ports)
 
@@ -127,16 +131,24 @@ class ResultGatherConcentrator(wiring.Component):
             with m.If(self.tile_mask[i]):
                 m.d.comb += last_active_idx.eq(i)
 
+        # batched: the token whose results go out, and whether it is the last
+        b = Signal(range(max(2, self.batch)))
+        last_b = b == self.batch - 1 if self.batch > 1 else Const(1, 1)
+
         # Mux to select current tile_y based on idx
         current_y = Signal(signed(ACC_W))
         for i in range(self.num_tiles):
             with m.If(idx == i):
-                m.d.comb += current_y.eq(getattr(self, f"tile_y_{i}"))
+                y_i = getattr(self, f"tile_y_{i}")
+                m.d.comb += current_y.eq(
+                    y_i if self.batch == 1 else y_i.word_select(b, ACC_W).as_signed()
+                )
 
         with m.If(self.start_gather & ~gathering):
             m.d.sync += [
                 gathering.eq(1),
                 idx.eq(0),
+                b.eq(0),
                 tvalid.eq(0),
                 tlast.eq(0),
             ]
@@ -151,7 +163,7 @@ class ResultGatherConcentrator(wiring.Component):
                         m.d.sync += [
                             tdata.eq(current_y),
                             tvalid.eq(1),
-                            tlast.eq(idx == last_active_idx),
+                            tlast.eq((idx == last_active_idx) & last_b),
                             idx.eq(idx + 1),
                         ]
                     with m.Else():
@@ -161,6 +173,9 @@ class ResultGatherConcentrator(wiring.Component):
                             tlast.eq(0),
                             idx.eq(idx + 1),
                         ]
+                with m.Elif(~last_b):
+                    # the next token's results, from the first tile
+                    m.d.sync += [tvalid.eq(0), tlast.eq(0), idx.eq(0), b.eq(b + 1)]
                 with m.Else():
                     # All tiles processed
                     m.d.sync += [

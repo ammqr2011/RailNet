@@ -49,7 +49,14 @@ class RailNetGrid(wiring.Component):
         codebook_share: int = 1,
         rail_share: bool = False,
         term_reg: bool = False,
+        batch: int = 1,
     ):
+        if batch < 1 or (batch > 1 and datapath != "bf16w"):
+            raise ValueError("batched passes are a BF16-weight (exact) grid option")
+        # batch = B > 1: every tile takes B activation vectors per beat against one set of
+        # routes (in_x_i: token b at bits [b * act_w, ...)) and returns B results (tile_y_i:
+        # token b at bits [32 b, 32 b + 32)) -- one weight fetch for B tokens
+        self.batch = batch
         if codebook_share not in (1, 2):
             raise ValueError("codebook_share must be 1 or 2")
         if rail_share and datapath != "bf16w":
@@ -97,6 +104,7 @@ class RailNetGrid(wiring.Component):
         self.fp16_rails = fp16_rails
         # Activation width into each tile, codebook word width, rail word width.
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
+        self.x_w = self.act_w * batch  # activation bits per beat
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
         rail_shape = signed(RAIL_W) if datapath == "int8" else unsigned(16)
         self.num_tiles = num_tiles
@@ -150,13 +158,13 @@ class RailNetGrid(wiring.Component):
 
         # Per-tile inputs/outputs
         for i in range(num_tiles):
-            ports[f"in_x_{i}"] = In(signed(self.act_w))
+            ports[f"in_x_{i}"] = In(signed(self.act_w) if batch == 1 else unsigned(self.x_w))
             ports[f"in_valid_{i}"] = In(1)
             if route_source == "stream":
                 ports[f"in_route_{i}"] = In(16)
             ports[f"tile_done_{i}"] = Out(1)
             ports[f"tile_busy_{i}"] = Out(1)
-            ports[f"tile_y_{i}"] = Out(signed(ACC_W))
+            ports[f"tile_y_{i}"] = Out(signed(ACC_W) if batch == 1 else unsigned(ACC_W * batch))
 
         super().__init__(ports)
 
@@ -235,7 +243,7 @@ class RailNetGrid(wiring.Component):
             in_x = getattr(self, f"in_x_{i}")
 
             # Synchronous pipeline register to align input activation with 1-cycle SRAM read latency
-            x_q = Signal(signed(self.act_w), reset=0)
+            x_q = Signal.like(in_x)
             valid_q = Signal(1, reset=0)
             # Streamed route id, registered with x so it lines up the same way.
             route_q = Signal(16, reset=0)
@@ -286,6 +294,7 @@ class RailNetGrid(wiring.Component):
                     external_decoder=self.codebook_share == 2,
                     external_rails=self.rail_share,
                     term_reg=self.term_reg,
+                    batch=self.batch,
                 )
                 m.d.comb += [
                     tile.rail_exp_base.eq(self.rail_exp_base),

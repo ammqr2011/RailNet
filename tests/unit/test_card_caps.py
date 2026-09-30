@@ -39,6 +39,7 @@ EXACT_CARD = {
     "rail_share": True,
     "route_code_short": 10,
     "route_code_groups": 3,
+    "batch": 1,
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -67,6 +68,7 @@ GRID = EXACT_CARD | {
     "rail_share": False,
     "route_code_short": 0,
     "route_code_groups": 0,
+    "batch": 0,  # a card built before batching: one token per pass
     "word_w": None,
     "load_w": None,
 }
@@ -102,6 +104,7 @@ def test_the_check_allows_less_but_never_different_or_more():
                 "resident_words": 1024,
                 "route_code_short": 0,
                 "route_code_groups": 3,
+                "batch": 0,  # 0 (an older card's field) and 1 are one token per pass
                 "foo": 1,
             },
         )
@@ -116,7 +119,8 @@ def test_the_check_allows_less_but_never_different_or_more():
             "codebook_depth": 16384,  # more than it has
             "route_code_short": 9,  # a different code
             "route_code_groups": 1,  # one stream where the card decodes three
+            "batch": 4,  # four tokens per pass where the card takes one
         },
     )
-    assert len(problems) == 6, problems
+    assert len(problems) == 7, problems
     assert "codebook_share=1 but the card reports 2" in problems[0]

@@ -90,6 +90,7 @@ def main() -> int:
     ap.add_argument("--freq", type=float, default=75.0, help="target clock of both domains, MHz")
     ap.add_argument("--route-code-groups", type=int, default=1)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--batch", type=int, default=1, help="tokens per weight pass")
     ap.add_argument(
         "--overlap",
         action="store_true",
@@ -113,6 +114,7 @@ def main() -> int:
         f"artix7_card{args.tiles}"
         + (f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else "")
         + ("_overlap" if args.overlap else "")
+        + (f"_b{args.batch}" if args.batch > 1 else "")
     )
     BUILD.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
@@ -126,6 +128,7 @@ def main() -> int:
         **EXACT_CARD,
         **({"route_code_groups": args.route_code_groups} if args.route_code_groups > 1 else {}),
         **({"overlap": True} if args.overlap else {}),
+        **({"batch": args.batch} if args.batch > 1 else {}),
     )
     il = BUILD / f"{name}.il"
     il.write_text(rtlil.convert(harness, name="top"), encoding="utf-8", newline="\n")
@@ -184,6 +187,7 @@ def main() -> int:
             num_tiles=args.tiles,
             route_code_groups=args.route_code_groups,
             overlap=args.overlap,
+            batch=args.batch,
         ),
         "target_mhz": args.freq,
         "seed": args.seed,

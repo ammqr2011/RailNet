@@ -50,7 +50,14 @@ class RailNetTop(wiring.Component):
         codebook_share: int = 1,
         rail_share: bool = False,
         term_reg: bool = False,
+        batch: int = 1,
     ):
+        if batch > 1 and (datapath != "bf16w" or not weight_stream):
+            raise ValueError("batched passes need BF16-weight tiles and the weight stream")
+        # batch = B > 1: a beat carries B activations (token b at bits [b * act_w, ...)) and
+        # one route id per tile; a pass computes B tokens' results from one weight stream and
+        # sends them token by token (RailNetGrid, ResultGatherConcentrator)
+        self.batch = batch
         # codebook_share=2: each pair of tiles reads one codebook (RailNetGrid)
         self.codebook_share = codebook_share
         # rail_share: one rail memory for every tile (RailNetGrid)
@@ -98,7 +105,8 @@ class RailNetTop(wiring.Component):
                 f"route_w must hold a {codebook_depth}-entry codebook address (>= {cb_bits}) and be <= 16"
             )
         self.route_w = route_w
-        self.stream_w = self.act_w + route_w * num_tiles if weight_stream else max(32, self.act_w)
+        self.x_w = self.act_w * batch  # activation bits per beat
+        self.stream_w = self.x_w + route_w * num_tiles if weight_stream else max(32, self.act_w)
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
         rail_shape = signed(8) if datapath == "int8" else unsigned(16)
 
@@ -206,6 +214,7 @@ class RailNetTop(wiring.Component):
             "prog_words": 0,
             "word_w": None,
             "load_w": None,
+            "batch": int(self.batch),
         }
 
     def elaborate(self, platform):
@@ -233,15 +242,16 @@ class RailNetTop(wiring.Component):
             codebook_share=self.codebook_share,
             rail_share=self.rail_share,
             term_reg=self.term_reg,
+            batch=self.batch,
         )
         m.submodules.grid = grid
         if self.fp16_rails:
             m.d.comb += grid.rail_fp16.eq(csr.rail_fp16)
 
-        broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.act_w)
+        broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.x_w)
         m.submodules.broadcaster = broadcaster
 
-        gather = ResultGatherConcentrator(num_tiles=self.num_tiles)
+        gather = ResultGatherConcentrator(num_tiles=self.num_tiles, batch=self.batch)
         m.submodules.gather = gather
 
         # 2. Connect AXI-Lite Ports to CSR
@@ -324,7 +334,7 @@ class RailNetTop(wiring.Component):
             if self.weight_stream:
                 # One register, like the broadcaster's, so each tile's route id
                 # reaches the grid in the same cycle as the activation it goes with.
-                lo = self.act_w + self.route_w * i
+                lo = self.x_w + self.route_w * i
                 route_pipe = Signal(self.route_w, name=f"route_pipe_{i}")
                 m.d.sync += route_pipe.eq(self.s_axis_tdata[lo : lo + self.route_w])
                 m.d.comb += getattr(grid, f"in_route_{i}").eq(route_pipe)
@@ -458,7 +468,7 @@ class RailNetTop(wiring.Component):
                         # Broadcast activation token element to all tiles
                         m.d.comb += [
                             broadcaster.in_valid.eq(1),
-                            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
+                            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.x_w].as_signed()),
                         ]
                         m.d.sync += input_counter.eq(input_counter + 1)
 
@@ -577,7 +587,7 @@ class RailNetTop(wiring.Component):
             broadcaster.in_valid.eq(0),
             broadcaster.in_flush.eq(0),
             broadcaster.in_start_reduction.eq(0),
-            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
+            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.x_w].as_signed()),
             gather.start_gather.eq(0),
             self.s_axis_tready.eq(0),
             csr.hw_bank_swap.eq(0),
@@ -688,7 +698,7 @@ class RailNetTop(wiring.Component):
                     with m.If(self.s_axis_tvalid):
                         m.d.comb += [
                             broadcaster.in_valid.eq(1),
-                            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.act_w].as_signed()),
+                            broadcaster.in_x.eq(self.s_axis_tdata[0 : self.x_w].as_signed()),
                         ]
                         m.d.sync += input_counter.eq(input_counter + 1)
                         with m.If(self.s_axis_tlast | (input_counter + 1 >= csr.in_features)):
