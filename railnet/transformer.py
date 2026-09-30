@@ -61,6 +61,21 @@ class KVCache:
         return self.k[:, :req, :], self.v[:, :req, :]
 
 
+def truncate_cache(cache, length: int):
+    """The cache holding only its first ``length`` positions (speculative decoding drops the
+    keys and values of draft tokens that were not accepted)."""
+    if isinstance(cache, KVCache):
+        if not 0 <= length <= cache.len:
+            raise ValueError(f"cannot truncate a {cache.len}-position cache to {length}")
+        cache.len = length
+        return cache
+    if isinstance(cache, dict):
+        return {"K": cache["K"][:, :length], "V": cache["V"][:, :length]}
+    if cache is None and length == 0:
+        return None
+    raise TypeError(f"not a KV cache: {type(cache).__name__}")
+
+
 def _ensure_kv_cache(
     cache, kh: np.ndarray, vh: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, object]:
@@ -189,6 +204,44 @@ class TransformerContext:
     def rope_base(self, layer_idx: int) -> float:
         return float(self.cfg.get("rope_theta", 10000.0))
 
+    # With row_exact set, a chunk of new tokens attends one query row at a time, each row
+    # against exactly the keys a one-token decode step at its position would see, in the
+    # same shapes and memory layout: the chunk then gives the bits that feeding its tokens
+    # one at a time gives (a whole-chunk matmul may round differently). Speculative
+    # verification (railnet/runtime/speculative.py) sets it.
+    row_exact: bool = False
+
+    def attend(
+        self,
+        qh: np.ndarray,
+        kh_rep: np.ndarray,
+        vh_rep: np.ndarray,
+        pos_offset: int,
+        cap: float | None = None,
+        sliding_window: int | None = None,
+    ) -> np.ndarray:
+        """Causal scaled dot-product attention of ``seq`` new queries (heads, seq, head_dim)
+        over ``kv_len`` keys and values, the last ``seq`` of them the new tokens'."""
+        seq, kv_len = qh.shape[1], kh_rep.shape[1]
+        if self.row_exact and seq > 1:
+            out = np.empty((qh.shape[0], seq, vh_rep.shape[2]), dtype=np.result_type(qh, vh_rep))
+            for i in range(seq):
+                n = kv_len - seq + i + 1  # the keys up to and including row i's token
+                out[:, i : i + 1] = self.attend(
+                    np.ascontiguousarray(qh[:, i : i + 1]),
+                    np.ascontiguousarray(kh_rep[:, :n]),
+                    np.ascontiguousarray(vh_rep[:, :n]),
+                    pos_offset + i,
+                    cap=cap,
+                    sliding_window=sliding_window,
+                )
+            return out
+        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
+        scores = softcap(scores, cap)
+        scores = causal_mask(scores, seq, kv_len, pos_offset, sliding_window=sliding_window)
+        probs = softmax_last(scores)
+        return np.matmul(probs, vh_rep)
+
     def forward_block(
         self,
         h: np.ndarray,
@@ -275,19 +328,14 @@ class GemmaContext(TransformerContext):
         # prefill's keys/values reach the decode steps. Guarding this with
         # `cache is not None` left every decode step attending to itself only.
         kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
-        kv_len = kh.shape[1]
 
         kh_rep = np.repeat(kh, self.kv_groups, axis=0)
         vh_rep = np.repeat(vh, self.kv_groups, axis=0)
 
-        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
-        scores = softcap(scores, self.attn_softcap)
-
         window = None if self.is_global_layer(layer_idx) else self.sliding_window
-        scores = causal_mask(scores, seq, kv_len, pos_offset, sliding_window=window)
-
-        probs = softmax_last(scores)
-        ctx_out = np.matmul(probs, vh_rep)
+        ctx_out = self.attend(
+            qh, kh_rep, vh_rep, pos_offset, cap=self.attn_softcap, sliding_window=window
+        )
 
         attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
         o = lin("o_proj", attn_out)
@@ -365,16 +413,11 @@ class LlamaContext(TransformerContext):
         # prefill's keys/values reach the decode steps. Guarding this with
         # `cache is not None` left every decode step attending to itself only.
         kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
-        kv_len = kh.shape[1]
 
         kh_rep = np.repeat(kh, self.kv_groups, axis=0)
         vh_rep = np.repeat(vh, self.kv_groups, axis=0)
 
-        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
-        scores = causal_mask(scores, seq, kv_len, pos_offset)
-
-        probs = softmax_last(scores)
-        ctx_out = np.matmul(probs, vh_rep)
+        ctx_out = self.attend(qh, kh_rep, vh_rep, pos_offset)
 
         attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
         o = lin("o_proj", attn_out)
@@ -456,16 +499,11 @@ class QwenContext(TransformerContext):
         # prefill's keys/values reach the decode steps. Guarding this with
         # `cache is not None` left every decode step attending to itself only.
         kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
-        kv_len = kh.shape[1]
 
         kh_rep = np.repeat(kh, self.kv_groups, axis=0)
         vh_rep = np.repeat(vh, self.kv_groups, axis=0)
 
-        scores = np.matmul(qh, kh_rep.transpose(0, 2, 1)) * self.q_scale
-        scores = causal_mask(scores, seq, kv_len, pos_offset)
-
-        probs = softmax_last(scores)
-        ctx_out = np.matmul(probs, vh_rep)
+        ctx_out = self.attend(qh, kh_rep, vh_rep, pos_offset)
 
         attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
         o = lin("o_proj", attn_out)
