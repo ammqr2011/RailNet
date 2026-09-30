@@ -1,0 +1,160 @@
+{
+  "description": "Every place-and-route attempt of the 12-tile exact card (three decoder groups) on the XC7A200T-3 FBG484 with open tools (research/artix7_card_pnr.py)",
+  "measured": "2026-09-30",
+  "flow": "Yosys synth_xilinx -abc9 (yowasp) + nextpnr-xilinx (openXC7, Project X-Ray db)",
+  "card": {
+    "datapath": "bf16w",
+    "rails": 256,
+    "lanes": 3,
+    "codebook_depth": 8192,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "fp16_rails": true,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "rail_share": true,
+    "term_reg": true,
+    "num_tiles": 12,
+    "route_code_groups": 3
+  },
+  "utilisation_current": {
+    "SLICE_LUTX": {
+      "used": 41000,
+      "total": 269200
+    },
+    "SLICE_FFX": {
+      "used": 15740,
+      "total": 269200
+    },
+    "CARRY4": {
+      "used": 1809,
+      "total": 33650
+    },
+    "PSEUDO_GND": {
+      "used": 1,
+      "total": 69165
+    },
+    "PSEUDO_VCC": {
+      "used": 1,
+      "total": 69165
+    },
+    "RAMB18E1": {
+      "used": 91,
+      "total": 730
+    },
+    "RAMB36E1": {
+      "used": 38,
+      "total": 365
+    },
+    "DSP48E1": {
+      "used": 37,
+      "total": 740
+    },
+    "PAD": {
+      "used": 7,
+      "total": 1062
+    },
+    "IOB33_OUTBUF": {
+      "used": 4,
+      "total": 500
+    },
+    "IOB33_INBUF_EN": {
+      "used": 3,
+      "total": 500
+    },
+    "BUFGCTRL": {
+      "used": 2,
+      "total": 32
+    },
+    "SELMUX2_1": {
+      "used": 45,
+      "total": 102950
+    }
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "rtl": "3-stage conversion",
+      "seed": 1,
+      "placer_beta": 0.4,
+      "target_mhz": 75,
+      "routed": false,
+      "overused_wires_at_stop": 42
+    },
+    {
+      "attempt": 2,
+      "rtl": "3-stage conversion",
+      "seed": 2,
+      "placer_beta": 0.4,
+      "target_mhz": 62.5,
+      "routed": false,
+      "overused_wires_at_stop": 5,
+      "note": "hotspot in one tile's float conversion"
+    },
+    {
+      "attempt": 3,
+      "rtl": "4-stage conversion",
+      "seed": 1,
+      "placer_beta": 0.4,
+      "target_mhz": 75,
+      "note": "stopped at router iteration 68 with 119 overused wires",
+      "routed": false
+    },
+    {
+      "attempt": 4,
+      "rtl": "4-stage conversion",
+      "seed": 1,
+      "placer_beta": 0.25,
+      "target_mhz": 75,
+      "routed": true,
+      "core_mhz": 58.18,
+      "critical_path": {
+        "total_ns": 17.2,
+        "logic_ns": 2.0,
+        "routing_ns": 15.2,
+        "source": "$auto$ff.cc:337:slice$32180",
+        "sink": "$auto$ff.cc:337:slice$31437",
+        "through": null
+      },
+      "note": "critical: the core's take into every decoder's buffer update across the chip"
+    },
+    {
+      "attempt": 5,
+      "rtl": "4-stage conversion + beat FIFO",
+      "seed": 1,
+      "placer_beta": 0.25,
+      "target_mhz": 75,
+      "routed": true,
+      "core_mhz": 51.0,
+      "critical_path": {
+        "total_ns": 19.6,
+        "logic_ns": 3.4,
+        "routing_ns": 16.2,
+        "source": "$auto$ff.cc:337:slice$21765",
+        "sink": "$auto$ff.cc:337:slice$29368",
+        "through": null
+      },
+      "note": "critical: a lane's add 7.7 ns from its accumulator (the sparse placement)"
+    },
+    {
+      "attempt": 6,
+      "rtl": "4-stage conversion + beat FIFO + registered terms",
+      "seed": 1,
+      "placer_beta": 0.3,
+      "target_mhz": 75,
+      "routed": true,
+      "core_mhz": 58.98,
+      "critical_path": {
+        "total_ns": 16.9,
+        "logic_ns": 3.2,
+        "routing_ns": 13.7,
+        "source": "$auto$ff.cc:337:slice$113139",
+        "sink": "$auto$ff.cc:337:slice$25842",
+        "through": "card.core.core.grid.tile_5.stg_b.to_f.rounded[0]$LUT$11022"
+      },
+      "note": "the card as it is now; results/artix7_card_pnr_t12_cg3.json"
+    }
+  ],
+  "reading": "Open-source placement decides this card's clock: the default density left local hotspots the router could not resolve; a lower density routes but spreads a tile's logic away from its block RAMs (13-16 ns of routing on the critical path). Not Vivado.",
+  "evidence_tier": "PLACED & ROUTED (nextpnr-xilinx timing on the Project X-Ray database: an open-source estimate, not Vivado sign-off; no PCIe core, DRAM controller or board)"
+}

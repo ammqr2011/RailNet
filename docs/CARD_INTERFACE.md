@@ -155,7 +155,15 @@ routes with its core clock at **71.41 MHz** (75 targeted; host side 130.65 MHz):
 LUTs, 5,960 FF, 31 RAMB18 + 14 RAMB36, 13 DSP48E1, P&R in 3 minutes
 (`results/artix7_card_pnr_t4.json`). Before the exact Stage B's float conversion
 took a fourth stage (CLM-60) it was 61.19 MHz (14,229 LUTs), its critical path that rounding (16.3 ns, 12.4 of it routing;
-`results/artix7_card_pnr_t4_3stage.json`); now it is the coded-stream decoder's loop. nextpnr-xilinx's delays are an open-source model of the part,
+`results/artix7_card_pnr_t4_3stage.json`); now it is the coded-stream decoder's loop.
+**12 tiles** (three decoder groups, registered route terms, the card as it is now) route too,
+at **58.98 MHz**: 41,000 LUTs, 15,740 FF, 91 RAMB18 + 38 RAMB36 (~23% of the block RAM),
+37 DSP48E1 -- a fraction of the part (`results/artix7_card_pnr_t12_cg3.json`). Here the
+open-source placer decides the clock: at its default density two placements left local
+hotspots the router could not resolve (42 and 5 overused wires); at density 0.25-0.3
+(`NEXTPNR_PLACER_BETA`) the card routes but a tile's logic lands far from its block RAMs,
+and 13-16 ns of the critical path is routing (`results/artix7_card_pnr_t12_attempts.json`:
+every attempt, routed or not). nextpnr-xilinx's delays are an open-source model of the part,
 not Vivado's sign-off timing, and its placer is not Vivado's: a first estimate of what the
 board would run, to be confirmed with Vivado.
 
@@ -211,3 +219,4 @@ frames, and a whole layer through the transport onto the card RTL behind a model
 | The card reports its configuration; a contradicting driver configuration is refused | `tests/hardware/test_card_caps_rtl.py` (CLM-57) |
 | Exact card fits 18 / 46 tiles on XC7A100T / XC7A200T (technology mapping only) | `results/artix7_card_fit.json` |
 | The 4-tile exact card routes on the XC7A200T-3 (open-source timing: 71.41 MHz core) | `results/artix7_card_pnr_t4.json` |
+| The 12-tile exact card routes on the XC7A200T-3 (58.98 MHz core; placement-bound) | `results/artix7_card_pnr_t12_cg3.json`, `..._t12_attempts.json` |
