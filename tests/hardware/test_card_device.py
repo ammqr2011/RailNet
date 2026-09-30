@@ -132,6 +132,63 @@ def test_the_exact_card_runs_the_compiled_model_bit_identically(tmp_path):
         rtl.close()
 
 
+def test_the_exact_card_as_placed_runs_the_model(tmp_path):
+    """The model on the exact card as it is placed and routed (export --exact-card): the
+    256-rail / 3-term default compile, 3 lanes, one codebook per pair of tiles, the
+    two-level coded weight stream -- and a driver told nothing, which reads the card's
+    capability registers. Logits bit-identical to Bf16wCardEmulator and on the exact CPU
+    path's BF16 bits, greedy tokens the same, six writes and no reads per linear."""
+    from railnet.compiler.model import compile_model
+    from railnet.dtypes.bf16 import fp32_array_to_bf16_bits
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_device import ExactCardDevice
+
+    src, _ = _build_model(np.random.default_rng(0), tmp_path)
+    out = tmp_path / "compiled"
+    assert (
+        compile_model(
+            str(src), out_dir=str(out), rails=256, max_terms=3, max_iters=8, verbose=False
+        )["verdict"]
+        == "PASS"
+    )
+    emulated = RailNetModel.load(str(out))
+    emulated.attach_card(Bf16wCardEmulator(str(src)))
+    on_card = RailNetModel.load(str(out))
+    rtl = RtlSimBridge(
+        **dict(
+            CARD,
+            datapath="bf16w",
+            rails=256,
+            lanes=3,
+            codebook_banks=1,
+            codebook_depth=256,
+            route_w=9,
+            codebook_share=2,
+            route_code_short=5,
+        )
+    )
+    try:
+        driver = RailNetPCIeDriver(bridge=CardDmaBridge(RtlDmaTransport(rtl)))  # no hw_caps
+        device = ExactCardDevice(driver, on_card)
+        caps = driver.hw_caps()
+        assert (caps["codebook_share"], caps["route_code_short"], caps["rails"]) == (2, 5, 256)
+        handles = list(driver._resident.values())
+        assert handles and all(h["code_short"] == 5 for h in handles)  # every stream coded
+        on_card.attach_card(device)
+        ids = [3, 1, 4, 1, 5]
+        w0, r0 = rtl.csr_writes, rtl.csr_reads
+        logits = on_card.forward(ids, backend="card")
+        np.testing.assert_array_equal(logits, emulated.forward(ids, backend="card"))
+        assert (rtl.csr_writes - w0, rtl.csr_reads - r0) == (6 * device.vectors, 0)
+        exact = emulated.forward(ids, backend="rail")
+        bits = lambda a: fp32_array_to_bf16_bits(np.asarray(a, dtype=np.float32))  # noqa: E731
+        np.testing.assert_array_equal(bits(logits), bits(exact))
+        tokens = on_card.generate(ids, max_new_tokens=2, backend="card")["tokens"]
+        assert tokens == emulated.generate(ids, max_new_tokens=2, backend="rail")["tokens"]
+    finally:
+        rtl.close()
+
+
 def _build_fp16_model(rng, tmp_path):
     """The exactness suite's small Gemma3 model as an F16 checkpoint, with weights that
     are NOT BF16 values: a coarse grid plus fp16-only low bits (2^-11, 2^-12), so a card
