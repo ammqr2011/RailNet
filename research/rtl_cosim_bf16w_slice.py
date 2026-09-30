@@ -52,6 +52,11 @@ def main() -> int:
         "--term-reg", action="store_true", help="--resident: registered route terms in the tiles"
     )
     ap.add_argument(
+        "--rmw-reg",
+        action="store_true",
+        help="--resident: each lane writes its accumulator a cycle after computing it",
+    )
+    ap.add_argument(
         "--verilator",
         action="store_true",
         help="--resident: the card compiled by Verilator (programs in card memory) instead of "
@@ -79,6 +84,7 @@ def main() -> int:
             + (f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else "")
             + ("_railshare" if args.rail_share else "")
             + ("_treg" if args.term_reg else "")
+            + ("_rmwreg" if args.rmw_reg else "")
             + (f"_t{args.tiles}" if args.tiles != 4 else "")
             + (f"_rows{args.rows}" if args.rows != 16 and args.resident else "")
             + ("_verilator" if args.verilator else "")
@@ -150,6 +156,7 @@ def main() -> int:
             rail_share=args.rail_share,
             route_code_groups=args.route_code_groups,
             term_reg=args.term_reg,
+            rmw_reg=args.rmw_reg,
         )
     elif args.resident:
         cb_depth = 1 << max(1, (len(keys) - 1).bit_length())  # the slice's whole route set
@@ -171,6 +178,7 @@ def main() -> int:
             rail_share=args.rail_share,
             route_code_groups=args.route_code_groups,
             term_reg=args.term_reg,
+            rmw_reg=args.rmw_reg,
             max_wait_cycles=5_000_000,
         )
     else:
