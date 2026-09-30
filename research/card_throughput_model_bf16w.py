@@ -125,6 +125,10 @@ CONFIGS = {
             # broadcast); the same results in the same cycles, so the faster build counts
             "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s1_router2_50mhz_pnr.json",
             "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s2_router2_50mhz_pnr.json",
+            # seed 1 with the programming engine's broadcast registered: 59.69 MHz, the
+            # accumulator's read-modify-write critical (its host clock missed 100 MHz by
+            # 0.03, a path registered since)
+            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_progreg_r256_l3_s1_router2_50mhz_pnr.json",
         ],
         # its ECP5-85F row is the placed 12-tile card or nothing (the 4-tile card's
         # extrapolation is what the 12-tile card did not confirm)

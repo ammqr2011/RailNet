@@ -186,8 +186,14 @@ class RailNetCardTop(wiring.Component):
             self.core.s_axis_load_tdata.eq(ld.r_tdata),
             self.core.s_axis_load_tvalid.eq(ld.r_tvalid),
             ld.r_tready.eq(self.core.s_axis_load_tready),
-            load_pending.eq((ld.w_level != 0) | self.s_axis_load_tvalid),
         ]
+        # A write waits while a model-load word is arriving or still in the crossing. The
+        # FIFO's level is registered first -- it comes from the Gray-code arithmetic, and as
+        # one path with the AXI bridge's state it was the host clock's critical path on the
+        # 12-tile card (99.97 MHz for 100) -- which holds writes a cycle longer, never less.
+        level_nz = Signal()
+        m.d.host += level_nz.eq((ld.w_level != 0) | self.s_axis_load_tvalid)
+        m.d.comb += load_pending.eq(level_nz | self.s_axis_load_tvalid)
         y = crossing("y_cdc", ACC_W, "core", "host")
         m.d.comb += [
             y.w_tdata.eq(self.core.m_axis_tdata),

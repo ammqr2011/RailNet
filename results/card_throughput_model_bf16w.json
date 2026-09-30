@@ -42,6 +42,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 8,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 1291.9,
           "weight_memory_ms": 1030.8,
@@ -53,6 +54,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 161.8,
           "weight_memory_ms": 126.0,
@@ -64,6 +66,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 42.2,
           "weight_memory_ms": 63.3,
@@ -105,6 +108,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 9,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 1289.5,
           "weight_memory_ms": 1030.8,
@@ -116,6 +120,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 181.9,
           "weight_memory_ms": 126.0,
@@ -127,6 +132,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 47.7,
           "weight_memory_ms": 63.3,
@@ -168,6 +174,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 7,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 1355.9,
           "weight_memory_ms": 1030.8,
@@ -179,6 +186,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 149.4,
           "weight_memory_ms": 126.0,
@@ -190,6 +198,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 39.8,
           "weight_memory_ms": 63.3,
@@ -231,6 +240,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 941.7,
           "weight_memory_ms": 1030.8,
@@ -242,6 +252,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 177.0,
           "weight_memory_ms": 126.0,
@@ -253,6 +264,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 46.4,
           "weight_memory_ms": 63.3,
@@ -294,6 +306,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 8,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 1178.8,
           "weight_memory_ms": 1030.8,
@@ -305,6 +318,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 148.6,
           "weight_memory_ms": 126.0,
@@ -316,6 +330,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 39.6,
           "weight_memory_ms": 63.3,
@@ -375,6 +390,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 942.3,
           "weight_memory_ms": 903.1,
@@ -386,6 +402,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 177.1,
           "weight_memory_ms": 110.4,
@@ -397,6 +414,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 46.4,
           "weight_memory_ms": 55.5,
@@ -464,6 +482,7 @@
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.1,
           "compute_ms": 1097.1,
           "weight_memory_ms": 903.1,
@@ -475,6 +494,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 146.8,
           "weight_memory_ms": 110.4,
@@ -486,6 +506,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 38.4,
           "weight_memory_ms": 55.5,
@@ -538,7 +559,17 @@
       },
       "tiles_that_fit_ecp5_85f": 14,
       "ecp5_85f_bound_by": "block RAM",
-      "ecp5_85f_card_placed_and_routed": null,
+      "ecp5_85f_card_placed_and_routed": {
+        "pnr": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_progreg_r256_l3_s1_router2_50mhz_pnr.json",
+        "tiles": 12,
+        "target_MHz": 50.0,
+        "met_target": false,
+        "core_clock_MHz_post_route": 59.69,
+        "lut4": 50494,
+        "lut4_of_83640": 0.604,
+        "ebr": 167,
+        "ebr_of_208": 0.803
+      },
       "artix7_card_placed_and_routed": {
         "pnr": "artix7_card_pnr_t12_cg3.json",
         "tiles": 12,
@@ -548,10 +579,20 @@
       },
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
-          "pending": "the ECP5-85F card is not placed and routed yet"
+          "tiles": 12,
+          "tokens_per_pass": 1,
+          "weight_memory_GBps": 1.1,
+          "compute_ms": 1156.6,
+          "weight_memory_ms": 903.1,
+          "codebook_engine_ms": 12.3,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 0.855,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 1.575
         },
         "SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools": {
           "tiles": 12,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.3,
           "compute_ms": 1170.5,
           "weight_memory_ms": 764.1,
@@ -563,6 +604,7 @@
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 9.0,
           "compute_ms": 137.8,
           "weight_memory_ms": 110.4,
@@ -574,6 +616,7 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 17.9,
           "compute_ms": 36.1,
           "weight_memory_ms": 55.5,
@@ -615,6 +658,7 @@
         },
         "SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools": {
           "tiles": 12,
+          "tokens_per_pass": 1,
           "weight_memory_GBps": 1.3,
           "compute_ms": 1009.6,
           "weight_memory_ms": 764.1,
@@ -623,6 +667,96 @@
           "rtl_as_built_tok_s": 0.978,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": null
+        },
+        "Mid-range PCIe FPGA card, 64 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        },
+        "Large PCIe FPGA card, 256 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        }
+      }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, a decoder per 4 tiles, 2 tokens per pass": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "pending": "the ECP5-85F card is not placed and routed yet"
+        },
+        "Mid-range PCIe FPGA card, 64 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        },
+        "Large PCIe FPGA card, 256 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        }
+      }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, a decoder per 4 tiles, overlapped passes, 2 tokens per pass": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 520.0,
+        "per_group_beyond_inputs": 8.0,
+        "per_layer": 596.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "pending": "the ECP5-85F card is not placed and routed yet"
+        },
+        "Mid-range PCIe FPGA card, 64 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        },
+        "Large PCIe FPGA card, 256 tiles": {
+          "pending": "no 4-tile card of this configuration placed"
+        }
+      }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, a decoder per 4 tiles, overlapped passes, 4 tokens per pass": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 520.0,
+        "per_group_beyond_inputs": 8.0,
+        "per_layer": 596.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "pending": "the ECP5-85F card is not placed and routed yet"
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "pending": "no 4-tile card of this configuration placed"
