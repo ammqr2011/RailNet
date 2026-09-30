@@ -1,0 +1,222 @@
+"""The card's DmaTransport over the stock LitePCIe driver, for hardware/fpga/boards/railnet_acorn.py.
+
+The LitePCIe kernel driver moves data in whole ``DMA_BUFFER_SIZE`` buffers around a ring
+(write() takes whole buffers only; the DMA engine reads ahead of the card, so old buffers
+come through too), while the card needs exact transfers. So every transfer is a frame
+(``frame``): spacer buffers that absorb the engine's read-ahead, then, at a buffer
+boundary, a header word (FRAME_MAGIC_IN | seq), a word count, the words, and zeros to the
+end of the buffer. The board's FrameGate passes the frame whose seq the host armed, once;
+its FramePad returns results the same way (``unframe``).
+
+    transport = LitePCIeCardTransport.open("/dev/litepcie0", "/dev/litepcie1", "csr.csv")
+    driver = RailNetPCIeDriver(bridge=CardDmaBridge(transport))   # widths from the card
+
+Register access is LITEPCIE_IOCTL_REG (BAR0 offsets; the card's registers at
+CARD_BAR0_OFFSET), DMA through the channel devices' read() / write().
+
+NOT RUN ON A BOARD. Requirements the board setup must meet: the LitePCIe kernel module
+built with ``DMA_BUFFER_PER_IRQ 1`` (software/kernel/config.h; with the default 32 the
+driver learns of a completed buffer only every 32 buffers, and a one-buffer result frame
+would wait for 31 more); DMA_BUFFER_SIZE equal to the gateware's (8192).
+"""
+
+from __future__ import annotations
+
+import os
+import struct
+from typing import Any, Dict, Optional
+
+FRAME_MAGIC_IN = 0x524E0000
+FRAME_MAGIC_OUT = 0x524E8000
+DMA_BUFFER_SIZE = 8192  # bytes: the driver's DMA_BUFFER_SIZE and FrameGate's buf_words * 4
+SPACER_BUFFERS = 4  # >= the DMA engine's read-ahead, in buffers
+CARD_BAR0_OFFSET = 0x10000  # hardware/fpga/boards/railnet_acorn.py
+
+
+def frame(
+    seq: int,
+    payload: bytes,
+    buffer_size: int = DMA_BUFFER_SIZE,
+    spacers: int = SPACER_BUFFERS,
+) -> bytes:
+    """``payload`` (whole 32-bit words) as a frame the board's FrameGate passes once."""
+    if len(payload) % 4:
+        raise ValueError("a frame carries whole 32-bit words")
+    body = struct.pack("<II", FRAME_MAGIC_IN | (seq & 0xFFFF), len(payload) // 4) + payload
+    pad = -len(body) % buffer_size
+    return bytes(spacers * buffer_size) + body + bytes(pad)
+
+
+def unframe(data: bytes, seq: int, count: int, buffer_size: int = DMA_BUFFER_SIZE) -> bytes:
+    """The ``count`` words of the result frame ``seq`` in whole buffers read from the card."""
+    for start in range(0, len(data) - 7, buffer_size):
+        magic, n = struct.unpack_from("<II", data, start)
+        if magic == FRAME_MAGIC_OUT | (seq & 0xFFFF):
+            if n != count:
+                raise RuntimeError(f"result frame {seq} holds {n} words, expected {count}")
+            body = data[start + 8 : start + 8 + 4 * count]
+            if len(body) < 4 * count:
+                raise RuntimeError(f"result frame {seq} is cut short")
+            return body
+    raise RuntimeError(f"no result frame {seq} in {len(data)} bytes")
+
+
+def frame_buffers(nbytes: int, buffer_size: int = DMA_BUFFER_SIZE) -> int:
+    """Whole buffers a result frame of ``nbytes`` of results takes."""
+    return -(-(8 + nbytes) // buffer_size)
+
+
+# linux/ioctl.h: _IOC(dir, type, nr, size)
+def _ioc(direction: int, nr: int, size: int) -> int:
+    return (direction << 30) | (size << 16) | (ord("S") << 8) | nr
+
+
+_REG = struct.Struct("<IIB3x")  # struct litepcie_ioctl_reg {u32 addr; u32 val; u8 is_write}
+_DMA_RW = struct.Struct("<B7xqq")  # litepcie_ioctl_dma_{reader,writer} {u8 enable; s64; s64}
+IOCTL_REG = _ioc(3, 0, _REG.size)
+IOCTL_DMA_WRITER = _ioc(3, 21, _DMA_RW.size)
+IOCTL_DMA_READER = _ioc(3, 22, _DMA_RW.size)
+
+
+class _LitePCIeChannel:
+    """One DMA channel device of the LitePCIe driver (/dev/litepcieN)."""
+
+    def __init__(self, path: str):
+        import fcntl
+
+        self._fcntl = fcntl
+        self.fd = os.open(path, os.O_RDWR)
+
+    def reg(self, addr: int, value: int = 0, write: bool = False) -> int:
+        buf = bytearray(_REG.pack(addr, value & 0xFFFFFFFF, int(write)))
+        self._fcntl.ioctl(self.fd, IOCTL_REG, buf)
+        return _REG.unpack(bytes(buf))[1]
+
+    def enable(self) -> None:
+        for code in (IOCTL_DMA_READER, IOCTL_DMA_WRITER):
+            self._fcntl.ioctl(self.fd, code, bytearray(_DMA_RW.pack(1, 0, 0)))
+
+    def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            n = os.write(self.fd, view)
+            view = view[n:]
+
+    def read(self, nbytes: int) -> bytes:
+        out = bytearray()
+        while len(out) < nbytes:
+            out += os.read(self.fd, nbytes - len(out))
+        return bytes(out)
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+def read_csr_map(csr_csv: str) -> Dict[str, int]:
+    """CSR register addresses (BAR0 offsets) from the LiteX build's csr.csv."""
+    regs = {}
+    with open(csr_csv, encoding="utf-8") as f:
+        for line in f:
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 3 and parts[0] == "csr_register":
+                regs[parts[1]] = int(parts[2], 0)
+    return regs
+
+
+class LitePCIeCardTransport:
+    """``DmaTransport`` (railnet/runtime/card_dma.py) for the Acorn board top: framed DMA on
+    channel 0 (activations, results) and channel 1 (card-memory load)."""
+
+    CSRS = (
+        "railnet_act_gate_arm",
+        "railnet_res_pad_arm",
+        "railnet_res_pad_count",
+        "railnet_load_gate_arm",
+        "railnet_loader_base",
+    )
+
+    def __init__(
+        self,
+        dma0: Any,
+        dma1: Any,
+        csr: Dict[str, int],
+        card_offset: int = CARD_BAR0_OFFSET,
+        buffer_size: int = DMA_BUFFER_SIZE,
+        stride: Optional[int] = None,
+    ):
+        missing = [k for k in self.CSRS if k not in csr]
+        if missing:
+            raise ValueError(f"csr map lacks {missing}: not the railnet_acorn board top?")
+        self.dma0, self.dma1, self.csr = dma0, dma1, dict(csr)
+        self.card_offset, self.buffer_size = card_offset, buffer_size
+        self._seq = {"act": 0, "res": 0, "load": 0}
+        self._stride = stride  # card-memory word stride in bytes; from the card if None
+
+    @classmethod
+    def open(cls, dma0_path: str, dma1_path: str, csr_csv: str, **kw) -> "LitePCIeCardTransport":
+        dma0, dma1 = _LitePCIeChannel(dma0_path), _LitePCIeChannel(dma1_path)
+        dma0.enable()
+        dma1.enable()
+        return cls(dma0, dma1, read_csr_map(csr_csv), **kw)
+
+    def _next(self, key: str) -> int:
+        self._seq[key] = (self._seq[key] + 1) & 0xFFFF
+        return self._seq[key]
+
+    def _csr(self, name: str, value: int) -> None:
+        self.dma0.reg(self.csr[name], value, write=True)
+
+    # DmaTransport ---------------------------------------------------------------------
+    def mmio_write(self, offset: int, value: int) -> None:
+        self.dma0.reg(self.card_offset + offset, value, write=True)
+
+    def mmio_read(self, offset: int) -> int:
+        return int(self.dma0.reg(self.card_offset + offset))
+
+    def h2c(self, channel: int, data: bytes) -> None:
+        if channel != 0:
+            raise ValueError("this board streams only activations on H2C channel 0")
+        seq = self._next("act")
+        self._csr("railnet_act_gate_arm", seq)
+        self.dma0.write(frame(seq, data, self.buffer_size))
+
+    def c2h(self, channel: int, nbytes: int) -> bytes:
+        if channel != 0 or nbytes % 4:
+            raise ValueError("results are whole 32-bit words on C2H channel 0")
+        seq = self._next("res")
+        self._csr("railnet_res_pad_count", nbytes // 4)
+        self._csr("railnet_res_pad_arm", seq)
+        data = self.dma0.read(frame_buffers(nbytes, self.buffer_size) * self.buffer_size)
+        return unframe(data, seq, nbytes // 4, self.buffer_size)
+
+    def card_mem_write(self, byte_addr: int, data: bytes) -> None:
+        stride = self._stride or self._card_stride()
+        if byte_addr % stride or len(data) % stride:
+            raise ValueError(f"card memory is written in whole {stride}-byte words")
+        self._csr("railnet_loader_base", byte_addr // stride)
+        seq = self._next("load")
+        self._csr("railnet_load_gate_arm", seq)
+        self.dma1.write(frame(seq, data, self.buffer_size))
+
+    def _card_stride(self) -> int:
+        from railnet.runtime.card_caps import decode_caps
+        from railnet.runtime.card_dma import stride_bytes
+
+        caps = decode_caps(self.mmio_read)
+        if caps is None:
+            raise RuntimeError("the card reports no capability registers: pass stride=")
+        self._stride = stride_bytes(int(caps["word_w"]))
+        return self._stride
+
+
+__all__ = [
+    "CARD_BAR0_OFFSET",
+    "DMA_BUFFER_SIZE",
+    "FRAME_MAGIC_IN",
+    "FRAME_MAGIC_OUT",
+    "LitePCIeCardTransport",
+    "frame",
+    "frame_buffers",
+    "read_csr_map",
+    "unframe",
+]

@@ -223,12 +223,17 @@ def rtl_slice_bf16w(model: Path) -> str:
     )
 
 
-@step("3c. A transformer generating on the card RTL (synthetic weights)", "Simulated")
+@step(
+    "3c. A transformer generating on the exact card RTL as placed and routed (synthetic weights)",
+    "Simulated",
+)
 def rtl_card_generation() -> str:
     sys.path.insert(0, str(ROOT / "research"))
     from rtl_card_generation import run
 
-    r = run(tokens=3)
+    # 256 rails / 3 terms, a codebook per pair of tiles, one rail memory, the coded weight
+    # stream; the driver is told nothing and reads the card's capability registers
+    r = run(tokens=3, datapath="exact")
     if not (r["logits_bit_identical_to_emulator"] and r["tokens_identical"]):
         return f"MISMATCH against the emulator: {r['tokens_card_rtl']} vs {r['tokens_emulator']}"
     f = r["forward"]

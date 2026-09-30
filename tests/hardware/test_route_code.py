@@ -59,7 +59,13 @@ def _decode(words, n_beats, tiles, route_w, short_w, word_w, rng):
 
 @pytest.mark.parametrize(
     "tiles,route_w,short_w,word_w,p_short",
-    [(4, 13, 10, 52, 0.6), (4, 13, 10, 52, 0.0), (4, 13, 10, 52, 1.0), (2, 9, 4, 18, 0.5)],
+    [
+        (4, 13, 10, 52, 0.6),
+        (4, 13, 10, 52, 0.0),
+        (4, 13, 10, 52, 1.0),
+        (2, 9, 4, 18, 0.5),
+        (12, 13, 10, 156, 0.6),  # the ECP5-85F card's tile count
+    ],
 )
 def test_the_decoder_returns_every_beat(tiles, route_w, short_w, word_w, p_short):
     rng = np.random.default_rng(tiles * 100 + short_w + int(p_short * 10))

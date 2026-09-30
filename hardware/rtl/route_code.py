@@ -3,21 +3,23 @@
 The resident card streams one route id per weight (a codebook address, ``route_w`` bits:
 13 for an 8,192-entry codebook). Weight values -- and so route ids -- are far from uniform:
 on Gemma3 1B the 1,024 most frequent routes of a layer cover about 60% of its weights
-(research/route_id_entropy.py). The two-level code sends each id as
+(research/route_id_entropy.py). The two-level code sends each id as ``short_w`` bits if
+it is an address below 2^short_w (the driver puts a layer's most frequent routes at the
+codebook's lowest addresses), else ``route_w`` bits, with one flag bit per id saying which.
+A beat -- one input, every tile's id -- is the ``tiles`` flags first, then the ids in tile
+order; LSB first, one continuous bit stream per layer. At short_w = 10 and route_w = 13
+that is 11.39 bits per weight over the whole model, against 13 (-12.4%).
 
-* ``0`` + ``short_w`` bits  -- an address below 2^short_w (the driver puts a layer's most
-                               frequent routes at the codebook's lowest addresses), or
-* ``1`` + ``route_w`` bits  -- any address,
-
-LSB first, one continuous bit stream per layer: for every input, the codes of all
-``tiles`` tiles' route ids in tile order. At short_w = 10 and route_w = 13 that is 11.39
-bits per weight over the whole model, against 13 (-12.4%).
+Flags first because where id t starts -- tiles + t * short_w + (long ids before it) *
+(route_w - short_w) -- is then a popcount of fixed bits. With each id's flag in front of
+it instead, finding id t meant finding every id before it: a chain as long as the beat,
+which on the 12-tile card was the critical path (37.94 MHz of 62.5).
 
 ``RouteCodeDecoder`` turns the stream of ``word_w``-bit card-memory words back into one
 beat of ``tiles`` route ids per cycle. It keeps a bit buffer, LSB-aligned: a word is
 appended at the buffer's fill level (which does not depend on this cycle's decode), and a
 beat's bits are dropped from the bottom -- a beat is tiles x (1 + short_w) bits plus
-(route_w - short_w) per long code, so that shift has only tiles + 1 amounts. The buffer
+(route_w - short_w) per long id, so that shift has only tiles + 1 amounts. The buffer
 holds a worst-case beat and two words, so it never runs a beat short while words keep
 coming. A decoded beat goes into an output register: the consumer's handshake and the
 decode are separate paths (as one path, the first whole-card build met 51.6 MHz of 62.5).
@@ -67,29 +69,25 @@ class RouteCodeDecoder(wiring.Component):
         buf = Signal(self.buf_w)
         count = Signal(range(self.buf_w + 1))  # valid bits in buf, from bit 0
 
-        # Decode the beat at the bottom of the buffer. Code t starts at
-        # t * (1 + sw) + (long codes before it) * (rw - sw): at most t + 1 places.
-        n_long = Const(0, range(t_n + 1))
+        # Decode the beat at the bottom of the buffer: its tiles flag bits first, then the
+        # ids. Id t starts at tiles + t * sw + (long ids before it) * (rw - sw): the count of
+        # flags below t, a small popcount per tile -- no chain through the ids before it.
+        flags = buf[:t_n]
         ids = []
         for t in range(t_n):
-            starts = [t * (1 + sw) + n * (rw - sw) for n in range(t + 1)]
-            flag = Signal(name=f"long_{t}")
+            n_before = Signal(range(t + 1), name=f"n_long_{t}")
+            m.d.comb += n_before.eq(sum(flags[i] for i in range(t)) if t else 0)
             rid = Signal(rw, name=f"id_{t}")
-            flag_opts = [buf[p] for p in starts]
-            id_opts = [
-                Mux(
-                    buf[p], buf[p + 1 : p + 1 + rw], Cat(buf[p + 1 : p + 1 + sw], Const(0, rw - sw))
-                )
-                for p in starts
-            ]
-            with m.Switch(n_long):
+            with m.Switch(n_before):
                 for n in range(t + 1):
+                    p = t_n + t * sw + n * (rw - sw)
                     with m.Case(n):
-                        m.d.comb += [flag.eq(flag_opts[n]), rid.eq(id_opts[n])]
+                        m.d.comb += rid.eq(
+                            Mux(flags[t], buf[p : p + rw], Cat(buf[p : p + sw], Const(0, rw - sw)))
+                        )
             ids.append(rid)
-            nxt = Signal(range(t_n + 1), name=f"n_long_{t + 1}")
-            m.d.comb += nxt.eq(n_long + flag)
-            n_long = nxt
+        n_long = Signal(range(t_n + 1))
+        m.d.comb += n_long.eq(sum(flags[i] for i in range(t_n)))
         # the beat's length: tiles + 1 constants (an arithmetic form maps to a multiplier)
         beat_len = Signal(range(self.max_beat + 1))
         with m.Switch(n_long):
@@ -106,8 +104,9 @@ class RouteCodeDecoder(wiring.Component):
         m.d.comb += [
             self.out_data.eq(out_data),
             self.out_valid.eq(out_valid & ~self.clear),
-            # a code's flag always lies before its bits, so a beat whose bits are not all
-            # in the buffer yet decodes to a length past the fill level: never decoded
+            # a beat is at least its flags plus tiles short ids long, so while some flags
+            # are missing (read as 0) the length still lies past the fill level, and once
+            # they are all in it is exact: a beat is decoded only when all of it is in
             decoded.eq(beat_len <= count),
             consume.eq(decoded & (~out_valid | self.out_ready)),
             # the word goes in at the current fill level, whatever this cycle consumes

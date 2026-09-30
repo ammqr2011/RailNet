@@ -394,10 +394,12 @@ bits (-12.4%), and the order-0 entropy of the route ids 10.44 bits (-19.7%).
 
 **The coded weight stream** (`ResidentWeightTop(route_code_short=10)`, also `RtlSimBridge`,
 `pnr_harness.py --route-code-short 10`; `hardware/rtl/route_code.py`; CLM-55). Each route id
-goes as a 0 flag and 10 bits when its codebook address is below 1,024 -- the driver puts a
-layer's most frequent routes there (`load_resident`) -- or a 1 flag and the full 13 bits:
-11 or 14 bits, LSB first, one continuous stream per layer carrying, input by input, every
-tile's code. `RouteCodeDecoder` sits between the prefetch FIFO and the core and turns card
+goes as 10 bits when its codebook address is below 1,024 -- the driver puts a layer's most
+frequent routes there (`load_resident`) -- or as the full 13 bits, with a flag bit saying
+which: 11 or 14 bits per weight, LSB first, one continuous stream per layer. A beat (one
+input, every tile's id) carries its tiles' flags first, then the ids (CLM-56: with each
+flag in front of its own id, finding id t took a chain through every id before it, the
+12-tile card's critical path). `RouteCodeDecoder` sits between the prefetch FIFO and the core and turns card
 memory words back into one beat of route ids per cycle: a bit buffer (a worst-case beat plus
 two words) takes a word at its fill level and drops a beat's bits from the bottom (tiles + 1
 possible shift amounts), and a decoded beat waits in an output register. The layer sequencer

@@ -102,6 +102,7 @@ CONFIGS = {
         "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
         "cycles": "rails=256, overlap=False",
         "route_code_short": 10,
+        "pnr_ecp5_card": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
     },
 }
 
@@ -140,20 +141,25 @@ def seed_spread(pnr_name: str) -> dict | None:
 
 
 def ecp5_card(cfg) -> dict | None:
-    """The whole ECP5-85F card of this configuration, if it was placed and routed and met
-    its clock (None otherwise: the ECP5 row then rests on the 4-tile card's estimate)."""
+    """The whole ECP5-85F card of this configuration as placed and routed, if it was: its
+    tiles, clock and resources. ``timing_met`` False means the ECP5 row still rests on the
+    4-tile card's estimate -- and that the estimate is not confirmed."""
     name = cfg.get("pnr_ecp5_card")
     if not name or not (ROOT / "results" / name).exists():
         return None
     pnr = load(name)
     core = (pnr.get("clocks") or {}).get("$glbnet$core_clk") or {}
-    if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
-        raise SystemExit(f"{name}: the ECP5-85F card did not place, route and meet timing")
     res = pnr["resources"]
+    met = pnr.get("status") == "PNR_COMPLETED" and bool(pnr.get("timing_met"))
+    failed_clock = None
+    for err in pnr.get("pnr_errors") or []:
+        if "core_clk" in err and "MHz" in err:
+            failed_clock = float(err.split("':")[1].split("MHz")[0])
     return {
         "pnr": name,
         "tiles": pnr["harness"]["num_tiles"],
-        "core_clock_MHz_post_route": float(core["post_route_mhz"]),
+        "timing_met": met,
+        "core_clock_MHz_post_route": float(core["post_route_mhz"]) if met else failed_clock,
         "lut4": res["lut4"],
         "lut4_of_83640": round(res["lut4"] / ECP5_85F["lut4"], 3),
         "ebr": res["ebr_bram18k"],
@@ -208,7 +214,7 @@ def main() -> int:
         for sname, (tiles, bw) in SCENARIOS.items():
             n = tiles or fit_ecp5
             f_hz = fmax * 1e6
-            if tiles is None and placed is not None:
+            if tiles is None and placed is not None and placed["timing_met"]:
                 # the ECP5-85F card itself was placed and routed: its tiles and its clock
                 n, f_hz = placed["tiles"], placed["core_clock_MHz_post_route"] * 1e6
             cyc = sum(

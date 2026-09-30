@@ -9,10 +9,10 @@ clocks and pins.
 =====================  ===================================================================
 BAR0 + 0x00000         the SoC's CSRs (LitePCIe DMA channels, the loader below, ...)
 BAR0 + 0x10000         the card's registers (``s_axi``, 12-bit addresses; card_caps.py)
-DMA0 reader (H2C)      activations: 32-bit words, down-converted from the DMA width
-DMA0 writer (C2H)      results: 32-bit words, up-converted to the DMA width
-DMA1 reader (H2C)      card memory load: ``word_w``-bit card words at ``stride`` bytes each,
-                       written to DDR3 from word ``railnet_loader_base`` on (a CSR) upward
+DMA0 reader (H2C)      activations: one frame (FrameGate) of 32-bit words per dispatch
+DMA0 writer (C2H)      results: one frame (FramePad) of 32-bit words per dispatch
+DMA1 reader (H2C)      card memory load: a frame of card words (``stride`` bytes each),
+                       written to DDR3 from word ``railnet_loader_base`` (a CSR) upward
 DDR3, read by the card ``w_req`` / ``w_resp``: a LiteDRAM native read port as wide as a
                        card-memory word's stride, in the card's own clock domain
 MSI                    the card's ``irq`` next to the DMA interrupts
@@ -42,7 +42,7 @@ import argparse
 import json
 from pathlib import Path
 
-from migen import ClockDomain, ClockSignal, If, Instance, ResetSignal, Signal
+from migen import ClockDomain, ClockSignal, If, Instance, Mux, ResetSignal, Signal
 
 from litex.gen import LiteXModule
 from litex.soc.integration.builder import Builder
@@ -61,6 +61,124 @@ def stride_bits(word_w: int) -> int:
     while size * 8 < word_w:
         size *= 2
     return size * 8
+
+
+FRAME_MAGIC_IN = 0x524E0000  # "RN" + a 16-bit sequence number: a host -> card frame
+FRAME_MAGIC_OUT = 0x524E8000  # card -> host
+DMA_BUFFER_WORDS = 8192 // 4  # the LitePCIe driver's DMA_BUFFER_SIZE, in 32-bit words
+
+
+class FrameGate(LiteXModule):
+    """The one frame the host armed, out of a stream of whole DMA buffers.
+
+    The stock LitePCIe driver moves whole ``DMA_BUFFER_SIZE`` buffers around a ring, and
+    the DMA engine reads ahead of what the card has taken, so old buffers come through
+    too. A frame is a header word (FRAME_MAGIC_IN | seq), a count N, N data words, and
+    padding to the end of a buffer, starting at a buffer boundary
+    (railnet/runtime/litepcie_card.py builds them, after a few empty spacer buffers that
+    absorb the read-ahead). The gate passes the N words of the frame whose seq the host
+    armed (``arm``: [15:0] seq), once, and drops everything else -- padding, spacers,
+    stale buffers, a repeated frame. Unarmed at a buffer boundary it takes nothing, so the
+    DMA engine waits there instead of running round the ring.
+    """
+
+    def __init__(self, buf_words: int = DMA_BUFFER_WORDS):
+        self.sink = stream.Endpoint([("data", 32)])
+        self.source = stream.Endpoint([("data", 32)])
+        self.arm = CSRStorage(16, description="sequence number of the next frame to pass")
+        self.passed = CSRStatus(32, description="frames passed")
+        self.dropped = CSRStatus(32, description="words dropped")
+
+        pos = Signal(max=buf_words)  # word index within the current buffer
+        armed = Signal()
+        remaining = Signal(32)
+        state = Signal(2)  # 0 look for a header, 1 count, 2 pass, 3 drop to the buffer's end
+        passed, dropped = Signal(32), Signal(32)
+        take = Signal()
+        self.comb += [
+            take.eq(self.sink.valid & self.sink.ready),
+            self.source.data.eq(self.sink.data),
+            self.source.valid.eq(self.sink.valid & (state == 2)),
+            self.source.last.eq(remaining == 1),
+            # pass: as fast as the card takes; look for a header: only when armed; drop: always
+            self.sink.ready.eq(Mux(state == 2, self.source.ready, Mux(state == 0, armed, 1))),
+            self.passed.status.eq(passed),
+            self.dropped.status.eq(dropped),
+        ]
+        self.sync += [
+            If(self.arm.re, armed.eq(1)),
+            If(
+                take,
+                pos.eq(Mux(pos == buf_words - 1, 0, pos + 1)),
+                If(
+                    state == 0,
+                    If(
+                        armed & (pos == 0) & (self.sink.data == FRAME_MAGIC_IN | self.arm.storage),
+                        state.eq(1),
+                        armed.eq(0),  # this frame, once
+                    ).Else(state.eq(3), dropped.eq(dropped + 1)),
+                )
+                .Elif(
+                    state == 1,
+                    remaining.eq(self.sink.data),
+                    If(self.sink.data == 0, state.eq(3)).Else(state.eq(2)),
+                )
+                .Elif(
+                    state == 2,
+                    remaining.eq(remaining - 1),
+                    If(remaining == 1, state.eq(3), passed.eq(passed + 1)),
+                )
+                .Else(dropped.eq(dropped + 1)),
+                # the end of a buffer: look for a header in the next one
+                If((pos == buf_words - 1) & ((state != 2) | (remaining == 1)), state.eq(0)),
+            ),
+        ]
+
+
+class FramePad(LiteXModule):
+    """Results as one frame of whole DMA buffers: a header (FRAME_MAGIC_OUT | seq), the
+    count M, the M results the host armed for (``arm``: [15:0] seq, [31:16] ignored;
+    ``count``: M), and zeros to the end of the buffer -- the stock driver hands the host
+    only whole buffers. Until armed, results wait (the card holds them back)."""
+
+    def __init__(self, buf_words: int = DMA_BUFFER_WORDS):
+        self.sink = stream.Endpoint([("data", 32)])
+        self.source = stream.Endpoint([("data", 32)])
+        self.arm = CSRStorage(16, description="sequence number of the next result frame")
+        self.count = CSRStorage(32, description="results in the next frame")
+
+        pos = Signal(max=buf_words)
+        remaining = Signal(32)
+        state = Signal(3)  # 0 idle, 1 header, 2 count, 3 results, 4 pad
+        sent = Signal()
+        self.comb += [
+            sent.eq(self.source.valid & self.source.ready),
+            self.source.valid.eq((state != 0) & ((state != 3) | self.sink.valid)),
+            self.sink.ready.eq((state == 3) & self.source.ready),
+            If(state == 1, self.source.data.eq(FRAME_MAGIC_OUT | self.arm.storage))
+            .Elif(state == 2, self.source.data.eq(self.count.storage))
+            .Elif(state == 3, self.source.data.eq(self.sink.data))
+            .Else(self.source.data.eq(0)),
+            self.source.last.eq(pos == buf_words - 1),
+        ]
+        self.sync += [
+            If(self.arm.re, state.eq(1), remaining.eq(self.count.storage)),
+            If(
+                sent,
+                pos.eq(Mux(pos == buf_words - 1, 0, pos + 1)),
+                If(state == 1, state.eq(2))
+                .Elif(state == 2, If(remaining == 0, state.eq(4)).Else(state.eq(3)))
+                .Elif(
+                    state == 3,
+                    remaining.eq(remaining - 1),
+                    If(remaining == 1, state.eq(4)),
+                ),
+                If(
+                    (pos == buf_words - 1) & ((state == 4) | ((state == 3) & (remaining == 1))),
+                    state.eq(0),
+                ),
+            ),
+        ]
 
 
 class CardMemoryLoader(LiteXModule):
@@ -223,31 +341,42 @@ class RailNetAcornSoC(BaseSoC):
             card["s_axi_rready"].eq(axil.r.ready),
         ]
 
-        # DMA0: activations in, results out (32-bit words, little endian).
+        # DMA0: activations in, results out: 32-bit words (the first word of a DMA word in
+        # its low bits), framed (FrameGate / FramePad) for the stock driver's whole buffers.
         dma_w = len(self.pcie_dma0.reader.source.data)
         act = stream.Converter(dma_w, 32)
         res = stream.Converter(32, dma_w)
         self.submodules += act, res
+        self.railnet_act_gate = FrameGate()
+        self.railnet_res_pad = FramePad()
         self.comb += [
             self.pcie_dma0.reader.source.connect(act.sink),
-            card["s_axis_tdata"].eq(act.source.data),
-            card["s_axis_tvalid"].eq(act.source.valid),
-            card["s_axis_tlast"].eq(act.source.last),
-            act.source.ready.eq(card["s_axis_tready"]),
-            res.sink.data.eq(card["m_axis_tdata"][:32]),
-            res.sink.valid.eq(card["m_axis_tvalid"]),
-            res.sink.last.eq(card["m_axis_tlast"]),
-            card["m_axis_tready"].eq(res.sink.ready),
+            act.source.connect(self.railnet_act_gate.sink),
+            card["s_axis_tdata"].eq(self.railnet_act_gate.source.data),
+            card["s_axis_tvalid"].eq(self.railnet_act_gate.source.valid),
+            card["s_axis_tlast"].eq(self.railnet_act_gate.source.last),
+            self.railnet_act_gate.source.ready.eq(card["s_axis_tready"]),
+            self.railnet_res_pad.sink.data.eq(card["m_axis_tdata"][:32]),
+            self.railnet_res_pad.sink.valid.eq(card["m_axis_tvalid"]),
+            card["m_axis_tready"].eq(self.railnet_res_pad.sink.ready),
+            self.railnet_res_pad.source.connect(res.sink),
             res.source.connect(self.pcie_dma0.writer.sink),
             # programs live in card memory (prog_port="external"): no load stream
             card["s_axis_load_tvalid"].eq(0),
             card["s_axis_load_tdata"].eq(0),
         ]
 
-        # DMA1: the host's card-memory load, into DDR3.
+        # DMA1: the host's card-memory load, framed, into DDR3.
+        load_in = stream.Converter(dma_w, 32)
+        self.submodules += load_in
+        self.railnet_load_gate = FrameGate()
         load_port = self.sdram.crossbar.get_port(mode="write", data_width=stride)
-        self.railnet_loader = CardMemoryLoader(load_port, dma_w)
-        self.comb += self.pcie_dma1.reader.source.connect(self.railnet_loader.sink)
+        self.railnet_loader = CardMemoryLoader(load_port, 32)
+        self.comb += [
+            self.pcie_dma1.reader.source.connect(load_in.sink),
+            load_in.source.connect(self.railnet_load_gate.sink),
+            self.railnet_load_gate.source.connect(self.railnet_loader.sink),
+        ]
 
         # The card's weight/program reads: a native read port, stride bits wide, in the card's
         # clock domain; responses come back in order, as the card requires.

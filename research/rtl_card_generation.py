@@ -14,7 +14,7 @@ with ``RailNetModel(backend="card")`` on the card top in simulation:
   and with the exact CPU rail path.
 
     python research/rtl_card_generation.py [--datapath bf16w] [--tokens 4]
-      -> results/rtl_card_generation[_bf16w].json
+      -> results/rtl_card_generation[_bf16w|_exact].json
 """
 
 from __future__ import annotations
@@ -47,6 +47,20 @@ CARD = dict(
 )
 # 4 lanes (the compile allows 4-term routes), 36-bit codebook words in 9-bit x 4-tile card-memory words
 CARD_BF16W = dict(CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9)
+# the exact card as placed and routed (export --exact-card), with memories sized for this
+# model: 256 rails, 3 lanes, a codebook per pair of tiles, one rail memory, the coded stream
+CARD_EXACT = dict(
+    CARD,
+    datapath="bf16w",
+    rails=256,
+    lanes=3,
+    codebook_banks=1,
+    codebook_depth=256,
+    route_w=9,
+    codebook_share=2,
+    rail_share=True,
+    route_code_short=5,
+)
 
 
 def _bf16_bits(a: np.ndarray) -> np.ndarray:
@@ -85,7 +99,7 @@ def run(
 
             def make_device(driver):
                 return CardDevice(driver, image)
-        elif datapath == "bf16w":
+        elif datapath in ("bf16w", "exact"):
             from railnet.compiler.model import compile_model
             from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
             from railnet.runtime.card_device import ExactCardDevice
@@ -94,8 +108,8 @@ def run(
             manifest = compile_model(
                 str(src),
                 out_dir=str(root / "compiled"),
-                rails=32,
-                max_terms=4,
+                rails=256 if datapath == "exact" else 32,
+                max_terms=3 if datapath == "exact" else 4,
                 max_iters=8,
                 verbose=False,
             )
@@ -104,7 +118,7 @@ def run(
                 "linears": manifest["pass_count"],
                 "s": round(time.perf_counter() - t0, 1),
             }
-            card_cfg = CARD_BF16W
+            card_cfg = CARD_EXACT if datapath == "exact" else CARD_BF16W
             emulated = RailNetModel.load(str(root / "compiled"))
             emulated.attach_card(Bf16wCardEmulator(str(src)))
             on_card = RailNetModel.load(str(root / "compiled"))
@@ -120,7 +134,8 @@ def run(
         t_emu = time.perf_counter() - t0
 
         rtl = RtlSimBridge(**card_cfg)
-        bridge = CardDmaBridge(RtlDmaTransport(rtl), rtl.hw_caps)
+        # the exact card as placed is driven from its own capability registers
+        bridge = CardDmaBridge(RtlDmaTransport(rtl), None if datapath == "exact" else rtl.hw_caps)
         try:
             t0 = time.perf_counter()
             device = make_device(RailNetPCIeDriver(bridge=bridge))
@@ -207,11 +222,16 @@ def run(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--datapath", choices=("int8", "bf16w"), default="int8")
+    ap.add_argument(
+        "--datapath",
+        choices=("int8", "bf16w", "exact"),
+        default="int8",
+        help="exact: the exact card as placed and routed, driven from its capability registers",
+    )
     ap.add_argument("--tokens", type=int, default=4)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    suffix = "" if args.datapath == "int8" else "_bf16w"
+    suffix = {"int8": "", "bf16w": "_bf16w", "exact": "_exact"}[args.datapath]
     out = args.out or str(ROOT / "results" / f"rtl_card_generation{suffix}.json")
     res = run(tokens=args.tokens, datapath=args.datapath)
     Path(out).write_text(json.dumps(res, indent=2), encoding="utf-8")

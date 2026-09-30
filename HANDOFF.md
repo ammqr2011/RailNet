@@ -68,8 +68,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    (CLM-54: 62 EBR, ECP5'e 12 tile, ~0.97 tok/s modellenmiş). Kodlu ağırlık akışı da YAPILDI (CLM-55:
    11.39 bit/ağırlık, 73.48 MHz; kart yeniden hesap sınırlı). Kart kendini tanıtıyor (CLM-57: yetenek
    registerları, sürücü çelişen yapılandırmayı reddediyor), tek rail belleği (CLM-58: ECP5'e 14 tile),
-   seed taraması (73.22 MHz medyan). Sıradaki: 12 tile'lı kartın gerçek P&R'ı (CLM-56; router1 tıkanık,
-   router2 deneniyor), sonra Artix-7 kart üstü (LitePCIe'nin ECP5 PHY'si yok) ve gerçek kart.
+   seed taraması (73.22 MHz medyan). 12 tile P&R (CLM-56): sığıyor, yönleniyor ama eski çözücüyle 37.94 MHz →
+   çözücü "bayraklar başta" biçimine geçti, yeniden P&R sürüyor. Artix-7 kart üstü (LiteX, `hardware/fpga/boards/`)
+   + stok LitePCIe sürücüsü için çerçeveli DMA yazıldı (Vivado yok → derlenmedi). LiteX kurulumu: migen 2024 commit'i.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).

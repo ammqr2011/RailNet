@@ -358,7 +358,16 @@
       },
       "tiles_that_fit_ecp5_85f": 12,
       "ecp5_85f_bound_by": "block RAM",
-      "ecp5_85f_card_placed_and_routed": null,
+      "ecp5_85f_card_placed_and_routed": {
+        "pnr": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
+        "tiles": 12,
+        "timing_met": false,
+        "core_clock_MHz_post_route": 37.94,
+        "lut4": 46021,
+        "lut4_of_83640": 0.55,
+        "ebr": 178,
+        "ebr_of_208": 0.856
+      },
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,

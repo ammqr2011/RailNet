@@ -66,10 +66,18 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   model yükleme (`CardMemoryLoader`), kartın ağırlık okumaları LiteDRAM native portundan kendi saat alanında,
   IRQ → MSI. Verilog/XDC/Vivado betiği üretiliyor; Yosys kartla birlikte ayrıntılandırıyor (tüm portlar doğru
   genişlikte). Vivado yok → bitstream/zamanlama yok. migen 2024 commit'ine sabitlendi.
-- **12 tile'lı kart P&R (CLM-56 için, sürüyor):** paketleme 178/208 DP16KD (%85), 46,021/83,640 LUT (%55).
-  router1 tıkanıklıkla yavaş ilerliyor; router2 ile paralel koşu var.
-- **Sıradaki:** 12 tile sonucu → CLM-56 (zamanlama tutmazsa Stage B float yuvarlamasını boru hattına bölmek);
-  14 tile'lı paylaşımlı-rail kartını P&R etmek; Artix-7 kart üstü (LitePCIe + LiteDRAM + kart) tasarımı.
+- **12 tile'lı kart (CLM-56, KISMİ):** ECP5-85F'e SIĞDI ve YÖNLENDİRİLDİ (46,021 LUT4 %55, 178/208 EBR, 37 DSP;
+  router1 101 dk) ama **37.94 MHz** (hedef 62.5): kritik yol kodlu akış çözücüsündeki 12 kademeli zincir (id t, kendinden
+  önceki her id'nin uzunluğunu bekliyordu). Düzeltme: vuruş biçimi **bayraklar başta** — id başlangıcı bayrakların
+  popcount'u, zincir yok; bit sayısı aynı (gerçek dilim 4,327 kelime, 8,327 çevrim, tam). Yeni RTL ile 12 tile P&R
+  (paylaşımlı rail'lerle) SÜRÜYOR. Model: yerleştirilen kart "zamanlama tutmadı" olarak kayıtlı, ECP5 satırı 4 tile tahmininde.
+- **Stok LitePCIe sürücüsü için çerçeveli DMA:** sürücü 8 KB'lık tam arabelleklerle halkada çalışıyor, DMA önden okuyup eski
+  arabellekleri gönderiyor, arabellekten kısa sonuç hosta ulaşmıyor. Kart üstüne `FrameGate`/`FramePad`, hosta
+  `LitePCIeCardTransport` (başlık+seq+sayı; silahlanan çerçeve bir kez; eski/tekrar/dolgu atılır; sonuçlar tam arabellek).
+  ioctl kodları sürücü başlığı gcc ile derlenerek doğrulandı. Migen simülasyonu + taşıyıcı üzerinden RTL kartta katman tam.
+  Gereksinim: çekirdek modülü `DMA_BUFFER_PER_IRQ 1` ile. Kartta koşmadı.
+- **Sıradaki:** yeni çözücüyle 12 tile P&R sonucu → CLM-56'yı tamamla (zamanlama tutarsa model ECP5 satırını ölçülen karta
+  bağla; tutmazsa sıradaki kritik yolu düzelt); Artix-7 kart üstünü Vivado'lu bir ortamda derlemek; gerçek kart.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

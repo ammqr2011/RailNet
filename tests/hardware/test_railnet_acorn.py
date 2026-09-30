@@ -104,3 +104,130 @@ def test_the_board_top_generates_and_elaborates_with_the_card(tmp_path):
     assert "railnet_loader_base" in csr and "pcie_dma1" in csr
     check = check_elaboration(soc, tmp_path / "soc" / "gateware", card_v)
     assert check["ok"], json.dumps(check, indent=2)
+
+
+def _words(data: bytes) -> list:
+    import struct
+
+    return list(struct.unpack(f"<{len(data) // 4}I", data))
+
+
+def _run_gate(buf, stream_words, arms, cycles):
+    """FrameGate fed from a deep FIFO (so the stimulus never depends on the gate's
+    ready): ``arms`` is [(cycle, seq)]; returns (output words, last flags, words left)."""
+    from litex.soc.interconnect import stream
+    from migen import Module
+    from migen.sim import run_simulation
+
+    from hardware.fpga.boards.railnet_acorn import FrameGate
+
+    class Bench(Module):
+        def __init__(self):
+            self.submodules.fifo = stream.SyncFIFO([("data", 32)], depth=1024)
+            self.submodules.gate = FrameGate(buf_words=buf)
+            self.comb += self.fifo.source.connect(self.gate.sink)
+
+    dut = Bench()
+    out, lasts, left = [], [], []
+
+    def feed():
+        for w in stream_words:
+            yield dut.fifo.sink.valid.eq(1)
+            yield dut.fifo.sink.data.eq(w)
+            yield
+        yield dut.fifo.sink.valid.eq(0)
+
+    def control():
+        at = dict(arms)
+        for cyc in range(cycles):
+            if cyc in at:
+                yield dut.gate.arm.storage.eq(at[cyc])
+                yield dut.gate.arm.re.eq(1)
+            else:
+                yield dut.gate.arm.re.eq(0)
+            yield dut.gate.source.ready.eq(1)
+            if (yield dut.gate.source.valid):
+                out.append((yield dut.gate.source.data))
+                lasts.append((yield dut.gate.source.last))
+            yield
+        left.append((yield dut.fifo.level))
+
+    run_simulation(dut, [feed(), control()])
+    return out, lasts, left[0]
+
+
+def test_the_frame_gate_passes_the_armed_frame_once():
+    """Stale buffers (one headed by an older frame), a spacer, a frame spanning two buffers,
+    then a stale copy of the frame's first buffer and the next frame: armed for frame 5,
+    the card sees its words once, the last one marked, and the gate then holds the stream
+    at the buffer boundary (the DMA engine waits there); armed for frame 6, the stale copy
+    is dropped and frame 6 passes."""
+    import struct
+
+    from railnet.runtime.litepcie_card import FRAME_MAGIC_IN, frame
+
+    buf = 16  # words per DMA buffer in this test
+    p5 = struct.pack("<20I", *range(100, 120))
+    p6 = struct.pack("<3I", 7, 8, 9)
+    f5 = frame(5, p5, buffer_size=4 * buf, spacers=1)
+    old = struct.pack("<II", FRAME_MAGIC_IN | 4, 3) + bytes(4 * buf - 8)  # an older frame
+    junk = struct.pack(f"<{buf}I", *range(7000, 7000 + buf))
+    words = _words(old + junk + f5 + f5[4 * buf : 8 * buf] + frame(6, p6, 4 * buf, spacers=0))
+
+    out, lasts, left = _run_gate(buf, words, arms=[(10, 5)], cycles=400)
+    assert out == list(range(100, 120)) and lasts == [0] * 19 + [1]
+    assert left == 2 * buf  # the stale copy and frame 6: held, not taken unarmed
+
+    out, lasts, left = _run_gate(buf, words, arms=[(10, 5), (300, 6)], cycles=600)
+    assert out == list(range(100, 120)) + [7, 8, 9]
+    assert left == 0
+
+
+def test_the_frame_pad_returns_whole_buffers_the_host_can_unframe():
+    import struct
+
+    from litex.soc.interconnect import stream
+    from migen import Module
+    from migen.sim import run_simulation
+
+    from hardware.fpga.boards.railnet_acorn import FramePad
+    from railnet.runtime.litepcie_card import unframe
+
+    buf = 16
+    results = list(range(900, 922))  # header + count + 22 = 24 words -> 2 buffers
+
+    class Bench(Module):
+        def __init__(self):
+            self.submodules.fifo = stream.SyncFIFO([("data", 32)], depth=64)
+            self.submodules.pad = FramePad(buf_words=buf)
+            self.comb += self.fifo.source.connect(self.pad.sink)
+
+    dut = Bench()
+    out, level_before_arm = [], []
+
+    def card():
+        for r in results:  # the card's results arrive before the host arms: they wait
+            yield dut.fifo.sink.valid.eq(1)
+            yield dut.fifo.sink.data.eq(r)
+            yield
+        yield dut.fifo.sink.valid.eq(0)
+
+    def host():
+        for cyc in range(200):
+            if cyc == 40:
+                level_before_arm.append((yield dut.fifo.level))
+                yield dut.pad.count.storage.eq(len(results))
+                yield dut.pad.arm.storage.eq(9)
+                yield dut.pad.arm.re.eq(1)
+            else:
+                yield dut.pad.arm.re.eq(0)
+            yield dut.pad.source.ready.eq(1)
+            if (yield dut.pad.source.valid):
+                out.append((yield dut.pad.source.data))
+            yield
+
+    run_simulation(dut, [card(), host()])
+    assert level_before_arm == [len(results)]  # nothing left the card before the arm
+    assert len(out) == 2 * buf  # whole buffers, nothing after
+    data = struct.pack(f"<{len(out)}I", *out)
+    assert _words(unframe(data, 9, len(results), buffer_size=4 * buf)) == results

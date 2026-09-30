@@ -1,10 +1,12 @@
 """The two-level route-id code of the resident card's weight stream (the encoder).
 
-Each route id -- a codebook address -- goes as ``0`` + ``short_w`` bits when it is below
-2^short_w (the driver puts a layer's most frequent routes at the lowest addresses), else as
-``1`` + ``route_w`` bits; LSB first, one continuous stream per layer, for every input the
-codes of all tiles in tile order. hardware/rtl/route_code.py: RouteCodeDecoder turns it back
-into one beat of route ids per cycle on the card.
+Each route id -- a codebook address -- is short (``short_w`` bits) when it is below
+2^short_w (the driver puts a layer's most frequent routes at the lowest addresses), else
+long (``route_w`` bits). One beat -- for one input, every tile's id -- is the ``tiles`` flag
+bits first (1: that tile's id is long), then the ids in tile order; LSB first, one
+continuous stream per layer. With the flags first, where each id starts is a prefix count
+of the flags, not a chain through the ids before it, so a card with many tiles decodes a
+beat per cycle in a few logic levels (hardware/rtl/route_code.py: RouteCodeDecoder).
 """
 
 from __future__ import annotations
@@ -12,15 +14,19 @@ from __future__ import annotations
 import numpy as np
 
 
-def _codes(addresses, tiles: int, route_w: int, short_w: int):
+def _beat_items(addresses, tiles: int, route_w: int, short_w: int):
+    """Per beat: ``tiles`` flag bits, then the ids -- as (values, lengths), stream order."""
     a = np.asarray(addresses, dtype=np.int64)
     if a.ndim != 2 or a.shape[1] != tiles:
         raise ValueError(f"addresses must be (beats, {tiles}), got {a.shape}")
-    a = a.reshape(-1)  # stream order: beat by beat, tile by tile
     if a.size and (a.min() < 0 or a.max() >= (1 << route_w)):
         raise ValueError(f"addresses must be in [0, 2^{route_w})")
     long = a >= (1 << short_w)
-    return (a << 1) | long, np.where(long, 1 + route_w, 1 + short_w)
+    values = np.concatenate([long.astype(np.int64), a], axis=1).reshape(-1)
+    lengths = np.concatenate([np.ones_like(a), np.where(long, route_w, short_w)], axis=1).reshape(
+        -1
+    )
+    return values, lengths
 
 
 def _bits(values: np.ndarray, width: int) -> np.ndarray:
@@ -42,9 +48,9 @@ def _words(bits: np.ndarray, word_w: int) -> list[int]:
 def encode_stream(addresses, tiles: int, route_w: int, short_w: int, word_w: int) -> list[int]:
     """Pack ``addresses`` (inputs x tiles, codebook addresses, in stream order) into
     ``word_w``-bit words, LSB first: the golden encoder the driver uses."""
-    code, length = _codes(addresses, tiles, route_w, short_w)
-    bits = _bits(code, 1 + route_w)
-    return _words(bits[np.arange(bits.shape[1]) < length[:, None]], word_w)
+    values, lengths = _beat_items(addresses, tiles, route_w, short_w)
+    bits = _bits(values, route_w)
+    return _words(bits[np.arange(bits.shape[1]) < lengths[:, None]], word_w)
 
 
 def pack_beats(addresses, tiles: int, route_w: int) -> list[int]:
