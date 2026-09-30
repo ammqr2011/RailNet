@@ -92,6 +92,8 @@ CONFIGS = {
         "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
         "cycles": "rails=256, overlap=False",
         "route_code_short": 10,
+        # the whole ECP5-85F card at the tile count the 4-tile card predicts, placed and routed
+        "pnr_ecp5_card": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
     },
 }
 
@@ -115,6 +117,28 @@ def linears(candidates, rails):
             rows.append((e["shape"][0], e["shape"][1], int(art["rail_count"]), len(art["routes"])))
         return name, rows
     raise SystemExit(f"no compiled artifact at {rails} rails among {candidates}")
+
+
+def ecp5_card(cfg) -> dict | None:
+    """The whole ECP5-85F card of this configuration, if it was placed and routed and met
+    its clock (None otherwise: the ECP5 row then rests on the 4-tile card's estimate)."""
+    name = cfg.get("pnr_ecp5_card")
+    if not name or not (ROOT / "results" / name).exists():
+        return None
+    pnr = load(name)
+    core = (pnr.get("clocks") or {}).get("$glbnet$core_clk") or {}
+    if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
+        raise SystemExit(f"{name}: the ECP5-85F card did not place, route and meet timing")
+    res = pnr["resources"]
+    return {
+        "pnr": name,
+        "tiles": pnr["harness"]["num_tiles"],
+        "core_clock_MHz_post_route": float(core["post_route_mhz"]),
+        "lut4": res["lut4"],
+        "lut4_of_83640": round(res["lut4"] / ECP5_85F["lut4"], 3),
+        "ebr": res["ebr_bram18k"],
+        "ebr_of_208": round(res["ebr_bram18k"] / ECP5_85F["ebr"], 3),
+    }
 
 
 def route_bits(cfg) -> float:
@@ -156,10 +180,14 @@ def main() -> int:
             if ECP5_85F["ebr"] / per_tile["ebr"] < ECP5_85F["lut4"] * USABLE_LUT / per_tile["lut4"]
             else "LUTs"
         )
+        placed = ecp5_card(cfg)
         rows = {}
         for sname, (tiles, bw) in SCENARIOS.items():
             n = tiles or fit_ecp5
             f_hz = fmax * 1e6
+            if tiles is None and placed is not None:
+                # the ECP5-85F card itself was placed and routed: its tiles and its clock
+                n, f_hz = placed["tiles"], placed["core_clock_MHz_post_route"] * 1e6
             cyc = sum(
                 math.ceil(o / n) * (i + fit["per_group_beyond_inputs"]) + fit["per_layer"]
                 for o, i, _r, _c in layers
@@ -205,6 +233,7 @@ def main() -> int:
             "per_tile_estimate": per_tile,
             "tiles_that_fit_ecp5_85f": fit_ecp5,
             "ecp5_85f_bound_by": bound_by,
+            "ecp5_85f_card_placed_and_routed": placed,
             "scenarios": rows,
         }
 

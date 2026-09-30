@@ -262,11 +262,14 @@ def synth_and_pnr_ecp5(
     dry_run: bool = False,
     lpf: Path | None = None,
     synth_opts: str = "",
+    seed: int | None = None,
 ) -> dict:
     """Run end-to-end Yosys synthesis and nextpnr-ecp5 P&R for an Amaranth module.
 
     ``lpf`` overrides the pin file (default: ecp5_versa.lpf for the top-level
     targets, none for tiles). A dry run only writes the scripts, so it needs no toolchain.
+    ``seed``: nextpnr's placement seed (its default when None); the achieved clock of one
+    seed varies by a few percent, so a claim resting on it should say which.
     """
     BUILD.mkdir(parents=True, exist_ok=True)
     il_path = BUILD / f"{name}.il"
@@ -341,6 +344,8 @@ def synth_and_pnr_ecp5(
         pnr_log_rel,
         "-q",
     ]
+    if seed is not None:
+        pnr_args.extend(["--seed", str(int(seed))])
     # Only top-level grids need LPF; tiles use default auto placement
     if lpf is not None:
         pnr_args.extend(["--lpf", Path(lpf).resolve().relative_to(ROOT).as_posix()])
@@ -405,6 +410,7 @@ def synth_and_pnr_ecp5(
         "platform": "Lattice ECP5",
         "target_device": f"LFE5U-{device.upper()}-{speed}{package}",
         "target_freq_mhz": target_freq_mhz,
+        "seed": seed,  # None: nextpnr's default
         "status": pnr_status,
         "pnr_exit_code": pnr_exit_code,
         "pnr_errors": pnr_errors,

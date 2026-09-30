@@ -250,8 +250,10 @@ def build_card(
     overlap: bool = False,
     codebook_share: int = 1,
     route_code_short: int = 0,
+    seed: int | None = None,
 ) -> dict:
-    """Place and route RailNetCardTop with a host clock and a PLL core clock."""
+    """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
+    nextpnr's placement seed; a non-default seed gets its own build files)."""
     from hardware.fpga.build_fpga import synth_and_pnr_ecp5
 
     name = (
@@ -263,6 +265,7 @@ def build_card(
         + (f"_code{route_code_short}" if route_code_short else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
+        + (f"_s{seed}" if seed is not None else "")
         + "_harness"
     )
     lpf = write_lpf(BUILD / f"{name}.lpf", host_mhz)
@@ -291,6 +294,7 @@ def build_card(
         dry_run=dry_run,
         lpf=lpf,
         synth_opts=synth_opts,
+        seed=seed,
     )
     res["harness"] = {
         "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
@@ -478,10 +482,19 @@ def main() -> int:
         default=0,
         help="--card: two-level coded weight stream with short codes of this many bits (0: off)",
     )
+    ap.add_argument("--seed", type=int, default=None, help="--card: nextpnr placement seed")
+    ap.add_argument(
+        "--seeds",
+        default=None,
+        help="--card: place and route once per seed (e.g. 1,2,3) and write the spread of the "
+        "achieved clocks (results/fpga_<card>_seeds_pnr.json)",
+    )
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
     t0 = time.perf_counter()
+    if args.card and args.seeds:
+        return _seed_sweep(args, [int(x) for x in args.seeds.split(",")])
     if args.card:
         # the host clock is the board's 100 MHz oscillator pin (the PLL's input); --freq is not used
         res = build_card(
@@ -503,6 +516,7 @@ def main() -> int:
             overlap=args.overlap,
             codebook_share=args.codebook_share,
             route_code_short=args.route_code_short,
+            seed=args.seed,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
@@ -542,6 +556,74 @@ def main() -> int:
         )
     )
     return 0 if res.get("status") != "PNR_FAILED" else 1
+
+
+def _card_kwargs(args) -> dict:
+    return dict(
+        core_mhz=args.core_freq,
+        host_mhz=100.0,
+        num_tiles=args.tiles,
+        rails=args.rails,
+        codebook_depth=args.codebook_depth,
+        x_depth=args.x_depth_card,
+        device=args.device,
+        dry_run=args.dry_run,
+        synth_opts=args.synth_opts,
+        datapath=args.datapath,
+        lanes=args.lanes,
+        codebook_banks=args.codebook_banks,
+        route_w=args.route_w,
+        prog_port=args.prog_port,
+        fp16_rails=args.fp16_rails,
+        overlap=args.overlap,
+        codebook_share=args.codebook_share,
+        route_code_short=args.route_code_short,
+    )
+
+
+def _seed_sweep(args, seeds: list[int]) -> int:
+    """One card, placed and routed once per seed: how far its achieved clocks spread."""
+    import statistics
+
+    t0 = time.perf_counter()
+    runs = []
+    for seed in seeds:
+        res = build_card(**_card_kwargs(args), seed=seed)
+        clocks = res.get("clocks") or {}
+        runs.append(
+            {
+                "seed": seed,
+                "status": res.get("status"),
+                "timing_met": bool(res.get("timing_met")),
+                "core_mhz": (clocks.get("$glbnet$core_clk") or {}).get("post_route_mhz"),
+                "host_mhz": (clocks.get("$glbnet$clk$TRELLIS_IO_IN") or {}).get("post_route_mhz"),
+                "resources": res.get("resources"),
+            }
+        )
+        print(json.dumps(runs[-1]), flush=True)
+        harness, module = res["harness"], res["module"]
+    core = [r["core_mhz"] for r in runs if r["core_mhz"] is not None]
+    report = {
+        "module": module.replace(f"_s{seeds[-1]}_harness", ""),
+        "measured": time.strftime("%Y-%m-%d"),
+        "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5, one run per seed)",
+        "harness": harness,
+        "seeds": seeds,
+        "runs": runs,
+        "core_mhz": {
+            "min": min(core) if core else None,
+            "median": statistics.median(core) if core else None,
+            "max": max(core) if core else None,
+        },
+        "all_met_timing": all(r["timing_met"] for r in runs),
+        "wall_s": round(time.perf_counter() - t0, 1),
+    }
+    out = Path(args.out or ROOT / "results" / f"fpga_{report['module']}_seeds_pnr.json")
+    if not args.dry_run:
+        out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(f"-> {out}")
+    print(json.dumps(report["core_mhz"]))
+    return 0 if report["all_met_timing"] else 1
 
 
 if __name__ == "__main__":
