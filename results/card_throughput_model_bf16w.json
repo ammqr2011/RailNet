@@ -766,5 +766,49 @@
         }
       }
     }
-  }
+  },
+  "validation_12_tiles_real_layer": [
+    {
+      "batch": 1,
+      "overlap": false,
+      "measured_layer_cycles": 21543952,
+      "modelled_layer_cycles": 21462984,
+      "measured_over_modelled": 1.0038
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "measured_layer_cycles": 12412859,
+      "modelled_layer_cycles": 12325104,
+      "measured_over_modelled": 1.0071
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "measured_layer_cycles": 7847311,
+      "modelled_layer_cycles": 7756178,
+      "measured_over_modelled": 1.0117
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "measured_layer_cycles": 18258131,
+      "modelled_layer_cycles": 18270240,
+      "measured_over_modelled": 0.9993
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "measured_layer_cycles": 9191586,
+      "modelled_layer_cycles": 9196871,
+      "measured_over_modelled": 0.9994
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "measured_layer_cycles": 4668762,
+      "modelled_layer_cycles": 4664782,
+      "measured_over_modelled": 1.0009
+    }
+  ]
 }

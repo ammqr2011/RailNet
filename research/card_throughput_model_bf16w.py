@@ -300,6 +300,47 @@ def layer_cycles(bfit: dict, in_f: int) -> float:
     return bfit["per_layer_at_small_in"] + bfit["per_layer_per_input"] * (in_f - bfit["small_in"])
 
 
+def validate_on_a_real_layer() -> list:
+    """The model's cycles for Gemma3 1B layer 0 on the 12-tile card against the card RTL's
+    (results/card_batched_passes.json: every linear on an 8-token prompt's real inputs,
+    Verilator), for every tokens-per-pass and overlap setting measured there: the batched
+    fits' group and layer terms plus the codebook engine's entries, per weight pass."""
+    path = ROOT / "results" / "card_batched_passes.json"
+    if not path.exists():
+        return []
+    measured = load("card_batched_passes.json")
+    manifest = json.loads((ROOT / "compiled" / "manifest.json").read_text(encoding="utf-8"))
+    layer = []
+    for name, e in manifest["tensors"].items():
+        if f".layers.{measured['layer']}." in name:
+            art = json.loads((ROOT / "compiled" / e["artifact"]).read_text(encoding="utf-8"))
+            layer.append((e["shape"][0], e["shape"][1], int(art["rail_count"]), len(art["routes"])))
+    tiles = measured["card"]["num_tiles"]
+    rows = []
+    for run in measured["runs"]:
+        bfit = batched_fit(run["batch"], run["overlap"])
+        passes = run["weight_passes_per_linear"]
+        model = sum(
+            passes
+            * (
+                math.ceil(o / tiles) * (group_cycles(bfit, i) + 1)  # + 1: registered terms
+                + layer_cycles(bfit, i)
+                + (r + c + 2)
+            )
+            for o, i, r, c in layer
+        )
+        rows.append(
+            {
+                "batch": run["batch"],
+                "overlap": run["overlap"],
+                "measured_layer_cycles": run["layer_cycles"],
+                "modelled_layer_cycles": round(model),
+                "measured_over_modelled": round(run["layer_cycles"] / model, 4),
+            }
+        )
+    return rows
+
+
 def route_bits(cfg) -> float:
     """Bits of weight stream per weight: route_w uncoded, measured for the coded stream."""
     short = cfg.get("route_code_short")
@@ -457,6 +498,8 @@ def main() -> int:
             "larger_fpgas": "enough block RAM for 64 / 256 tiles' whole-layer codebooks (assumed)",
         },
         "configurations": report_configs,
+        # the cycle model against the 12-tile card RTL on a real layer (measured / modelled)
+        "validation_12_tiles_real_layer": validate_on_a_real_layer(),
     }
     out = ROOT / "results" / "card_throughput_model_bf16w.json"
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
