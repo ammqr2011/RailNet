@@ -321,7 +321,15 @@ class ResidentWeightTop(wiring.Component):
         # Channel 0 alone carries an uncoded stream.
         G = self.route_code_groups
         fifos = [SyncFIFOBuffered(width=self.word_w, depth=self.fifo_depth) for _ in range(G)]
-        flush = Signal()  # G > 1: a new stream empties the channels' FIFOs
+        # A new coded stream empties the channels' FIFOs (G > 1), the decoders and the
+        # decoded-beat FIFO. The register write asks for it (flush_req); the flush itself
+        # comes a cycle later from a register -- as one path, the AXI bridge's state, the
+        # write decode and the resets of every decoder and FIFO across the chip were the
+        # 12-tile card's critical path on Artix-7 (17.6 ns of routing). No word is requested
+        # or decoded in the flush cycle.
+        flush_req = Signal()
+        flush = Signal()
+        m.d.sync += flush.eq(flush_req)
         if G == 1:
             m.submodules.wfifo = fifos[0]
         else:
@@ -345,6 +353,7 @@ class ResidentWeightTop(wiring.Component):
             m.d.comb += [
                 elig[g].eq(
                     armed[g]
+                    & ~flush
                     & (req_idx[g] < req_limit[g])
                     & (outstanding[g] + fifos[g].level < self.fifo_depth)
                 ),
@@ -587,11 +596,13 @@ class ResidentWeightTop(wiring.Component):
                 chunk = Signal(range(G), name=f"code_lane{g}")
                 chunks.append(chunk)
                 pop = dec.in_valid & dec.in_ready
-                with m.If(pop):
+                with m.If(flush):
+                    m.d.sync += chunk.eq(0)
+                with m.Elif(pop):
                     m.d.sync += chunk.eq(Mux(chunk == G - 1, 0, chunk + 1))
                 m.d.comb += [
                     dec.in_data.eq(fifos[g].r_data.word_select(chunk, lane_w)),
-                    dec.in_valid.eq(fifos[g].r_rdy & code_on),
+                    dec.in_valid.eq(fifos[g].r_rdy & code_on & ~flush),
                     dec.clear.eq(flush),
                 ]
                 if g:
@@ -618,14 +629,15 @@ class ResidentWeightTop(wiring.Component):
             m.submodules.route_code = dec
             m.d.comb += [
                 dec.in_data.eq(fifo.r_data),
-                dec.in_valid.eq(fifo.r_rdy & code_on),
+                dec.in_valid.eq(fifo.r_rdy & code_on & ~flush),
                 dec.out_ready.eq(beats.w_rdy & code_on),
                 beats.w_en.eq(dec.out_valid & code_on),
                 beats.w_data.eq(dec.out_data),
-                beat_flush.eq(dec.clear),
+                dec.clear.eq(flush),
+                beat_flush.eq(flush),
                 w_ok.eq(Mux(code_on, beats.r_rdy, fifo.r_rdy)),
                 w_word.eq(Mux(code_on, beats.r_data, fifo.r_data)),
-                fifo.r_en.eq(Mux(code_on, dec.in_ready & fifo.r_rdy, take)),
+                fifo.r_en.eq(Mux(code_on, dec.in_valid & dec.in_ready, take)),
             ]
         else:
             m.d.comb += [w_ok.eq(fifo.r_rdy), w_word.eq(fifo.r_data), fifo.r_en.eq(take)]
@@ -736,10 +748,10 @@ class ResidentWeightTop(wiring.Component):
                                 req_limit[g].eq(code_len[g - 1]),
                             ]
                             base = base + code_len[g - 1]
-                        m.d.comb += flush.eq(1)  # the last layer's leftover lanes
-                        m.d.sync += [o.eq(0) for o in outstanding] + [c.eq(0) for c in chunks]
+                        m.d.comb += flush_req.eq(1)  # the last layer's leftover lanes
+                        m.d.sync += [o.eq(0) for o in outstanding]
                     elif self.route_code_short:
-                        m.d.comb += dec.clear.eq(1)  # a new layer's stream
+                        m.d.comb += flush_req.eq(1)  # a new layer's stream
                 with m.Case(REG_PLAYER_GO):
                     m.d.sync += [
                         exp_base.eq(snoop_data[24:32]),
@@ -763,9 +775,9 @@ class ResidentWeightTop(wiring.Component):
                         req_limit[0].eq(in_features),
                     ]
                     if G > 1:
-                        m.d.comb += flush.eq(1)
+                        m.d.comb += flush_req.eq(1)
                         m.d.sync += [a.eq(0) for a in armed[1:]]
-                        m.d.sync += [o.eq(0) for o in outstanding] + [c.eq(0) for c in chunks]
+                        m.d.sync += [o.eq(0) for o in outstanding]
                     if self.route_code_short:
                         # one group from the host: always one word per input, never coded
                         m.d.sync += code_on.eq(0)
