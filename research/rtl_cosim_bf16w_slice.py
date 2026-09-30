@@ -44,6 +44,9 @@ def main() -> int:
     ap.add_argument(
         "--route-code-short", type=int, default=0, help="--resident: coded weight stream"
     )
+    ap.add_argument(
+        "--rail-share", action="store_true", help="--resident: one rail memory for every tile"
+    )
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -57,6 +60,8 @@ def main() -> int:
             + ("_overlap" if args.overlap else "")
             + ("_cbshare" if args.codebook_share == 2 else "")
             + (f"_code{args.route_code_short}" if args.route_code_short else "")
+            + ("_railshare" if args.rail_share else "")
+            + (f"_rows{args.rows}" if args.rows != 16 and args.resident else "")
             + ".json"
         )
     )
@@ -120,7 +125,8 @@ def main() -> int:
             overlap=args.overlap,
             codebook_share=args.codebook_share,
             route_code_short=args.route_code_short,
-            max_wait_cycles=500_000,
+            rail_share=args.rail_share,
+            max_wait_cycles=5_000_000,
         )
     else:
         bridge = RtlSimBridge(

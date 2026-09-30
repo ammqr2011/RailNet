@@ -137,7 +137,7 @@ def seed_spread(pnr_name: str) -> dict | None:
     sweep = json.loads(path.read_text(encoding="utf-8"))
     if not sweep.get("all_met_timing"):
         raise SystemExit(f"{path.name}: a seed missed the core clock")
-    return dict(sweep["core_mhz"], seeds=sweep["seeds"])
+    return dict(sweep["core_mhz"], seeds=sweep["seeds"], resources=sweep["runs"][0]["resources"])
 
 
 def ecp5_card(cfg) -> dict | None:
@@ -192,9 +192,10 @@ def main() -> int:
             raise SystemExit(f"{cfg['pnr']}: did not place, route and meet timing")
         fmax = float(pnr["clocks"]["$glbnet$core_clk"]["post_route_mhz"])
         spread = seed_spread(cfg["pnr"])
+        res = pnr["resources"]
         if spread is not None:
             fmax = float(spread["median"])  # the median placement, not one seed's
-        res = pnr["resources"]
+            res = spread["resources"]  # the swept build's (the same for every seed)
         per_tile = {"lut4": res["lut4"] / 4, "ebr": res["ebr_bram18k"] / 4}
         fit_ecp5 = int(
             min(

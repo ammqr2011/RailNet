@@ -166,6 +166,26 @@ loader's address counter and word conversion). **Generated, not built**: no Viva
 no timing, no bitstream, no board; LitePCIe's DMA word order above is its documented
 convention, to be checked with its DMA loopback on the board.
 
+**Framing, for the stock LitePCIe driver.** The driver moves whole `DMA_BUFFER_SIZE` (8 KB)
+buffers round a ring -- `write()` takes whole buffers only -- and its DMA engine reads ahead
+of what the FPGA takes, so buffers the host has not written yet (old contents) reach the
+FPGA; and the host sees results only a whole buffer at a time. So every transfer is a frame
+(`railnet/runtime/litepcie_card.py: frame`): a few empty spacer buffers that absorb the
+read-ahead, then at a buffer boundary a header word `0x524E0000 | seq`, a word count, the
+words, and zeros to the end of the buffer. The board's `FrameGate` (on DMA0-in and on
+DMA1) passes the words of the frame whose seq the host armed (CSR `railnet_act_gate_arm`
+/ `railnet_load_gate_arm`), once, and drops padding, spacers, stale buffers and repeats;
+unarmed at a buffer boundary it takes nothing, so the engine waits there. Results come back
+the same way: the host arms `railnet_res_pad_count` and `railnet_res_pad_arm`, and
+`FramePad` sends `0x524E8000 | seq`, the count, the results and zeros to a buffer's end
+(the card's results wait until then). `LitePCIeCardTransport` does the host side (register
+access by `LITEPCIE_IOCTL_REG`; the ioctl codes are the driver header's, compiled with gcc).
+The kernel module must be built with `DMA_BUFFER_PER_IRQ 1`: with the default 32 the driver
+learns of a finished buffer only every 32 buffers, and a one-buffer result frame would wait
+for 31 more. Simulated: the gate and pad in Migen with stale, repeated and multi-buffer
+frames, and a whole layer through the transport onto the card RTL behind a model of them
+(`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`).
+
 ## 7. What has been verified, and how
 
 | Claim | Evidence (all simulated or tool output; no board) |

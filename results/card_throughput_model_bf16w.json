@@ -343,7 +343,14 @@
           3,
           4,
           5
-        ]
+        ],
+        "resources": {
+          "lut4": 16338,
+          "dff": 7161,
+          "dist_ram16": 0,
+          "ebr_bram18k": 62,
+          "dsp_mult18x18": 13
+        }
       },
       "card4_resources": {
         "lut4": 16338,
@@ -414,17 +421,33 @@
       },
       "weight_stream_bits_per_weight": 11.3895,
       "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
-      "core_clock_MHz_post_route": 72.83,
-      "core_clock_MHz_over_seeds": null,
+      "core_clock_MHz_post_route": 73.46,
+      "core_clock_MHz_over_seeds": {
+        "min": 69.7,
+        "median": 73.46,
+        "max": 78.57,
+        "seeds": [
+          1,
+          2,
+          3
+        ],
+        "resources": {
+          "lut4": 16355,
+          "dff": 7071,
+          "dist_ram16": 0,
+          "ebr_bram18k": 59,
+          "dsp_mult18x18": 13
+        }
+      },
       "card4_resources": {
-        "lut4": 16222,
+        "lut4": 16355,
         "dff": 7071,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
       },
       "per_tile_estimate": {
-        "lut4": 4055.5,
+        "lut4": 4088.75,
         "ebr": 14.75
       },
       "tiles_that_fit_ecp5_85f": 14,
@@ -434,9 +457,9 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 14,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 814.4,
+          "compute_ms": 807.5,
           "weight_memory_ms": 903.1,
-          "codebook_engine_ms": 10.08,
+          "codebook_engine_ms": 9.99,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 1.107,
           "bound": "weight memory",
@@ -445,22 +468,22 @@
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 178.0,
+          "compute_ms": 176.5,
           "weight_memory_ms": 110.4,
-          "codebook_engine_ms": 10.08,
+          "codebook_engine_ms": 9.99,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.302,
+          "rtl_as_built_tok_s": 5.347,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
           "weight_memory_GBps": 17.9,
-          "compute_ms": 46.6,
+          "compute_ms": 46.2,
           "weight_memory_ms": 55.5,
-          "codebook_engine_ms": 10.08,
+          "codebook_engine_ms": 9.99,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 17.468,
+          "rtl_as_built_tok_s": 17.618,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 25.299
         }

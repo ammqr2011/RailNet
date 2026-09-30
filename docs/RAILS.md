@@ -166,8 +166,9 @@ same 8,327 dispatch cycles; whole card 73.48 MHz, 16,668 LUT4 (+1,603), 62 block
 (the current build, with capability registers: 71.68-75.19 MHz over five placement seeds,
 median 73.22). Modelled at the median: the 12-tile ECP5-85F card is compute-bound again,
 0.97 -> 1.05 tok/s; 256 tiles 15.7 -> 17.6. **One rail memory for every tile** (CLM-58) saves
-a block RAM per tile (62 -> 59 on the 4-tile card, 72.83 MHz), so 14 tiles fit the ECP5-85F:
-modelled 1.11 tok/s.
+a block RAM per tile (62 -> 59 on the 4-tile card; 69.70-78.57 MHz over three seeds, median
+73.46), so 14 tiles fit the ECP5-85F: modelled 1.11 tok/s. 256 real gate_proj rows on that
+card: 256 / 256 on the CPU exact path's bits (CLM-59).
 
 So the default wins on the card too once its codebooks are shared: at 256 rails a lane
 fewer and half the codebooks let 12 tiles fit where 8 did at 96 rails / 4 lanes. Overlap

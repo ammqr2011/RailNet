@@ -370,7 +370,11 @@ layer's real route set. Streaming overlaps compute, as built:
 The coded-stream column uses the median core clock over five placement seeds (73.22 MHz;
 71.68-75.19, `results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_seeds_pnr.json`,
 `pnr_harness.py --seeds 1,2,3,4,5`); the others one seed each, which moves them by a few
-percent.
+percent. **Every row takes the 4-tile card's clock**, also for 12, 64 and 256 tiles, and
+that is an assumption, not a measurement: the first whole 12-tile card (CLM-56) fits and
+routes on the ECP5-85F but met 37.94 MHz, because one path grew with the tile count (the
+coded-stream decoder's chain through the beat, since removed). A larger grid is claimed
+only once it is placed and routed itself.
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
@@ -436,7 +440,16 @@ memory (both banks) and reads it at tile 0's index for all of them; each tile's 
 takes the rail on a port instead of reading its own block RAM. Whole 4-tile card (codebook
 per pair, coded stream): **62 -> 59 EBR**, 16,338 -> 16,222 LUT4, 72.83 MHz. A block RAM per
 tile is what the ECP5-85F card is short of: 14 tiles fit instead of 12 (modelled 1.11
-tok/s, bound by card memory again). `export --exact-card` includes it.
+tok/s, bound by card memory again). `export --exact-card` includes it. The card as it is now
+(this, and the flags-first decoder): 16,355 LUT4, 59 EBR, 69.70 / 73.46 / 78.57 MHz over
+three seeds (`..._railshare_r256_l3_seeds_pnr.json`).
+
+**A real layer at scale on the card as placed** (CLM-59; `rtl_cosim_bf16w_slice.py --resident
+--codebook-share 2 --route-code-short 10 --rail-share --rows 256`): 256 whole rows of layer-0
+gate_proj (1,152 inputs each, 3,136 distinct routes, 64 output groups) on the resident card
+RTL -- every output on the CPU exact path's BF16 bits (**256 / 256**), bit-exact to the golden
+model, card memory 73,728 -> 69,251 words, 95,253 dispatch cycles
+(`results/rtl_cosim_bf16w_slice_resident_cbshare_code10_railshare_rows256.json`).
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
