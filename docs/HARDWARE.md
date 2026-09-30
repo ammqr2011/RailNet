@@ -363,7 +363,7 @@ layer's real route set. Streaming overlaps compute, as built:
 
 | Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | ..., + shared rails | INT8 card |
 |---|---|---|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12 / 14; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | 1.05 | **1.11** | 1.58 |
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12 / 12 placed; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | 1.05 | **0.82** | 1.58 |
 | 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 5.3 | 7.3 |
 | 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 17.5 | 25.3 |
 
@@ -439,8 +439,11 @@ same rail index in the same cycle (one start, one rail count). So the grid keeps
 memory (both banks) and reads it at tile 0's index for all of them; each tile's Stage B
 takes the rail on a port instead of reading its own block RAM. Whole 4-tile card (codebook
 per pair, coded stream): **62 -> 59 EBR**, 16,338 -> 16,222 LUT4, 72.83 MHz. A block RAM per
-tile is what the ECP5-85F card is short of: 14 tiles fit instead of 12 (modelled 1.11
-tok/s, bound by card memory again). `export --exact-card` includes it. The card as it is now
+tile is what the ECP5-85F card is short of: by the 4-tile card's resources 14 tiles fit
+instead of 12. `export --exact-card` includes it. **The whole 12-tile card with it, placed
+and routed** (CLM-56): 47,012 LUT4 (56%), 167 / 208 EBR (80%), 37 DSP, **56.96 MHz** -- the
+decoder serving 12 tiles is the critical path (17.56 ns, 13.78 of it routing), so the
+ECP5-85F row uses this card at its own clock: 0.82 tok/s modelled, compute-bound. The card as it is now
 (this, and the flags-first decoder): 16,355 LUT4, 59 EBR, 69.70 / 73.46 / 78.57 MHz over
 three seeds (`..._railshare_r256_l3_seeds_pnr.json`).
 

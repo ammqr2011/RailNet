@@ -365,16 +365,7 @@
       },
       "tiles_that_fit_ecp5_85f": 12,
       "ecp5_85f_bound_by": "block RAM",
-      "ecp5_85f_card_placed_and_routed": {
-        "pnr": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
-        "tiles": 12,
-        "timing_met": false,
-        "core_clock_MHz_post_route": 37.94,
-        "lut4": 46021,
-        "lut4_of_83640": 0.55,
-        "ebr": 178,
-        "ebr_of_208": 0.856
-      },
+      "ecp5_85f_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
@@ -452,17 +443,27 @@
       },
       "tiles_that_fit_ecp5_85f": 14,
       "ecp5_85f_bound_by": "block RAM",
-      "ecp5_85f_card_placed_and_routed": null,
+      "ecp5_85f_card_placed_and_routed": {
+        "pnr": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
+        "tiles": 12,
+        "target_MHz": 62.5,
+        "met_target": false,
+        "core_clock_MHz_post_route": 56.96,
+        "lut4": 47012,
+        "lut4_of_83640": 0.562,
+        "ebr": 167,
+        "ebr_of_208": 0.803
+      },
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
-          "tiles": 14,
+          "tiles": 12,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 807.5,
+          "compute_ms": 1210.6,
           "weight_memory_ms": 903.1,
-          "codebook_engine_ms": 9.99,
+          "codebook_engine_ms": 12.89,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 1.107,
-          "bound": "weight memory",
+          "rtl_as_built_tok_s": 0.817,
+          "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
         "Mid-range PCIe FPGA card, 64 tiles": {

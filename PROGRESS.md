@@ -56,7 +56,7 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   `pnr_harness.py --seed/--seeds/--router`.
 - **Tek rail belleği (CLM-58, YAPILDI):** tile'lar Stage B'de aynı rail indeksini aynı çevrimde okuyor ve rail'ler
   yayınla yazılıyor → grid'de tek bellek. 4 tile: 62 → 59 EBR, 16,222 LUT4, 72.83 MHz. ECP5'e 14 tile
-  (modellenmiş 1.11 tok/s, yine bellek sınırlı). `export --exact-card` artık bunu içeriyor.
+  (4 tile kaynaklarına göre; ölçülen 12 tile kart aşağıda). `export --exact-card` artık bunu içeriyor.
 - **Model yerleştirilen kartta uçtan uca:** 256-rail/3-terim derleme, paylaşımlı codebook + tek rail belleği +
   kodlu akış, sürücüye yapılandırma verilmeden (registerlardan) — logitler emülatörle bit-bit aynı, tokenler aynı.
 - **Artix-7 (LitePCIe'nin ECP5 PHY'si yok):** kesin kart Yosys synth_xilinx ile: tile başına 2,367 LUT + 7.25 BRAM36
@@ -76,8 +76,13 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   `LitePCIeCardTransport` (başlık+seq+sayı; silahlanan çerçeve bir kez; eski/tekrar/dolgu atılır; sonuçlar tam arabellek).
   ioctl kodları sürücü başlığı gcc ile derlenerek doğrulandı. Migen simülasyonu + taşıyıcı üzerinden RTL kartta katman tam.
   Gereksinim: çekirdek modülü `DMA_BUFFER_PER_IRQ 1` ile. Kartta koşmadı.
-- **Sıradaki:** yeni çözücüyle 12 tile P&R sonucu → CLM-56'yı tamamla (zamanlama tutarsa model ECP5 satırını ölçülen karta
-  bağla; tutmazsa sıradaki kritik yolu düzelt); Artix-7 kart üstünü Vivado'lu bir ortamda derlemek; gerçek kart.
+- **12 tile, yeni çözücü + paylaşımlı rail (CLM-56):** 47,012 LUT4, 167/208 EBR, **56.96 MHz** (hedef 62.5; eski 37.94).
+  Kritik yol yine 12 tile'ı besleyen tek çözücü (17.56 ns, 13.78'i yönlendirme). Tek başına çözücü: 4 tile 2,431 LUT4 /
+  106.8 MHz, 12 tile 14,864 LUT4 / 63.6 MHz — ölçeklenmiyor. Kelime penceresi denemesi: 8,812 LUT4 ama 38 MHz (geri alındı).
+  Model artık yerleştirilmiş kartı ulaşılan saatinde kullanıyor: ECP5-85F **0.82 tok/s** (önceki 1.11, 4 tile tahminiydi).
+  50 MHz hedefli 12 tile P&R sürüyor (zamanlama-temiz kart için).
+- **Sıradaki:** grup başına çözücü (4 tile'lık gruplar, her biri kendi akışı ve bağımsız getirme) → 12+ tile'da 62.5+ MHz;
+  Artix-7 kart üstünü Vivado'lu bir ortamda derlemek; gerçek kart.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

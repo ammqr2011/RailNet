@@ -42,7 +42,7 @@ real PCIe driver code:
 | Measured on real layers: with that datapath **3 of 317,952 outputs (0.0009%)** land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
 | **The exact card as it is now** (256 rails, 3 lanes, one codebook per pair of tiles, one rail memory for all tiles, the weight stream coded to 11.39 bits per weight): 4-tile card **placed & routed at 69.7–78.6 MHz** over three placement seeds (median 73.5), 16,355 LUT4, 59 block RAMs; **256 real Gemma rows exact** on its RTL (256/256 on the CPU exact bits); a transformer generates on it with logits bit-identical to the emulator | CLM-55, CLM-58, CLM-59 |
 | **The card describes itself**: capability registers tell the driver what it was built as, and a configuration that contradicts them is refused instead of computing wrong numbers | CLM-57 |
-| **12 tiles fit and route on the ECP5-85F** (55% LUT, 86% block RAM); the first build missed its clock (37.9 of 62.5 MHz) on a path that grew with the tile count, now removed — the re-measurement is running | CLM-56 (partial) |
+| **12 tiles fit and route on the ECP5-85F** (56% LUT, 80% block RAM) at **57 MHz** (62.5 targeted; the first build reached 37.9 on a decoder chain since removed); a 50 MHz-target build for a timing-clean card is running | CLM-56 (partial) |
 
 ## 3. Modelled — not measured
 
@@ -50,10 +50,11 @@ real PCIe driver code:
   counts and memory bandwidth. INT8 Gemma3 1B at **~1.6 tokens/s** on an ECP5-85F dev board
   (memory-bound), **~7.3 tokens/s** with 64 tiles and **~25 tokens/s** with 256 tiles on larger
   FPGAs, with weight streaming overlapping compute as the RTL's prefetch does in simulation.
-  The exact-weight card as it is now: **~1.1 tokens/s** on the ECP5-85F (14 tiles, bound by
-  its 1.1 GB/s card memory), ~5.3 (64 tiles) and **~17.6** (256) on larger FPGAs, for output
-  that matches the exact result (CLM-37, CLM-55, CLM-58). Every row takes the 4-tile card's
-  clock; larger grids are claimed only once placed and routed themselves.
+  The exact-weight card as it is now: **~0.8 tokens/s** on the ECP5-85F (the whole 12-tile
+  card as placed and routed, at its 57 MHz), ~5.3 (64 tiles) and **~17.6** (256) on larger
+  FPGAs, for output that matches the exact result (CLM-37, CLM-55, CLM-56, CLM-58). The 64-
+  and 256-tile rows take the 4-tile card's clock -- which the 12-tile card did not keep --
+  and are claimed only once placed and routed themselves.
 - **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density
   inputs come from the literature, and two of them were downgraded after review (CLM-01, CLM-04).
   Treat it as a model, not as evidence.
@@ -63,8 +64,9 @@ real PCIe driver code:
 - **No physical card yet.** Every hardware result is simulation or FPGA tool output.
 - **The exact-weight card needs big codebooks.** Each tile reads a layer's 2,700–4,800
   distinct routes (INT8: 256). Sharing a codebook between two tiles and one rail memory
-  between all of them took the ECP5-85F from ~8 to ~14 tiles (modelled; 12 placed and routed,
-  clock not yet met), against ~38 INT8 tiles.
+  between all of them took the ECP5-85F from ~8 to 12 tiles (placed and routed, at 57 of the
+  62.5 MHz targeted: the coded-stream decoder for 12 tiles is too big a single block; one
+  per group of tiles is the fix), against ~38 INT8 tiles.
 - **The open-source PCIe core has no ECP5 PHY.** A PCIe card built with LitePCIe is an
   Artix-7 board: the exact card maps to 18 tiles on an XC7A100T and 46 on an XC7A200T
   (technology mapping only), and its board top is written but not built (no Vivado here).
