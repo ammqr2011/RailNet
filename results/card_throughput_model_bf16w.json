@@ -38,6 +38,7 @@
       "tiles_that_fit_ecp5_85f": 8,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 8,
@@ -100,6 +101,7 @@
       "tiles_that_fit_ecp5_85f": 9,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 9,
@@ -162,6 +164,7 @@
       "tiles_that_fit_ecp5_85f": 7,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 7,
@@ -224,6 +227,7 @@
       "tiles_that_fit_ecp5_85f": 12,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
@@ -286,6 +290,7 @@
       "tiles_that_fit_ecp5_85f": 8,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 8,
@@ -366,6 +371,7 @@
       "tiles_that_fit_ecp5_85f": 12,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
@@ -454,6 +460,7 @@
         "ebr": 167,
         "ebr_of_208": 0.803
       },
+      "artix7_card_placed_and_routed": null,
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
@@ -532,9 +539,27 @@
       "tiles_that_fit_ecp5_85f": 14,
       "ecp5_85f_bound_by": "block RAM",
       "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": {
+        "pnr": "artix7_card_pnr_t12_cg3.json",
+        "tiles": 12,
+        "core_clock_MHz_post_route": 58.98,
+        "placer_beta": 0.3,
+        "timing": "nextpnr-xilinx on the Project X-Ray database (not Vivado)"
+      },
       "scenarios": {
         "ECP5-85F dev board, max tiles that fit": {
           "pending": "the ECP5-85F card is not placed and routed yet"
+        },
+        "SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools": {
+          "tiles": 12,
+          "weight_memory_GBps": 1.3,
+          "compute_ms": 1170.5,
+          "weight_memory_ms": 764.1,
+          "codebook_engine_ms": 12.44,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 0.845,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": null
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,

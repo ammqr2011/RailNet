@@ -53,6 +53,10 @@ USABLE_LUT = 0.85
 SCENARIOS = {
     # name: (tiles or None for "as many as fit an ECP5-85F", GB/s)
     "ECP5-85F dev board, max tiles that fit": (None, 1.1),
+    # the PCIe board the card is aimed at (docs/CARD_INTERFACE.md section 6): the card as
+    # placed and routed on its XC7A200T with open tools, its tiles and clock; DDR3-800 x16
+    # is 1.6 GB/s peak, 80% of it assumed for the card's sequential reads
+    "SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools": ("acorn", 1.3),
     "Mid-range PCIe FPGA card, 64 tiles": (64, 9.0),
     "Large PCIe FPGA card, 256 tiles": (256, 17.9),
 }
@@ -123,6 +127,7 @@ CONFIGS = {
         "needs_placed_ecp5_card": True,
         # one cycle more per group than the fit (the registered terms; measured)
         "extra_cycles_per_group": 1,
+        "pnr_artix7_card": "artix7_card_pnr_t12_cg3.json",
     },
 }
 
@@ -199,6 +204,24 @@ def ecp5_card(cfg) -> dict | None:
     return best
 
 
+def artix7_card(cfg) -> dict | None:
+    """The configuration's card placed and routed on the Acorn's XC7A200T with open tools
+    (research/artix7_card_pnr.py), if it was: its tiles and routed core clock."""
+    name = cfg.get("pnr_artix7_card")
+    if not name or not (ROOT / "results" / name).exists():
+        return None
+    pnr = load(name)
+    if not pnr.get("routed"):
+        return None
+    return {
+        "pnr": name,
+        "tiles": pnr["card"]["num_tiles"],
+        "core_clock_MHz_post_route": pnr["clocks"]["core_clk"]["post_route_mhz"],
+        "placer_beta": pnr.get("placer_beta"),
+        "timing": "nextpnr-xilinx on the Project X-Ray database (not Vivado)",
+    }
+
+
 def route_bits(cfg) -> float:
     """Bits of weight stream per weight: route_w uncoded, measured for the coded stream."""
     short = cfg.get("route_code_short")
@@ -253,6 +276,11 @@ def main() -> int:
         for sname, (tiles, bw) in SCENARIOS.items():
             n = tiles or fit_ecp5
             f_hz = fmax * 1e6
+            if tiles == "acorn":
+                a7 = artix7_card(cfg)
+                if a7 is None:
+                    continue  # this configuration was not placed on the Artix-7
+                n, f_hz = a7["tiles"], a7["core_clock_MHz_post_route"] * 1e6
             if tiles is None and placed is None and cfg.get("needs_placed_ecp5_card"):
                 rows[sname] = {"pending": "the ECP5-85F card is not placed and routed yet"}
                 print(cname, "|", sname, "pending", flush=True)
@@ -307,6 +335,7 @@ def main() -> int:
             "tiles_that_fit_ecp5_85f": fit_ecp5,
             "ecp5_85f_bound_by": bound_by,
             "ecp5_85f_card_placed_and_routed": placed,
+            "artix7_card_placed_and_routed": artix7_card(cfg),
             "scenarios": rows,
         }
 

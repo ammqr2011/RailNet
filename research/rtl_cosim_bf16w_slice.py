@@ -49,6 +49,9 @@ def main() -> int:
     )
     ap.add_argument("--tiles", type=int, default=4, help="--resident: the card's tile count")
     ap.add_argument(
+        "--term-reg", action="store_true", help="--resident: registered route terms in the tiles"
+    )
+    ap.add_argument(
         "--route-code-groups",
         type=int,
         default=1,
@@ -69,6 +72,7 @@ def main() -> int:
             + (f"_code{args.route_code_short}" if args.route_code_short else "")
             + (f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else "")
             + ("_railshare" if args.rail_share else "")
+            + ("_treg" if args.term_reg else "")
             + (f"_t{args.tiles}" if args.tiles != 4 else "")
             + (f"_rows{args.rows}" if args.rows != 16 and args.resident else "")
             + ".json"
@@ -136,6 +140,7 @@ def main() -> int:
             route_code_short=args.route_code_short,
             rail_share=args.rail_share,
             route_code_groups=args.route_code_groups,
+            term_reg=args.term_reg,
             max_wait_cycles=5_000_000,
         )
     else:
