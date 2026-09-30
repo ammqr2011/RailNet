@@ -43,10 +43,16 @@ def main() -> int:
     ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
     ap.add_argument("--new", type=int, default=48, help="new tokens per prompt")
     ap.add_argument("--batches", default="2,4", help="card tokens per pass (draft = B - 1)")
+    ap.add_argument(
+        "--plans",
+        action="store_true",
+        help="build the exact kernel's v3 plans (faster, several GB more memory; same bits)",
+    )
     ap.add_argument("--out", default=str(ROOT / "results" / "speculative_decode.json"))
     args = ap.parse_args()
     batches = [int(b) for b in args.batches.split(",")]
 
+    from railnet.runtime.generation import generate
     from railnet.runtime.speculative import generate_speculative
     from railnet.runtime.transformer import RailNetModel
 
@@ -68,7 +74,14 @@ def main() -> int:
     all_same = True
     for name, text in PROMPTS.items():
         t0 = time.perf_counter()
-        plain = model.generate(text, max_new_tokens=args.new, tokenizer=tok, backend="rail")
+        plain = generate(
+            model,
+            text,
+            max_new_tokens=args.new,
+            tokenizer=tok,
+            backend="rail",
+            plans_ahead=args.plans,
+        )
         row: dict = {
             "prompt": text,
             "text": plain.get("text"),
