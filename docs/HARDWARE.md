@@ -551,6 +551,18 @@ The speed-ups are what the 4-tile fits predict for 12 tiles (1.739x and 2.758x w
 overlap). Times 26 layers: 70.0 M card cycles per token unbatched, 15.2 M with four tokens
 per overlapped pass.
 
+**One sequence's decode on a batched card: speculative verification**
+(`railnet/runtime/speculative.py`). Decoding one sequence offers the card one token per
+pass. `generate_speculative` guesses the next tokens from the text so far -- what followed
+the latest earlier occurrence of its last n tokens, no draft model -- and runs the last real
+token and B - 1 guesses as one chunk, one pass; it keeps the guesses the model agrees with
+and drops the rest from the KV cache. The tokens are exactly `generate`'s: attention runs a
+verification chunk one query row at a time against exactly the keys a one-token step sees
+(`TransformerContext.row_exact`; as one matrix product, 75 of a 4-token chunk's 96 logits
+differ in their last bits), and the card and the exact CPU path compute every row of a linear
+on its own. Tested on the CPU exact path, the card model and the batched card RTL (four
+tokens per pass: one pass per linear per chunk, the tokens of plain greedy decoding).
+
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
 and routes on ECP5-85F at **64.98 MHz** post-route, 16,001 LUT4 / 6,403 FF / **40 EBR** / 12 DSP.
