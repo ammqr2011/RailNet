@@ -359,6 +359,17 @@ def validate_on_a_real_layer() -> list:
     return rows
 
 
+def host_ms_per_token(context: int = 256) -> float | None:
+    """The host's work per token outside the linears (embedding, norms, attention, GELU,
+    the LM head), measured on this repository's CPU (results/host_step_cost.json)."""
+    path = ROOT / "results" / "host_step_cost.json"
+    if not path.exists():
+        return None
+    rows = load("host_step_cost.json")["per_context"]
+    row = min(rows, key=lambda r: abs(r["context"] - context))
+    return float(row["host_ms_per_token"])
+
+
 def route_bits(cfg) -> float:
     """Bits of weight stream per weight: route_w uncoded, measured for the coded stream."""
     short = cfg.get("route_code_short")
@@ -370,7 +381,12 @@ def route_bits(cfg) -> float:
     return float(ent["card_code_bits"])
 
 
+HOST_MS = None
+
+
 def main() -> int:
+    global HOST_MS
+    HOST_MS = host_ms_per_token()
     cycles = load("card_layer_cycles.json")["fits"]
     int8 = load("card_throughput_model.json")["scenarios"]
     report_configs = {}
@@ -456,6 +472,8 @@ def main() -> int:
             engine_s = sum(r + c + 2 for _o, _i, r, c in layers) / f_hz / batch
             host_s = len(layers) * WRITES_PER_LINEAR * MMIO_WRITE_US * 1e-6 / batch
             as_built = max(compute_s + engine_s, memory_s) + host_s
+            # one sequence: the host's own work per token comes between the card's passes
+            host_work_s = (HOST_MS or 0.0) / 1e3
             int8_row = next(
                 (
                     v
@@ -473,6 +491,10 @@ def main() -> int:
                 "codebook_engine_ms": round(engine_s * 1e3, 2),
                 "host_writes_ms": round(host_s * 1e3, 3),
                 "rtl_as_built_tok_s": round(1 / as_built, 3),
+                "host_work_ms_per_token": HOST_MS,
+                "tok_s_with_host_work": round(1 / (as_built + host_work_s), 3)
+                if HOST_MS is not None
+                else None,
                 "bound": max(
                     ("compute", compute_s + engine_s),
                     ("weight memory", memory_s),
@@ -514,6 +536,11 @@ def main() -> int:
             "clock_for_larger_grids": "the 4-tile card's post-route core clock",
             "per_tile_resources": "the whole 4-tile card's / 4",
             "larger_fpgas": "enough block RAM for 64 / 256 tiles' whole-layer codebooks (assumed)",
+            "host_work": "tok_s_with_host_work adds the host's measured work per token outside "
+            "the linears (results/host_step_cost.json at 256 tokens of context: embedding, "
+            "norms, attention, GELU, LM head on this repository's CPU), sequential with the "
+            "card's passes as in one sequence's decode; rtl_as_built_tok_s counts the "
+            "linears only",
         },
         "configurations": report_configs,
         # the cycle model against the 12-tile card RTL on a real layer (measured / modelled)

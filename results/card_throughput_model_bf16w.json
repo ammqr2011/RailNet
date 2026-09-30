@@ -9,7 +9,8 @@
     "usable_lut_fraction": 0.85,
     "clock_for_larger_grids": "the 4-tile card's post-route core clock",
     "per_tile_resources": "the whole 4-tile card's / 4",
-    "larger_fpgas": "enough block RAM for 64 / 256 tiles' whole-layer codebooks (assumed)"
+    "larger_fpgas": "enough block RAM for 64 / 256 tiles' whole-layer codebooks (assumed)",
+    "host_work": "tok_s_with_host_work adds the host's measured work per token outside the linears (results/host_step_cost.json at 256 tokens of context: embedding, norms, attention, GELU, LM head on this repository's CPU), sequential with the card's passes as in one sequence's decode; rtl_as_built_tok_s counts the linears only"
   },
   "configurations": {
     "96 rails, 4 lanes (old default)": {
@@ -49,6 +50,8 @@
           "codebook_engine_ms": 9.67,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.768,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.74,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -61,6 +64,8 @@
           "codebook_engine_ms": 9.67,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 5.812,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.509,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -73,6 +78,8 @@
           "codebook_engine_ms": 9.67,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 15.652,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 8.804,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -115,6 +122,8 @@
           "codebook_engine_ms": 10.3,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.769,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.741,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -127,6 +136,8 @@
           "codebook_engine_ms": 10.3,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 5.187,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.124,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -139,6 +150,8 @@
           "codebook_engine_ms": 10.3,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 15.652,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 8.804,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -181,6 +194,8 @@
           "codebook_engine_ms": 9.9,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.732,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.706,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -193,6 +208,8 @@
           "codebook_engine_ms": 9.9,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 6.258,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.773,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -205,6 +222,8 @@
           "codebook_engine_ms": 9.9,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 15.652,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 8.804,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -247,6 +266,8 @@
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.97,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.925,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -259,6 +280,8 @@
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 5.331,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.214,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -271,6 +294,8 @@
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 15.652,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 8.804,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -313,6 +338,8 @@
           "codebook_engine_ms": 9.86,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.841,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.807,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -325,6 +352,8 @@
           "codebook_engine_ms": 9.86,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 6.288,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.791,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -337,6 +366,8 @@
           "codebook_engine_ms": 9.86,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 15.652,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 8.804,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -397,6 +428,8 @@
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 1.049,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.997,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -409,6 +442,8 @@
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 5.327,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.212,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -421,6 +456,8 @@
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 17.553,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 9.375,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -489,6 +526,8 @@
           "codebook_engine_ms": 11.67,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.901,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.863,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -501,6 +540,8 @@
           "codebook_engine_ms": 8.31,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 6.426,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 4.87,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -513,6 +554,8 @@
           "codebook_engine_ms": 8.31,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 17.843,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 9.457,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -587,6 +630,8 @@
           "codebook_engine_ms": 12.3,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.855,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.82,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
@@ -599,6 +644,8 @@
           "codebook_engine_ms": 12.44,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.845,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.811,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": null
         },
@@ -611,6 +658,8 @@
           "codebook_engine_ms": 7.79,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 6.843,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 5.106,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -623,6 +672,8 @@
           "codebook_engine_ms": 7.79,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 17.843,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 9.457,
           "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -665,6 +716,8 @@
           "codebook_engine_ms": 12.63,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 0.978,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.932,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": null
         },
@@ -714,6 +767,8 @@
           "codebook_engine_ms": 12.1,
           "host_writes_ms": 0.546,
           "rtl_as_built_tok_s": 1.008,
+          "host_work_ms_per_token": 49.7,
+          "tok_s_with_host_work": 0.96,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },

@@ -51,11 +51,16 @@ real PCIe driver code:
   counts and memory bandwidth. INT8 Gemma3 1B at **~1.6 tokens/s** on an ECP5-85F dev board
   (memory-bound), **~7.3 tokens/s** with 64 tiles and **~25 tokens/s** with 256 tiles on larger
   FPGAs, with weight streaming overlapping compute as the RTL's prefetch does in simulation.
-  The exact-weight card as it is now: **~0.9 tokens/s** on the ECP5-85F (the whole 12-tile
-  card as placed and routed, at its 62.9 MHz), ~6.4 (64 tiles) and **~17.8** (256) on larger
-  FPGAs, for output that matches the exact result (CLM-37, CLM-55, CLM-56, CLM-58). The 64-
-  and 256-tile rows take the 4-tile card's clock (88 MHz; the 12-tile card reached 62.9)
-  and are claimed only once placed and routed themselves.
+  The exact-weight card as it is now: **~1.0 tokens/s** on the ECP5-85F (the whole 14-tile
+  card as placed and routed, at its 60.7 MHz), ~6.8 (64 tiles) and ~17.8 (256) on larger
+  FPGAs counting the card's linears alone, for output that matches the exact result
+  (CLM-37, CLM-55, CLM-56, CLM-58, CLM-64). **With the host's own work per token** --
+  embedding, norms, attention and the 262,144-way LM head, measured at ~50 ms on this
+  repository's CPU and sequential with the card in one sequence's decode -- that is
+  **0.96**, **5.1** and **9.5** tokens/s: at 256 tiles the host's LM head takes as long as
+  the card. The 64- and 256-tile rows take the 4-tile card's clock and are claimed only once
+  placed and routed themselves. Batched passes (CLM-62) serve a prompt's tokens or several
+  sequences at up to 3.9x the rate per token.
 - **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density
   inputs come from the literature, and two of them were downgraded after review (CLM-01, CLM-04).
   Treat it as a model, not as evidence.

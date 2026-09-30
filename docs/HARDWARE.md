@@ -378,6 +378,17 @@ decoder's chain through the beat, since removed), then 56.96 and, placed for 50 
 -- below the 4-tile card's 73. A larger grid is claimed only once it is placed and routed
 itself.
 
+**These rates count the card's linears only.** A token also needs the host's own work --
+embedding, norms, attention, GELU and the LM head over 262,144 tokens -- which one
+sequence's decode runs between the card's passes. Measured with a card that answers at
+once (`research/host_step_cost.py`, `results/host_step_cost.json`, this repository's CPU):
+~50 ms per token at 256 tokens of context, 36 of them the LM head (memory-bound over its
+604 MB table). The model now also reports `tok_s_with_host_work`: 14-tile ECP5-85F
+1.008 -> 0.96, 64 tiles 6.8 -> 5.1, **256 tiles 17.8 -> 9.5 tokens/s** -- on a large card the
+host's LM head is as long as the card's whole pass. (Attention used to copy the key/value
+cache for every query head, 70 ms per token at 1,024 tokens of context; it no longer does:
+17 ms.)
+
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
 same route set in every tile's codebook, so two tiles now read one through the two ports of

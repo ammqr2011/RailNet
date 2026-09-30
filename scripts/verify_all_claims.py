@@ -537,7 +537,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (measured cycle, resource and route-count inputs; tile counts, memory bandwidth and MMIO cost assumed)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
-        "notes": "Linears only (no LM head or attention). The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
+        "notes": "Linears only (no LM head or attention): the model also reports tok_s_with_host_work, with the host's measured ~50 ms per token (results/host_step_cost.json) -- 256 tiles 17.8 -> 9.5 tok/s. The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
     },
     {
         "claim_id": "CLM-38",
