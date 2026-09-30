@@ -222,8 +222,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   lands **2.1×10⁻⁸** from the float64 product of the checkpoint weights where the INT8 card
   lands 1.9%, bit-exact to the golden model (`results/rtl_cosim_bf16w_slice.json`). The
   **whole model through the card's arithmetic** (bit-exact emulator, CLM-36): greedy text
-  identical on 3 prompts (24/24 tokens), mean KL ~4×10⁻¹⁵, 39 of 786,432 logits on different
-  BF16 bits (`results/bf16w_card_quality.json`). The 4-tile grid routes at 64.98 MHz / 40 EBR on
+  identical to the exact CPU path on 24 prompts × 32 tokens (768/768), and on a 295-token
+  passage every position's top-1 the same, perplexity 26.0839258 against 26.0839259, mean KL
+  2×10⁻¹⁴ (`results/card_quality_wide.json`). The 4-tile grid routes at 64.98 MHz / 40 EBR on
   ECP5 (~18 tiles fit). Found on the way: the RTL float32 multiplier truncated instead of
   rounding (half of all products 1 ULP low); fixed.
 * **The exact card at the new default (2026-09-29; CLM-53, CLM-54, `docs/RAILS.md`)**: 256

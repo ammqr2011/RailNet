@@ -311,7 +311,12 @@ bit-exact to the golden model; `research/bf16w_card_quality.py`, CLM-36): with e
 Gemma3 1B computed as the BF16-weight card computes it, against the exact float64 forward pass
 on 3 prompts × 8 greedy tokens — top-1 3/3, mean KL ~4×10⁻¹⁵, greedy 24/24 identical, 39 of
 786,432 prompt-end logits on different BF16 bits, largest logit difference 3.4×10⁻⁶. The INT8
-card on the same prompts: KL 3.5×10⁻⁴.
+card on the same prompts: KL 3.5×10⁻⁴. Wider (`research/card_quality_wide.py`, with the native
+emulator): 24 prompts × 32 greedy tokens — English, Turkish, German, code, SQL, HTML,
+arithmetic — **24/24 continuations identical to the exact CPU path (768/768 tokens)**, 286 of
+6,291,456 prompt-end logits on different BF16 bits; a 295-token passage teacher-forced —
+**top-1 295/295, perplexity 26.0839258 on the card against 26.0839259**, mean KL 2.1×10⁻¹⁴,
+largest logit difference 6.1×10⁻⁶ (`results/card_quality_wide.json`, 24 min).
 
 **Resident mode and the codebook.** On the resident top (`ResidentWeightTop(datapath="bf16w")`,
 weights in card memory, on-card engine and sequencer, six writes per layer) every tile's
