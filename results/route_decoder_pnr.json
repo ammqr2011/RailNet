@@ -1,0 +1,22 @@
+{
+  "description": "The coded-stream decoder alone on an ECP5-85F: how its area and clock grow with tiles.",
+  "measured": "2026-09-30",
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5, one seed; the decoder alone)",
+  "target_mhz": 62.5,
+  "runs": [
+    {
+      "tiles": 4,
+      "status": "PNR_COMPLETED",
+      "core_mhz": 106.81,
+      "lut4": 2431,
+      "dff": 276
+    },
+    {
+      "tiles": 12,
+      "status": "PNR_COMPLETED",
+      "core_mhz": 63.58,
+      "lut4": 14864,
+      "dff": 805
+    }
+  ]
+}
