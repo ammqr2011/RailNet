@@ -105,11 +105,18 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   Artix-7 (açık araç): 61.19 → 71.41 MHz. Geçiş bir döngü uzun (girdi + R + 21; katman uyumu grup başına +280).
   Model: 64 tile 5.3 → 6.4 tok/s, 256 tile 17.8. Yeni kritik yol: ECP5'te codebook EBR çıkışı (clk→Q 4.26 ns,
   çıkış kaydı yok) → terim çözme → akümülatör bellek adres mux'ı (12.3 ns); Artix-7'de kodlu akış çözücüsünün döngüsü.
-  **Aday iyileştirme:** codebook terimlerini kulvarlardan önce bir kez daha kaydetmek (x iki döngü gecikir; top'un
-  drain sayacı ızgaradan gelen parametre olmalı, INT8 kartı değişmemeli).
-- **Sıradaki:** grup başına çözücülü 12 tile kartın P&R sonuçları (eski RTL 62.5 ve 50 MHz; güncel RTL seed 2 / 50 MHz
-  sürüyor); Artix-7'de 12 tile (iki yerleşim yönlenemedi: 42 ve 5 aşırı kullanılan tel, eski RTL; güncel RTL koşuyor);
-  codebook çıkış kaydı; gerçek kart.
+- **Kayıtlı rota terimleri (`term_reg`, YAPILDI, CLM-60):** çözülen terimler kulvarlardan önce kaydediliyor, x bir döngü
+  daha bekliyor, top'un drain'i ızgaradan (`drain_cycles`). 4 tile ECP5 seed 1/2/3: **95.17/91.67/94.18 MHz** (medyan
+  88.37 → **94.18**), 16,418 LUT4, 7,740 FF, 59 EBR. Kritik yol artık akümülatör belleğinin kendi oku-değiştir-yaz'ı
+  (10.5-10.9 ns). Karta (export --exact-card, demo, as-placed testi, Artix-7) eklendi. Model: 64 tile **6.8 tok/s**.
+- **Çözülmüş vuruş FIFO'su (YAPILDI):** çözücüler artık çekirdeğin el sıkışmasını görmüyor (Artix-7'de `take` tüm
+  çözücülere çipin öbür ucuna gidiyordu); 4 girişli FIFO, yeni akışta boşaltılıyor (sondaki dolgudan "hayalet" vuruş
+  çözülebilir). Döngü maliyeti ölçülemeyecek kadar küçük.
+- **Artix-7'de 12 tile (açık araç):** yönlendi, **58.98 MHz** (41,000 LUT, 91 RAMB18 + 38 RAMB36, 37 DSP; yerleştirici
+  yoğunluğu 0.3). Varsayılan yoğunlukta iki yerleşim yönlenemedi; saati açık yerleştiricinin kalitesi belirliyor
+  (`results/artix7_card_pnr_t12_attempts.json`). 24 tile denemesi sürüyor.
+- **Sıradaki:** tüm düzeltmelerle 12 tile ECP5 (yerleşim sonrası tahmin 65.66 MHz; yönlendirme sürüyor) → CLM-56/model
+  ECP5 satırı; Artix-7'de 24 tile; akümülatör oku-değiştir-yaz döngüsü (4 tile'ın yeni kritik yolu); gerçek kart.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

@@ -71,7 +71,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    seed taraması (73.22 MHz medyan). 12 tile P&R (CLM-56, DOĞRULANDI): 37.94 → 56.96 → **62.89 MHz zamanlama-temiz**
    (50 MHz'e yerleştirildi); kritik yol hâlâ tek çözücü → grup başına çözücü YAPILDI (`route_code_groups`, simülasyonda
    tam), 12 tile P&R'si sürüyor. Artix-7'de açık araçlarla P&R (openXC7): 4 tile 61.19 → 71.41 MHz. Stage B
-   dönüşümü 4 aşama (CLM-60): 4 tile ECP5 medyan 73.46 → 88.37 MHz (bkz. PROGRESS). Artix-7 kart üstü (LiteX, `hardware/fpga/boards/`)
+   dönüşümü 4 aşama (CLM-60): 4 tile ECP5 medyan 73.46 → 88.37 MHz; kayıtlı terimler (`term_reg`) → **94.18 MHz**;
+   çözülmüş vuruş FIFO'su; Artix-7'de 12 tile yönlendi (58.98 MHz, açık araç). Araç zinciri /home/user/openxc7
+   (konteyner geçici; PROGRESS'te yeniden kurulum adımları). Artix-7 kart üstü (LiteX, `hardware/fpga/boards/`)
    + stok LitePCIe sürücüsü için çerçeveli DMA yazıldı (Vivado yok → derlenmedi). LiteX kurulumu: migen 2024 commit'i.
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
