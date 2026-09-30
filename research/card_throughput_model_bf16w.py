@@ -116,7 +116,10 @@ CONFIGS = {
         "route_code_short": 10,
         "pnr_ecp5_card": [
             "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_r256_l3_pnr.json",
+            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_r256_l3_s1_50mhz_pnr.json",
         ],
+        # its point is the 12-tile clock: no row until that card is placed and routed
+        "needs_placed_ecp5_card": True,
     },
 }
 
@@ -237,6 +240,9 @@ def main() -> int:
             else "LUTs"
         )
         placed = ecp5_card(cfg)
+        if placed is None and cfg.get("needs_placed_ecp5_card"):
+            print(cname, "| skipped: its ECP5-85F card is not placed and routed yet", flush=True)
+            continue
         rows = {}
         for sname, (tiles, bw) in SCENARIOS.items():
             n = tiles or fit_ecp5

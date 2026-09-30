@@ -1,4 +1,4 @@
-# RailNet — İlerleme Durumu (2026-09-29)
+# RailNet — İlerleme Durumu (2026-09-30)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
@@ -81,8 +81,26 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   106.8 MHz, 12 tile 14,864 LUT4 / 63.6 MHz — ölçeklenmiyor. Kelime penceresi denemesi: 8,812 LUT4 ama 38 MHz (geri alındı).
   Model artık yerleştirilmiş kartı ulaşılan saatinde kullanıyor: ECP5-85F **0.82 tok/s** (önceki 1.11, 4 tile tahminiydi).
   50 MHz hedefli 12 tile P&R sürüyor (zamanlama-temiz kart için).
-- **Sıradaki:** grup başına çözücü (4 tile'lık gruplar, her biri kendi akışı ve bağımsız getirme) → 12+ tile'da 62.5+ MHz;
-  Artix-7 kart üstünü Vivado'lu bir ortamda derlemek; gerçek kart.
+- **12 tile zamanlama-temiz (CLM-56 DOĞRULANDI, 2026-09-30):** 50 MHz'e yerleştirilen aynı kart yönlendirme sonrası
+  **62.89 MHz** (her iki saat PASS): 47,885 LUT4 (%57), 167/208 EBR, 37 DSP. Kritik yol hâlâ tek çözücü (15.9 ns,
+  12.59 yönlendirme), 62.5'e %0.6 pay. Model ECP5-85F: **0.90 tok/s** (0.82 idi), hesap sınırlı.
+- **Grup başına çözücü (YAPILDI, `route_code_groups`):** her 4 tile'a bir `RouteCodeDecoder`, kendi akışı (lane'ler, kart
+  kelimesi başına G lane), getirme motorunda kanal başına sayaç + FIFO, ortak port (düşük indeks önce), sıralı yanıtlar için
+  etiket FIFO'su; `REG_CODE_LEN` (0x80+4(g−1)); yeni akışta kanallar boşaltılıyor (test onsuz kırılıyor); CAPS6 [18:22].
+  12 tile / 3 grup, 96 gerçek satır: 96/96 bit-exact; 14,814 döngü (kodsuz/tek çözücü 14,808). Yerleşim sonrası:
+  45,751 LUT4 (tek çözücü 47,885), EBR aynı (FIFO'lar LUT RAM'e). 12 tile P&R'si sürüyor (62.5 hedefli koşu çok yavaş
+  yönleniyor; 50 MHz hedefli, seed 1 koşusu da başlatıldı).
+- **P&R kaydı düzeltmesi:** zamanlamayı kaçıran ama yönlenen tasarımın saatleri ve kritik yolları artık sonuçta
+  (`parse_nextpnr_critical_paths`); eski 12 tile koşularında kaybolmuştu (aynı adlı sonraki koşu log'u ezmişti).
+- **Artix-7 açık araçlarla P&R (openXC7, YENİ):** nextpnr-xilinx kaynaktan derlendi, xc7a200t-fbg484-3 (Acorn CLE-215+)
+  chipdb'si Project X-Ray veritabanından üretildi (`research/artix7_card_pnr.py`). 4 tile kesin kart: yönlendi,
+  **61.19 MHz** çekirdek (75 hedef), 114.6 MHz host; 14,229 LUT, 31 RAMB18 + 14 RAMB36, 13 DSP; kritik yol Stage B
+  yuvarlama (16.3 ns, 12.4 yönlendirme). Açık kaynak zamanlama modeli — Vivado imzası değil. 12 tile / 3 grup ilk denemede
+  (seed 1, 75 MHz) yönlenemedi (42 aşırı kullanılan tel); seed 2 / 62.5 MHz sürüyor. Araçlar /home/user/openxc7 altında
+  (konteyner geçici; yeniden kurulum: nextpnr-xilinx klon + prjxray-db sparse artix7 + meta, cmake -DARCH=xilinx,
+  pypy3 bbaexport ~1.5 dk, bbasm).
+- **Sıradaki:** grup başına çözücülü 12 tile kartın P&R sonucu (62.5+ MHz hedef); Artix-7'de 12 tile; Stage B yuvarlama
+  yolu (4 tile'da da kritik: ECP5 ve Artix-7); gerçek kart.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 

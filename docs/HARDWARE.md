@@ -363,18 +363,19 @@ layer's real route set. Streaming overlaps compute, as built:
 
 | Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | ..., + shared rails | INT8 card |
 |---|---|---|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12 / 12 placed; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | 1.05 | **0.82** | 1.58 |
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12 / 12 placed; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | 1.05 | **0.90** | 1.58 |
 | 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 5.3 | 7.3 |
 | 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 17.5 | 25.3 |
 
 The coded-stream column uses the median core clock over five placement seeds (73.22 MHz;
 71.68-75.19, `results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_seeds_pnr.json`,
 `pnr_harness.py --seeds 1,2,3,4,5`); the others one seed each, which moves them by a few
-percent. **Every row takes the 4-tile card's clock**, also for 12, 64 and 256 tiles, and
-that is an assumption, not a measurement: the first whole 12-tile card (CLM-56) fits and
-routes on the ECP5-85F but met 37.94 MHz, because one path grew with the tile count (the
-coded-stream decoder's chain through the beat, since removed). A larger grid is claimed
-only once it is placed and routed itself.
+percent. **Every row but the placed 12-tile card takes the 4-tile card's clock**, also for
+64 and 256 tiles, and that is an assumption, not a measurement: the whole 12-tile card
+(CLM-56) met 37.94 MHz first, because one path grew with the tile count (the coded-stream
+decoder's chain through the beat, since removed), then 56.96 and, placed for 50 MHz, 62.89
+-- below the 4-tile card's 73. A larger grid is claimed only once it is placed and routed
+itself.
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
@@ -441,9 +442,11 @@ takes the rail on a port instead of reading its own block RAM. Whole 4-tile card
 per pair, coded stream): **62 -> 59 EBR**, 16,338 -> 16,222 LUT4, 72.83 MHz. A block RAM per
 tile is what the ECP5-85F card is short of: by the 4-tile card's resources 14 tiles fit
 instead of 12. `export --exact-card` includes it. **The whole 12-tile card with it, placed
-and routed** (CLM-56): 47,012 LUT4 (56%), 167 / 208 EBR (80%), 37 DSP, **56.96 MHz** -- the
-decoder serving 12 tiles is the critical path (17.56 ns, 13.78 of it routing), so the
-ECP5-85F row uses this card at its own clock: 0.82 tok/s modelled, compute-bound. The card as it is now
+and routed** (CLM-56): 47,012 LUT4 (56%), 167 / 208 EBR (80%), 37 DSP, 56.96 MHz placed for
+62.5 -- the decoder serving 12 tiles the critical path (17.56 ns, 13.78 of it routing).
+Placed for 50 MHz the same card routes **timing-clean at 62.89 MHz** (47,885 LUT4, 167 EBR;
+`..._railshare_r256_l3_50mhz_pnr.json`; the decoder still critical, 15.9 ns, 12.59 routing),
+so the ECP5-85F row uses this card at that clock: **0.90 tok/s** modelled, compute-bound. The card as it is now
 (this, and the flags-first decoder): 16,355 LUT4, 59 EBR, 69.70 / 73.46 / 78.57 MHz over
 three seeds (`..._railshare_r256_l3_seeds_pnr.json`).
 
