@@ -304,13 +304,144 @@ class RouteDecoderPair(wiring.Component):
         return m
 
 
+class StageALaneBatched(wiring.Component):
+    """Stage A lane of a batched tile: ``batch`` activation vectors against one route.
+
+    ``StageAInt8Bram`` for B tokens at once: every beat carries B activations (``x``,
+    B x act_w bits, token b at bits [b * act_w, ...)) and one term (rail, sign), and the
+    lane adds +/-x_b into accumulator b of that rail -- one memory word holds a rail's B
+    accumulators, so the read-modify-write, forwarding, flush and read-and-clear are the
+    single-token lane's, B adders wide. ``g_data`` returns a rail's B accumulators.
+    ``banks=2``: as ``StageAInt8Bram``'s two banks (Stage A on a_bank, Stage B on b_bank).
+    """
+
+    def __init__(self, rails: int, act_w: int, acc_w: int, batch: int, banks: int = 1):
+        if batch < 2:
+            raise ValueError("a batched lane holds at least two tokens")
+        if banks not in (1, 2):
+            raise ValueError("banks must be 1 or 2")
+        self.rails, self.act_w, self.acc_w, self.batch, self.banks = (
+            rails,
+            act_w,
+            acc_w,
+            batch,
+            banks,
+        )
+        self.ridx_w = max(1, (rails - 1).bit_length())
+        super().__init__(
+            ({"a_bank": In(1), "b_bank": In(1)} if banks == 2 else {})
+            | {
+                "x": In(unsigned(batch * act_w)),
+                "rail": In(self.ridx_w),
+                "sign": In(1),
+                "valid": In(1),
+                "flush": In(1),
+                "flushing": Out(1),
+                "g_addr": In(self.ridx_w),
+                "g_data": Out(unsigned(batch * acc_w)),
+                "clear": In(1),
+            }
+        )
+
+    def elaborate(self, platform):
+        m = Module()
+        B, AW, CW = self.batch, self.act_w, self.acc_w  # noqa: N806
+        mems = [
+            Memory(shape=unsigned(B * CW), depth=self.rails, init=[0] * self.rails)
+            for _ in range(self.banks)
+        ]
+        rds, wrs = [], []
+        for k, mem in enumerate(mems):
+            setattr(m.submodules, f"mem{k}", mem)
+            rds.append(mem.read_port(domain="sync"))
+            wrs.append(mem.write_port())
+        if self.banks == 2:
+            a_bank, b_bank = self.a_bank, self.b_bank
+        else:
+            a_bank = b_bank = Const(0, 1)
+
+        fcnt = Signal(range(self.rails + 1))
+        flushing_sig = Signal()
+        m.d.comb += self.flushing.eq(flushing_sig)
+        with m.If(self.flush):
+            m.d.sync += [flushing_sig.eq(1), fcnt.eq(0)]
+        with m.Elif(flushing_sig):
+            m.d.sync += fcnt.eq(fcnt + 1)
+            with m.If(fcnt == self.rails - 1):
+                m.d.sync += flushing_sig.eq(0)
+
+        r1_rail = Signal(self.ridx_w)
+        r1_sign = Signal()
+        r1_x = Signal(B * AW)
+        r1_valid = Signal()
+        r1_valid_any = Signal()
+        m.d.sync += [
+            r1_valid_any.eq(self.valid),
+            r1_rail.eq(self.rail),
+            r1_sign.eq(self.sign),
+            r1_x.eq(self.x),
+            r1_valid.eq(self.valid & ~flushing_sig & ~self.flush),
+        ]
+
+        r2_written_rail = Signal(self.ridx_w)
+        r2_written_data = Signal(B * CW)
+        r2_written_valid = Signal()
+        bram_val = rds[0].data if self.banks == 1 else Mux(a_bank, rds[1].data, rds[0].data)
+        forward_hit = r2_written_valid & (r2_written_rail == r1_rail)
+        effective_old = Signal(B * CW)
+        m.d.comb += effective_old.eq(Mux(forward_hit, r2_written_data, bram_val))
+        new_val = Signal(B * CW)
+        for b in range(B):
+            xb = r1_x[b * AW : (b + 1) * AW].as_signed()
+            old = effective_old[b * CW : (b + 1) * CW].as_signed()
+            nb = Signal(signed(CW), name=f"new{b}")
+            m.d.comb += [nb.eq(old + Mux(r1_sign, -xb, xb)), new_val[b * CW : (b + 1) * CW].eq(nb)]
+        m.d.comb += self.g_data.eq(
+            rds[0].data if self.banks == 1 else Mux(b_bank, rds[1].data, rds[0].data)
+        )
+        with m.If(r1_valid & ~flushing_sig):
+            m.d.sync += [
+                r2_written_rail.eq(r1_rail),
+                r2_written_data.eq(new_val),
+                r2_written_valid.eq(1),
+            ]
+        with m.Else():
+            m.d.sync += r2_written_valid.eq(0)
+
+        for k in range(self.banks):
+            a_owns = a_bank == k
+            b_owns = b_bank == k
+            # Stage A's term owns a bank's read port while it is issued or in the
+            # read-modify-write stage; Stage B reads it otherwise
+            m.d.comb += rds[k].addr.eq(
+                Mux(a_owns & (~b_owns | self.valid | r1_valid_any), self.rail, self.g_addr)
+            )
+            with m.If(a_owns & flushing_sig):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(fcnt), wrs[k].data.eq(0)]
+            with m.Elif(a_owns & r1_valid):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(r1_rail), wrs[k].data.eq(new_val)]
+            with m.Elif(b_owns & self.clear):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(self.g_addr), wrs[k].data.eq(0)]
+        return m
+
+
 class _StageBBase(wiring.Component):
     """Ports and rail memory shared by both Stage B variants."""
 
     def __init__(
-        self, rails: int, acc_w: int, lanes: int, extra: dict, external_rails: bool = False
+        self,
+        rails: int,
+        acc_w: int,
+        lanes: int,
+        extra: dict,
+        external_rails: bool = False,
+        batch: int = 1,
     ):
         self.rails, self.acc_w, self.lanes = rails, acc_w, lanes
+        # batch = B > 1: each lane's g_data holds B accumulators per rail; Stage B walks
+        # the rails once per token b and returns B results (y_out: token b at bits
+        # [32 b, 32 b + 32))
+        self.batch = batch
         self.ridx_w = max(1, (rails - 1).bit_length())
         # external_rails: no rail memory here; the grid reads one shared memory at this
         # stage's g_addr (every tile issues the same index at the same cycle) and returns
@@ -326,11 +457,13 @@ class _StageBBase(wiring.Component):
             "rail_prog_data": In(unsigned(16)),
             "active_bank": In(1, init=0),
             "prog_bank": In(1, init=0),
-            "y_out": Out(unsigned(32)),
+            "y_out": Out(unsigned(32 * batch)),
             "g_issue": Out(1),  # g_addr is a rail being read this cycle
+            # the lanes may clear what g_addr reads (the last token's walk, when batched)
+            "g_clear": Out(1),
         }
         for k in range(lanes):
-            ports[f"g{k}_data"] = In(signed(acc_w))
+            ports[f"g{k}_data"] = In(signed(acc_w) if batch == 1 else unsigned(batch * acc_w))
         if external_rails:
             ports["rail_rd_data"] = In(unsigned(16))
         super().__init__(ports | extra)
@@ -363,15 +496,26 @@ class _StageBBase(wiring.Component):
             m.d.comb += r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank))
         self._starting = starting = Signal()
         m.d.comb += starting.eq(self.start & ~self.busy)
+        # batched: the rails once per token, token by token
+        issue_b = Signal(range(max(2, self.batch)))
+        last_b = issue_b == self.batch - 1 if self.batch > 1 else Const(1, 1)
+        m.d.comb += self.g_clear.eq(issuing & last_b)
         with m.If(starting):
-            m.d.sync += [issuing.eq(1), issue_idx.eq(0)]
+            m.d.sync += [issuing.eq(1), issue_idx.eq(0), issue_b.eq(0)]
         with m.Elif(issuing):
             with m.If(last_issue):
-                m.d.sync += [issuing.eq(0), issue_idx.eq(0)]
+                m.d.sync += issue_idx.eq(0)
+                with m.If(last_b):
+                    m.d.sync += issuing.eq(0)
+                with m.Else():
+                    m.d.sync += issue_b.eq(issue_b + 1)
             with m.Else():
                 m.d.sync += issue_idx.eq(issue_idx + 1)
         issued_valid, issued_last = Signal(), Signal()
         m.d.sync += [issued_valid.eq(issuing), issued_last.eq(issuing & last_issue)]
+        # the token whose accumulators the lanes return this cycle (read a cycle ago)
+        self._issued_b = issued_b = Signal.like(issue_b)
+        m.d.sync += issued_b.eq(issue_b)
         # the pass's first rail: the exact Stage B loads its accumulator with that term
         # instead of clearing it at the start, so the start pulse -- routed from the top to
         # every tile -- drives a few control bits per tile, not a 118-bit register
@@ -380,9 +524,15 @@ class _StageBBase(wiring.Component):
         return rail_data, issued_valid, issued_last
 
     def _g_sum(self):
-        total = getattr(self, "g0_data")
+        def g(k):
+            data = getattr(self, f"g{k}_data")
+            if self.batch == 1:
+                return data
+            return data.word_select(self._issued_b, self.acc_w).as_signed()
+
+        total = g(0)
         for k in range(1, self.lanes):
-            total = total + getattr(self, f"g{k}_data")
+            total = total + g(k)
         return total
 
 
@@ -469,6 +619,7 @@ class StageBExact(_StageBBase):
         shift_max: int = SHIFT_MAX,
         fp16_rails: bool = False,
         external_rails: bool = False,
+        batch: int = 1,
     ):
         self.shift_max = shift_max
         self.shift_w = max(1, shift_max.bit_length())
@@ -476,7 +627,7 @@ class StageBExact(_StageBBase):
         extra = {"rail_exp_base": In(8), "range_error": Out(1)}
         if fp16_rails:
             extra["rail_fp16"] = In(1)
-        super().__init__(rails, acc_w, lanes, extra, external_rails=external_rails)
+        super().__init__(rails, acc_w, lanes, extra, external_rails=external_rails, batch=batch)
 
     def elaborate(self, platform):
         m = Module()
@@ -558,17 +709,30 @@ class StageBExact(_StageBBase):
         m.d.comb += [
             self.busy.eq(self._issuing | pending | done_sig),
             self.done.eq(done_sig),
-            self.y_out.eq(y),
             self.range_error.eq(range_err),
         ]
+        if self.batch == 1:
+            m.d.comb += self.y_out.eq(y)
         m.d.sync += [done_sig.eq(0), acc_done.eq(0)]
         with m.If(self._starting):
             m.d.sync += pending.eq(1)
         with m.If(s3_valid):
             m.d.sync += [acc.eq(Mux(s3_first, s3_t, acc + s3_t)), acc_done.eq(s3_last)]
         m.d.comb += [to_f.i.eq(acc), to_f.valid_in.eq(acc_done)]
-        with m.If(to_f.valid_out):
-            m.d.sync += [y.eq(to_f.f), done_sig.eq(1), pending.eq(0)]
+        if self.batch == 1:
+            with m.If(to_f.valid_out):
+                m.d.sync += [y.eq(to_f.f), done_sig.eq(1), pending.eq(0)]
+        else:
+            # one conversion per token, in token order: y collects them, done after the last
+            y_all = Signal(32 * self.batch)
+            out_b = Signal(range(self.batch))
+            m.d.comb += self.y_out.eq(y_all)
+            with m.If(self._starting):
+                m.d.sync += out_b.eq(0)
+            with m.Elif(to_f.valid_out):
+                m.d.sync += [y_all.word_select(out_b, 32).eq(to_f.f), out_b.eq(out_b + 1)]
+                with m.If(out_b == self.batch - 1):
+                    m.d.sync += [done_sig.eq(1), pending.eq(0), out_b.eq(0)]
         return m
 
 
@@ -592,6 +756,7 @@ class RailNetBf16wTile(wiring.Component):
         external_decoder: bool = False,
         external_rails: bool = False,
         term_reg: bool = False,
+        batch: int = 1,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -621,6 +786,11 @@ class RailNetBf16wTile(wiring.Component):
         # more): the codebook RAM's clock-to-output and the term decode no longer share a
         # cycle with the lanes' accumulator address. Stage A is one cycle deeper.
         self.term_reg = term_reg
+        # batch = B > 1: B activation vectors per beat against one set of routes (x holds
+        # token b at bits [b * act_w, ...)); B accumulators per rail; y holds B results
+        if batch > 1 and stage_b != "exact":
+            raise ValueError("batched passes need the exact Stage B")
+        self.batch = batch
         ridx_w = max(1, (rails - 1).bit_length())
         if external_decoder:
             decoder_ports = {}
@@ -648,13 +818,13 @@ class RailNetBf16wTile(wiring.Component):
             )
             | decoder_ports
             | {
-                "x": In(signed(act_w)),
+                "x": In(signed(act_w) if batch == 1 else unsigned(batch * act_w)),
                 "flush": In(1),
                 "flushing": Out(1),
                 "start_reduction": In(1),
                 "busy": Out(1),
                 "done": Out(1),
-                "y": Out(unsigned(32)),
+                "y": Out(unsigned(32 * batch)),
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
                 "prog_rail_data": In(unsigned(16)),
@@ -698,14 +868,22 @@ class RailNetBf16wTile(wiring.Component):
                 shared_read_port=True,
                 banks=2 if self.overlap else 1,
             )
+            if self.batch == 1
+            else StageALaneBatched(
+                rails=self.rails,
+                act_w=self.act_w,
+                acc_w=self.acc_w,
+                batch=self.batch,
+                banks=2 if self.overlap else 1,
+            )
             for _ in range(self.lanes)
         ]
         # x waits one cycle for the route decoder's registered codebook read (and one more
         # with term_reg, for the registered terms).
-        x_d = Signal(signed(self.act_w))
+        x_d = Signal.like(self.x)
         m.d.sync += x_d.eq(self.x)
         if self.term_reg:
-            x_dd = Signal(signed(self.act_w))
+            x_dd = Signal.like(self.x)
             m.d.sync += x_dd.eq(x_d)
             x_d = x_dd
         flushing = Const(0, 1)
@@ -738,6 +916,7 @@ class RailNetBf16wTile(wiring.Component):
                 shift_max=self.shift_max,
                 fp16_rails=self.fp16_rails,
                 external_rails=self.external_rails,
+                batch=self.batch,
             )
             m.d.comb += [
                 stg_b.rail_exp_base.eq(self.rail_exp_base),
@@ -768,7 +947,7 @@ class RailNetBf16wTile(wiring.Component):
             m.d.comb += [
                 lane.g_addr.eq(stg_b.g_addr),
                 getattr(stg_b, f"g{k}_data").eq(lane.g_data),
-                lane.clear.eq(self.acc_clear & stg_b.g_issue),
+                lane.clear.eq(self.acc_clear & stg_b.g_clear),
             ]
         return m
 
@@ -782,6 +961,7 @@ __all__ = [
     "RailNetBf16wTile",
     "RouteDecoderN",
     "RouteDecoderPair",
+    "StageALaneBatched",
     "StageBBf16w",
     "StageBExact",
     "term_width",

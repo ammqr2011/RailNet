@@ -633,3 +633,103 @@ def test_one_tile_switches_between_bf16_and_fp16_layers():
 def test_fp16_rails_need_the_exact_stage_b():
     with pytest.raises(ValueError, match="exact"):
         RailNetBf16wTile(rails=8, stage_b="float", fp16_rails=True)
+
+
+def _run_batched(rails_bf16, codebook, xs, rows, batch, lanes=3, exp_base=0, clear=False):
+    """The batched tile: ``xs`` (batch, n_in) activations streamed together against each row
+    of route ids; returns per row the batch results. ``clear``: flush once, then every pass
+    reads-and-clears (acc_clear), so a wrong clear shows up in the next row."""
+    act_w = 32
+    rails_cnt = len(rails_bf16)
+    dut = RailNetBf16wTile(
+        rails=rails_cnt,
+        codebook_depth=max(2, len(codebook)),
+        act_w=act_w,
+        stage_b="exact",
+        lanes=lanes,
+        batch=batch,
+    )
+    mask = (1 << act_w) - 1
+    beats = [
+        sum((int(xs[b][i]) & mask) << (b * act_w) for b in range(batch)) for i in range(len(xs[0]))
+    ]
+    out = []
+
+    async def tb(ctx):
+        ctx.set(dut.rail_exp_base, exp_base)
+        ctx.set(dut.acc_clear, int(clear))
+        for r, bits in enumerate(rails_bf16):
+            ctx.set(dut.prog_rail_en, 1)
+            ctx.set(dut.prog_rail_addr, r)
+            ctx.set(dut.prog_rail_data, int(bits))
+            await ctx.tick()
+        ctx.set(dut.prog_rail_en, 0)
+        for addr, word in enumerate(codebook):
+            ctx.set(dut.prog_cb_en, 1)
+            ctx.set(dut.prog_cb_addr, addr)
+            ctx.set(dut.prog_cb_data, int(word))
+            await ctx.tick()
+        ctx.set(dut.prog_cb_en, 0)
+        for n, route_ids in enumerate(rows):
+            if n == 0 or not clear:
+                ctx.set(dut.flush, 1)
+                await ctx.tick()
+                ctx.set(dut.flush, 0)
+                for _ in range(rails_cnt + 2):
+                    await ctx.tick()
+            for beat, rid in zip(beats, route_ids):
+                ctx.set(dut.x, beat)
+                ctx.set(dut.route_id, int(rid))
+                ctx.set(dut.valid_in, 1)
+                await ctx.tick()
+            ctx.set(dut.valid_in, 0)
+            for _ in range(3):
+                await ctx.tick()
+            ctx.set(dut.start_reduction, 1)
+            await ctx.tick()
+            ctx.set(dut.start_reduction, 0)
+            for _ in range(batch * (rails_cnt + 16)):
+                if ctx.get(dut.done):
+                    y = ctx.get(dut.y)
+                    out.append([(y >> (32 * b)) & 0xFFFFFFFF for b in range(batch)])
+                    break
+                await ctx.tick()
+            else:
+                raise AssertionError("tile never asserted done")
+            while ctx.get(dut.busy):
+                await ctx.tick()
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    return out
+
+
+@pytest.mark.parametrize("batch,clear", [(2, False), (3, True), (4, True)])
+def test_bf16w_tile_batched_passes_equal_the_golden_model_per_token(batch, clear):
+    """B activation vectors per beat against one set of routes: every token's result is the
+    single-token golden model's, and with read-and-clear the accumulators are cleared only
+    once every token has been read (the next row starts from zero)."""
+    rng = np.random.default_rng(100 + batch)
+    rails_cnt, n_routes, n_in = 16, 24, 40
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-20, 0, rails_cnt)
+    ).astype(np.float32)
+    rails_bf16 = f32_to_bf16_bits(rails)
+    codebook = []
+    for _ in range(n_routes):
+        picked = rng.choice(rails_cnt, int(rng.integers(1, 4)), replace=False)
+        codebook.append(_word([(int(r), int(rng.choice([-1, 1]))) for r in picked]))
+    top = 2**31
+    xs = rng.integers(-top + 1, top, (batch, n_in))
+    xs[0, 0], xs[-1, 1] = top - 1, -top + 1
+    rows = [rng.integers(0, n_routes, n_in) for _ in range(3)]
+    base = rail_exp_base(rails_bf16)
+    got = _run_batched(rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear)
+    for i, (route_ids, ys) in enumerate(zip(rows, got)):
+        for b in range(batch):
+            want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
+            assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
