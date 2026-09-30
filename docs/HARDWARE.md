@@ -506,6 +506,36 @@ both, **70,031,100 card cycles per token** -- 1.44% more than the 4-tile layer f
 (69,034,732; the 12-tile gather and coded streams). 106.5 k simulated cycles per second: 22
 minutes for the pass, after 8 minutes of loading (`results/rtl_full_model_verilator.json`).
 
+**Batched passes: B tokens per weight word read** (`batch=B` on the tile, grid, `RailNetTop`,
+`ResidentWeightTop`, `pnr_harness.py --batch`, `export --batch`; `docs/CARD_INTERFACE.md`
+section 5). A pass reads each weight word once and, until now, used it for one token. With
+`batch=B` every beat carries B activations, each lane's accumulator word holds B
+accumulators (`StageALaneBatched`: B adders on one read-modify-write), Stage B walks the
+rails once per token and the gather returns the results token by token; the host sends an
+input's B activations as consecutive words, which the fetch engine assembles into one beat
+with the input's weight word. The driver gives every token its own block-fixed scale and
+splits a 2-D dispatch into passes of B; `generate_batch` (railnet/runtime/batched_generation.py)
+decodes several sequences in step so that each decode step fills a pass. It serves a
+prompt's tokens (prefill) and several sequences at once -- not one sequence's decode, whose
+tokens come one at a time. Every token of B = 2, 3, 4 equals the golden model, with and
+without overlap, the coded stream and registered terms, and three sequences decoded together
+on the batched card top get the tokens they get alone (`tests/hardware/test_batched_card.py`).
+Cycles per output group (4 tiles, 256 rails, all fits exact, `results/card_batched_cycles.json`):
+
+| tokens per pass | without overlap | with overlap |
+|---|---|---|
+| 1 | in + 280 | max(in + 8, 273) |
+| 2 | in + 541 | max(in + 8, 534) |
+| 4 | in + 1,063 | max(in + 8, 1,056) |
+
+With overlap, every Gemma3 1B group (1,024 inputs or more) costs in + 8 at B = 2: two tokens
+for the price of one; at B = 4 the 1,024-input o_proj is just bound by Stage B. A layer's
+first group also takes the host's B x in activation words at one per cycle (32-bit stream).
+Modelled over the whole model at 12 tiles, per token: 69.0 M cycles (B = 1), 39.7 M (B = 2),
+25.0 M (B = 4); with overlap 58.7 M, 29.5 M and 15.0 M (3.9x). The accumulator memories grow B-fold
+in width: the 12-tile card with B = 2 (no overlap) synthesizes to **207 / 208 EBR** and
+59,032 LUT4 on the ECP5-85F -- it fits.
+
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
 and routes on ECP5-85F at **64.98 MHz** post-route, 16,001 LUT4 / 6,403 FF / **40 EBR** / 12 DSP.
