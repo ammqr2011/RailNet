@@ -78,8 +78,12 @@ def generate_speculative(
         steps += 1
         drafted += len(guess)
         kept = 0  # chunk rows whose token was the right one: row 0 always
+        # every row's logits in one LM head pass (its table read once); row i's equal
+        # logits(h[i : i + 1]) bit for bit
+        row_logits = model.logits_rows(h) if hasattr(model, "logits_rows") else None
         for i in range(len(chunk)):
-            t = int(np.argmax(model.logits(h[i : i + 1])))
+            li = row_logits[i] if row_logits is not None else model.logits(h[i : i + 1])
+            t = int(np.argmax(li))
             out.append(t)
             kept = i + 1
             if t in eos_ids or len(out) >= max_new_tokens:

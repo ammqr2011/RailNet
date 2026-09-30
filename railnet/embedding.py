@@ -209,6 +209,63 @@ def tied_logits(
     return out
 
 
+_lmh_batch_fn = _NATIVE_UNSET
+
+
+def _native_lm_head_batch():
+    """``railnet_lm_head_fp64_batch`` from the native library, if it implements this order."""
+    global _lmh_batch_fn
+    if _lmh_batch_fn is _NATIVE_UNSET:
+        fn = None
+        try:
+            from railnet.runtime.linear import _load_cpp_module
+
+            dll = _load_cpp_module()
+            if (
+                dll is not None
+                and hasattr(dll, "railnet_lm_head_fp64_batch")
+                and dll.railnet_lm_head_order_version() == LM_HEAD_ORDER_VERSION
+            ):
+                fn = dll.railnet_lm_head_fp64_batch
+        except Exception:
+            fn = None
+        _lmh_batch_fn = fn
+    return _lmh_batch_fn
+
+
+def tied_logits_rows(
+    rows: np.ndarray, hs, chunk_rows: int = LOGITS_CHUNK_ROWS, fmt: str = "bf16"
+) -> np.ndarray:
+    """``tied_logits`` for several hidden vectors ``hs`` (n, hidden) -> (n, vocab), every
+    row exactly ``tied_logits(rows, hs[j])``: the native kernel reads the table once for
+    all of them (the LM head is bound by reading its table), else one row at a time."""
+    if fmt not in ("bf16", "fp16"):
+        raise ValueError(f"unknown 16-bit float format {fmt!r}")
+    hs = np.ascontiguousarray(np.atleast_2d(hs), dtype=np.float64)
+    vocab, hidden = rows.shape
+    if hs.shape[1] != hidden:
+        raise ValueError(f"h has {hs.shape[1]} values per row, the table's rows have {hidden}")
+    fn = _native_lm_head_batch()
+    if fn is None or rows.dtype != np.uint16 or not rows.flags.c_contiguous:
+        return np.stack([tied_logits(rows, h, chunk_rows, fmt) for h in hs])
+    out = np.empty((hs.shape[0], vocab), dtype=np.float64)
+    table = _decode_table(fmt)
+    status = fn(
+        rows.ctypes.data,
+        vocab,
+        hidden,
+        0 if fmt == "bf16" else 1,
+        table.ctypes.data,
+        hs.ctypes.data,
+        hs.shape[0],
+        out.ctypes.data,
+        0,
+    )
+    if status != 0:
+        raise RuntimeError(f"railnet_lm_head_fp64_batch returned error code {status}")
+    return out
+
+
 class MmapRowLookup:
     def __init__(self, tensor_name="model.embed_tokens.weight", model_file=None):
         model_file = model_file or SR.MODEL_FILE
@@ -248,3 +305,8 @@ class MmapRowLookup:
         """Tied LM head: ``logits = E @ h`` in the LM head order, the embedding read as
         stored (never materialized as float). Returns ``(vocab,)`` float64."""
         return tied_logits(self._rows, h_last, chunk_rows, self.fmt)
+
+    def logits_rows(self, hs) -> np.ndarray:
+        """``logits_chunked`` for several hidden vectors (n, hidden) -> (n, vocab), the table
+        read once."""
+        return tied_logits_rows(self._rows, hs, fmt=self.fmt)

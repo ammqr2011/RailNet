@@ -473,6 +473,34 @@ def get_native_kernel(force_rebuild: bool = False):
                 ctypes.c_int32,  # num_threads
             ]
             dll.railnet_lm_head_fp64.restype = ctypes.c_int
+        if hasattr(dll, "railnet_lm_head_fp64_batch"):
+            dll.railnet_lm_head_fp64_batch.argtypes = [
+                ctypes.c_void_p,  # const uint16_t* rows [vocab, hidden]
+                ctypes.c_int64,  # vocab
+                ctypes.c_int64,  # hidden
+                ctypes.c_int32,  # fmt: 0 bf16, 1 table
+                ctypes.c_void_p,  # const double* table [65536] (fmt 1)
+                ctypes.c_void_p,  # const double* h [n, hidden]
+                ctypes.c_int64,  # n
+                ctypes.c_void_p,  # double* out [n, vocab]
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_lm_head_fp64_batch.restype = ctypes.c_int
+        if hasattr(dll, "railnet_exact_linear_f32"):
+            dll.railnet_exact_linear_f32.argtypes = [
+                ctypes.c_void_p,  # const uint16_t* w [out, in]
+                ctypes.c_int64,  # out_f
+                ctypes.c_int64,  # in_f
+                ctypes.c_void_p,  # const int64_t* q [in, tokens]
+                ctypes.c_int64,  # tokens
+                ctypes.c_void_p,  # const int32_t* sig [65536]
+                ctypes.c_void_p,  # const int32_t* eeff [65536]
+                ctypes.c_int32,  # e0
+                ctypes.c_int32,  # span
+                ctypes.c_void_p,  # uint32_t* out [tokens, out]
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_exact_linear_f32.restype = ctypes.c_int
 
         # railnet_linear_int8_w8a_float
         dll.railnet_linear_int8_w8a_float.argtypes = [

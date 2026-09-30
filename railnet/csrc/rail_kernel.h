@@ -290,6 +290,21 @@ RAILNET_API int railnet_unpack_route_ids(
  * arguments out of range.
  */
 RAILNET_API int railnet_lm_head_order_version(void);
+/**
+ * The LM head for n hidden vectors at once (h: n x hidden, out: n x vocab), each
+ * logit exactly railnet_lm_head_fp64's: the table streams once per call.
+ */
+RAILNET_API int railnet_lm_head_fp64_batch(
+    const uint16_t* rows,
+    int64_t vocab,
+    int64_t hidden,
+    int32_t fmt,
+    const double* table,
+    const double* h,
+    int64_t n,
+    double* out,
+    int32_t num_threads
+);
 RAILNET_API int railnet_lm_head_fp64(
     const uint16_t* rows,
     int64_t vocab,

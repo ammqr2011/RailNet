@@ -2072,20 +2072,72 @@ RAILNET_API int railnet_lm_head_order_version(void) {
     return 1;
 }
 
-RAILNET_API int railnet_lm_head_fp64(
+// Rows v0 .. v0 + nr - 1 (nr <= 4) of the LM head for one hidden vector, in the defined
+// order: four rows at a time with AVX2 (BF16), the scalar definition otherwise.
+static inline void rn_lmh_quad(const uint16_t* rows, int64_t v0, int nr, int64_t hidden,
+                               int32_t fmt, const double* table, const double* h, double* out) {
+    double p[4][RN_LMH_LANES];
+    int64_t i0 = 0;
+#if defined(__AVX2__)
+    const int64_t body = hidden - hidden % RN_LMH_LANES;  // whole groups of eight
+    if (nr == 4 && fmt == 0) {
+        __m256d a[4][2];
+        for (int r = 0; r < 4; ++r) {
+            a[r][0] = _mm256_setzero_pd();
+            a[r][1] = _mm256_setzero_pd();
+        }
+        for (int64_t i = 0; i < body; i += RN_LMH_LANES) {
+            const __m256d h0 = _mm256_loadu_pd(h + i);
+            const __m256d h1 = _mm256_loadu_pd(h + i + 4);
+            for (int r = 0; r < 4; ++r) {
+                const __m128i raw =
+                    _mm_loadu_si128((const __m128i*)(rows + (v0 + r) * hidden + i));
+                const __m256 f =
+                    _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(raw), 16));
+                const __m256d e0 = _mm256_cvtps_pd(_mm256_castps256_ps128(f));
+                const __m256d e1 = _mm256_cvtps_pd(_mm256_extractf128_ps(f, 1));
+                // a separate multiply and add (the library is built without contraction)
+                a[r][0] = _mm256_add_pd(a[r][0], _mm256_mul_pd(e0, h0));
+                a[r][1] = _mm256_add_pd(a[r][1], _mm256_mul_pd(e1, h1));
+            }
+        }
+        for (int r = 0; r < 4; ++r) {
+            _mm256_storeu_pd(p[r], a[r][0]);
+            _mm256_storeu_pd(p[r] + 4, a[r][1]);
+        }
+        i0 = body;
+    }
+#endif
+    for (int r = 0; r < nr; ++r) {
+        if (i0 == 0) {
+            for (int k = 0; k < RN_LMH_LANES; ++k) {
+                p[r][k] = 0.0;
+            }
+        }
+        rn_lmh_row_scalar(rows + (v0 + r) * hidden, i0, hidden, h, fmt, table, p[r]);
+        out[v0 + r] = rn_lmh_combine(p[r]);
+    }
+}
+
+// n hidden vectors at once (h: n x hidden, out: n x vocab): each group of four table
+// rows is read once from memory and applied to every vector while it is in cache, so
+// the table -- 604 MB for Gemma3 1B, what bounds the LM head -- streams once per call
+// instead of once per vector. Every logit is the single-vector kernel's, bit for bit.
+RAILNET_API int railnet_lm_head_fp64_batch(
     const uint16_t* rows,
     int64_t vocab,
     int64_t hidden,
     int32_t fmt,
     const double* table,
     const double* h,
+    int64_t n,
     double* out,
     int32_t num_threads
 ) {
-    if (vocab < 0 || hidden <= 0 || (fmt != 0 && fmt != 1)) {
+    if (vocab < 0 || hidden <= 0 || n < 0 || (fmt != 0 && fmt != 1)) {
         return -2;
     }
-    if (vocab == 0) {
+    if (vocab == 0 || n == 0) {
         return 0;
     }
     if (!rows || !h || !out || (fmt == 1 && !table)) {
@@ -2100,52 +2152,12 @@ RAILNET_API int railnet_lm_head_fp64(
     (void)num_threads;
 #endif
     const int64_t n_quads = (vocab + 3) / 4;
-#if defined(__AVX2__)
-    const int64_t body = hidden - hidden % RN_LMH_LANES;  // whole groups of eight
-#endif
     #pragma omp parallel for schedule(guided)
     for (int64_t qd = 0; qd < n_quads; ++qd) {
         const int64_t v0 = qd * 4;
         const int nr = (int)(vocab - v0 < 4 ? vocab - v0 : 4);
-        double p[4][RN_LMH_LANES];
-        int64_t i0 = 0;
-#if defined(__AVX2__)
-        if (nr == 4 && fmt == 0) {
-            __m256d a[4][2];
-            for (int r = 0; r < 4; ++r) {
-                a[r][0] = _mm256_setzero_pd();
-                a[r][1] = _mm256_setzero_pd();
-            }
-            for (int64_t i = 0; i < body; i += RN_LMH_LANES) {
-                const __m256d h0 = _mm256_loadu_pd(h + i);
-                const __m256d h1 = _mm256_loadu_pd(h + i + 4);
-                for (int r = 0; r < 4; ++r) {
-                    const __m128i raw =
-                        _mm_loadu_si128((const __m128i*)(rows + (v0 + r) * hidden + i));
-                    const __m256 f =
-                        _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(raw), 16));
-                    const __m256d e0 = _mm256_cvtps_pd(_mm256_castps256_ps128(f));
-                    const __m256d e1 = _mm256_cvtps_pd(_mm256_extractf128_ps(f, 1));
-                    // a separate multiply and add (the library is built without contraction)
-                    a[r][0] = _mm256_add_pd(a[r][0], _mm256_mul_pd(e0, h0));
-                    a[r][1] = _mm256_add_pd(a[r][1], _mm256_mul_pd(e1, h1));
-                }
-            }
-            for (int r = 0; r < 4; ++r) {
-                _mm256_storeu_pd(p[r], a[r][0]);
-                _mm256_storeu_pd(p[r] + 4, a[r][1]);
-            }
-            i0 = body;
-        }
-#endif
-        for (int r = 0; r < nr; ++r) {
-            if (i0 == 0) {
-                for (int k = 0; k < RN_LMH_LANES; ++k) {
-                    p[r][k] = 0.0;
-                }
-            }
-            rn_lmh_row_scalar(rows + (v0 + r) * hidden, i0, hidden, h, fmt, table, p[r]);
-            out[v0 + r] = rn_lmh_combine(p[r]);
+        for (int64_t j = 0; j < n; ++j) {
+            rn_lmh_quad(rows, v0, nr, hidden, fmt, table, h + j * hidden, out + j * vocab);
         }
     }
 #if defined(_OPENMP)
@@ -2154,6 +2166,19 @@ RAILNET_API int railnet_lm_head_fp64(
     }
 #endif
     return 0;
+}
+
+RAILNET_API int railnet_lm_head_fp64(
+    const uint16_t* rows,
+    int64_t vocab,
+    int64_t hidden,
+    int32_t fmt,
+    const double* table,
+    const double* h,
+    double* out,
+    int32_t num_threads
+) {
+    return railnet_lm_head_fp64_batch(rows, vocab, hidden, fmt, table, h, 1, out, num_threads);
 }
 
 // ---------------------------------------------------------------------------

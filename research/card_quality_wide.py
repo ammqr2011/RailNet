@@ -122,7 +122,7 @@ def _position_logits(model, ids, backend):
     """Every position's next-token logits for ``ids`` in one prefill."""
     caches: list = [None] * model.n_layers
     h, _ = model.run_layers(model.embed(ids), caches, 0, backend=backend)
-    return np.stack([model.logits(h[i : i + 1]) for i in range(len(ids))])
+    return model.logits_rows(h)
 
 
 def main() -> int:

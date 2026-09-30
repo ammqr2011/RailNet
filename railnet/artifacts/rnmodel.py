@@ -553,5 +553,10 @@ class _ArrayRowLookup:
 
         return tied_logits(self._table(), h_last, chunk_rows or LOGITS_CHUNK_ROWS, self.fmt)
 
+    def logits_rows(self, hs) -> np.ndarray:
+        from railnet.embedding import tied_logits_rows
+
+        return tied_logits_rows(self._table(), hs, fmt=self.fmt)
+
     def close(self) -> None:
         self._rows = None

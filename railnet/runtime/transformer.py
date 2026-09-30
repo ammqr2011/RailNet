@@ -536,6 +536,22 @@ class RailNetModel:
         raw = self._lm_head.logits_chunked(rms_norm(h[-1:], self._final_norm, self.ctx)[0])
         return softcap(raw, self.ctx.final_softcap)
 
+    def logits_rows(self, h) -> np.ndarray:
+        """``logits`` of every row of ``h`` (n, hidden) -> (n, vocab): row j equals
+        ``logits(h[j : j + 1])`` bit for bit, and the LM head's table is read once."""
+        from railnet.transformer import softcap
+
+        hn = np.stack(
+            [rms_norm(h[j : j + 1], self._final_norm, self.ctx)[0] for j in range(len(h))]
+        )
+        rows = getattr(self._lm_head, "logits_rows", None)
+        raw = (
+            rows(hn)
+            if rows is not None
+            else np.stack([self._lm_head.logits_chunked(v) for v in hn])
+        )
+        return softcap(raw, self.ctx.final_softcap)
+
     def forward_dense(self, input_ids, **kw):
         """Verification reference: same ops, weights streamed dense from the safetensors."""
         return self.forward(input_ids, backend="dense", **kw)

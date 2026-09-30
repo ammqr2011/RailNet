@@ -117,3 +117,15 @@ def test_the_dense_backend_is_refused(compiled):
     src, out = compiled
     with pytest.raises(ValueError, match="dense"):
         generate_speculative(_model(src, out, False), [1, 2], backend="dense")
+
+
+def test_logits_of_every_row_at_once_equal_one_row_at_a_time(compiled):
+    """RailNetModel.logits_rows (the LM head's table read once for all rows) against
+    logits(h[j : j + 1]) per row: bit for bit."""
+    src, out = compiled
+    model = _model(src, out, False)
+    caches: list = [None] * model.n_layers
+    h, _ = model.run_layers(model.embed([3, 1, 4, 1, 5, 9]), caches, 0, backend="rail")
+    rows = model.logits_rows(h)
+    for j in range(len(h)):
+        np.testing.assert_array_equal(rows[j], model.logits(h[j : j + 1]))
