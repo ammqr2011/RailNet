@@ -536,6 +536,21 @@ Modelled over the whole model at 12 tiles, per token: 69.0 M cycles (B = 1), 39.
 in width: the 12-tile card with B = 2 (no overlap) synthesizes to **207 / 208 EBR** and
 59,032 LUT4 on the ECP5-85F -- it fits.
 
+Measured on a real layer (CLM-62; `research/card_batched_passes.py`,
+`results/card_batched_passes.json`): every linear of Gemma3 1B layer 0 on the real inputs of
+an 8-token prompt, on the 12-tile card as placed, compiled by Verilator for each B, every
+output bit-identical to `Bf16wCardEmulator`:
+
+| tokens per pass | cycles per token | card words read per token | with overlap: cycles per token |
+|---|---|---|---|
+| 1 | 2,692,994 | 1,992,372 | 2,282,266 |
+| 2 | 1,551,607 (1.74x) | 996,186 | 1,148,948 (1.99x) |
+| 4 | 980,914 (2.75x) | 498,093 | **583,595 (3.91x)** |
+
+The speed-ups are what the 4-tile fits predict for 12 tiles (1.739x and 2.758x without
+overlap). Times 26 layers: 70.0 M card cycles per token unbatched, 15.2 M with four tokens
+per overlapped pass.
+
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
 and routes on ECP5-85F at **64.98 MHz** post-route, 16,001 LUT4 / 6,403 FF / **40 EBR** / 12 DSP.

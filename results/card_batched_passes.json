@@ -1,0 +1,366 @@
+{
+  "description": "Batched passes on the exact card: B tokens per weight pass, measured on its RTL.",
+  "measured": "2026-09-30",
+  "artifact": "compiled",
+  "layer": 0,
+  "prompt_ids": [
+    2,
+    9259,
+    1437,
+    236764,
+    563,
+    496,
+    4285,
+    236761
+  ],
+  "tokens": 8,
+  "card": {
+    "num_tiles": 12,
+    "rails": 256,
+    "datapath": "bf16w",
+    "lanes": 3,
+    "codebook_depth": 8192,
+    "codebook_banks": 1,
+    "codebook_share": 2,
+    "rail_share": true,
+    "route_w": 13,
+    "route_code_short": 10,
+    "route_code_groups": 3,
+    "term_reg": true,
+    "fp16_rails": true
+  },
+  "linears": {
+    "k_proj": {
+      "out_features": 256,
+      "in_features": 1152
+    },
+    "o_proj": {
+      "out_features": 1152,
+      "in_features": 1024
+    },
+    "gate_proj": {
+      "out_features": 6912,
+      "in_features": 1152
+    },
+    "down_proj": {
+      "out_features": 1152,
+      "in_features": 6912
+    },
+    "q_proj": {
+      "out_features": 1024,
+      "in_features": 1152
+    },
+    "v_proj": {
+      "out_features": 256,
+      "in_features": 1152
+    },
+    "up_proj": {
+      "out_features": 6912,
+      "in_features": 1152
+    }
+  },
+  "runs": [
+    {
+      "batch": 1,
+      "overlap": false,
+      "weight_passes_per_linear": 8,
+      "layer_cycles": 21543952,
+      "layer_cycles_per_token": 2692994,
+      "card_words_read_per_token": 1992372,
+      "bit_identical_to_emulator": true,
+      "per_linear": {
+        "k_proj": {
+          "cycles": 278696,
+          "card_words_read": 200136,
+          "bit_identical_to_emulator": true
+        },
+        "o_proj": {
+          "cycles": 1037560,
+          "card_words_read": 712720,
+          "bit_identical_to_emulator": true
+        },
+        "gate_proj": {
+          "cycles": 6678944,
+          "card_words_read": 4695864,
+          "bit_identical_to_emulator": true
+        },
+        "down_proj": {
+          "cycles": 5571160,
+          "card_words_read": 4717384,
+          "bit_identical_to_emulator": true
+        },
+        "q_proj": {
+          "cycles": 1020976,
+          "card_words_read": 718904,
+          "bit_identical_to_emulator": true
+        },
+        "v_proj": {
+          "cycles": 277792,
+          "card_words_read": 199184,
+          "bit_identical_to_emulator": true
+        },
+        "up_proj": {
+          "cycles": 6678824,
+          "card_words_read": 4694784,
+          "bit_identical_to_emulator": true
+        }
+      },
+      "verilator_build_s": 71.1,
+      "run_s": 218.1,
+      "speedup_vs_batch1": 1.0,
+      "speedup_vs_batch1_unoverlapped": 1.0
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "weight_passes_per_linear": 4,
+      "layer_cycles": 12412859,
+      "layer_cycles_per_token": 1551607,
+      "card_words_read_per_token": 996186,
+      "bit_identical_to_emulator": true,
+      "per_linear": {
+        "k_proj": {
+          "cycles": 167727,
+          "card_words_read": 100068,
+          "bit_identical_to_emulator": true
+        },
+        "o_proj": {
+          "cycles": 626168,
+          "card_words_read": 356360,
+          "bit_identical_to_emulator": true
+        },
+        "gate_proj": {
+          "cycles": 3963852,
+          "card_words_read": 2347932,
+          "bit_identical_to_emulator": true
+        },
+        "down_proj": {
+          "cycles": 2916520,
+          "card_words_read": 2358692,
+          "bit_identical_to_emulator": true
+        },
+        "q_proj": {
+          "cycles": 607628,
+          "card_words_read": 359452,
+          "bit_identical_to_emulator": true
+        },
+        "v_proj": {
+          "cycles": 167172,
+          "card_words_read": 99592,
+          "bit_identical_to_emulator": true
+        },
+        "up_proj": {
+          "cycles": 3963792,
+          "card_words_read": 2347392,
+          "bit_identical_to_emulator": true
+        }
+      },
+      "verilator_build_s": 126.4,
+      "run_s": 93.5,
+      "speedup_vs_batch1": 1.736,
+      "speedup_vs_batch1_unoverlapped": 1.736
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "weight_passes_per_linear": 2,
+      "layer_cycles": 7847311,
+      "layer_cycles_per_token": 980914,
+      "card_words_read_per_token": 498093,
+      "bit_identical_to_emulator": true,
+      "per_linear": {
+        "k_proj": {
+          "cycles": 112241,
+          "card_words_read": 50034,
+          "bit_identical_to_emulator": true
+        },
+        "o_proj": {
+          "cycles": 420472,
+          "card_words_read": 178180,
+          "bit_identical_to_emulator": true
+        },
+        "gate_proj": {
+          "cycles": 2606306,
+          "card_words_read": 1173966,
+          "bit_identical_to_emulator": true
+        },
+        "down_proj": {
+          "cycles": 1589200,
+          "card_words_read": 1179346,
+          "bit_identical_to_emulator": true
+        },
+        "q_proj": {
+          "cycles": 400954,
+          "card_words_read": 179726,
+          "bit_identical_to_emulator": true
+        },
+        "v_proj": {
+          "cycles": 111862,
+          "card_words_read": 49796,
+          "bit_identical_to_emulator": true
+        },
+        "up_proj": {
+          "cycles": 2606276,
+          "card_words_read": 1173696,
+          "bit_identical_to_emulator": true
+        }
+      },
+      "verilator_build_s": 218.2,
+      "run_s": 66.7,
+      "speedup_vs_batch1": 2.745,
+      "speedup_vs_batch1_unoverlapped": 2.745
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "weight_passes_per_linear": 8,
+      "layer_cycles": 18258131,
+      "layer_cycles_per_token": 2282266,
+      "card_words_read_per_token": 1992372,
+      "bit_identical_to_emulator": true,
+      "per_linear": {
+        "k_proj": {
+          "cycles": 231915,
+          "card_words_read": 200136,
+          "bit_identical_to_emulator": true
+        },
+        "o_proj": {
+          "cycles": 824760,
+          "card_words_read": 712720,
+          "bit_identical_to_emulator": true
+        },
+        "gate_proj": {
+          "cycles": 5390944,
+          "card_words_read": 4695864,
+          "bit_identical_to_emulator": true
+        },
+        "down_proj": {
+          "cycles": 5358360,
+          "card_words_read": 4717384,
+          "bit_identical_to_emulator": true
+        },
+        "q_proj": {
+          "cycles": 830576,
+          "card_words_read": 718904,
+          "bit_identical_to_emulator": true
+        },
+        "v_proj": {
+          "cycles": 230752,
+          "card_words_read": 199184,
+          "bit_identical_to_emulator": true
+        },
+        "up_proj": {
+          "cycles": 5390824,
+          "card_words_read": 4694784,
+          "bit_identical_to_emulator": true
+        }
+      },
+      "verilator_build_s": 75.3,
+      "run_s": 201.9,
+      "speedup_vs_batch1": 1.0,
+      "speedup_vs_batch1_unoverlapped": 1.18
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "weight_passes_per_linear": 4,
+      "layer_cycles": 9191586,
+      "layer_cycles_per_token": 1148948,
+      "card_words_read_per_token": 996186,
+      "bit_identical_to_emulator": true,
+      "per_linear": {
+        "k_proj": {
+          "cycles": 121870,
+          "card_words_read": 100068,
+          "bit_identical_to_emulator": true
+        },
+        "o_proj": {
+          "cycles": 417548,
+          "card_words_read": 356360,
+          "bit_identical_to_emulator": true
+        },
+        "gate_proj": {
+          "cycles": 2701152,
+          "card_words_read": 2347932,
+          "bit_identical_to_emulator": true
+        },
+        "down_proj": {
+          "cycles": 2707900,
+          "card_words_read": 2358692,
+          "bit_identical_to_emulator": true
+        },
+        "q_proj": {
+          "cycles": 420968,
+          "card_words_read": 359452,
+          "bit_identical_to_emulator": true
+        },
+        "v_proj": {
+          "cycles": 121056,
+          "card_words_read": 99592,
+          "bit_identical_to_emulator": true
+        },
+        "up_proj": {
+          "cycles": 2701092,
+          "card_words_read": 2347392,
+          "bit_identical_to_emulator": true
+        }
+      },
+      "verilator_build_s": 168.6,
+      "run_s": 76.5,
+      "speedup_vs_batch1": 1.986,
+      "speedup_vs_batch1_unoverlapped": 2.344
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "weight_passes_per_linear": 2,
+      "layer_cycles": 4668762,
+      "layer_cycles_per_token": 583595,
+      "card_words_read_per_token": 498093,
+      "bit_identical_to_emulator": true,
+      "per_linear": {
+        "k_proj": {
+          "cycles": 66846,
+          "card_words_read": 50034,
+          "bit_identical_to_emulator": true
+        },
+        "o_proj": {
+          "cycles": 224392,
+          "card_words_read": 178180,
+          "bit_identical_to_emulator": true
+        },
+        "gate_proj": {
+          "cycles": 1356256,
+          "card_words_read": 1173966,
+          "bit_identical_to_emulator": true
+        },
+        "down_proj": {
+          "cycles": 1382670,
+          "card_words_read": 1179346,
+          "bit_identical_to_emulator": true
+        },
+        "q_proj": {
+          "cycles": 216164,
+          "card_words_read": 179726,
+          "bit_identical_to_emulator": true
+        },
+        "v_proj": {
+          "cycles": 66208,
+          "card_words_read": 49796,
+          "bit_identical_to_emulator": true
+        },
+        "up_proj": {
+          "cycles": 1356226,
+          "card_words_read": 1173696,
+          "bit_identical_to_emulator": true
+        }
+      },
+      "verilator_build_s": 308.6,
+      "run_s": 43.5,
+      "speedup_vs_batch1": 3.911,
+      "speedup_vs_batch1_unoverlapped": 4.614
+    }
+  ],
+  "all_bit_identical": true,
+  "evidence_tier": "SIMULATED (the card RTL compiled by Verilator, cycle-identical to the Amaranth simulation; real checkpoint weights and prompt activations; no PCIe link, DMA engine, clock crossing or board)"
+}
