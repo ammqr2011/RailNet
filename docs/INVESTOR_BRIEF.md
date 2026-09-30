@@ -69,8 +69,11 @@ real PCIe driver code:
   tiles, which one decoder per group of tiles -- built, exact in simulation -- takes off),
   against ~38 INT8 tiles.
 - **The open-source PCIe core has no ECP5 PHY.** A PCIe card built with LitePCIe is an
-  Artix-7 board: the exact card maps to 18 tiles on an XC7A100T and 46 on an XC7A200T
-  (technology mapping only), and its board top is written but not built (no Vivado here).
+  Artix-7 board. On that board's XC7A200T the exact card **places and routes with open
+  tools**: 4 tiles at 71.4 MHz, 12 tiles at 59.0 MHz using ~31% of its LUTs and ~23% of its
+  block RAM (nextpnr-xilinx timing, an open-source estimate, not Vivado sign-off; at 12 tiles
+  the open placer's quality sets the clock). Its board top is written but not built: the PCIe
+  core needs Vivado's IP.
 - **The CPU runtime is a reference, not a product.** Its exact kernel is ~3× slower per decode
   token than an ordinary dense fp64 BLAS matmul (measured on a 4-vCPU cloud CPU, CLM-43), and it
   exists to prove exactness.
@@ -89,7 +92,7 @@ real PCIe driver code:
 2. **Bring-up on the board:** run the existing co-simulation tests against the board, then
    measure real Fmax, tokens/s and power.
 3. **Scale the grid** toward the FPGA's capacity (exact card: 46 tiles on an XC7A200T by
-   technology mapping; 12–14 on an ECP5-85F).
+   technology mapping, 12 placed and routed there with open tools; 12 on an ECP5-85F).
 4. **ASIC:** close sky130 LVS, then evaluate a production node.
 
 ## Reproduce

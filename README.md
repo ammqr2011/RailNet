@@ -239,7 +239,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   exact, same dispatch cycles; 71.7-75.2 MHz over five placement seeds); modelled ~1.05
   tok/s on the ECP5-85F, 17.6 at 256 tiles. **One rail memory for every tile** (CLM-58):
   a block RAM per tile less. **12 tiles placed, routed and timing-clean on the ECP5-85F**
-  (CLM-56) at 62.9 MHz (the 12-tile decoder is still the critical path): ~0.90 tok/s modelled. **The card describes itself** (CLM-57): capability registers
+  (CLM-56) at 62.9 MHz (the 12-tile decoder is still the critical path): ~0.90 tok/s modelled.
+  The 4-tile card runs at 94.2 MHz median over seeds since its float conversion took a fourth
+  stage and its route terms a register (CLM-60). **On the Artix-7 PCIe board's XC7A200T**
+  (Acorn CLE-215+) the card places and routes with open tools (openXC7 nextpnr-xilinx): 4 tiles
+  71.4 MHz, 12 tiles 59.0 MHz -- ~0.85 tok/s modelled on that board's DDR3. **The card describes itself** (CLM-57): capability registers
   tell the driver what it was built as, and a contradicting configuration is refused.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
