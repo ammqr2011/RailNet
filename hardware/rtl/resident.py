@@ -508,6 +508,16 @@ class ResidentWeightTop(wiring.Component):
         w_word = Signal(self.word_w)
         code_on = Signal()  # this layer's stream is two-level coded
         chunks = []  # G > 1: the lane of its channel's head word each decoder reads next
+        # Decoded beats wait in a small FIFO: the decoders advance on its (registered) room,
+        # never on the core's handshake -- as one path, the core's take reached every
+        # decoder's buffer update across the chip (the 12-tile card's critical path on
+        # Artix-7). A new stream empties it: a decoder may decode a phantom beat from its
+        # stream's padding after the last real one.
+        beat_flush = Signal()
+        if self.route_code_short:
+            beats = SyncFIFOBuffered(width=self.word_w, depth=4)
+            m.submodules.code_beats = ResetInserter(beat_flush)(beats)
+            m.d.comb += beats.r_en.eq(take & code_on)
         if self.route_code_short and G > 1:
             # decoder g: tiles [g * gsize, (g + 1) * gsize), its stream in lane_w-bit lanes,
             # G lanes per card word; the combined beat goes when every decoder has its part
@@ -527,15 +537,18 @@ class ResidentWeightTop(wiring.Component):
                 m.d.comb += [
                     dec.in_data.eq(fifos[g].r_data.word_select(chunk, lane_w)),
                     dec.in_valid.eq(fifos[g].r_rdy & code_on),
-                    dec.out_ready.eq(take & code_on),
                     dec.clear.eq(flush),
                 ]
                 if g:
                     m.d.comb += fifos[g].r_en.eq(pop & (chunk == G - 1))
             dec_valid = Cat(*(d.out_valid for d in decs)).all()
+            m.d.comb += [d.out_ready.eq(dec_valid & beats.w_rdy & code_on) for d in decs]
             m.d.comb += [
-                w_ok.eq(Mux(code_on, dec_valid, fifo.r_rdy)),
-                w_word.eq(Mux(code_on, Cat(*(d.out_data for d in decs)), fifo.r_data)),
+                beats.w_en.eq(dec_valid & code_on),
+                beats.w_data.eq(Cat(*(d.out_data for d in decs))),
+                beat_flush.eq(flush),
+                w_ok.eq(Mux(code_on, beats.r_rdy, fifo.r_rdy)),
+                w_word.eq(Mux(code_on, beats.r_data, fifo.r_data)),
                 fifo.r_en.eq(
                     Mux(code_on, decs[0].in_valid & decs[0].in_ready & (chunks[0] == G - 1), take)
                 ),
@@ -551,9 +564,12 @@ class ResidentWeightTop(wiring.Component):
             m.d.comb += [
                 dec.in_data.eq(fifo.r_data),
                 dec.in_valid.eq(fifo.r_rdy & code_on),
-                dec.out_ready.eq(take & code_on),
-                w_ok.eq(Mux(code_on, dec.out_valid, fifo.r_rdy)),
-                w_word.eq(Mux(code_on, dec.out_data, fifo.r_data)),
+                dec.out_ready.eq(beats.w_rdy & code_on),
+                beats.w_en.eq(dec.out_valid & code_on),
+                beats.w_data.eq(dec.out_data),
+                beat_flush.eq(dec.clear),
+                w_ok.eq(Mux(code_on, beats.r_rdy, fifo.r_rdy)),
+                w_word.eq(Mux(code_on, beats.r_data, fifo.r_data)),
                 fifo.r_en.eq(Mux(code_on, dec.in_ready & fifo.r_rdy, take)),
             ]
         else:
