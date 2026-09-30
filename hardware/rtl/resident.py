@@ -132,6 +132,7 @@ class ResidentWeightTop(wiring.Component):
         route_code_short: int = 0,
         rail_share: bool = False,
         route_code_groups: int = 1,
+        term_reg: bool = False,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -175,6 +176,8 @@ class ResidentWeightTop(wiring.Component):
             codebook_share=codebook_share,
             # one rail memory for every tile: the engine writes rails by broadcast
             rail_share=rail_share,
+            # each tile registers its decoded route terms (a cycle more of Stage A)
+            term_reg=term_reg,
         )
         self.fp16_rails = fp16_rails
         self.overlap = overlap

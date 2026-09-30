@@ -174,6 +174,9 @@ def main() -> int:
         "card": dict(EXACT_CARD, num_tiles=args.tiles, route_code_groups=args.route_code_groups),
         "target_mhz": args.freq,
         "seed": args.seed,
+        # nextpnr-xilinx's HeAP density target (NEXTPNR_PLACER_BETA, default 0.4): lower
+        # spreads the cells, for designs whose default placement leaves local hotspots
+        "placer_beta": float(os.environ.get("NEXTPNR_PLACER_BETA", "0.4")),
         "routed": routed,
         "exit_code": proc.returncode,
         "clocks": clocks,

@@ -49,11 +49,16 @@ class RailNetTop(wiring.Component):
         overlap: bool = False,
         codebook_share: int = 1,
         rail_share: bool = False,
+        term_reg: bool = False,
     ):
         # codebook_share=2: each pair of tiles reads one codebook (RailNetGrid)
         self.codebook_share = codebook_share
         # rail_share: one rail memory for every tile (RailNetGrid)
         self.rail_share = rail_share
+        # term_reg: each tile registers its decoded route terms (RailNetGrid); the drain
+        # before Stage B waits a cycle more
+        self.term_reg = term_reg
+        self.drain_cycles = 3 + int(term_reg)
         if overlap and datapath != "bf16w":
             raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
         # overlap: a pass's Stage B (the walk over the rails) and result readout run while
@@ -227,6 +232,7 @@ class RailNetTop(wiring.Component):
             overlap=self.overlap,
             codebook_share=self.codebook_share,
             rail_share=self.rail_share,
+            term_reg=self.term_reg,
         )
         m.submodules.grid = grid
         if self.fp16_rails:
@@ -364,7 +370,7 @@ class RailNetTop(wiring.Component):
         clears = self.datapath == "bf16w"
         clear_pass = Signal()
         acc_clean = Signal(reset=0)
-        drain_counter = Signal(range(4), reset=0)
+        drain_counter = Signal(range(self.drain_cycles + 1), reset=0)
         input_counter = Signal(16, reset=0)
         busy_sig = Signal(1, reset=0)
         done_sig = Signal(1, reset=0)
@@ -468,7 +474,7 @@ class RailNetTop(wiring.Component):
                     # Allow the broadcaster, the route decoder's registered codebook
                     # read and the Stage-A read-modify-write to settle before Stage-B
                     # reads the accumulators.
-                    with m.If(drain_counter < 3):
+                    with m.If(drain_counter < self.drain_cycles):
                         m.d.sync += drain_counter.eq(drain_counter + 1)
                     with m.Else():
                         m.d.sync += state.eq(STATE_START_RED)
@@ -601,7 +607,7 @@ class RailNetTop(wiring.Component):
         out_mask = Signal(self.num_tiles)  # tiles whose results the output side's pass sends
         cycle_counter = Signal(32)
         flush_counter = Signal(range(self.rails + 10))
-        drain_counter = Signal(range(4))
+        drain_counter = Signal(range(self.drain_cycles + 1))
         input_counter = Signal(16)
         done_sig = Signal()
         busy_sig = Signal()
@@ -689,7 +695,7 @@ class RailNetTop(wiring.Component):
                             m.d.sync += [in_state.eq(I_DRAIN), drain_counter.eq(0)]
 
                 with m.Case(I_DRAIN):  # the last terms reach the accumulators
-                    with m.If(drain_counter < 3):
+                    with m.If(drain_counter < self.drain_cycles):
                         m.d.sync += drain_counter.eq(drain_counter + 1)
                     with m.Else():
                         m.d.sync += in_state.eq(I_HANDOFF)

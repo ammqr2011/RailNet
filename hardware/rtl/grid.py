@@ -48,6 +48,7 @@ class RailNetGrid(wiring.Component):
         overlap: bool = False,
         codebook_share: int = 1,
         rail_share: bool = False,
+        term_reg: bool = False,
     ):
         if codebook_share not in (1, 2):
             raise ValueError("codebook_share must be 1 or 2")
@@ -59,6 +60,12 @@ class RailNetGrid(wiring.Component):
         # cycle (one start_reduction, the same rail count), so tile 0's index addresses it
         # for all. A rail write to any tile writes the shared memory.
         self.rail_share = rail_share
+        if term_reg and datapath != "bf16w":
+            raise ValueError("registered route terms are a BF16-weight (exact) grid option")
+        # term_reg: each tile registers its decoded route terms before the lanes; Stage A is
+        # a cycle deeper, which the top's drain waits for (stage_a_extra)
+        self.term_reg = term_reg
+        self.stage_a_extra = int(term_reg)
         if codebook_share == 2 and (datapath != "bf16w" or codebook_banks != 1 or num_tiles % 2):
             raise ValueError(
                 "shared codebooks need BF16-weight tiles, codebook_banks=1 (programming only "
@@ -278,6 +285,7 @@ class RailNetGrid(wiring.Component):
                     overlap=self.overlap,
                     external_decoder=self.codebook_share == 2,
                     external_rails=self.rail_share,
+                    term_reg=self.term_reg,
                 )
                 m.d.comb += [
                     tile.rail_exp_base.eq(self.rail_exp_base),

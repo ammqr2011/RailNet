@@ -16,7 +16,7 @@ import pytest
 pytest.importorskip("amaranth")
 
 
-def _card(rails):
+def _card(rails, **kw):
     from hardware.rtl.cosim import RtlSimBridge
 
     return RtlSimBridge(
@@ -27,6 +27,7 @@ def _card(rails):
         weight_stream=True,
         datapath="bf16w",
         lanes=4,
+        **kw,
     )
 
 
@@ -69,5 +70,26 @@ def test_without_the_clear_bit_every_pass_flushes(monkeypatch):
             x = rng.standard_normal(in_f)
             np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
             assert card.read_csr(REG_CYCLE_COUNT) == in_f + 2 * 48 + 25
+    finally:
+        card.close()
+
+
+def test_registered_route_terms_cost_one_cycle_a_pass():
+    """term_reg: the decoded route terms are registered before the lanes (x waits a cycle
+    more) and the drain before Stage B waits a cycle more: exact, one cycle per pass."""
+    from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    rng = np.random.default_rng(11)
+    card = _card(48, term_reg=True)
+    try:
+        driver = RailNetPCIeDriver(bridge=card)
+        cycles = []
+        for in_f in (32, 128):
+            ct = bf16_tensor(rng, 4, in_f, rails=48, routes=48)
+            x = rng.standard_normal(in_f) * 2.0 ** rng.integers(-6, 3, in_f)
+            np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
+            cycles.append(card.read_csr(REG_CYCLE_COUNT))
+        assert cycles == [32 + 2 * 48 + 26, 128 + 48 + 22]
     finally:
         card.close()

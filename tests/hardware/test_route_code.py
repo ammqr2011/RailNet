@@ -148,6 +148,16 @@ def _resident(**kw):
         },
         # a decoder per pair of tiles, each on its own stream
         {"route_code_short": 3, "route_code_groups": 2},
+        # registered route terms in the tiles, overlapped passes (the other drain)
+        {
+            "route_code_short": 3,
+            "route_code_groups": 2,
+            "lanes": 3,
+            "codebook_share": 2,
+            "rail_share": True,
+            "overlap": True,
+            "term_reg": True,
+        },
         # a decoder per tile, the streams through a slow external port with latency: the
         # channels' requests interleave and many are outstanding at once
         {

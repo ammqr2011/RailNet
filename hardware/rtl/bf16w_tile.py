@@ -580,6 +580,7 @@ class RailNetBf16wTile(wiring.Component):
         overlap: bool = False,
         external_decoder: bool = False,
         external_rails: bool = False,
+        term_reg: bool = False,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -605,6 +606,10 @@ class RailNetBf16wTile(wiring.Component):
         if external_rails and stage_b != "exact":
             raise ValueError("shared rails need the exact Stage B")
         self.external_rails = external_rails
+        # term_reg: the decoded route terms are registered before the lanes (x waits a cycle
+        # more): the codebook RAM's clock-to-output and the term decode no longer share a
+        # cycle with the lanes' accumulator address. Stage A is one cycle deeper.
+        self.term_reg = term_reg
         ridx_w = max(1, (rails - 1).bit_length())
         if external_decoder:
             decoder_ports = {}
@@ -684,17 +689,29 @@ class RailNetBf16wTile(wiring.Component):
             )
             for _ in range(self.lanes)
         ]
-        # x waits one cycle for the route decoder's registered codebook read.
+        # x waits one cycle for the route decoder's registered codebook read (and one more
+        # with term_reg, for the registered terms).
         x_d = Signal(signed(self.act_w))
         m.d.sync += x_d.eq(self.x)
+        if self.term_reg:
+            x_dd = Signal(signed(self.act_w))
+            m.d.sync += x_dd.eq(x_d)
+            x_d = x_dd
         flushing = Const(0, 1)
         for k, lane in enumerate(lanes):
             setattr(m.submodules, f"lane{k}", lane)
+            rail = getattr(dec, f"t{k}_rail")
+            sign = getattr(dec, f"t{k}_sign")
+            valid = getattr(dec, f"t{k}_valid")
+            if self.term_reg:
+                rail_q, sign_q, valid_q = Signal.like(rail), Signal(), Signal()
+                m.d.sync += [rail_q.eq(rail), sign_q.eq(sign), valid_q.eq(valid)]
+                rail, sign, valid = rail_q, sign_q, valid_q
             m.d.comb += [
                 lane.x.eq(x_d),
-                lane.rail.eq(getattr(dec, f"t{k}_rail")),
-                lane.sign.eq(getattr(dec, f"t{k}_sign")),
-                lane.valid.eq(getattr(dec, f"t{k}_valid")),
+                lane.rail.eq(rail),
+                lane.sign.eq(sign),
+                lane.valid.eq(valid),
                 lane.flush.eq(self.flush),
             ]
             if self.overlap:
