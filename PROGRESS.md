@@ -25,9 +25,20 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **12 tile kritik yolu:** başlangıç darbesinin tüm Stage B akümülatörlerini temizlemesi kaldırıldı (ilk terim
   yükler). ECP5 seed 2: kritik yol artık programlama motorunun tile'lara yayını (16.24 ns yönlendirme,
   55.82 MHz). Yayın bir kayıt katmanına alındı (motor son yazma inene dek meşgul); P&R sürüyor.
-- **Bekleyen:** toplu kartın P&R'si (ECP5'e 12 tile B=2 sığıyor mu — EBR 167/208; Acorn'da B=2/4),
-  gerçek katmanda B'ye göre ölçüm (`research/card_batched_passes.py`), modelde toplu satırlar (P&R'li kart
-  olmadan "pending").
+- **Gerçek katmanda ölçüldü (CLM-62):** Gemma3 1B katman 0, 8 token'lık istemin gerçek girdileri, 12 tile
+  kart (Verilator): token başına çevrim B=1/2/4: 2.69 M / 1.55 M (1.74×) / 0.98 M (2.75×); overlap ile 2.28 M /
+  1.15 M (1.99×) / **0.58 M (3.91×)**; token başına kart belleği okuması B ile ters orantılı; hepsi emülatörle bit
+  bit aynı. 4 tile uydurmasının 12 tile tahminiyle %0.5 içinde. 12 tile B=2 ECP5-85F'e sığıyor (207/208 EBR).
+- **Spekülatif doğrulama (CLM-63):** `generate_speculative` — bağlamdan n-gram tahmini, son token + tahminler tek
+  parça (tek toplu geçiş); `TransformerContext.row_exact` dikkat (parça satırları tek-token adımıyla bit bit aynı;
+  onsuz 96 logit'in 75'i farklı). Gemma3 1B, 5 istem, 200 token hepsi `generate` ile aynı; geçiş başına 1.22
+  (B=2) / 1.31 (B=4) token (öyküde 1.04, tekrarda 2.0) → B=4 kartta tek dizi decode ~1.28× (modellenmiş).
+- **12 tile saat:** programlama yayını kayda alındı → **59.69 MHz** (seed 1; kritik: şerit akümülatör RMW, 13.5
+  ns yönlendirme). Host saati 100 MHz'i 0.03 ile kaçırdı → yükleme FIFO seviyesi kayda alındı. Ardından
+  `rmw_reg`: şerit yeni değeri kaydedip bir çevrim sonra yazıyor, iki yazma yönlendiriliyor (isabetler bir çevrim
+  önce), geçiş +1 çevrim; testler + mutasyon kontrolü. P&R sürüyor.
+- **Bekleyen:** ECP5 12 tile `rmw_reg` ve B=2 P&R; Acorn 12 tile overlap B=2 ve 24 tile; modelde toplu satırlar
+  (P&R'li kart olmadan "pending").
 
 ## YENİ: Varsayılan 256 rail / 3 terim — ölçülerek seçildi, uçtan uca doğrulandı; kartta örtüşmeli geçişler (2026-09-29)
 
