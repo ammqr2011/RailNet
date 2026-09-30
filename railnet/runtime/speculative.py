@@ -57,6 +57,8 @@ def generate_speculative(
 
     if backend == "dense":
         raise ValueError("the dense backend's matrix product may round by row count")
+    if backend == "rail" and hasattr(model, "build_plans_ahead"):
+        model.build_plans_ahead()  # as generate(): v3 plans in the background, same bits
     ids, tok = _encode(model, prompt, tokenizer)
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
 

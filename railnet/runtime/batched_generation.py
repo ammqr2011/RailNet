@@ -94,10 +94,32 @@ class _Gather:
         self._cv.notify_all()
 
 
+class _RailLinears:
+    """The exact CPU path as a card: ``linear(name, x)`` runs the rail kernel on all of x's
+    rows at once (its cost is nearly the same for one row as for eight), each row's
+    result the same as alone."""
+
+    def __init__(self, model):
+        from railnet.runtime.transformer import _weight_name
+
+        self._at = {
+            _weight_name(b, role): (b, role)
+            for b in range(model.n_layers)
+            for role in model._linears[b]
+        }
+        self._model = model
+
+    def linear(self, name: str, x: np.ndarray) -> np.ndarray:
+        b, role = self._at[name]
+        return self._model._rail_backend(b)(role, x)
+
+
 def generate_batch(
     model, prompts: list, max_new_tokens: int = 32, tokenizer=None, backend: str = "card"
 ) -> dict:
-    """Greedy decode of several prompts together on ``model``'s card (``attach_card``).
+    """Greedy decode of several prompts together on ``model``'s card (``attach_card``), or
+    (``backend="rail"``) on the exact CPU path, whose kernel also takes every sequence's
+    row in one call.
 
     Returns ``{"results": [one generate() dict per prompt], "card_calls", "rows",
     "lm_head_calls"}`` (the LM head runs on the host once per step for every sequence
@@ -107,15 +129,21 @@ def generate_batch(
     """
     from railnet.runtime.generation import _encode
 
-    if backend != "card":
-        raise ValueError("generate_batch shares the card's passes: backend='card'")
     card = getattr(model, "_card", None)
-    if card is None:
-        raise ValueError("generate_batch needs attach_card(...) first")
+    if backend == "rail":
+        if hasattr(model, "build_plans_ahead"):
+            model.build_plans_ahead()  # the v3 plans in the background (v2 meanwhile: same bits)
+        source = _RailLinears(model)
+    elif backend == "card":
+        if card is None:
+            raise ValueError("generate_batch needs attach_card(...) first")
+        source = card
+    else:
+        raise ValueError(f"generate_batch runs on backend 'card' or 'rail', not {backend!r}")
     model.preload()  # lazily loaded layers must not load in several threads at once
     encoded = [_encode(model, p, tokenizer) for p in prompts]
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
-    gather = _Gather(card, len(prompts), lm_head=model.logits_rows)
+    gather = _Gather(source, len(prompts), lm_head=model.logits_rows)
     results: list = [None] * len(prompts)
     errors: list = []
 
@@ -145,7 +173,7 @@ def generate_batch(
         finally:
             gather.leave()
 
-    model.attach_card(gather)
+    model._card = gather  # every sequence's linears through the gather
     try:
         threads = [
             threading.Thread(target=run, args=(s,), daemon=True) for s in range(len(prompts))
@@ -155,7 +183,7 @@ def generate_batch(
         for t in threads:
             t.join()
     finally:
-        model.attach_card(card)
+        model._card = card
     if errors:
         raise errors[0]
     return {

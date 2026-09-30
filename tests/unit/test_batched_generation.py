@@ -109,3 +109,15 @@ def test_an_error_on_the_card_reaches_every_sequence(compiled):
     model.attach_card(Broken())
     with pytest.raises(RuntimeError, match="card fell over"):
         generate_batch(model, [[1, 2], [3]], max_new_tokens=2)
+
+
+def test_sequences_generated_together_on_the_exact_cpu_path(compiled):
+    """backend="rail": the exact CPU kernel takes every sequence's row in one call; each
+    sequence gets the tokens generate() gives it alone on the CPU exact path."""
+    src, out = compiled
+    prompts = [[3, 1, 4, 1, 5], [9, 2], [6, 5, 3, 5, 8, 9, 7]]
+    alone = [RailNetModel.load(str(out)).generate(p, max_new_tokens=4)["tokens"] for p in prompts]
+    model = RailNetModel.load(str(out))
+    res = generate_batch(model, prompts, max_new_tokens=4, backend="rail")
+    assert [r["tokens"] for r in res["results"]] == alone
+    assert getattr(model, "_card", None) is None  # nothing left attached

@@ -116,7 +116,16 @@ def cmd_generate(args):
         model = RailNetModel.load(
             args.artifact, backend=args.backend, precision=args.precision, verify=not args.no_verify
         )
-        out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
+        if args.draft:
+            from railnet.runtime.speculative import generate_speculative
+
+            # guessed tokens verified in chunks: the exact kernel takes a chunk's rows for
+            # about the price of one, and the tokens are generate()'s
+            out = generate_speculative(
+                model, args.prompt, max_new_tokens=args.max_tokens, backend="rail", draft=args.draft
+            )
+        else:
+            out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
 
@@ -374,6 +383,13 @@ def build_parser():
         action="store_true",
         help=".rnmodel: open without hashing its sections and the referenced embedding "
         "(fast; run 'railnet verify' on the file once instead)",
+    )
+    s.add_argument(
+        "--draft",
+        type=int,
+        default=0,
+        help="speculative decoding: guess this many tokens from the text so far and verify "
+        "them together (same tokens as without; exact CPU path)",
     )
     s.set_defaults(func=cmd_generate)
     s = sub.add_parser("benchmark")
