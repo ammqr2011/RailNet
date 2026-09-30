@@ -90,6 +90,11 @@ def main() -> int:
     ap.add_argument("--freq", type=float, default=75.0, help="target clock of both domains, MHz")
     ap.add_argument("--route-code-groups", type=int, default=1)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument(
+        "--overlap",
+        action="store_true",
+        help="two accumulator banks per lane: each group's Stage B under the next group's inputs",
+    )
     ap.add_argument("--nextpnr", default=os.environ.get("NEXTPNR_XILINX", "nextpnr-xilinx"))
     ap.add_argument("--chipdb", default=os.environ.get("XC7_CHIPDB", ""))
     ap.add_argument("--out", default=None)
@@ -104,8 +109,10 @@ def main() -> int:
     from hardware.fpga.build_fpga import parse_nextpnr_critical_paths
     from hardware.fpga.pnr_harness import CardPnRHarness
 
-    name = f"artix7_card{args.tiles}" + (
-        f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else ""
+    name = (
+        f"artix7_card{args.tiles}"
+        + (f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else "")
+        + ("_overlap" if args.overlap else "")
     )
     BUILD.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
@@ -118,6 +125,7 @@ def main() -> int:
         prog_port="external",
         **EXACT_CARD,
         **({"route_code_groups": args.route_code_groups} if args.route_code_groups > 1 else {}),
+        **({"overlap": True} if args.overlap else {}),
     )
     il = BUILD / f"{name}.il"
     il.write_text(rtlil.convert(harness, name="top"), encoding="utf-8", newline="\n")
@@ -171,7 +179,12 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "part": PART,
         "flow": "Yosys synth_xilinx -abc9 (yowasp) + nextpnr-xilinx (openXC7, Project X-Ray db)",
-        "card": dict(EXACT_CARD, num_tiles=args.tiles, route_code_groups=args.route_code_groups),
+        "card": dict(
+            EXACT_CARD,
+            num_tiles=args.tiles,
+            route_code_groups=args.route_code_groups,
+            overlap=args.overlap,
+        ),
         "target_mhz": args.freq,
         "seed": args.seed,
         # nextpnr-xilinx's HeAP density target (NEXTPNR_PLACER_BETA, default 0.4): lower
