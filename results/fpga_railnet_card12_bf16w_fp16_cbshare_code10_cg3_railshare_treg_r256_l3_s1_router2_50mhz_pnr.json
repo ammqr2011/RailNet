@@ -1,0 +1,91 @@
+{
+  "module": "railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s1_router2_harness",
+  "platform": "Lattice ECP5",
+  "target_device": "LFE5U-85K-8CABGA381",
+  "target_freq_mhz": 50.0,
+  "seed": 1,
+  "router": "router2",
+  "status": "PNR_COMPLETED",
+  "pnr_exit_code": 0,
+  "pnr_errors": [],
+  "pnr_log": "/home/user/RailNet/hardware/fpga/build/railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s1_router2_harness_ecp5_pnr.log",
+  "achieved_fmax_mhz": null,
+  "fmax_post_placement_estimate_mhz": null,
+  "clocks": {
+    "$glbnet$core_clk": {
+      "post_route_mhz": 58.81,
+      "constraint_mhz": 50.0,
+      "pass": true,
+      "post_placement_mhz": 65.66
+    },
+    "$glbnet$clk$TRELLIS_IO_IN": {
+      "post_route_mhz": 116.78,
+      "constraint_mhz": 100.0,
+      "pass": true,
+      "post_placement_mhz": 112.52
+    }
+  },
+  "critical_path_ns": null,
+  "critical_paths": {
+    "$glbnet$core_clk": {
+      "total_ns": 17.0,
+      "logic_ns": 1.22,
+      "routing_ns": 15.78,
+      "source": "card.core.core.state_TRELLIS_FF_Q",
+      "sink": "card.core.core.grid.tile_11.stg_b.i_TRELLIS_FF_Q_117",
+      "through": "card.core.core.state_TRELLIS_FF_Q"
+    },
+    "$glbnet$clk$TRELLIS_IO_IN": {
+      "total_ns": 8.57,
+      "logic_ns": 2.32,
+      "routing_ns": 6.25,
+      "source": "card.y_cdc.fifo.consume_r_gry_TRELLIS_FF_Q",
+      "sink": "card.y_cdc.fifo.r_data_TRELLIS_FF_Q_14",
+      "through": "card.y_cdc.fifo.consume_r_gry_TRELLIS_FF_Q"
+    }
+  },
+  "timing_met": true,
+  "routed_success": true,
+  "resources": {
+    "lut4": 49198,
+    "dff": 20535,
+    "dist_ram16": 0,
+    "ebr_bram18k": 167,
+    "dsp_mult18x18": 37
+  },
+  "synthesis_wall_s": 141.59,
+  "pnr_wall_s": 2107.33,
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
+  "lpf_validation": {
+    "exists": true,
+    "has_core_clk": false,
+    "has_cdc": true,
+    "warnings": []
+  },
+  "synth_opts": "",
+  "harness": {
+    "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+    "host_clock": "clk pin P3, 100.0 MHz (LPF FREQUENCY)",
+    "core_clock": "EHXPLLL from the 100 MHz pin, 50.0 MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = (2, 1, 12))",
+    "num_tiles": 12,
+    "rails": 256,
+    "codebook_depth": 8192,
+    "x_depth": 2048,
+    "prog_words": 1024,
+    "datapath": "bf16w",
+    "lanes": 3,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "prog_port": "external",
+    "fp16_rails": true,
+    "overlap": false,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "rail_share": true,
+    "route_code_groups": 3,
+    "term_reg": true,
+    "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
+  },
+  "measured": "2026-09-30",
+  "wall_s": 2259.3
+}

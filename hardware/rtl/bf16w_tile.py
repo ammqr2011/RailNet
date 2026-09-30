@@ -372,6 +372,11 @@ class _StageBBase(wiring.Component):
                 m.d.sync += issue_idx.eq(issue_idx + 1)
         issued_valid, issued_last = Signal(), Signal()
         m.d.sync += [issued_valid.eq(issuing), issued_last.eq(issuing & last_issue)]
+        # the pass's first rail: the exact Stage B loads its accumulator with that term
+        # instead of clearing it at the start, so the start pulse -- routed from the top to
+        # every tile -- drives a few control bits per tile, not a 118-bit register
+        self._issued_first = issued_first = Signal()
+        m.d.sync += issued_first.eq(issuing & (issue_idx == 0))
         return rail_data, issued_valid, issued_last
 
     def _g_sum(self):
@@ -452,7 +457,7 @@ class StageBExact(_StageBBase):
     T+1  s = G0 + G1 + ... registered, with the rail decoded: +/- significand, shift
     T+2  p = s * (+/- significand) registered (the multiply alone), shift range-checked
     T+3  t = p << shift registered
-    T+4  acc += t
+    T+4  acc += t (the pass's first term loads acc: no clear at the start)
     then acc -> float32 through IntToFp32Pipe (4 cycles), and done.
     """
 
@@ -508,6 +513,12 @@ class StageBExact(_StageBBase):
         m.d.comb += k.eq(e_eff - self.rail_exp_base)
         s1_valid, s1_last, s1_sum = Signal(), Signal(), Signal(signed(sum_w))
         s1_ssig, s1_k, s1_nonzero = Signal(signed(sig_w + 1)), Signal(signed(10)), Signal()
+        s1_first, s2_first, s3_first = Signal(), Signal(), Signal()
+        m.d.sync += [
+            s1_first.eq(self._issued_first),
+            s2_first.eq(s1_first),
+            s3_first.eq(s2_first),
+        ]
         m.d.sync += [
             s1_valid.eq(issued_valid),
             s1_last.eq(issued_last),
@@ -552,9 +563,9 @@ class StageBExact(_StageBBase):
         ]
         m.d.sync += [done_sig.eq(0), acc_done.eq(0)]
         with m.If(self._starting):
-            m.d.sync += [acc.eq(0), pending.eq(1)]
-        with m.Elif(s3_valid):
-            m.d.sync += [acc.eq(acc + s3_t), acc_done.eq(s3_last)]
+            m.d.sync += pending.eq(1)
+        with m.If(s3_valid):
+            m.d.sync += [acc.eq(Mux(s3_first, s3_t, acc + s3_t)), acc_done.eq(s3_last)]
         m.d.comb += [to_f.i.eq(acc), to_f.valid_in.eq(acc_done)]
         with m.If(to_f.valid_out):
             m.d.sync += [y.eq(to_f.f), done_sig.eq(1), pending.eq(0)]
