@@ -1,0 +1,465 @@
+"""The resident card RTL compiled with Verilator, behind the driver's bridge API.
+
+``RtlSimBridge`` (hardware/rtl/cosim.py) runs the card in Amaranth's Python simulator: a
+few thousand to a hundred thousand cycles per second, too slow for more than a slice of a
+real model. ``VerilatorBridge`` runs the same RTL -- ``ResidentWeightTop`` exported to
+Verilog (RTLIL, then Yosys ``write_verilog``) -- compiled to C++ by Verilator, with the
+bench in C++ too: the card-memory ("DRAM") model and the AXI-Lite / AXI-Stream handshakes
+are the ones ``RtlSimBridge`` performs, cycle for cycle (tests/hardware/
+test_verilator_bridge.py checks that both give the same results in the same number of
+cycles). The driver drives it unchanged through the same calls: ``write_csr``,
+``read_csr``, ``stream_activations``, ``read_results``, ``load_words``.
+
+Card memory is an external port (``weight_port="external"``, ``prog_port="external"``):
+weights and each layer's rails and codebook are written into the C++ card memory by the
+host, as a DMA into DRAM would, and read by the card through its port with a fixed latency.
+
+Needs ``verilator`` (5.x) and a C++ compiler; the compiled library is cached under
+hardware/rtl/build/verilator/ by a hash of the Verilog. Evidence tier: SIMULATED (the RTL,
+compiled by Verilator; no PCIe link, DMA engine, clock crossing or board).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import hashlib
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+BUILD = Path(__file__).resolve().parent / "build" / "verilator"
+TOP = "railnet_resident"
+
+_HARNESS = r"""
+#include "V__TOP__.h"
+#include "verilated.h"
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <vector>
+
+static inline void setw(CData& p, const uint32_t* w) { p = (CData)w[0]; }
+static inline void setw(SData& p, const uint32_t* w) { p = (SData)w[0]; }
+static inline void setw(IData& p, const uint32_t* w) { p = w[0]; }
+static inline void setw(QData& p, const uint32_t* w) { p = (QData)w[0] | ((QData)w[1] << 32); }
+template <std::size_t N> static inline void setw(VlWide<N>& p, const uint32_t* w) {
+    for (std::size_t i = 0; i < N; i++) p[i] = w[i];
+}
+
+static const int WW = __WW__;   // 32-bit words per card-memory word
+static const int LW = __LW__;   // 32-bit words per load-stream word
+
+struct Sim {
+    VerilatedContext* ctx;
+    V__TOP__* t;
+    uint64_t cycles = 0;
+    std::vector<uint32_t> dram;               // WW words per card-memory address
+    std::deque<std::pair<uint64_t, uint64_t>> q;  // (cycle the response is due, address)
+    int latency = 12, interval = 1;
+    int64_t last_accept = -1000000000;
+    std::deque<uint32_t> out;
+    uint64_t dram_reads = 0, beats_in = 0, beats_out = 0;
+    uint32_t zero[WW > LW ? WW : LW] = {0};
+};
+
+static const uint32_t* dram_word(Sim* s, uint64_t addr) {
+    uint64_t need = (addr + 1) * WW;
+    if (need > s->dram.size()) return s->zero;
+    return &s->dram[addr * WW];
+}
+
+// One clock: sample m_axis, drive the card-memory port for the coming edge, then the edge
+// (RtlSimBridge._tick and _dram_edge).
+static void tick(Sim* s) {
+    V__TOP__* t = s->t;
+    t->eval();
+    if (t->m_axis_tvalid) {
+        s->out.push_back((uint32_t)t->m_axis_tdata);
+        s->beats_out++;
+    }
+    int64_t now = (int64_t)s->cycles;
+    bool ready = now - s->last_accept >= s->interval;
+    t->w_req_ready = ready;
+    t->eval();
+    if (ready && t->w_req_valid) {
+        s->q.push_back({(uint64_t)(now + s->latency), (uint64_t)t->w_req_addr});
+        s->last_accept = now;
+        s->dram_reads++;
+    }
+    bool popped = false;
+    if (!s->q.empty() && (int64_t)s->q.front().first <= now) {
+        t->w_resp_valid = 1;
+        setw(t->w_resp_data, dram_word(s, s->q.front().second));
+        popped = true;
+    } else {
+        t->w_resp_valid = 0;
+    }
+    t->eval();
+    t->clk = 1;
+    t->eval();
+    t->clk = 0;
+    t->eval();
+    if (popped) s->q.pop_front();
+    s->cycles++;
+}
+
+extern "C" {
+
+void* sim_new(int latency, int interval) {
+    Sim* s = new Sim();
+    s->ctx = new VerilatedContext();
+    s->t = new V__TOP__(s->ctx);
+    s->latency = latency;
+    s->interval = interval < 1 ? 1 : interval;
+    s->t->clk = 0;
+    s->t->rst = 0;
+    s->t->m_axis_tready = 1;
+    s->t->eval();
+    return s;
+}
+
+void sim_free(void* p) {
+    Sim* s = (Sim*)p;
+    s->t->final();
+    delete s->t;
+    delete s->ctx;
+    delete s;
+}
+
+uint64_t sim_cycles(void* p) { return ((Sim*)p)->cycles; }
+uint64_t sim_dram_reads(void* p) { return ((Sim*)p)->dram_reads; }
+uint64_t sim_beats_in(void* p) { return ((Sim*)p)->beats_in; }
+
+// Card memory, written by the host (a DMA into DRAM): n words of WW 32-bit words each.
+void sim_dram_write(void* p, uint64_t addr, const uint32_t* w, uint64_t n) {
+    Sim* s = (Sim*)p;
+    uint64_t need = (addr + n) * WW;
+    if (need > s->dram.size()) s->dram.resize(need, 0);
+    std::memcpy(&s->dram[addr * WW], w, n * WW * sizeof(uint32_t));
+}
+
+static int wait_for(Sim* s, uint64_t max_wait, bool (*cond)(Sim*)) {
+    for (uint64_t i = 0; i < max_wait; i++) {
+        s->t->eval();
+        if (cond(s)) return 0;
+        tick(s);
+    }
+    return -1;
+}
+static bool aw_w_ready(Sim* s) { return s->t->s_axi_awready && s->t->s_axi_wready; }
+static bool b_valid(Sim* s) { return s->t->s_axi_bvalid; }
+static bool ar_ready(Sim* s) { return s->t->s_axi_arready; }
+static bool r_valid(Sim* s) { return s->t->s_axi_rvalid; }
+
+int sim_axi_write(void* p, uint32_t addr, uint32_t data, uint64_t max_wait) {
+    Sim* s = (Sim*)p;
+    V__TOP__* t = s->t;
+    t->s_axi_awaddr = addr;
+    t->s_axi_awvalid = 1;
+    t->s_axi_wdata = data;
+    t->s_axi_wstrb = 0xF;
+    t->s_axi_wvalid = 1;
+    t->s_axi_bready = 1;
+    if (wait_for(s, max_wait, aw_w_ready)) return -1;
+    tick(s);
+    t->s_axi_awvalid = 0;
+    t->s_axi_wvalid = 0;
+    if (wait_for(s, max_wait, b_valid)) return -2;
+    tick(s);
+    t->s_axi_bready = 0;
+    return 0;
+}
+
+int sim_axi_read(void* p, uint32_t addr, uint32_t* out, uint64_t max_wait) {
+    Sim* s = (Sim*)p;
+    V__TOP__* t = s->t;
+    t->s_axi_araddr = addr;
+    t->s_axi_arvalid = 1;
+    t->s_axi_rready = 1;
+    if (wait_for(s, max_wait, ar_ready)) return -1;
+    tick(s);
+    t->s_axi_arvalid = 0;
+    if (wait_for(s, max_wait, r_valid)) return -2;
+    *out = t->s_axi_rdata;
+    tick(s);
+    t->s_axi_rready = 0;
+    return 0;
+}
+
+// Activation beats on s_axis (tlast on the last), each transferring at the first edge
+// where tready is high.
+int sim_stream(void* p, const uint32_t* beats, uint64_t n, uint64_t max_wait) {
+    Sim* s = (Sim*)p;
+    V__TOP__* t = s->t;
+    for (uint64_t i = 0; i < n; i++) {
+        t->s_axis_tdata = beats[i];
+        t->s_axis_tvalid = 1;
+        t->s_axis_tlast = i == n - 1;
+        uint64_t k = 0;
+        for (; k < max_wait; k++) {
+            t->eval();
+            bool ready = t->s_axis_tready;
+            tick(s);
+            if (ready) break;
+        }
+        if (k == max_wait) return -1 - (int)i;
+        s->beats_in++;
+    }
+    t->s_axis_tvalid = 0;
+    t->s_axis_tlast = 0;
+    return 0;
+}
+
+// n results from m_axis (tready always high).
+int sim_results(void* p, uint32_t* out, uint64_t n, uint64_t max_wait) {
+    Sim* s = (Sim*)p;
+    for (uint64_t k = 0; s->out.size() < n; k++) {
+        if (k == max_wait) return -1;
+        tick(s);
+    }
+    for (uint64_t i = 0; i < n; i++) {
+        out[i] = s->out.front();
+        s->out.pop_front();
+    }
+    return 0;
+}
+
+}
+"""
+
+
+def _verilog(dut) -> str:
+    """The component as Verilog: RTLIL from Amaranth, ``write_verilog`` from yowasp-yosys."""
+    from amaranth.back import rtlil
+    from yowasp_yosys import run_yosys
+
+    tmp = BUILD / "export"
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "top.il").write_text(rtlil.convert(dut, name=TOP), encoding="utf-8", newline="\n")
+    (tmp / "top.ys").write_text(
+        f"read_rtlil top.il\nhierarchy -top {TOP}\nproc\nopt\nwrite_verilog -noattr top.v\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (tmp / "top.v").unlink(missing_ok=True)
+    with contextlib.chdir(tmp):  # yowasp-yosys sees only the working directory
+        run_yosys(["-q", "-s", "top.ys"])
+    return (tmp / "top.v").read_text(encoding="utf-8")
+
+
+def build_library(dut, jobs: int | None = None) -> Path:
+    """Compile ``dut`` (a ResidentWeightTop with external ports) and the C++ bench into a
+    shared library; cached by a hash of the Verilog and the bench."""
+    if shutil.which("verilator") is None:
+        raise RuntimeError("verilator is not installed")
+    verilog = _verilog(dut)
+    ww = -(-dut.word_w // 32)
+    lw = -(-dut.load_w // 32)
+    harness = _HARNESS.replace("__TOP__", TOP).replace("__WW__", str(ww)).replace("__LW__", str(lw))
+    key = hashlib.sha1((verilog + harness).encode()).hexdigest()[:16]
+    out = BUILD / key
+    lib = out / "librailnet_sim.so"
+    if lib.exists():
+        return lib
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "top.v").write_text(verilog, encoding="utf-8")
+    (out / "harness.cpp").write_text(harness, encoding="utf-8")
+    jobs = jobs or max(1, (os.cpu_count() or 2) // 2)
+    subprocess.run(
+        [
+            "verilator",
+            "--cc",
+            "top.v",
+            "--top-module",
+            TOP,
+            "--prefix",
+            f"V{TOP}",
+            "-O3",
+            "--x-assign",
+            "0",
+            "--x-initial",
+            "0",
+            "--noassert",
+            "-Wno-fatal",
+            "-Wno-lint",
+            "-Wno-style",
+            "--build",
+            "-j",
+            str(jobs),
+            "-CFLAGS",
+            "-fPIC -O2",
+        ],
+        cwd=out,
+        check=True,
+        capture_output=True,
+    )
+    include = (
+        Path(
+            subprocess.run(
+                ["verilator", "--getenv", "VERILATOR_ROOT"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        )
+        / "include"
+    )
+    obj = out / "obj_dir"
+    subprocess.run(
+        [
+            "g++",
+            "-shared",
+            "-fPIC",
+            "-O2",
+            "-std=c++17",
+            f"-I{obj}",
+            f"-I{include}",
+            f"-I{include / 'vltstd'}",
+            "harness.cpp",
+            str(obj / f"V{TOP}__ALL.a"),
+            str(obj / "libverilated.a"),
+            "-lpthread",
+            "-latomic",
+            "-o",
+            lib.name,
+        ],
+        cwd=out,
+        check=True,
+        capture_output=True,
+    )
+    return lib
+
+
+class VerilatorBridge:
+    """``RtlSimBridge``'s driver-facing API over the Verilator-compiled resident card."""
+
+    hardware_backend = "verilator"
+    default_timeout = 36000.0
+
+    def __init__(
+        self,
+        dram_latency: int = 12,
+        dram_interval: int = 1,
+        max_wait_cycles: int = 200_000_000,
+        **card_kwargs: Any,
+    ):
+        from hardware.rtl.resident import ResidentWeightTop
+
+        resident_words = card_kwargs.pop("resident_words", None)
+        if resident_words is not None:
+            card_kwargs["weight_words"] = resident_words
+        self.dut = ResidentWeightTop(weight_port="external", prog_port="external", **card_kwargs)
+        self.hw_caps = self.dut.hw_caps()
+        self._lib = ctypes.CDLL(str(build_library(self.dut)))
+        L = self._lib
+        L.sim_new.restype = ctypes.c_void_p
+        L.sim_new.argtypes = [ctypes.c_int, ctypes.c_int]
+        L.sim_free.argtypes = [ctypes.c_void_p]
+        for name in ("sim_cycles", "sim_dram_reads", "sim_beats_in"):
+            getattr(L, name).restype = ctypes.c_uint64
+            getattr(L, name).argtypes = [ctypes.c_void_p]
+        u32p = ctypes.POINTER(ctypes.c_uint32)
+        L.sim_dram_write.argtypes = [ctypes.c_void_p, ctypes.c_uint64, u32p, ctypes.c_uint64]
+        L.sim_axi_write.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_uint64,
+        ]
+        L.sim_axi_read.argtypes = [ctypes.c_void_p, ctypes.c_uint32, u32p, ctypes.c_uint64]
+        L.sim_stream.argtypes = [ctypes.c_void_p, u32p, ctypes.c_uint64, ctypes.c_uint64]
+        L.sim_results.argtypes = [ctypes.c_void_p, u32p, ctypes.c_uint64, ctypes.c_uint64]
+        self._sim = L.sim_new(int(dram_latency), int(dram_interval))
+        self._ww = -(-self.dut.word_w // 32)
+        self.max_wait_cycles = int(max_wait_cycles)
+        self.is_connected = True
+        self.link_up = True
+        self.external = True
+        self.csr_writes = 0
+        self.csr_reads = 0
+        self.words_loaded = 0
+        self._load_addr = 0
+        self._load_target = 0
+
+    # counters, as RtlSimBridge's attributes
+    @property
+    def cycles(self) -> int:
+        return int(self._lib.sim_cycles(self._sim))
+
+    @property
+    def dram_reads(self) -> int:
+        return int(self._lib.sim_dram_reads(self._sim))
+
+    @property
+    def beats_in(self) -> int:
+        return int(self._lib.sim_beats_in(self._sim))
+
+    @staticmethod
+    def _u32(a: np.ndarray):
+        return a.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32))
+
+    # ---- driver-facing bridge API -------------------------------------
+    def write_csr(self, offset: int, value: int) -> None:
+        self.csr_writes += 1
+        if offset == 0x44:  # REG_LOAD_ADDR (hardware/rtl/resident.py)
+            self._load_addr = int(value)
+        elif offset == 0x4C:  # REG_LOAD_TARGET
+            self._load_target = int(value) & 1
+        rc = self._lib.sim_axi_write(
+            self._sim, offset, int(value) & 0xFFFFFFFF, self.max_wait_cycles
+        )
+        if rc:
+            raise TimeoutError(f"AXI-Lite write to {offset:#x} did not complete ({rc})")
+
+    def read_csr(self, offset: int) -> int:
+        self.csr_reads += 1
+        out = np.zeros(1, dtype=np.uint32)
+        rc = self._lib.sim_axi_read(self._sim, offset, self._u32(out), self.max_wait_cycles)
+        if rc:
+            raise TimeoutError(f"AXI-Lite read of {offset:#x} did not complete ({rc})")
+        return int(out[0])
+
+    def stream_activations(self, x: np.ndarray, timeout: float | None = None) -> None:
+        mask = (1 << self.dut.act_w) - 1
+        beats = np.array([int(v) & mask for v in np.asarray(x).astype(np.int64)], dtype=np.uint32)
+        rc = self._lib.sim_stream(self._sim, self._u32(beats), len(beats), self.max_wait_cycles)
+        if rc:
+            raise TimeoutError(f"s_axis stalled at beat {-rc - 1}/{len(beats)}")
+
+    def load_words(self, words, timeout: float | None = None) -> None:
+        """Words into card memory at REG_LOAD_ADDR (a host DMA into card DRAM)."""
+        if self._load_target:
+            raise RuntimeError("this card keeps its programs in card memory (prog_port external)")
+        n = len(words)
+        packed = np.zeros((n, self._ww), dtype=np.uint32)
+        nbytes = 4 * self._ww
+        raw = b"".join(int(w).to_bytes(nbytes, "little") for w in words)
+        packed[:] = np.frombuffer(raw, dtype="<u4").reshape(n, self._ww)
+        self._lib.sim_dram_write(self._sim, self._load_addr, self._u32(packed), n)
+        self._load_addr += n
+        self.words_loaded += n
+
+    def read_results(
+        self, num_outputs: int, scale: float = 1.0, timeout: float | None = None
+    ) -> np.ndarray:
+        out = np.zeros(int(num_outputs), dtype=np.uint32)
+        rc = self._lib.sim_results(self._sim, self._u32(out), len(out), self.max_wait_cycles)
+        if rc:
+            raise TimeoutError(f"the card did not produce {num_outputs} results")
+        return out.view(np.int32).astype(np.float64) * scale
+
+    def get_link_status(self) -> dict[str, Any]:
+        return {"link_up": True, "backend": "verilator", "cycles": self.cycles}
+
+    def close(self) -> None:
+        if getattr(self, "_sim", None):
+            self._lib.sim_free(self._sim)
+            self._sim = None
+
+
+__all__ = ["VerilatorBridge", "build_library"]

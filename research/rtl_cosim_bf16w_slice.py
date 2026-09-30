@@ -52,6 +52,12 @@ def main() -> int:
         "--term-reg", action="store_true", help="--resident: registered route terms in the tiles"
     )
     ap.add_argument(
+        "--verilator",
+        action="store_true",
+        help="--resident: the card compiled by Verilator (programs in card memory) instead of "
+        "Amaranth's simulator",
+    )
+    ap.add_argument(
         "--route-code-groups",
         type=int,
         default=1,
@@ -75,6 +81,7 @@ def main() -> int:
             + ("_treg" if args.term_reg else "")
             + (f"_t{args.tiles}" if args.tiles != 4 else "")
             + (f"_rows{args.rows}" if args.rows != 16 and args.resident else "")
+            + ("_verilator" if args.verilator else "")
             + ".json"
         )
     )
@@ -121,7 +128,30 @@ def main() -> int:
     x = MmapRowLookup(model_file=args.model).rows_f64([args.token])[0][: args.cols]
 
     rails_n = int(data["rail_count"])
-    if args.resident:
+    if args.resident and args.verilator:
+        from hardware.rtl.verilator_sim import VerilatorBridge
+
+        cb_depth = 1 << max(1, (len(keys) - 1).bit_length())
+        groups = -(-args.rows // args.tiles)
+        bridge = VerilatorBridge(
+            num_tiles=args.tiles,
+            rails=rails_n,
+            codebook_depth=cb_depth,
+            # weights, then the layer's rails and codebook, in card memory
+            resident_words=groups * args.cols + rails_n + len(keys) + 64,
+            x_depth=args.cols,
+            datapath="bf16w",
+            lanes=lanes,
+            codebook_banks=1,
+            route_w=max(1, (cb_depth - 1).bit_length()),
+            overlap=args.overlap,
+            codebook_share=args.codebook_share,
+            route_code_short=args.route_code_short,
+            rail_share=args.rail_share,
+            route_code_groups=args.route_code_groups,
+            term_reg=args.term_reg,
+        )
+    elif args.resident:
         cb_depth = 1 << max(1, (len(keys) - 1).bit_length())  # the slice's whole route set
         groups = -(-args.rows // args.tiles)
         bridge = RtlSimBridge(
@@ -215,6 +245,7 @@ def main() -> int:
         "max_relative_error_vs_cpu_exact": float(np.max(np.abs(y - ref_rail) / np.abs(ref_rail))),
         "outputs_on_same_bf16_bits_as_cpu_exact": f"{bf16_same}/{args.rows}",
         "card_outputs": [float(v) for v in y],
+        "simulator": "verilator" if args.verilator else "amaranth",
         "evidence_tier": "SIMULATED (RTL simulation; no PCIe link, DMA engine or board)",
     }
     Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
