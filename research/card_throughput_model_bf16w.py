@@ -129,6 +129,21 @@ CONFIGS = {
         "extra_cycles_per_group": 1,
         "pnr_artix7_card": "artix7_card_pnr_t12_cg3.json",
     },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, "
+    "a decoder per 4 tiles, overlapped passes": {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        # not placed at 4 tiles on ECP5 (and 12 overlapped tiles do not fit its block RAM):
+        # only the card placed on the Acorn's XC7A200T gets a row
+        "pnr": None,
+        "cycles": "rails=256, overlap=True",
+        "route_code_short": 10,
+        "needs_placed_ecp5_card": True,
+        # one cycle more per group with registered terms, overlapped or not (measured on
+        # the Verilator card: in + 9 per group, in + 8 without)
+        "extra_cycles_per_group": 1,
+        "pnr_artix7_card": "artix7_card_pnr_t12_cg3_overlap.json",
+    },
 }
 
 
@@ -242,8 +257,10 @@ def main() -> int:
         weights = sum(o * i for o, i, _r, _c in layers)
         fit = cycles[cfg["cycles"]]
         bits = route_bits(cfg)
-        spread = seed_spread(cfg["pnr"])
-        if (ROOT / "results" / cfg["pnr"]).exists():
+        spread = seed_spread(cfg["pnr"]) if cfg["pnr"] else None
+        if cfg["pnr"] is None:  # only its placed cards give rows
+            pnr, fmax, res = {"harness": {}}, None, None
+        elif (ROOT / "results" / cfg["pnr"]).exists():
             pnr = load(cfg["pnr"])
             if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
                 raise SystemExit(f"{cfg['pnr']}: did not place, route and meet timing")
@@ -257,25 +274,32 @@ def main() -> int:
         if spread is not None:
             fmax = float(spread["median"])  # the median placement, not one seed's
             res = spread["resources"]  # the swept build's (the same for every seed)
-        per_tile = {"lut4": res["lut4"] / 4, "ebr": res["ebr_bram18k"] / 4}
-        fit_ecp5 = int(
-            min(
-                ECP5_85F["lut4"] * USABLE_LUT / per_tile["lut4"],
-                ECP5_85F["ebr"] / per_tile["ebr"],
+        per_tile = fit_ecp5 = bound_by = None
+        if res is not None:
+            per_tile = {"lut4": res["lut4"] / 4, "ebr": res["ebr_bram18k"] / 4}
+            fit_ecp5 = int(
+                min(
+                    ECP5_85F["lut4"] * USABLE_LUT / per_tile["lut4"],
+                    ECP5_85F["ebr"] / per_tile["ebr"],
+                )
             )
-        )
-        if pnr.get("harness", {}).get("codebook_share") == 2:
-            fit_ecp5 -= fit_ecp5 % 2  # tiles come in pairs
-        bound_by = (
-            "block RAM"
-            if ECP5_85F["ebr"] / per_tile["ebr"] < ECP5_85F["lut4"] * USABLE_LUT / per_tile["lut4"]
-            else "LUTs"
-        )
+            if pnr.get("harness", {}).get("codebook_share") == 2:
+                fit_ecp5 -= fit_ecp5 % 2  # tiles come in pairs
+            bound_by = (
+                "block RAM"
+                if ECP5_85F["ebr"] / per_tile["ebr"]
+                < ECP5_85F["lut4"] * USABLE_LUT / per_tile["lut4"]
+                else "LUTs"
+            )
         placed = ecp5_card(cfg)
         rows = {}
         for sname, (tiles, bw) in SCENARIOS.items():
             n = tiles or fit_ecp5
-            f_hz = fmax * 1e6
+            f_hz = fmax * 1e6 if fmax else None
+            if f_hz is None and tiles not in (None, "acorn"):
+                rows[sname] = {"pending": "no 4-tile card of this configuration placed"}
+                print(cname, "|", sname, "pending", flush=True)
+                continue
             if tiles == "acorn":
                 a7 = artix7_card(cfg)
                 if a7 is None:
