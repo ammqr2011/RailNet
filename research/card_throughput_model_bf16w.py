@@ -107,6 +107,17 @@ CONFIGS = {
             "fpga_railnet_card12_bf16w_fp16_cbshare_code10_railshare_r256_l3_50mhz_pnr.json",
         ],
     },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, a decoder per 4 tiles": {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        # at 4 tiles one decoder group is the card above: the same build
+        "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
+        "cycles": "rails=256, overlap=False",
+        "route_code_short": 10,
+        "pnr_ecp5_card": [
+            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_r256_l3_pnr.json",
+        ],
+    },
 }
 
 
