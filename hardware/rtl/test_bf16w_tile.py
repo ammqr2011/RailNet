@@ -229,7 +229,7 @@ def test_bf16w_tile_float_stage_b_real_gemma_row():
 
 
 def test_int_to_fp32_pipe_rounds_wide_integers():
-    """The exact Stage B's final conversion: 113-bit integers, 3 cycles of latency."""
+    """The exact Stage B's final conversion: 113-bit integers, 4 cycles of latency."""
     width = 113
     rng = np.random.default_rng(9)
     top = 2 ** (width - 1)
@@ -249,7 +249,7 @@ def test_int_to_fp32_pipe_rounds_wide_integers():
     got = []
 
     async def tb(ctx):
-        for v in vals + [0, 0, 0]:
+        for v in vals + [0, 0, 0, 0]:
             ctx.set(dut.i, v)
             ctx.set(dut.valid_in, 1)
             await ctx.tick()

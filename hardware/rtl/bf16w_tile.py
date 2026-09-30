@@ -85,6 +85,14 @@ def _round_to_f32(m: Module, neg, mag, lz, width: int):
     """float32 bits of +/-mag given its leading-zero count (round to nearest even)."""
     norm = Signal(width)  # leading one at bit width-1
     m.d.comb += norm.eq(mag << lz)
+    exp_base = Signal(9)
+    m.d.comb += exp_base.eq(127 + (width - 1) - lz)
+    return _pack_f32(m, neg, norm, exp_base, lz == width, width)
+
+
+def _pack_f32(m: Module, neg, norm, exp_base, zero, width: int):
+    """float32 bits from a normalized magnitude (leading one at bit width-1), the exponent
+    before rounding and a zero flag: round to nearest even, carry into the exponent."""
     if width > 24:
         kept = norm[width - 24 : width]
         guard = norm[width - 25]
@@ -96,9 +104,9 @@ def _round_to_f32(m: Module, neg, mag, lz, width: int):
     rounded = Signal(25)
     m.d.comb += rounded.eq(kept + (guard & (sticky | kept[0])))
     exp = Signal(9)
-    m.d.comb += exp.eq(127 + (width - 1) - lz + rounded[24])
+    m.d.comb += exp.eq(exp_base + rounded[24])
     f = Signal(32)
-    m.d.comb += f.eq(Mux(lz == width, 0, Cat(Mux(rounded[24], 0, rounded[0:23]), exp[0:8], neg)))
+    m.d.comb += f.eq(Mux(zero, 0, Cat(Mux(rounded[24], 0, rounded[0:23]), exp[0:8], neg)))
     return f
 
 
@@ -125,8 +133,10 @@ class IntToFp32(wiring.Component):
 
 
 class IntToFp32Pipe(wiring.Component):
-    """IntToFp32 in three registered steps (magnitude, leading-zero count,
-    normalize + round) for wide inputs: 3 cycles from valid_in to valid_out."""
+    """IntToFp32 in four registered steps (magnitude, leading-zero count, normalize,
+    round + pack) for wide inputs: 4 cycles from valid_in to valid_out. Normalize and
+    round were one step until the exact card's critical path on ECP5 and Artix-7 alike
+    ran through a 118-bit shift, the sticky OR below it and the rounding carry."""
 
     def __init__(self, width: int):
         self.width = width
@@ -145,7 +155,15 @@ class IntToFp32Pipe(wiring.Component):
         ]
         neg2, mag2, lz2, v2 = Signal(), Signal(w), Signal(range(w + 1)), Signal()
         m.d.sync += [neg2.eq(neg1), mag2.eq(mag1), lz2.eq(_lzc(m, mag1, w)), v2.eq(v1)]
-        m.d.sync += [self.f.eq(_round_to_f32(m, neg2, mag2, lz2, w)), self.valid_out.eq(v2)]
+        neg3, norm3, exp3, zero3, v3 = Signal(), Signal(w), Signal(9), Signal(), Signal()
+        m.d.sync += [
+            neg3.eq(neg2),
+            norm3.eq(mag2 << lz2),
+            exp3.eq(127 + (w - 1) - lz2),
+            zero3.eq(lz2 == w),
+            v3.eq(v2),
+        ]
+        m.d.sync += [self.f.eq(_pack_f32(m, neg3, norm3, exp3, zero3, w)), self.valid_out.eq(v3)]
         return m
 
 
@@ -435,7 +453,7 @@ class StageBExact(_StageBBase):
     T+2  p = s * (+/- significand) registered (the multiply alone), shift range-checked
     T+3  t = p << shift registered
     T+4  acc += t
-    then acc -> float32 through IntToFp32Pipe (3 cycles), and done.
+    then acc -> float32 through IntToFp32Pipe (4 cycles), and done.
     """
 
     def __init__(

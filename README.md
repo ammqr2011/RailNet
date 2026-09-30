@@ -228,7 +228,7 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   rounding (half of all products 1 ULP low); fixed.
 * **The exact card at the new default (2026-09-29; CLM-53, CLM-54, `docs/RAILS.md`)**: 256
   rails need 3 Stage A lanes instead of 4; Stage B clears the accumulators as it reads them
-  (a pass costs in + rails + 20 cycles), overlapped passes hide the rails entirely (in + 8 per
+  (a pass costs in + rails + 21 cycles), overlapped passes hide the rails entirely (in + 8 per
   output group), and **two tiles share one codebook** through a true dual-port block RAM.
   Whole 4-tile card on ECP5-85F: **15,065 LUT4, 62 EBR, 73.27 MHz** (96 rails / 4 lanes: 16,982
   LUT4, 104 EBR). Real Gemma3 gate_proj rows (16 x 1,152 inputs) are exact on the resident card

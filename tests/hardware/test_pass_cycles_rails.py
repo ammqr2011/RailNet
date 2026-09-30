@@ -3,8 +3,8 @@
 A pass streams its inputs (one cycle each), then Stage B walks the rails once. Stage B
 also clears each accumulator as it reads it (read-and-clear, CTRL bit 7, which the driver
 sets on a linear's last chunk), so the pass after it skips the flush walk: the first pass
-after reset costs in_features + 2 x rails + 24 cycles, every later one in_features + rails
-+ 20 (CLM-49). Without the bit a pass flushes as before. Every result is checked against
+after reset costs in_features + 2 x rails + 25 cycles, every later one in_features + rails
++ 21 (CLM-49; 24 and 20 before the float conversion took a fourth stage). Without the bit a pass flushes as before. Every result is checked against
 the golden model.
 """
 
@@ -45,9 +45,9 @@ def test_a_cleared_pass_skips_the_flush(rails):
             x = rng.standard_normal(in_f)
             np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
             cycles.append(card.read_csr(REG_CYCLE_COUNT))
-        assert cycles[0] == 32 + 2 * rails + 24  # after reset: flush
-        assert cycles[1] == 128 + rails + 20  # cleared by the pass before
-        assert cycles[2] == 32 + rails + 20
+        assert cycles[0] == 32 + 2 * rails + 25  # after reset: flush
+        assert cycles[1] == 128 + rails + 21  # cleared by the pass before
+        assert cycles[2] == 32 + rails + 21
     finally:
         card.close()
 
@@ -68,6 +68,6 @@ def test_without_the_clear_bit_every_pass_flushes(monkeypatch):
             ct = bf16_tensor(rng, 4, in_f, rails=48, routes=48)
             x = rng.standard_normal(in_f)
             np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
-            assert card.read_csr(REG_CYCLE_COUNT) == in_f + 2 * 48 + 24
+            assert card.read_csr(REG_CYCLE_COUNT) == in_f + 2 * 48 + 25
     finally:
         card.close()

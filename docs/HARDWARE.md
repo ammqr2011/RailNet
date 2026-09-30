@@ -335,7 +335,8 @@ Stage A lanes, not four. Two RTL changes go with it:
 * **Read-and-clear.** Stage B zeroes each accumulator as it reads it (`StageAInt8Bram.clear`;
   CTRL bit 7, set by the driver on a linear's last chunk and always by the sequencer), and the
   top tracks that the accumulators are clean, so the next pass skips the flush walk: a pass
-  costs in_features + rails + 20 cycles instead of in_features + 2 x rails + 24.
+  costs in_features + rails + 21 cycles instead of in_features + 2 x rails + 25 (20 and 24
+  until the exact Stage B's float conversion took a fourth pipeline stage).
 * **Overlapped passes** (`overlap=True` on the tile, grid, `RailNetTop`, `ResidentWeightTop`,
   `pnr_harness.py --overlap`): each lane has two accumulator banks; a clearing pass hands its
   bank to Stage B and the sequencer's next pass streams into the other at once (a split
