@@ -1,6 +1,6 @@
 {
   "description": "Cycles per layer on the exact card, with and without overlapped passes, by rail count.",
-  "measured": "2026-09-29",
+  "measured": "2026-09-30",
   "design": "ResidentWeightTop(datapath='bf16w', num_tiles=4, lanes=3, codebook_banks=1, weight_port='onchip'), layer sequencer; overlap=False / True",
   "method": "layers of [2, 4, 6] output groups x 512 inputs, loaded resident; simulated cycles of the second of two dispatches (host writes, activation stream, results), every result equal to the golden model; fitted to groups x cycles_per_group + per_layer",
   "rows": [
@@ -9,145 +9,145 @@
       "rails": 96,
       "groups": 2,
       "cycles": [
-        1523,
-        1426
+        1525,
+        1428
       ],
-      "steady_cycles": 1426
+      "steady_cycles": 1428
     },
     {
       "overlap": false,
       "rails": 96,
       "groups": 4,
       "cycles": [
-        2785,
-        2688
+        2789,
+        2692
       ],
-      "steady_cycles": 2688
+      "steady_cycles": 2692
     },
     {
       "overlap": false,
       "rails": 96,
       "groups": 6,
       "cycles": [
-        4047,
-        3950
+        4053,
+        3956
       ],
-      "steady_cycles": 3950
+      "steady_cycles": 3956
     },
     {
       "overlap": true,
       "rails": 96,
       "groups": 2,
       "cycles": [
-        1511,
-        1315
+        1512,
+        1316
       ],
-      "steady_cycles": 1315
+      "steady_cycles": 1316
     },
     {
       "overlap": true,
       "rails": 96,
       "groups": 4,
       "cycles": [
-        2551,
-        2355
+        2552,
+        2356
       ],
-      "steady_cycles": 2355
+      "steady_cycles": 2356
     },
     {
       "overlap": true,
       "rails": 96,
       "groups": 6,
       "cycles": [
-        3591,
-        3395
+        3592,
+        3396
       ],
-      "steady_cycles": 3395
+      "steady_cycles": 3396
     },
     {
       "overlap": false,
       "rails": 256,
       "groups": 2,
       "cycles": [
-        2163,
-        1906
+        2165,
+        1908
       ],
-      "steady_cycles": 1906
+      "steady_cycles": 1908
     },
     {
       "overlap": false,
       "rails": 256,
       "groups": 4,
       "cycles": [
-        3745,
-        3488
+        3749,
+        3492
       ],
-      "steady_cycles": 3488
+      "steady_cycles": 3492
     },
     {
       "overlap": false,
       "rails": 256,
       "groups": 6,
       "cycles": [
-        5327,
-        5070
+        5333,
+        5076
       ],
-      "steady_cycles": 5070
+      "steady_cycles": 5076
     },
     {
       "overlap": true,
       "rails": 256,
       "groups": 2,
       "cycles": [
-        2151,
-        1635
+        2152,
+        1636
       ],
-      "steady_cycles": 1635
+      "steady_cycles": 1636
     },
     {
       "overlap": true,
       "rails": 256,
       "groups": 4,
       "cycles": [
-        3191,
-        2675
+        3192,
+        2676
       ],
-      "steady_cycles": 2675
+      "steady_cycles": 2676
     },
     {
       "overlap": true,
       "rails": 256,
       "groups": 6,
       "cycles": [
-        4231,
-        3715
+        4232,
+        3716
       ],
-      "steady_cycles": 3715
+      "steady_cycles": 3716
     }
   ],
   "fits": {
     "rails=96, overlap=False": {
-      "cycles_per_group": 631.0,
-      "per_group_beyond_inputs": 119.0,
+      "cycles_per_group": 632.0,
+      "per_group_beyond_inputs": 120.0,
       "per_layer": 164.0,
       "max_residual": 0.0
     },
     "rails=96, overlap=True": {
       "cycles_per_group": 520.0,
       "per_group_beyond_inputs": 8.0,
-      "per_layer": 275.0,
+      "per_layer": 276.0,
       "max_residual": 0.0
     },
     "rails=256, overlap=False": {
-      "cycles_per_group": 791.0,
-      "per_group_beyond_inputs": 279.0,
+      "cycles_per_group": 792.0,
+      "per_group_beyond_inputs": 280.0,
       "per_layer": 324.0,
       "max_residual": 0.0
     },
     "rails=256, overlap=True": {
       "cycles_per_group": 520.0,
       "per_group_beyond_inputs": 8.0,
-      "per_layer": 595.0,
+      "per_layer": 596.0,
       "max_residual": 0.0
     }
   },
