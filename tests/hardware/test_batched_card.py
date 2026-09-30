@@ -215,3 +215,56 @@ def test_sequences_decoded_together_on_the_batched_card_top(tmp_path):
     assert [r["tokens"] for r in res["results"]] == alone
     assert res["card_calls"] == device.calls == 14 * 3  # 2 layers x 7 linears x 3 steps
     assert rtl.csr_writes - w0 == 6 * passes  # six register writes per pass
+
+
+def test_speculative_decoding_on_the_batched_card(tmp_path):
+    """One sequence decoded speculatively (railnet/runtime/speculative.py) on the batched
+    exact card, four tokens per pass: the last token and three guesses go through each linear
+    as one pass, and the tokens are exactly what plain greedy decoding on the card model
+    gives."""
+    from railnet.compiler.model import compile_model
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_device import ExactCardDevice
+    from railnet.runtime.speculative import generate_speculative
+    from railnet.runtime.transformer import RailNetModel
+    from tests.exactness.test_end_to_end_runtime import _build_model
+
+    src, _ = _build_model(np.random.default_rng(0), tmp_path)
+    out = tmp_path / "compiled"
+    assert (
+        compile_model(
+            str(src), out_dir=str(out), rails=32, max_terms=4, max_iters=8, verbose=False
+        )["verdict"]
+        == "PASS"
+    )
+    prompt = [3, 1, 4, 1, 5, 3, 1, 4]
+    emulated = RailNetModel.load(str(out))
+    emulated.attach_card(Bf16wCardEmulator(str(src)))
+    plain = emulated.generate(prompt, max_new_tokens=10, backend="card")["tokens"]
+
+    rtl = RtlSimBridge(
+        num_tiles=4,
+        datapath="bf16w",
+        rails=32,
+        lanes=4,
+        codebook_banks=1,
+        codebook_depth=128,
+        route_w=9,
+        overlap=True,
+        batch=4,
+        resident_words=8192,
+        x_depth=64,
+        prog_words=4096,
+    )
+    try:
+        model = RailNetModel.load(str(out))
+        device = ExactCardDevice(RailNetPCIeDriver(bridge=rtl), model)
+        model.attach_card(device)
+        w0 = rtl.csr_writes
+        spec = generate_speculative(model, prompt, max_new_tokens=10, backend="card", draft=3)
+    finally:
+        rtl.close()
+    assert spec["tokens"] == plain
+    # the prefill (8 tokens: 2 passes per linear) and one pass per linear per chunk
+    assert rtl.csr_writes - w0 == 6 * 14 * (2 + spec["steps"])
+    assert spec["steps"] < len(spec["tokens"]) - 1  # some guesses were kept
