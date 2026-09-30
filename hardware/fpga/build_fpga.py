@@ -112,11 +112,14 @@ def parse_nextpnr_clocks(log_text: str) -> dict[str, dict]:
     return clocks
 
 
-def parse_nextpnr_critical_paths(log_text: str) -> dict[str, dict]:
+def parse_nextpnr_critical_paths(
+    log_text: str, routed_marker: str = "Routing complete"
+) -> dict[str, dict]:
     """Each clock's critical path in the routed design, from a nextpnr log:
     ``{clock net: {"total_ns", "logic_ns", "routing_ns", "source", "sink"}}`` (source and
-    sink: the path's first and last cell). Empty when the log has no routed report."""
-    _head, sep, tail = log_text.partition("Routing complete")
+    sink: the path's first and last cell). Empty when the log has no routed report
+    (``routed_marker``: the line after which it comes; nextpnr-xilinx has its own)."""
+    _head, sep, tail = log_text.partition(routed_marker)
     paths: dict[str, dict] = {}
     if not sep:
         return paths
@@ -134,6 +137,8 @@ def parse_nextpnr_critical_paths(log_text: str) -> dict[str, dict]:
             "routing_ns": routing,
             "source": cells[0].rsplit(".", 1)[0] if cells else None,
             "sink": cells[-1].rsplit(".", 1)[0] if cells else None,
+            # the first cell on the path with a design name (synthesis names some $auto$...)
+            "through": next((c.rsplit(".", 1)[0] for c in cells if not c.startswith("$")), None),
         }
     return paths
 

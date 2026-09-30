@@ -52,6 +52,8 @@ XDC_PINS = {
 }
 # DS180 / DS181: XC7A200T resources
 XC7A200T = {"lut": 133800, "ff": 267600, "bram36": 365, "dsp": 740}
+# nextpnr-xilinx prints no "Routing complete"; the routed timing follows this line
+ROUTED_MARKER = "Running post-routing legalisation"
 
 
 def write_xdc(path: Path) -> None:
@@ -99,6 +101,7 @@ def main() -> int:
     from amaranth.back import rtlil
     from yowasp_yosys import run_yosys
 
+    from hardware.fpga.build_fpga import parse_nextpnr_critical_paths
     from hardware.fpga.pnr_harness import CardPnRHarness
 
     name = f"artix7_card{args.tiles}" + (
@@ -161,7 +164,7 @@ def main() -> int:
     t_pnr = time.perf_counter() - t1
     text = pnr_log.read_text(encoding="utf-8", errors="replace") if pnr_log.exists() else ""
     parsed = parse_log(text)
-    routed = proc.returncode == 0 and "Routing complete" in text
+    routed = proc.returncode == 0 and ROUTED_MARKER in text
     clocks = parsed["clocks"]
     report = {
         "description": __doc__.split("\n\n")[0],
@@ -175,6 +178,7 @@ def main() -> int:
         "exit_code": proc.returncode,
         "clocks": clocks,
         "timing_met": bool(clocks) and all(c["met"] for c in clocks.values()),
+        "critical_paths": parse_nextpnr_critical_paths(text, ROUTED_MARKER),
         "utilisation": parsed["utilisation"],
         "xc7a200t": XC7A200T,
         "synth_s": round(t_synth, 1),
