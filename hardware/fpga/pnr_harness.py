@@ -252,6 +252,7 @@ def build_card(
     route_code_short: int = 0,
     seed: int | None = None,
     router: str | None = None,
+    rail_share: bool = False,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -265,6 +266,7 @@ def build_card(
         + ("_overlap" if overlap else "")
         + ("_cbshare" if codebook_share == 2 else "")
         + (f"_code{route_code_short}" if route_code_short else "")
+        + ("_railshare" if rail_share else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
         + (f"_s{seed}" if seed is not None else "")
@@ -288,6 +290,7 @@ def build_card(
         **({"overlap": True} if overlap else {}),
         **({"codebook_share": 2} if codebook_share == 2 else {}),
         **({"route_code_short": route_code_short} if route_code_short else {}),
+        **({"rail_share": True} if rail_share else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -319,6 +322,7 @@ def build_card(
         "overlap": overlap,
         "codebook_share": codebook_share,
         "route_code_short": route_code_short,
+        "rail_share": rail_share,
         "scope": (
             "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
             "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
@@ -486,6 +490,11 @@ def main() -> int:
         default=0,
         help="--card: two-level coded weight stream with short codes of this many bits (0: off)",
     )
+    ap.add_argument(
+        "--rail-share",
+        action="store_true",
+        help="--card, bf16w: one rail memory for every tile instead of one per tile",
+    )
     ap.add_argument("--seed", type=int, default=None, help="--card: nextpnr placement seed")
     ap.add_argument(
         "--router",
@@ -528,6 +537,7 @@ def main() -> int:
             route_code_short=args.route_code_short,
             seed=args.seed,
             router=args.router,
+            rail_share=args.rail_share,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
@@ -589,6 +599,7 @@ def _card_kwargs(args) -> dict:
         overlap=args.overlap,
         codebook_share=args.codebook_share,
         route_code_short=args.route_code_short,
+        rail_share=args.rail_share,
     )
 
 

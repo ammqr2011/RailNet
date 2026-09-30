@@ -22,7 +22,8 @@ Inputs:
   output groups costs G x (in_features + per_group) + per_layer, fitted exactly on
   simulated layers of 2, 4 and 6 groups); the whole 4-tile card's LUT4 / block RAM and
   post-route core clock from nextpnr on ECP5-85F for each configuration
-  (results/fpga_railnet_card4_bf16w_fp16*_pnr.json); each linear's real rail and
+  (results/fpga_railnet_card4_bf16w_fp16*_pnr.json; the median over placement seeds where
+  the card was swept, results/*_seeds_pnr.json); each linear's real rail and
   distinct-route counts from the compiled Gemma3 1B at that rail count; the coded stream's
   bits per weight over every weight of the model (results/route_id_entropy.json);
 * assumed -- tile counts, card memory bandwidth, 13 bits of route id per weight fetched
@@ -95,6 +96,13 @@ CONFIGS = {
         # the whole ECP5-85F card at the tile count the 4-tile card predicts, placed and routed
         "pnr_ecp5_card": "fpga_railnet_card12_bf16w_fp16_cbshare_code10_r256_l3_pnr.json",
     },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails": {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
+        "cycles": "rails=256, overlap=False",
+        "route_code_short": 10,
+    },
 }
 
 
@@ -117,6 +125,18 @@ def linears(candidates, rails):
             rows.append((e["shape"][0], e["shape"][1], int(art["rail_count"]), len(art["routes"])))
         return name, rows
     raise SystemExit(f"no compiled artifact at {rails} rails among {candidates}")
+
+
+def seed_spread(pnr_name: str) -> dict | None:
+    """min / median / max core clock over placement seeds (pnr_harness.py --seeds), if the
+    card was swept; the model then uses the median."""
+    path = ROOT / "results" / pnr_name.replace("_pnr.json", "_seeds_pnr.json")
+    if not path.exists():
+        return None
+    sweep = json.loads(path.read_text(encoding="utf-8"))
+    if not sweep.get("all_met_timing"):
+        raise SystemExit(f"{path.name}: a seed missed the core clock")
+    return dict(sweep["core_mhz"], seeds=sweep["seeds"])
 
 
 def ecp5_card(cfg) -> dict | None:
@@ -165,6 +185,9 @@ def main() -> int:
         if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
             raise SystemExit(f"{cfg['pnr']}: did not place, route and meet timing")
         fmax = float(pnr["clocks"]["$glbnet$core_clk"]["post_route_mhz"])
+        spread = seed_spread(cfg["pnr"])
+        if spread is not None:
+            fmax = float(spread["median"])  # the median placement, not one seed's
         res = pnr["resources"]
         per_tile = {"lut4": res["lut4"] / 4, "ebr": res["ebr_bram18k"] / 4}
         fit_ecp5 = int(
@@ -229,6 +252,7 @@ def main() -> int:
             "weight_stream_bits_per_weight": bits,
             "pnr": cfg["pnr"],
             "core_clock_MHz_post_route": fmax,
+            "core_clock_MHz_over_seeds": spread,
             "card4_resources": res,
             "per_tile_estimate": per_tile,
             "tiles_that_fit_ecp5_85f": fit_ecp5,

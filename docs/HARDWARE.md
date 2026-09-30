@@ -361,11 +361,16 @@ traffic (`route_w=13` addresses the 8,192-entry codebook; 11.39 with the coded s
 over the whole model; INT8: 8), and the engine loads each
 layer's real route set. Streaming overlaps compute, as built:
 
-| Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | INT8 card |
-|---|---|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | **1.03** | 1.58 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.2 | 7.3 |
-| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.2** | 25.3 |
+| Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | ..., + shared rails | INT8 card |
+|---|---|---|---|---|---|---|---|---|
+| ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12 / 14; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | 1.05 | **1.11** | 1.58 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 5.3 | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 17.5 | 25.3 |
+
+The coded-stream column uses the median core clock over five placement seeds (73.22 MHz;
+71.68-75.19, `results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_seeds_pnr.json`,
+`pnr_harness.py --seeds 1,2,3,4,5`); the others one seed each, which moves them by a few
+percent.
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
@@ -414,11 +419,22 @@ length in words, which the card cannot work out itself; a group the host starts 
   buffer update were one combinational path; the length is now a table of tiles + 1
   constants and the beat is registered before the core sees it.
 
-Modelled (table above, with the current build's 71.88 MHz): on the ECP5-85F 0.97 -> **1.03
-tok/s** (+6%; 903 ms of weight streaming per token against 959 ms of compute, so
-compute-bound again); at 256 tiles 15.7 -> **17.2 tok/s** (+10%). At 64 tiles, compute-bound
-already, nothing gained. (At the first build's 73.48 MHz: 1.05 and 17.6 -- the clock of one
-placement seed moves these by ~2%.)
+**The clock is a spread, not a number.** The same card placed with five seeds: 71.68, 72.70,
+73.22, 73.50, 75.19 MHz (median 73.22; LUTs and block RAM identical -- only the placement
+moves), every one above the 62.5 MHz target. Modelled at the median (table above): on the
+ECP5-85F 0.97 -> **1.05 tok/s** (+8%; 903 ms of weight streaming per token against 942 ms of
+compute, so compute-bound again); at 256 tiles 15.7 -> **17.6 tok/s** (+12%). At 64 tiles,
+compute-bound already, nothing gained.
+
+**One rail memory for every tile** (`rail_share=True` on the grid and the tops,
+`pnr_harness.py --rail-share`; CLM-58). A layer's rails are the same in every tile -- the
+driver and the on-card engine write them by broadcast -- and every tile's Stage B issues the
+same rail index in the same cycle (one start, one rail count). So the grid keeps one rail
+memory (both banks) and reads it at tile 0's index for all of them; each tile's Stage B
+takes the rail on a port instead of reading its own block RAM. Whole 4-tile card (codebook
+per pair, coded stream): **62 -> 59 EBR**, 16,338 -> 16,222 LUT4, 72.83 MHz. A block RAM per
+tile is what the ECP5-85F card is short of: 14 tiles fit instead of 12 (modelled 1.11
+tok/s, bound by card memory again). `export --exact-card` includes it.
 
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places

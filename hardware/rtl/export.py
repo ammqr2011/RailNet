@@ -244,6 +244,7 @@ def export_card_verilog(
     overlap: bool = False,
     codebook_share: int = 1,
     route_code_short: int = 0,
+    rail_share: bool = False,
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
@@ -282,6 +283,7 @@ def export_card_verilog(
         overlap=overlap,
         codebook_share=codebook_share,
         route_code_short=route_code_short,
+        rail_share=rail_share,
     )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
@@ -329,6 +331,7 @@ def export_card_verilog(
             "overlap": overlap,
             "codebook_share": codebook_share,
             "route_code_short": route_code_short,
+            "rail_share": rail_share,
         },
         "hw_caps": dut.hw_caps(),
     }
@@ -420,11 +423,14 @@ def main():
         help="--card: two-level coded weight stream, short codes of this many bits (0: off)",
     )
     parser.add_argument(
+        "--rail-share", action="store_true", help="--card: one rail memory for every tile"
+    )
+    parser.add_argument(
         "--exact-card",
         action="store_true",
         help="--card with the exact card as placed and routed (docs/RAILS.md): BF16 weights, "
         "256 rails, 3 lanes, 8,192-entry codebooks shared by pairs of tiles, one bank, "
-        "13-bit route ids, FP16 rails, 10-bit short codes",
+        "13-bit route ids, FP16 rails, 10-bit short codes, one rail memory for every tile",
     )
     args = parser.parse_args()
 
@@ -440,6 +446,7 @@ def main():
             fp16_rails=True,
             codebook_share=2,
             route_code_short=10,
+            rail_share=True,
         )
         for key, value in exact.items():
             setattr(args, key, value)
@@ -457,6 +464,7 @@ def main():
             overlap=args.overlap,
             codebook_share=args.codebook_share,
             route_code_short=args.route_code_short,
+            rail_share=args.rail_share,
         )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"

@@ -49,6 +49,7 @@ CONFIGS = {
         prog_port="external",
         route_w=8,
         route_code_short=3,
+        rail_share=True,
     ),
 }
 

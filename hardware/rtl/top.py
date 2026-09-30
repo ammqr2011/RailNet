@@ -48,9 +48,12 @@ class RailNetTop(wiring.Component):
         fp16_rails: bool = False,
         overlap: bool = False,
         codebook_share: int = 1,
+        rail_share: bool = False,
     ):
         # codebook_share=2: each pair of tiles reads one codebook (RailNetGrid)
         self.codebook_share = codebook_share
+        # rail_share: one rail memory for every tile (RailNetGrid)
+        self.rail_share = rail_share
         if overlap and datapath != "bf16w":
             raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
         # overlap: a pass's Stage B (the walk over the rails) and result readout run while
@@ -192,6 +195,7 @@ class RailNetTop(wiring.Component):
             "fp16_rails": bool(self.fp16_rails),
             "overlap": bool(self.overlap),
             "codebook_share": int(self.codebook_share),
+            "rail_share": bool(self.rail_share),
             "route_code_short": 0,
             "prog_words": 0,
             "word_w": None,
@@ -221,6 +225,7 @@ class RailNetTop(wiring.Component):
             fp16_rails=self.fp16_rails,
             overlap=self.overlap,
             codebook_share=self.codebook_share,
+            rail_share=self.rail_share,
         )
         m.submodules.grid = grid
         if self.fp16_rails:

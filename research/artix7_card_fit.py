@@ -5,7 +5,7 @@ UltraScale(+) and Intel Cyclone V -- none for ECP5 -- so a PCIe card built with 
 Artix-7 board (XC7A100T / XC7A200T M.2 and PCIe boards). This maps the exact card as it is
 placed and routed on ECP5 (hardware/rtl/export.py --exact-card: BF16 weights, 256 rails,
 3 lanes, 8,192-entry codebooks shared by pairs of tiles, one bank, 13-bit route ids, FP16
-rails, 10-bit short codes) through the board wrapper with Yosys synth_xilinx, at two tile
+rails, 10-bit short codes, one rail memory for every tile) through the board wrapper with Yosys synth_xilinx, at two tile
 counts, and fits a line: resources = fixed + per_tile x tiles. From that, the tiles that fit
 each part (LUTs at 85% usable, block RAM, DSP).
 
@@ -37,6 +37,7 @@ EXACT_CARD = dict(
     fp16_rails=True,
     codebook_share=2,
     route_code_short=10,
+    rail_share=True,
 )
 # Xilinx 7-series parts on PCIe boards LiteX supports (DS180: LUTs, 36 Kb block RAMs, DSP48E1)
 PARTS = {

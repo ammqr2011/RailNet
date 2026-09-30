@@ -126,6 +126,7 @@ class ResidentWeightTop(wiring.Component):
         overlap: bool = False,
         codebook_share: int = 1,
         route_code_short: int = 0,
+        rail_share: bool = False,
     ):
         if weight_port not in ("onchip", "external"):
             raise ValueError("weight_port must be 'onchip' or 'external'")
@@ -163,6 +164,8 @@ class ResidentWeightTop(wiring.Component):
             overlap=overlap,
             # one codebook per pair of tiles: every tile of a layer holds the same route set
             codebook_share=codebook_share,
+            # one rail memory for every tile: the engine writes rails by broadcast
+            rail_share=rail_share,
         )
         self.fp16_rails = fp16_rails
         self.overlap = overlap

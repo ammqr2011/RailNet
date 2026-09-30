@@ -47,9 +47,18 @@ class RailNetGrid(wiring.Component):
         fp16_rails: bool = False,
         overlap: bool = False,
         codebook_share: int = 1,
+        rail_share: bool = False,
     ):
         if codebook_share not in (1, 2):
             raise ValueError("codebook_share must be 1 or 2")
+        if rail_share and datapath != "bf16w":
+            raise ValueError("shared rails are a BF16-weight (exact) grid option")
+        # rail_share: one rail memory for every tile instead of one per tile. A layer's
+        # rails are the same in every tile (the driver and the on-card engine program them
+        # by broadcast), and every tile's Stage B issues the same rail index at the same
+        # cycle (one start_reduction, the same rail count), so tile 0's index addresses it
+        # for all. A rail write to any tile writes the shared memory.
+        self.rail_share = rail_share
         if codebook_share == 2 and (datapath != "bf16w" or codebook_banks != 1 or num_tiles % 2):
             raise ValueError(
                 "shared codebooks need BF16-weight tiles, codebook_banks=1 (programming only "
@@ -148,6 +157,7 @@ class RailNetGrid(wiring.Component):
         m = Module()
 
         done_signals = []
+        tiles = []
         shared_dec = []  # (tile, route id, valid, programming select), codebook_share=2
         range_errors = []
         r_addr_w = max(1, (self.route_depth - 1).bit_length())
@@ -267,6 +277,7 @@ class RailNetGrid(wiring.Component):
                     fp16_rails=self.fp16_rails,
                     overlap=self.overlap,
                     external_decoder=self.codebook_share == 2,
+                    external_rails=self.rail_share,
                 )
                 m.d.comb += [
                     tile.rail_exp_base.eq(self.rail_exp_base),
@@ -310,6 +321,25 @@ class RailNetGrid(wiring.Component):
             ]
 
             done_signals.append(tile.done)
+            tiles.append(tile)
+
+        if self.rail_share:
+            # one rail memory (two banks), read at tile 0's issue index for every tile
+            rails_mem = Memory(
+                shape=unsigned(16), depth=2 * self.rails, init=[0] * (2 * self.rails)
+            )
+            m.submodules.rail_mem = rails_mem
+            ridx_w = max(1, (self.rails - 1).bit_length())
+            rails_rd = rails_mem.read_port(domain="sync")
+            rails_wr = rails_mem.write_port()
+            m.d.comb += [
+                rails_wr.en.eq(self.prog_rail_en),
+                rails_wr.addr.eq(Cat(self.prog_rail_addr[:ridx_w], self.prog_bank)),
+                rails_wr.data.eq(self.prog_rail_data),
+                rails_rd.addr.eq(Cat(tiles[0].rail_addr, self.active_bank)),
+            ]
+            for tile in tiles:
+                m.d.comb += tile.rail_rd_data.eq(rails_rd.data)
 
         # One codebook per pair of tiles (codebook_share=2)
         for p in range(len(shared_dec) // 2):

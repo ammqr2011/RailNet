@@ -43,6 +43,7 @@ def _elaborate(workdir: Path, params: dict) -> str:
             "fp16_rails": True,
             "codebook_share": 2,
             "route_code_short": 10,
+            "rail_share": True,
         },
     ],
     ids=["int8", "bf16w", "exact-card"],

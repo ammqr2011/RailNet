@@ -16,7 +16,7 @@ configuration in read-only registers of BAR0, fixed at synthesis:
 0x70       resident_words
 0x74       x_depth [0:16], prog_words [16:32]
 0x78       word_w [0:13], load_w [13:26]
-0x7C       stream_width [0:16], datapath [16] (1: BF16-weight)
+0x7C       stream_width [0:16], datapath [16] (1: BF16-weight), rail_share [17]
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -64,6 +64,7 @@ _FIELDS: Dict[str, tuple] = {
     "load_w": (0x78, 13, 13, "width"),
     "stream_width": (0x7C, 0, 16, "int"),
     "datapath": (0x7C, 16, 1, "datapath"),
+    "rail_share": (0x7C, 17, 1, "bool"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -92,6 +93,7 @@ _FEATURES = (
     "weight_stream",
     "prog_engine",
     "layer_sequencer",
+    "rail_share",
 )
 _AT_MOST = (
     "max_terms",

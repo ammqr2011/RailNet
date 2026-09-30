@@ -136,11 +136,11 @@ of 2026-09-26, before it: 65.99 MHz, 17,635 LUT4.)
 above; weights resident, streaming overlapped as the RTL does it; per-tile resources = the
 4-tile card's / 4):
 
-| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | **256 / 3, pair + coded stream** |
-|---|---|---|---|---|---|---|
-| ECP5-85F, tiles that fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9, 0.77 | 7, 0.73 | 12, 0.97 (memory-bound) | 8, 0.84 | **12, 1.03** |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.2 |
-| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 | **17.2** |
+| setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | **..., + shared rails** |
+|---|---|---|---|---|---|---|---|
+| ECP5-85F, tiles that fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9, 0.77 | 7, 0.73 | 12, 0.97 (memory-bound) | 8, 0.84 | 12, 1.05 | **14, 1.11** |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 5.3 |
+| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 17.5 |
 
 **One codebook per pair of tiles** (`codebook_share=2`, 2026-09-29, CLM-54): every tile of a
 resident layer holds the same route set, so two tiles read one codebook through the two
@@ -163,9 +163,11 @@ flag and the full address): **11.39 bits per weight over the whole 256-rail mode
 13** (the order-0 entropy is 10.44). A decoder between the prefetch FIFO and the core
 restores one beat per cycle: real Gemma3 rows exact, 4,608 -> 4,327 card-memory words in the
 same 8,327 dispatch cycles; whole card 73.48 MHz, 16,668 LUT4 (+1,603), 62 block RAMs
-(71.88 MHz, 16,338 LUT4 in the current build with capability registers: placement noise).
-Modelled on the current build: the 12-tile ECP5-85F card is compute-bound again, 0.97 ->
-1.03 tok/s; 256 tiles 15.7 -> 17.2.
+(the current build, with capability registers: 71.68-75.19 MHz over five placement seeds,
+median 73.22). Modelled at the median: the 12-tile ECP5-85F card is compute-bound again,
+0.97 -> 1.05 tok/s; 256 tiles 15.7 -> 17.6. **One rail memory for every tile** (CLM-58) saves
+a block RAM per tile (62 -> 59 on the 4-tile card, 72.83 MHz), so 14 tiles fit the ECP5-85F:
+modelled 1.11 tok/s.
 
 So the default wins on the card too once its codebooks are shared: at 256 rails a lane
 fewer and half the codebooks let 12 tiles fit where 8 did at 96 rails / 4 lanes. Overlap

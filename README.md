@@ -236,8 +236,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   board's card memory rather than compute; 6.3 tok/s at 64 tiles with overlap.
   **The weight stream is two-level coded** (CLM-55): 11.39 bits of card memory per weight
   instead of 13 over the whole model, decoded on the card at one beat per cycle (real rows
-  exact, same dispatch cycles; 73.48 MHz, +1,603 LUT4); modelled ~1.03 tok/s on the
-  ECP5-85F, 17.2 at 256 tiles. **The card describes itself** (CLM-57): capability registers
+  exact, same dispatch cycles; 71.7-75.2 MHz over five placement seeds); modelled ~1.05
+  tok/s on the ECP5-85F, 17.6 at 256 tiles. **One rail memory for every tile** (CLM-58):
+  a block RAM per tile less, 14 tiles on the ECP5-85F, ~1.11 tok/s modelled. **The card describes itself** (CLM-57): capability registers
   tell the driver what it was built as, and a contradicting configuration is refused.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):

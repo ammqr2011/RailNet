@@ -289,9 +289,15 @@ class RouteDecoderPair(wiring.Component):
 class _StageBBase(wiring.Component):
     """Ports and rail memory shared by both Stage B variants."""
 
-    def __init__(self, rails: int, acc_w: int, lanes: int, extra: dict):
+    def __init__(
+        self, rails: int, acc_w: int, lanes: int, extra: dict, external_rails: bool = False
+    ):
         self.rails, self.acc_w, self.lanes = rails, acc_w, lanes
         self.ridx_w = max(1, (rails - 1).bit_length())
+        # external_rails: no rail memory here; the grid reads one shared memory at this
+        # stage's g_addr (every tile issues the same index at the same cycle) and returns
+        # the rail on rail_rd_data a cycle later, as a synchronous read port would.
+        self.external_rails = external_rails
         ports = {
             "start": In(1),
             "busy": Out(1),
@@ -307,29 +313,36 @@ class _StageBBase(wiring.Component):
         }
         for k in range(lanes):
             ports[f"g{k}_data"] = In(signed(acc_w))
+        if external_rails:
+            ports["rail_rd_data"] = In(unsigned(16))
         super().__init__(ports | extra)
 
     def _issue(self, m):
         """Rail memory + the issue counter; returns (rail data, issued_valid, issued_last),
         the synchronous reads' results for the index issued the cycle before."""
-        rail_mem = Memory(shape=unsigned(16), depth=2 * self.rails, init=[0] * (2 * self.rails))
-        m.submodules.rail_mem = rail_mem
-        r_rd = rail_mem.read_port(domain="sync")
-        r_wr = rail_mem.write_port()
-        m.d.comb += [
-            r_wr.en.eq(self.rail_prog_en),
-            r_wr.addr.eq(Cat(self.rail_prog_addr[: self.ridx_w], self.prog_bank)),
-            r_wr.data.eq(self.rail_prog_data),
-        ]
+        if self.external_rails:
+            rail_data = self.rail_rd_data
+        else:
+            rail_mem = Memory(shape=unsigned(16), depth=2 * self.rails, init=[0] * (2 * self.rails))
+            m.submodules.rail_mem = rail_mem
+            r_rd = rail_mem.read_port(domain="sync")
+            r_wr = rail_mem.write_port()
+            m.d.comb += [
+                r_wr.en.eq(self.rail_prog_en),
+                r_wr.addr.eq(Cat(self.rail_prog_addr[: self.ridx_w], self.prog_bank)),
+                r_wr.data.eq(self.rail_prog_data),
+            ]
+            rail_data = r_rd.data
         issue_idx = Signal(range(self.rails))
         self._issuing = issuing = Signal()
         last_issue = Signal()
         m.d.comb += [
             self.g_issue.eq(issuing),
             self.g_addr.eq(issue_idx[: self.ridx_w]),
-            r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank)),
             last_issue.eq(issue_idx == self.rails - 1),
         ]
+        if not self.external_rails:
+            m.d.comb += r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank))
         self._starting = starting = Signal()
         m.d.comb += starting.eq(self.start & ~self.busy)
         with m.If(starting):
@@ -341,7 +354,7 @@ class _StageBBase(wiring.Component):
                 m.d.sync += issue_idx.eq(issue_idx + 1)
         issued_valid, issued_last = Signal(), Signal()
         m.d.sync += [issued_valid.eq(issuing), issued_last.eq(issuing & last_issue)]
-        return r_rd.data, issued_valid, issued_last
+        return rail_data, issued_valid, issued_last
 
     def _g_sum(self):
         total = getattr(self, "g0_data")
@@ -432,6 +445,7 @@ class StageBExact(_StageBBase):
         lanes: int = 3,
         shift_max: int = SHIFT_MAX,
         fp16_rails: bool = False,
+        external_rails: bool = False,
     ):
         self.shift_max = shift_max
         self.shift_w = max(1, shift_max.bit_length())
@@ -439,7 +453,7 @@ class StageBExact(_StageBBase):
         extra = {"rail_exp_base": In(8), "range_error": Out(1)}
         if fp16_rails:
             extra["rail_fp16"] = In(1)
-        super().__init__(rails, acc_w, lanes, extra)
+        super().__init__(rails, acc_w, lanes, extra, external_rails=external_rails)
 
     def elaborate(self, platform):
         m = Module()
@@ -547,6 +561,7 @@ class RailNetBf16wTile(wiring.Component):
         fp16_rails: bool = False,
         overlap: bool = False,
         external_decoder: bool = False,
+        external_rails: bool = False,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -567,6 +582,11 @@ class RailNetBf16wTile(wiring.Component):
         # ids (RouteDecoderPair, one codebook for two tiles) and drives t{k}_rail / _sign /
         # _valid, one cycle after the route id, as the tile's own decoder would.
         self.external_decoder = external_decoder
+        # external_rails (exact Stage B): no rail memory in the tile; the grid reads one
+        # memory for every tile at rail_addr and drives rail_rd_data a cycle later.
+        if external_rails and stage_b != "exact":
+            raise ValueError("shared rails need the exact Stage B")
+        self.external_rails = external_rails
         ridx_w = max(1, (rails - 1).bit_length())
         if external_decoder:
             decoder_ports = {}
@@ -587,6 +607,11 @@ class RailNetBf16wTile(wiring.Component):
         super().__init__(
             ({"rail_fp16": In(1)} if fp16_rails else {})
             | ({"acc_a_bank": In(1), "acc_b_bank": In(1)} if overlap else {})
+            | (
+                {"rail_addr": Out(ridx_w), "rail_rd_data": In(unsigned(16))}
+                if external_rails
+                else {}
+            )
             | decoder_ports
             | {
                 "x": In(signed(act_w)),
@@ -666,11 +691,17 @@ class RailNetBf16wTile(wiring.Component):
                 lanes=self.lanes,
                 shift_max=self.shift_max,
                 fp16_rails=self.fp16_rails,
+                external_rails=self.external_rails,
             )
             m.d.comb += [
                 stg_b.rail_exp_base.eq(self.rail_exp_base),
                 self.range_error.eq(stg_b.range_error),
             ]
+            if self.external_rails:
+                m.d.comb += [
+                    self.rail_addr.eq(stg_b.g_addr),
+                    stg_b.rail_rd_data.eq(self.rail_rd_data),
+                ]
             if self.fp16_rails:
                 m.d.comb += stg_b.rail_fp16.eq(self.rail_fp16)
         else:

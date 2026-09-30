@@ -134,8 +134,9 @@ def test_the_exact_card_runs_the_compiled_model_bit_identically(tmp_path):
 
 def test_the_exact_card_as_placed_runs_the_model(tmp_path):
     """The model on the exact card as it is placed and routed (export --exact-card): the
-    256-rail / 3-term default compile, 3 lanes, one codebook per pair of tiles, the
-    two-level coded weight stream -- and a driver told nothing, which reads the card's
+    256-rail / 3-term default compile, 3 lanes, one codebook per pair of tiles, one rail
+    memory for every tile, the two-level coded weight stream -- and a driver told nothing,
+    which reads the card's
     capability registers. Logits bit-identical to Bf16wCardEmulator and on the exact CPU
     path's BF16 bits, greedy tokens the same, six writes and no reads per linear."""
     from railnet.compiler.model import compile_model
@@ -165,6 +166,7 @@ def test_the_exact_card_as_placed_runs_the_model(tmp_path):
             route_w=9,
             codebook_share=2,
             route_code_short=5,
+            rail_share=True,
         )
     )
     try:

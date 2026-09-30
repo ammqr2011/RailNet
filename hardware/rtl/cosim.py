@@ -65,6 +65,7 @@ class RtlSimBridge:
         overlap: bool = False,
         codebook_share: int = 1,
         route_code_short: int = 0,
+        rail_share: bool = False,
     ):
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
@@ -93,6 +94,7 @@ class RtlSimBridge:
                 overlap=overlap,
                 codebook_share=codebook_share,
                 route_code_short=route_code_short,
+                rail_share=rail_share,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -116,6 +118,7 @@ class RtlSimBridge:
                 overlap=overlap,
                 codebook_share=codebook_share,
                 route_code_short=route_code_short,
+                rail_share=rail_share,
             )
         else:
             self.dut = RailNetTop(
@@ -131,6 +134,7 @@ class RtlSimBridge:
                 fp16_rails=fp16_rails,
                 overlap=overlap,
                 codebook_share=codebook_share,
+                rail_share=rail_share,
             )
         # The configuration the RTL reports in its capability registers (0x60-0x7C,
         # railnet/runtime/card_caps.py), which a driver can also read back itself.

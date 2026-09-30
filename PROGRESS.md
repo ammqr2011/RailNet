@@ -51,11 +51,20 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   kartı üretiyor; `docs/CARD_INTERFACE.md` register haritası düzeltildi (PLAYER_GO 10-bit, SEQ_SHAPE bit 24,
   SEQ_GO uzunluk, CTRL bit 7). 4 tile'lı kart registerlarla: 71.88 MHz, 16,338 LUT4, 62 EBR (kritik yol Stage B
   float yuvarlamasında; fark yerleşim gürültüsü). Model güncel yapıyla: ECP5 1.03 tok/s, 256 tile 17.2.
-- **12 tile'lı kart P&R (CLM-56 için, sürüyor):** paketleme 178/208 DP16KD (%85), 46,021/83,640 LUT (%55) —
-  kaynak olarak sığıyor; yerleştirme/yönlendirme ve saat sonucu bekleniyor (ilk koşu konteyner yeniden
-  başlarken öldü).
-- **Sıradaki:** 12 tile'lı P&R sonucu → CLM-56; model ECP5 senaryosunu ölçülen 12 tile'lı kartla beslemek;
-  P&R'da seed oynaklığını ölçmek (tek seed ±%2 saat); sonra gerçek bir kartta ölçüm.
+- **Seed oynaklığı ölçüldü:** aynı kart 5 seed: 71.68 / 72.70 / 73.22 / 73.50 / 75.19 MHz (medyan 73.22),
+  kaynaklar aynı; model artık taranmış kartın medyanını kullanıyor (ECP5 1.05, 256 tile 17.6 tok/s).
+  `pnr_harness.py --seed/--seeds/--router`.
+- **Tek rail belleği (CLM-58, YAPILDI):** tile'lar Stage B'de aynı rail indeksini aynı çevrimde okuyor ve rail'ler
+  yayınla yazılıyor → grid'de tek bellek. 4 tile: 62 → 59 EBR, 16,222 LUT4, 72.83 MHz. ECP5'e 14 tile
+  (modellenmiş 1.11 tok/s, yine bellek sınırlı). `export --exact-card` artık bunu içeriyor.
+- **Model yerleştirilen kartta uçtan uca:** 256-rail/3-terim derleme, paylaşımlı codebook + tek rail belleği +
+  kodlu akış, sürücüye yapılandırma verilmeden (registerlardan) — logitler emülatörle bit-bit aynı, tokenler aynı.
+- **Artix-7 (LitePCIe'nin ECP5 PHY'si yok):** kesin kart Yosys synth_xilinx ile: tile başına 2,367 LUT + 7.25 BRAM36
+  + 3 DSP → XC7A100T'ye 18, XC7A200T'ye 46 tile (yalnız eşleme; zamanlama yok, Vivado yok).
+- **12 tile'lı kart P&R (CLM-56 için, sürüyor):** paketleme 178/208 DP16KD (%85), 46,021/83,640 LUT (%55).
+  router1 tıkanıklıkla yavaş ilerliyor; router2 ile paralel koşu var.
+- **Sıradaki:** 12 tile sonucu → CLM-56 (zamanlama tutmazsa Stage B float yuvarlamasını boru hattına bölmek);
+  14 tile'lı paylaşımlı-rail kartını P&R etmek; Artix-7 kart üstü (LitePCIe + LiteDRAM + kart) tasarımı.
 
 ## YENİ: Tam model yeni derleyiciyle 19 dk, birebir aynı; CPU yükü altında decode 2.75× hızlı; rail sayısı ödünleşimi (2026-09-26, ellinci tur)
 
