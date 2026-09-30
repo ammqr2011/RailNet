@@ -75,6 +75,13 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    çözülmüş vuruş FIFO'su; Artix-7'de 12 tile yönlendi (58.98 MHz, açık araç). Araç zinciri /home/user/openxc7
    (konteyner geçici; PROGRESS'te yeniden kurulum adımları). Artix-7 kart üstü (LiteX, `hardware/fpga/boards/`)
    + stok LitePCIe sürücüsü için çerçeveli DMA yazıldı (Vivado yok → derlenmedi). LiteX kurulumu: migen 2024 commit'i.
+3b. **2026-09-30 (bu tur):** tüm Gemma3 1B kart RTL'inde (CLM-61, Verilator köprüsü, 70.0 M
+   çevrim/token, emülatörle bit bit aynı); toplu geçişler (CLM-62: `batch=B`, gerçek katmanda B=4 +
+   overlap ile token başına 3.91× az çevrim; `generate_batch` çoklu dizi); 12 tile kritik yolu:
+   başlangıç darbesi → programlama yayını → kayıtlı yayın (P&R sürüyor). Bekleyen P&R'ler:
+   ECP5 12 tile programlama kaydıyla (seed 1), ECP5 12 tile B=2 (207/208 EBR sığıyor), Acorn
+   12 tile overlap B=2, Acorn 24 tile. Sonuçlar modelin toplu satırlarını açacak
+   (`research/card_throughput_model_bf16w.py`, şu an "pending").
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).

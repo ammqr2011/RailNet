@@ -245,6 +245,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   (Acorn CLE-215+) the card places and routes with open tools (openXC7 nextpnr-xilinx): 4 tiles
   71.4 MHz, 12 tiles 59.0 MHz -- ~0.85 tok/s modelled on that board's DDR3. **The card describes itself** (CLM-57): capability registers
   tell the driver what it was built as, and a contradicting configuration is refused.
+  **All of Gemma3 1B on the card's RTL** (CLM-61): every one of its 182 linears, with the
+  checkpoint's weights, on the 12-tile card as placed (compiled with Verilator,
+  cycle-identical to the RTL simulation): logits bit-identical to the card's software model,
+  same greedy token, 70.0 M card cycles per token. **Batched passes** (CLM-62): the card
+  reads each weight word once for B tokens -- a prompt's tokens, or several sequences decoded
+  together (`generate_batch`) -- every token exact; on a real layer 3.91x fewer cycles and 4x
+  fewer card-memory reads per token at B = 4 with overlapped passes. The 12-tile card with
+  B = 2 fits the ECP5-85F (207 / 208 EBR).
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
