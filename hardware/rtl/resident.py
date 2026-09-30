@@ -134,6 +134,7 @@ class ResidentWeightTop(wiring.Component):
         route_code_groups: int = 1,
         term_reg: bool = False,
         batch: int = 1,
+        rmw_reg: bool = False,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -184,6 +185,8 @@ class ResidentWeightTop(wiring.Component):
             # core all B with the input's weight word, and the results come back token by
             # token within each output group
             batch=batch,
+            # each lane writes its accumulator a cycle after computing it
+            rmw_reg=rmw_reg,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails

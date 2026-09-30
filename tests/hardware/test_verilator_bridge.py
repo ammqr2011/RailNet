@@ -32,6 +32,7 @@ CARD = dict(
     route_code_short=3,
     route_code_groups=2,
     term_reg=True,
+    rmw_reg=True,
 )
 
 

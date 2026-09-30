@@ -248,6 +248,7 @@ def export_card_verilog(
     route_code_groups: int = 1,
     term_reg: bool = False,
     batch: int = 1,
+    rmw_reg: bool = False,
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
@@ -290,6 +291,7 @@ def export_card_verilog(
         route_code_groups=route_code_groups,
         term_reg=term_reg,
         batch=batch,
+        rmw_reg=rmw_reg,
     )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
@@ -341,6 +343,7 @@ def export_card_verilog(
             "route_code_groups": route_code_groups,
             "term_reg": term_reg,
             "batch": batch,
+            "rmw_reg": rmw_reg,
         },
         "hw_caps": dut.hw_caps(),
     }
@@ -446,6 +449,11 @@ def main():
         help="--card, bf16w: register the decoded route terms before the lanes",
     )
     parser.add_argument(
+        "--rmw-reg",
+        action="store_true",
+        help="--card, bf16w: each lane writes its accumulator a cycle after computing it",
+    )
+    parser.add_argument(
         "--batch",
         type=int,
         default=1,
@@ -499,6 +507,7 @@ def main():
             route_code_groups=args.route_code_groups,
             term_reg=args.term_reg,
             batch=args.batch,
+            rmw_reg=args.rmw_reg,
         )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"

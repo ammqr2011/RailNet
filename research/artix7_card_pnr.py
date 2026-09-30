@@ -92,6 +92,9 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--batch", type=int, default=1, help="tokens per weight pass")
     ap.add_argument(
+        "--rmw-reg", action="store_true", help="lanes write their accumulators a cycle later"
+    )
+    ap.add_argument(
         "--overlap",
         action="store_true",
         help="two accumulator banks per lane: each group's Stage B under the next group's inputs",
@@ -115,6 +118,7 @@ def main() -> int:
         + (f"_cg{args.route_code_groups}" if args.route_code_groups > 1 else "")
         + ("_overlap" if args.overlap else "")
         + (f"_b{args.batch}" if args.batch > 1 else "")
+        + ("_rmwreg" if args.rmw_reg else "")
     )
     BUILD.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
@@ -129,6 +133,7 @@ def main() -> int:
         **({"route_code_groups": args.route_code_groups} if args.route_code_groups > 1 else {}),
         **({"overlap": True} if args.overlap else {}),
         **({"batch": args.batch} if args.batch > 1 else {}),
+        **({"rmw_reg": True} if args.rmw_reg else {}),
     )
     il = BUILD / f"{name}.il"
     il.write_text(rtlil.convert(harness, name="top"), encoding="utf-8", newline="\n")
@@ -188,6 +193,7 @@ def main() -> int:
             route_code_groups=args.route_code_groups,
             overlap=args.overlap,
             batch=args.batch,
+            rmw_reg=args.rmw_reg,
         ),
         "target_mhz": args.freq,
         "seed": args.seed,

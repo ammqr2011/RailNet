@@ -93,3 +93,25 @@ def test_registered_route_terms_cost_one_cycle_a_pass():
         assert cycles == [32 + 2 * 48 + 26, 128 + 48 + 22]
     finally:
         card.close()
+
+
+def test_registered_accumulator_writes_cost_one_more_cycle_a_pass():
+    """rmw_reg: the lanes write their accumulators a cycle after computing them (two writes
+    forwarded) and the drain before Stage B waits a cycle more: exact, one cycle per pass on
+    top of the registered route terms."""
+    from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    rng = np.random.default_rng(12)
+    card = _card(48, term_reg=True, rmw_reg=True)
+    try:
+        driver = RailNetPCIeDriver(bridge=card)
+        cycles = []
+        for in_f in (32, 128):
+            ct = bf16_tensor(rng, 4, in_f, rails=48, routes=48)
+            x = rng.standard_normal(in_f) * 2.0 ** rng.integers(-6, 3, in_f)
+            np.testing.assert_array_equal(driver.dispatch_linear(x, ct), golden(ct, x))
+            cycles.append(card.read_csr(REG_CYCLE_COUNT))
+        assert cycles == [32 + 2 * 48 + 27, 128 + 48 + 23]
+    finally:
+        card.close()

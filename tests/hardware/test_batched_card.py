@@ -69,7 +69,7 @@ def _dispatch(bridge, layers, batches):
     "batch,extra",
     [
         (2, {}),
-        (3, {"overlap": True, "term_reg": True}),
+        (3, {"overlap": True, "term_reg": True, "rmw_reg": True}),
         (4, {"overlap": True, "route_code_short": 3, "route_code_groups": 2, "term_reg": True}),
     ],
 )

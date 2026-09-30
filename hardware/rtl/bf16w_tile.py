@@ -315,9 +315,17 @@ class StageALaneBatched(wiring.Component):
     ``banks=2``: as ``StageAInt8Bram``'s two banks (Stage A on a_bank, Stage B on b_bank).
     """
 
-    def __init__(self, rails: int, act_w: int, acc_w: int, batch: int, banks: int = 1):
-        if batch < 2:
-            raise ValueError("a batched lane holds at least two tokens")
+    def __init__(
+        self,
+        rails: int,
+        act_w: int,
+        acc_w: int,
+        batch: int,
+        banks: int = 1,
+        write_reg: bool = False,
+    ):
+        if batch < 1:
+            raise ValueError("a lane holds at least one token")
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
         self.rails, self.act_w, self.acc_w, self.batch, self.banks = (
@@ -327,6 +335,12 @@ class StageALaneBatched(wiring.Component):
             batch,
             banks,
         )
+        # write_reg: the read-modify-write's new value is registered and written to the
+        # memory a cycle later, so the adder and the memory's write port are not one path
+        # (a lane's logic and its block RAM may sit far apart on a large card). A term's
+        # read then misses the two writes before it; both are forwarded, their hits
+        # compared a cycle early. Stage A is a cycle deeper (the top's drain waits for it).
+        self.write_reg = write_reg
         self.ridx_w = max(1, (rails - 1).bit_length())
         super().__init__(
             ({"a_bank": In(1), "b_bank": In(1)} if banks == 2 else {})
@@ -387,9 +401,23 @@ class StageALaneBatched(wiring.Component):
         r2_written_data = Signal(B * CW)
         r2_written_valid = Signal()
         bram_val = rds[0].data if self.banks == 1 else Mux(a_bank, rds[1].data, rds[0].data)
-        forward_hit = r2_written_valid & (r2_written_rail == r1_rail)
         effective_old = Signal(B * CW)
-        m.d.comb += effective_old.eq(Mux(forward_hit, r2_written_data, bram_val))
+        if self.write_reg:
+            # w: the value computed last cycle, written this cycle (r2_written_* below);
+            # w2: the one written last cycle, which a read issued then did not see
+            w2_data = Signal(B * CW)
+            m.d.sync += w2_data.eq(r2_written_data)
+            hit_new, hit_old = Signal(), Signal()
+            m.d.sync += [
+                hit_new.eq(r1_valid & (r1_rail == self.rail)),
+                hit_old.eq(r2_written_valid & (r2_written_rail == self.rail)),
+            ]
+            m.d.comb += effective_old.eq(
+                Mux(hit_new, r2_written_data, Mux(hit_old, w2_data, bram_val))
+            )
+        else:
+            forward_hit = r2_written_valid & (r2_written_rail == r1_rail)
+            m.d.comb += effective_old.eq(Mux(forward_hit, r2_written_data, bram_val))
         new_val = Signal(B * CW)
         for b in range(B):
             xb = r1_x[b * AW : (b + 1) * AW].as_signed()
@@ -408,6 +436,11 @@ class StageALaneBatched(wiring.Component):
         with m.Else():
             m.d.sync += r2_written_valid.eq(0)
 
+        # the write Stage A makes this cycle: the new value now, or (write_reg) last cycle's
+        if self.write_reg:
+            wr_valid, wr_rail, wr_data = r2_written_valid, r2_written_rail, r2_written_data
+        else:
+            wr_valid, wr_rail, wr_data = r1_valid, r1_rail, new_val
         for k in range(self.banks):
             a_owns = a_bank == k
             b_owns = b_bank == k
@@ -418,8 +451,8 @@ class StageALaneBatched(wiring.Component):
             )
             with m.If(a_owns & flushing_sig):
                 m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(fcnt), wrs[k].data.eq(0)]
-            with m.Elif(a_owns & r1_valid):
-                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(r1_rail), wrs[k].data.eq(new_val)]
+            with m.Elif(a_owns & wr_valid):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(wr_rail), wrs[k].data.eq(wr_data)]
             with m.Elif(b_owns & self.clear):
                 m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(self.g_addr), wrs[k].data.eq(0)]
         return m
@@ -757,6 +790,7 @@ class RailNetBf16wTile(wiring.Component):
         external_rails: bool = False,
         term_reg: bool = False,
         batch: int = 1,
+        rmw_reg: bool = False,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -791,6 +825,10 @@ class RailNetBf16wTile(wiring.Component):
         if batch > 1 and stage_b != "exact":
             raise ValueError("batched passes need the exact Stage B")
         self.batch = batch
+        # rmw_reg: each lane registers its read-modify-write's new value and writes it a
+        # cycle later (StageALaneBatched write_reg): the adder and the accumulator memory's
+        # write port are not one path. Stage A is one cycle deeper.
+        self.rmw_reg = rmw_reg
         ridx_w = max(1, (rails - 1).bit_length())
         if external_decoder:
             decoder_ports = {}
@@ -868,13 +906,14 @@ class RailNetBf16wTile(wiring.Component):
                 shared_read_port=True,
                 banks=2 if self.overlap else 1,
             )
-            if self.batch == 1
+            if self.batch == 1 and not self.rmw_reg
             else StageALaneBatched(
                 rails=self.rails,
                 act_w=self.act_w,
                 acc_w=self.acc_w,
                 batch=self.batch,
                 banks=2 if self.overlap else 1,
+                write_reg=self.rmw_reg,
             )
             for _ in range(self.lanes)
         ]

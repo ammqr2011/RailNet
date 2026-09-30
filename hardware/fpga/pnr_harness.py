@@ -256,6 +256,7 @@ def build_card(
     route_code_groups: int = 1,
     term_reg: bool = False,
     batch: int = 1,
+    rmw_reg: bool = False,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -272,6 +273,7 @@ def build_card(
         + (f"_cg{route_code_groups}" if route_code_groups > 1 else "")
         + ("_railshare" if rail_share else "")
         + ("_treg" if term_reg else "")
+        + ("_rmwreg" if rmw_reg else "")
         + (f"_b{batch}" if batch > 1 else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
@@ -300,6 +302,7 @@ def build_card(
         **({"route_code_groups": route_code_groups} if route_code_groups > 1 else {}),
         **({"term_reg": True} if term_reg else {}),
         **({"batch": batch} if batch > 1 else {}),
+        **({"rmw_reg": True} if rmw_reg else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -335,6 +338,7 @@ def build_card(
         "route_code_groups": route_code_groups,
         "term_reg": term_reg,
         "batch": batch,
+        "rmw_reg": rmw_reg,
         "scope": (
             "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
             "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
@@ -520,6 +524,11 @@ def main() -> int:
         help="--card, bf16w: register the decoded route terms before the lanes",
     )
     ap.add_argument(
+        "--rmw-reg",
+        action="store_true",
+        help="--card, bf16w: each lane writes its accumulator a cycle after computing it",
+    )
+    ap.add_argument(
         "--batch",
         type=int,
         default=1,
@@ -571,6 +580,7 @@ def main() -> int:
             route_code_groups=args.route_code_groups,
             term_reg=args.term_reg,
             batch=args.batch,
+            rmw_reg=args.rmw_reg,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
@@ -636,6 +646,7 @@ def _card_kwargs(args) -> dict:
         route_code_groups=args.route_code_groups,
         term_reg=args.term_reg,
         batch=args.batch,
+        rmw_reg=args.rmw_reg,
     )
 
 

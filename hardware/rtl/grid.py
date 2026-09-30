@@ -50,6 +50,7 @@ class RailNetGrid(wiring.Component):
         rail_share: bool = False,
         term_reg: bool = False,
         batch: int = 1,
+        rmw_reg: bool = False,
     ):
         if batch < 1 or (batch > 1 and datapath != "bf16w"):
             raise ValueError("batched passes are a BF16-weight (exact) grid option")
@@ -72,7 +73,12 @@ class RailNetGrid(wiring.Component):
         # term_reg: each tile registers its decoded route terms before the lanes; Stage A is
         # a cycle deeper, which the top's drain waits for (stage_a_extra)
         self.term_reg = term_reg
-        self.stage_a_extra = int(term_reg)
+        self.stage_a_extra = int(term_reg) + int(rmw_reg)
+        if rmw_reg and datapath != "bf16w":
+            raise ValueError("registered accumulator writes are a BF16-weight (exact) grid option")
+        # rmw_reg: each lane writes its accumulator a cycle after computing it (a cycle more
+        # of Stage A, which the top's drain waits for)
+        self.rmw_reg = rmw_reg
         if codebook_share == 2 and (datapath != "bf16w" or codebook_banks != 1 or num_tiles % 2):
             raise ValueError(
                 "shared codebooks need BF16-weight tiles, codebook_banks=1 (programming only "
@@ -295,6 +301,7 @@ class RailNetGrid(wiring.Component):
                     external_rails=self.rail_share,
                     term_reg=self.term_reg,
                     batch=self.batch,
+                    rmw_reg=self.rmw_reg,
                 )
                 m.d.comb += [
                     tile.rail_exp_base.eq(self.rail_exp_base),

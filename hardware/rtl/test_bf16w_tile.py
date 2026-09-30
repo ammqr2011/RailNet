@@ -635,7 +635,9 @@ def test_fp16_rails_need_the_exact_stage_b():
         RailNetBf16wTile(rails=8, stage_b="float", fp16_rails=True)
 
 
-def _run_batched(rails_bf16, codebook, xs, rows, batch, lanes=3, exp_base=0, clear=False):
+def _run_batched(
+    rails_bf16, codebook, xs, rows, batch, lanes=3, exp_base=0, clear=False, rmw_reg=False
+):
     """The batched tile: ``xs`` (batch, n_in) activations streamed together against each row
     of route ids; returns per row the batch results. ``clear``: flush once, then every pass
     reads-and-clears (acc_clear), so a wrong clear shows up in the next row."""
@@ -648,11 +650,16 @@ def _run_batched(rails_bf16, codebook, xs, rows, batch, lanes=3, exp_base=0, cle
         stage_b="exact",
         lanes=lanes,
         batch=batch,
+        rmw_reg=rmw_reg,
     )
     mask = (1 << act_w) - 1
-    beats = [
-        sum((int(xs[b][i]) & mask) << (b * act_w) for b in range(batch)) for i in range(len(xs[0]))
-    ]
+    if batch == 1:  # x is a signed activation
+        beats = [int(v) for v in xs[0]]
+    else:
+        beats = [
+            sum((int(xs[b][i]) & mask) << (b * act_w) for b in range(batch))
+            for i in range(len(xs[0]))
+        ]
     out = []
 
     async def tb(ctx):
@@ -683,7 +690,7 @@ def _run_batched(rails_bf16, codebook, xs, rows, batch, lanes=3, exp_base=0, cle
                 ctx.set(dut.valid_in, 1)
                 await ctx.tick()
             ctx.set(dut.valid_in, 0)
-            for _ in range(3):
+            for _ in range(3 + int(rmw_reg)):
                 await ctx.tick()
             ctx.set(dut.start_reduction, 1)
             await ctx.tick()
@@ -729,6 +736,39 @@ def test_bf16w_tile_batched_passes_equal_the_golden_model_per_token(batch, clear
     rows = [rng.integers(0, n_routes, n_in) for _ in range(3)]
     base = rail_exp_base(rails_bf16)
     got = _run_batched(rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear)
+    for i, (route_ids, ys) in enumerate(zip(rows, got)):
+        for b in range(batch):
+            want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
+            assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
+
+
+@pytest.mark.parametrize("batch,clear", [(1, False), (1, True), (2, True), (3, False)])
+def test_bf16w_tile_registered_accumulator_writes_equal_the_golden_model(batch, clear):
+    """rmw_reg: each lane writes its accumulator a cycle after computing it, so a term's read
+    misses the two writes before it and both are forwarded. Runs of one route, of two
+    alternating routes and of routes sharing rails put the same rail in consecutive terms
+    and one term apart: every token's result is the golden model's."""
+    rng = np.random.default_rng(300 + 10 * batch + clear)
+    rails_cnt, n_routes, n_in = 8, 12, 48
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-20, 0, rails_cnt)
+    ).astype(np.float32)
+    rails_bf16 = f32_to_bf16_bits(rails)
+    codebook = []
+    for _ in range(n_routes):
+        picked = rng.choice(rails_cnt, int(rng.integers(1, 4)), replace=False)
+        codebook.append(_word([(int(r), int(rng.choice([-1, 1]))) for r in picked]))
+    top = 2**31
+    xs = rng.integers(-top + 1, top, (batch, n_in))
+    same = np.full(n_in, 3)  # every term of a lane on the same rail, back to back
+    alternating = np.tile([1, 5], n_in // 2)  # a rail one term apart
+    rows = [same, alternating, rng.integers(0, n_routes, n_in)]
+    base = rail_exp_base(rails_bf16)
+    got = _run_batched(
+        rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear, rmw_reg=True
+    )
     for i, (route_ids, ys) in enumerate(zip(rows, got)):
         for b in range(batch):
             want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))

@@ -51,6 +51,7 @@ class RailNetTop(wiring.Component):
         rail_share: bool = False,
         term_reg: bool = False,
         batch: int = 1,
+        rmw_reg: bool = False,
     ):
         if batch > 1 and (datapath != "bf16w" or not weight_stream):
             raise ValueError("batched passes need BF16-weight tiles and the weight stream")
@@ -65,7 +66,9 @@ class RailNetTop(wiring.Component):
         # term_reg: each tile registers its decoded route terms (RailNetGrid); the drain
         # before Stage B waits a cycle more
         self.term_reg = term_reg
-        self.drain_cycles = 3 + int(term_reg)
+        # rmw_reg: the lanes write their accumulators a cycle after computing them (RailNetGrid)
+        self.rmw_reg = rmw_reg
+        self.drain_cycles = 3 + int(term_reg) + int(rmw_reg)
         if overlap and datapath != "bf16w":
             raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
         # overlap: a pass's Stage B (the walk over the rails) and result readout run while
@@ -243,6 +246,7 @@ class RailNetTop(wiring.Component):
             rail_share=self.rail_share,
             term_reg=self.term_reg,
             batch=self.batch,
+            rmw_reg=self.rmw_reg,
         )
         m.submodules.grid = grid
         if self.fp16_rails:
