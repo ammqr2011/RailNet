@@ -490,6 +490,22 @@ RTL -- every output on the CPU exact path's BF16 bits (**256 / 256**), bit-exact
 model, card memory 73,728 -> 69,251 words, 95,253 dispatch cycles
 (`results/rtl_cosim_bf16w_slice_resident_cbshare_code10_railshare_rows256.json`).
 
+**All of Gemma3 1B on the card RTL** (CLM-61; `hardware/rtl/verilator_sim.py`,
+`research/rtl_full_model_verilator.py`). Amaranth's simulator runs the 12-tile card at a few
+thousand cycles a second: slices of layers, not a model. `VerilatorBridge` compiles the same
+`ResidentWeightTop` with Verilator and runs the bench (AXI-Lite, the activation and result
+streams, a card DRAM answering the weight port at a fixed latency) in C++ behind the
+driver's bridge API; for every dispatch it returns the Amaranth simulation's results in the
+same number of cycles (`tests/hardware/test_verilator_bridge.py`). With it the driver loads
+every one of the 182 linears of the 256-rail compile -- 50,994,388 card-memory words of 156
+bits, every stream coded -- into the card as placed (12 tiles, a decoder per 4 tiles,
+registered terms), and a forward pass of a two-token prompt runs every linear on the RTL:
+logits **262,144 / 262,144 bit-identical** to `Bf16wCardEmulator`, 262,105 on the exact CPU
+path's BF16 bits (the card rounds each linear's output to float32 once), greedy token 607 on
+both, **70,031,100 card cycles per token** -- 1.44% more than the 4-tile layer fit predicts
+(69,034,732; the 12-tile gather and coded streams). 106.5 k simulated cycles per second: 22
+minutes for the pass, after 8 minutes of loading (`results/rtl_full_model_verilator.json`).
+
 The whole 4-tile BF16-weight grid (96 rails, 256-entry codebook, four lanes, weight streaming;
 `pnr_harness.py --datapath bf16w`, `results/fpga_grid4_bf16w_stream_harness_pnr.json`) places
 and routes on ECP5-85F at **64.98 MHz** post-route, 16,001 LUT4 / 6,403 FF / **40 EBR** / 12 DSP.

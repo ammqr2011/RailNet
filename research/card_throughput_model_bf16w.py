@@ -120,7 +120,11 @@ CONFIGS = {
         "cycles": "rails=256, overlap=False",
         "route_code_short": 10,
         "pnr_ecp5_card": [
-            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s1_50mhz_pnr.json",
+            # seed 1 before the first-term accumulator load (critical: the start pulse into
+            # every tile's Stage B), seed 2 after it (critical: the programming engine's
+            # broadcast); the same results in the same cycles, so the faster build counts
+            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s1_router2_50mhz_pnr.json",
+            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s2_router2_50mhz_pnr.json",
         ],
         # its ECP5-85F row is the placed 12-tile card or nothing (the 4-tile card's
         # extrapolation is what the 12-tile card did not confirm)
@@ -145,6 +149,43 @@ CONFIGS = {
         "pnr_artix7_card": "artix7_card_pnr_t12_cg3_overlap.json",
     },
 }
+# Batched passes (batch=B: B tokens per weight pass, hardware/rtl/resident.py): a prompt's
+# tokens (prefill) or B independent sequences share every weight word the card reads. Not
+# one sequence's decode, whose tokens come one at a time. Their cycles come from
+# results/card_batched_cycles.json; each gets a row only where its batched card was placed.
+_BASE_NAME = (
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, "
+    "a decoder per 4 tiles"
+)
+# two tokens per pass without overlap: the ECP5-85F card, if its block RAM holds the wider
+# accumulators (12 overlapped tiles do not fit it)
+CONFIGS[f"{_BASE_NAME}, 2 tokens per pass"] = {
+    "artifact": ["compiled", "compiled_r256"],
+    "rails": 256,
+    "pnr": None,
+    "cycles": "rails=256, overlap=False",
+    "batch": 2,
+    "route_code_short": 10,
+    "needs_placed_ecp5_card": True,
+    "pnr_ecp5_card": [
+        "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_b2_r256_l3_s1_"
+        "router2_50mhz_pnr.json",
+    ],
+    "extra_cycles_per_group": 1,
+}
+# overlapped, two or four tokens per pass: the Acorn's XC7A200T
+for _b in (2, 4):
+    CONFIGS[f"{_BASE_NAME}, overlapped passes, {_b} tokens per pass"] = {
+        "artifact": ["compiled", "compiled_r256"],
+        "rails": 256,
+        "pnr": None,
+        "cycles": "rails=256, overlap=True",
+        "batch": _b,
+        "route_code_short": 10,
+        "needs_placed_ecp5_card": True,
+        "extra_cycles_per_group": 1,
+        "pnr_artix7_card": f"artix7_card_pnr_t12_cg3_overlap_b{_b}.json",
+    }
 
 
 def load(name):
@@ -237,6 +278,24 @@ def artix7_card(cfg) -> dict | None:
     }
 
 
+def batched_fit(batch: int, overlap: bool) -> dict:
+    """A batched card's cycles per output group (research/card_batched_cycles.py)."""
+    return load("card_batched_cycles.json")["fits"][f"batch={batch}, overlap={overlap}"]
+
+
+def group_cycles(bfit: dict, in_f: int) -> float:
+    """One output group of B tokens: with overlap its inputs and the previous group's
+    Stage B run together and the longer sets the pace; without, the output side is part of
+    the per-group cost at every input count (its small-input fit is below any layer's)."""
+    return max(in_f + bfit["input_extra"], bfit["stage_b_bound_cycles_per_group"])
+
+
+def layer_cycles(bfit: dict, in_f: int) -> float:
+    """A batched layer's fixed cost: the first group takes the host's B x in_f activation
+    words at one per cycle, so it grows with the input count."""
+    return bfit["per_layer_at_small_in"] + bfit["per_layer_per_input"] * (in_f - bfit["small_in"])
+
+
 def route_bits(cfg) -> float:
     """Bits of weight stream per weight: route_w uncoded, measured for the coded stream."""
     short = cfg.get("route_code_short")
@@ -312,14 +371,27 @@ def main() -> int:
             if tiles is None and placed is not None:
                 # the ECP5-85F card itself was placed and routed: its tiles and its clock
                 n, f_hz = placed["tiles"], placed["core_clock_MHz_post_route"] * 1e6
-            per_group = fit["per_group_beyond_inputs"] + cfg.get("extra_cycles_per_group", 0)
-            cyc = sum(
-                math.ceil(o / n) * (i + per_group) + fit["per_layer"] for o, i, _r, _c in layers
-            )
-            compute_s = cyc / f_hz
-            memory_s = weights * bits / 8 / (bw * 1e9)
-            engine_s = sum(r + c + 2 for _o, _i, r, c in layers) / f_hz
-            host_s = len(layers) * WRITES_PER_LINEAR * MMIO_WRITE_US * 1e-6
+            extra = cfg.get("extra_cycles_per_group", 0)
+            batch = cfg.get("batch", 1)
+            if batch == 1:
+                per_group = fit["per_group_beyond_inputs"] + extra
+                cyc = sum(
+                    math.ceil(o / n) * (i + per_group) + fit["per_layer"] for o, i, _r, _c in layers
+                )
+            else:
+                # a group of B tokens: its inputs once, the rails once per token; with
+                # overlap the longer of the two sides (results/card_batched_cycles.json)
+                bfit = batched_fit(batch, "overlap=True" in cfg["cycles"])
+                cyc = sum(
+                    math.ceil(o / n) * (group_cycles(bfit, i) + extra) + layer_cycles(bfit, i)
+                    for o, i, _r, _c in layers
+                )
+            # per token: a pass -- its weight stream, codebook loads, register writes --
+            # serves B tokens
+            compute_s = cyc / f_hz / batch
+            memory_s = weights * bits / 8 / (bw * 1e9) / batch
+            engine_s = sum(r + c + 2 for _o, _i, r, c in layers) / f_hz / batch
+            host_s = len(layers) * WRITES_PER_LINEAR * MMIO_WRITE_US * 1e-6 / batch
             as_built = max(compute_s + engine_s, memory_s) + host_s
             int8_row = next(
                 (
@@ -331,6 +403,7 @@ def main() -> int:
             )
             rows[sname] = {
                 "tiles": n,
+                "tokens_per_pass": batch,
                 "weight_memory_GBps": bw,
                 "compute_ms": round(compute_s * 1e3, 1),
                 "weight_memory_ms": round(memory_s * 1e3, 1),

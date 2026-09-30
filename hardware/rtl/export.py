@@ -247,6 +247,7 @@ def export_card_verilog(
     rail_share: bool = False,
     route_code_groups: int = 1,
     term_reg: bool = False,
+    batch: int = 1,
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
@@ -288,6 +289,7 @@ def export_card_verilog(
         rail_share=rail_share,
         route_code_groups=route_code_groups,
         term_reg=term_reg,
+        batch=batch,
     )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
@@ -338,6 +340,7 @@ def export_card_verilog(
             "rail_share": rail_share,
             "route_code_groups": route_code_groups,
             "term_reg": term_reg,
+            "batch": batch,
         },
         "hw_caps": dut.hw_caps(),
     }
@@ -443,6 +446,12 @@ def main():
         help="--card, bf16w: register the decoded route terms before the lanes",
     )
     parser.add_argument(
+        "--batch",
+        type=int,
+        default=1,
+        help="--card, bf16w: tokens per weight pass (B accumulators per rail, B-wide beats)",
+    )
+    parser.add_argument(
         "--exact-card",
         action="store_true",
         help="--card with the exact card as placed and routed (docs/RAILS.md): BF16 weights, "
@@ -489,6 +498,7 @@ def main():
             rail_share=args.rail_share,
             route_code_groups=args.route_code_groups,
             term_reg=args.term_reg,
+            batch=args.batch,
         )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"

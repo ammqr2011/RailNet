@@ -423,6 +423,7 @@ class ResidentWeightTop(wiring.Component):
         eng_total = Signal(16)
         eng_rails = Signal(PLAYER_RAILS_W)
         q_valid = Signal()  # an entry for the tiles this cycle
+        pw_valid = Signal()  # the entry the tiles write this cycle (q_valid, a cycle later)
         q_idx = Signal(16)
         q_data = Signal(self.prog_w)
         if not prog_ext:
@@ -440,7 +441,7 @@ class ResidentWeightTop(wiring.Component):
             m.d.sync += [q_valid.eq(issuing), q_idx.eq(eng_idx)]
             with m.If(issuing):
                 m.d.sync += eng_idx.eq(eng_idx + 1)
-            with m.If(eng_busy & ~issuing & ~q_valid):
+            with m.If(eng_busy & ~issuing & ~q_valid & ~pw_valid):
                 m.d.sync += eng_busy.eq(0)
         else:
             p_outstanding = Signal(16)
@@ -461,17 +462,33 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += p_outstanding.eq(p_outstanding - 1)
             with m.If(p_resp_valid):
                 m.d.sync += q_idx.eq(q_idx + 1)
-            with m.If(eng_busy & (eng_idx >= eng_total) & (p_outstanding == 0)):
+            with m.If(eng_busy & (eng_idx >= eng_total) & (p_outstanding == 0) & ~pw_valid):
                 m.d.sync += eng_busy.eq(0)
+        # The entries reach the tiles a cycle later, from registers: the engine's response
+        # logic (the port's valid, the outstanding count) and the broadcast into every
+        # tile's rail and codebook memories are not one path -- on the 12-tile card they
+        # were its critical path, 16 ns of routing across the chip. eng_busy holds until
+        # the last entry is written.
         is_rail = q_idx < eng_rails
+        pw_rail, pw_cb = Signal(), Signal()
+        pw_rail_addr, pw_cb_addr = Signal(16), Signal(16)
+        pw_data = Signal(self.prog_w)
+        m.d.sync += [
+            pw_valid.eq(q_valid),
+            pw_rail.eq(q_valid & is_rail),
+            pw_cb.eq(q_valid & ~is_rail),
+            pw_rail_addr.eq(q_idx),
+            pw_cb_addr.eq(q_idx - eng_rails),
+            pw_data.eq(q_data),
+        ]
         m.d.comb += [
-            core.prog_broadcast.eq(q_valid),
-            core.prog_rail_en.eq(q_valid & is_rail),
-            core.prog_rail_addr.eq(q_idx),
-            core.prog_rail_data.eq(q_data[: 16 if self.datapath == "bf16w" else 8]),
-            core.prog_cb_en.eq(q_valid & ~is_rail),
-            core.prog_cb_addr.eq(q_idx - eng_rails),
-            core.prog_cb_data.eq(q_data[: self.core.cb_w]),
+            core.prog_broadcast.eq(pw_valid),
+            core.prog_rail_en.eq(pw_rail),
+            core.prog_rail_addr.eq(pw_rail_addr),
+            core.prog_rail_data.eq(pw_data[: 16 if self.datapath == "bf16w" else 8]),
+            core.prog_cb_en.eq(pw_cb),
+            core.prog_cb_addr.eq(pw_cb_addr),
+            core.prog_cb_data.eq(pw_data[: self.core.cb_w]),
         ]
         exp_base = Signal(8)  # BF16-weight grids: the layer's rail exponent base
         m.d.comb += [

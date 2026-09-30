@@ -3,6 +3,32 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Toplu geçişler (B token / ağırlık okuması) ve Gemma3 1B'nin tamamı kart RTL'inde (2026-09-30)
+
+- **Tüm Gemma3 1B kart RTL'inde (CLM-61, DOĞRULANDI):** `hardware/rtl/verilator_sim.py` kartı Verilator ile
+  derliyor (Amaranth simülasyonuyla aynı sonuç, aynı çevrim — test). 182/182 doğrusal gerçek ağırlıklarla
+  yerleştirilen 12 tile'lı kartta (50,994,388 kelime, hepsi kodlu): logitler emülatörle **262,144/262,144 bit
+  bit aynı**, CPU kesin yolunun BF16 bitlerinde 262,105, açgözlü token aynı (607); **70,031,100 çevrim/token**
+  (4 tile uydurmasından %1.44 fazla). 22 dk kart geçişi, 106.5 k çevrim/s. MEASURED (simülasyon).
+- **Toplu geçişler (YAPILDI, simülasyonda tam):** `batch=B` tile → grid → NoC toplayıcı → çekirdek →
+  resident motor → sürücü → yetenek registerı (CAPS6 [22:26]). Her şerit kelimesi B akümülatör; Stage B
+  rail'leri token başına bir kez yürüyor; host her girdinin B aktivasyonunu ardışık gönderiyor, motor tek
+  geniş vuruşa topluyor; sonuçlar grup başına token token. Sürücü her token'a kendi blok-sabit ölçeğini
+  veriyor, kısa partiyi sıfırla dolduruyor, 2-B çağrıları B'lik geçişlere bölüyor. Testler: B = 2/3/4, overlap,
+  kodlu akış, kayıtlı terimler — her token altın modele eşit; Verilator = Amaranth çevrimi; B=4 geçişi 4 tekli
+  geçişin < %60'ı. Grup maliyeti (4 tile, 256 rail, `research/card_batched_cycles.py`): overlap'le
+  max(girdi + 8, Stage B); B=2'de Stage B sınırı 534 çevrim → girdisi ≥ 526 olan her grup (Gemma'nın hepsi)
+  B=1 ile **aynı çevrimde iki token**.
+- **Çoklu dizi çözme (`railnet/runtime/batched_generation.py: generate_batch`):** her dizi kendi iş
+  parçacığında kendi KV önbelleğiyle; aynı doğrusala gelen çağrılar tek kart çağrısında toplanıyor. Emülatörde
+  ve toplu kart üstünde (DMA baytları, iki saat) her dizi tek başına aldığı token'ları alıyor (test).
+- **12 tile kritik yolu:** başlangıç darbesinin tüm Stage B akümülatörlerini temizlemesi kaldırıldı (ilk terim
+  yükler). ECP5 seed 2: kritik yol artık programlama motorunun tile'lara yayını (16.24 ns yönlendirme,
+  55.82 MHz). Yayın bir kayıt katmanına alındı (motor son yazma inene dek meşgul); P&R sürüyor.
+- **Bekleyen:** toplu kartın P&R'si (ECP5'e 12 tile B=2 sığıyor mu — EBR 167/208; Acorn'da B=2/4),
+  gerçek katmanda B'ye göre ölçüm (`research/card_batched_passes.py`), modelde toplu satırlar (P&R'li kart
+  olmadan "pending").
+
 ## YENİ: Varsayılan 256 rail / 3 terim — ölçülerek seçildi, uçtan uca doğrulandı; kartta örtüşmeli geçişler (2026-09-29)
 
 - **Karar (docs/RAILS.md, CLM-49/52):** 96/128/256/512/1024 rail × 3/4 terim, katman 0'ın 7 doğrusalı;

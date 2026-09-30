@@ -50,6 +50,10 @@ def main() -> int:
     ap.add_argument("--ids", default="2,9259", help="prompt token ids")
     ap.add_argument("--tiles", type=int, default=12)
     ap.add_argument("--layers", type=int, default=0, help="only the first N layers (0: all)")
+    ap.add_argument(
+        "--batch", type=int, default=1, help="tokens per weight pass (the prompt's, in prefill)"
+    )
+    ap.add_argument("--overlap", action="store_true", help="overlapped passes")
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_full_model_verilator.json"))
     args = ap.parse_args()
     ids = [int(t) for t in args.ids.split(",")]
@@ -89,6 +93,8 @@ def main() -> int:
         route_code_groups=args.tiles // 4 if args.tiles % 4 == 0 else 1,
         term_reg=True,
         fp16_rails=True,
+        batch=args.batch,
+        overlap=args.overlap,
         resident_words=1 << 26,
         x_depth=8192,
     )
@@ -121,6 +127,8 @@ def main() -> int:
             )
         },
         "term_reg": True,
+        "batch": args.batch,
+        "overlap": args.overlap,
         "linears_loaded": len(device.names),
         "linears_coded": coded,
         "card_memory_words": words,
