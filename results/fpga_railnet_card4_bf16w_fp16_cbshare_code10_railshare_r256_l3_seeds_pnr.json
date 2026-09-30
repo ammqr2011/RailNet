@@ -21,6 +21,7 @@
     "codebook_share": 2,
     "route_code_short": 10,
     "rail_share": true,
+    "route_code_groups": 1,
     "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
   },
   "seeds": [
@@ -33,11 +34,11 @@
       "seed": 1,
       "status": "PNR_COMPLETED",
       "timing_met": true,
-      "core_mhz": 69.7,
-      "host_mhz": 140.1,
+      "core_mhz": 81.39,
+      "host_mhz": 135.35,
       "resources": {
-        "lut4": 16355,
-        "dff": 7071,
+        "lut4": 16264,
+        "dff": 7587,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
@@ -47,11 +48,11 @@
       "seed": 2,
       "status": "PNR_COMPLETED",
       "timing_met": true,
-      "core_mhz": 78.57,
-      "host_mhz": 135.91,
+      "core_mhz": 90.51,
+      "host_mhz": 138.79,
       "resources": {
-        "lut4": 16355,
-        "dff": 7071,
+        "lut4": 16264,
+        "dff": 7587,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
@@ -61,11 +62,11 @@
       "seed": 3,
       "status": "PNR_COMPLETED",
       "timing_met": true,
-      "core_mhz": 73.46,
-      "host_mhz": 147.21,
+      "core_mhz": 88.37,
+      "host_mhz": 129.35,
       "resources": {
-        "lut4": 16355,
-        "dff": 7071,
+        "lut4": 16264,
+        "dff": 7587,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
@@ -73,10 +74,10 @@
     }
   ],
   "core_mhz": {
-    "min": 69.7,
-    "median": 73.46,
-    "max": 78.57
+    "min": 81.39,
+    "median": 88.37,
+    "max": 90.51
   },
   "all_met_timing": true,
-  "wall_s": 1060.2
+  "wall_s": 1123.2
 }

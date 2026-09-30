@@ -139,8 +139,8 @@ above; weights resident, streaming overlapped as the RTL does it; per-tile resou
 | setup | 96 rails, 4 lanes | 256 rails, 3 lanes | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | **..., + shared rails** |
 |---|---|---|---|---|---|---|---|
 | ECP5-85F, tiles that fit (block-RAM-bound) | 8 tiles, 0.77 tok/s | 9, 0.77 | 7, 0.73 | 12, 0.97 (memory-bound) | 8, 0.84 | 12, 1.05 | **12 placed & routed, 0.90** |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 5.3 |
-| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 17.5 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | 6.3 | 5.3 | **6.4** |
+| 256 tiles, larger FPGA | 15.7 (memory-bound) | 15.7 | 15.7 | 15.7 | 15.7 | 17.6 | **17.8** |
 
 **One codebook per pair of tiles** (`codebook_share=2`, 2026-09-29, CLM-54): every tile of a
 resident layer holds the same route set, so two tiles read one codebook through the two
@@ -167,7 +167,8 @@ same 8,327 dispatch cycles; whole card 73.48 MHz, 16,668 LUT4 (+1,603), 62 block
 median 73.22). Modelled at the median: the 12-tile ECP5-85F card is compute-bound again,
 0.97 -> 1.05 tok/s; 256 tiles 15.7 -> 17.6. **One rail memory for every tile** (CLM-58) saves
 a block RAM per tile (62 -> 59 on the 4-tile card; 69.70-78.57 MHz over three seeds, median
-73.46). Its resources say 14 tiles fit the ECP5-85F; the whole 12-tile card, placed and
+73.46; 81.39-90.51, median 88.37, with the exact Stage B's float conversion in four stages,
+CLM-60). Its resources say 14 tiles fit the ECP5-85F; the whole 12-tile card, placed and
 routed, reaches **62.89 MHz**, timing-clean (placed for 50 MHz; 56.96 placed for 62.5;
 CLM-56: the decoder serving 12 tiles is still its critical path), so that row uses the
 12-tile card at its own clock: modelled 0.90 tok/s, compute-bound

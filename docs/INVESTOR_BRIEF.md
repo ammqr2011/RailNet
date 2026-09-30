@@ -40,7 +40,7 @@ real PCIe driver code:
 | The **card top-level** a PCIe board integration instantiates: the whole accelerator in its own clock domain behind asynchronous FIFOs. The unchanged driver runs through it exactly with two unrelated clocks, and it is exported to Verilog with a board-facing wrapper. Placed & routed with both clocks on the ECP5-85F: **90 MHz core, 136 MHz PCIe side** (exact-weight card: 71 / 135 MHz). A whole model's per-layer rails and codebooks live in card DRAM next to the weights | CLM-38, CLM-39 |
 | A **transformer generates on the card's RTL** through the whole host stack — runtime, PCIe driver, the card's byte-level interface, weights and programs in card DRAM, two clocks — with logits **bit-identical** to the CPU emulator that ran Gemma3 1B. On the **exact card**, the model's lossless compile gives logits on the same BF16 bits as the exact CPU path (small model, synthetic weights; the RTL is too slow to simulate a 1B model end to end) | CLM-41 |
 | Measured on real layers: with that datapath **3 of 317,952 outputs (0.0009%)** land on different BF16 bits than the exact CPU result; BF16 activations — in any accelerator, dense ones too — move **39%** | CLM-33 |
-| **The exact card as it is now** (256 rails, 3 lanes, one codebook per pair of tiles, one rail memory for all tiles, the weight stream coded to 11.39 bits per weight): 4-tile card **placed & routed at 69.7–78.6 MHz** over three placement seeds (median 73.5), 16,355 LUT4, 59 block RAMs; **256 real Gemma rows exact** on its RTL (256/256 on the CPU exact bits); a transformer generates on it with logits bit-identical to the emulator | CLM-55, CLM-58, CLM-59 |
+| **The exact card as it is now** (256 rails, 3 lanes, one codebook per pair of tiles, one rail memory for all tiles, the weight stream coded to 11.39 bits per weight): 4-tile card **placed & routed at 81.4–90.5 MHz** over three placement seeds (median 88.4; 73.5 before its float conversion took a fourth pipeline stage), 16,264 LUT4, 59 block RAMs; **256 real Gemma rows exact** on its RTL (256/256 on the CPU exact bits); a transformer generates on it with logits bit-identical to the emulator | CLM-55, CLM-58, CLM-59, CLM-60 |
 | **The card describes itself**: capability registers tell the driver what it was built as, and a configuration that contradicts them is refused instead of computing wrong numbers | CLM-57 |
 | **12 tiles fit, route and meet timing on the ECP5-85F** (57% LUT, 80% block RAM): **62.9 MHz** after routing (the first build reached 37.9 on a decoder chain since removed, the next 57.0) | CLM-56 |
 
@@ -51,9 +51,9 @@ real PCIe driver code:
   (memory-bound), **~7.3 tokens/s** with 64 tiles and **~25 tokens/s** with 256 tiles on larger
   FPGAs, with weight streaming overlapping compute as the RTL's prefetch does in simulation.
   The exact-weight card as it is now: **~0.9 tokens/s** on the ECP5-85F (the whole 12-tile
-  card as placed and routed, at its 62.9 MHz), ~5.3 (64 tiles) and **~17.6** (256) on larger
+  card as placed and routed, at its 62.9 MHz), ~6.4 (64 tiles) and **~17.8** (256) on larger
   FPGAs, for output that matches the exact result (CLM-37, CLM-55, CLM-56, CLM-58). The 64-
-  and 256-tile rows take the 4-tile card's clock (73 MHz; the 12-tile card reached 62.9)
+  and 256-tile rows take the 4-tile card's clock (88 MHz; the 12-tile card reached 62.9)
   and are claimed only once placed and routed themselves.
 - **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density
   inputs come from the literature, and two of them were downgraded after review (CLM-01, CLM-04).

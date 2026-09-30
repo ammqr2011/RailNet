@@ -365,8 +365,8 @@ layer's real route set. Streaming overlaps compute, as built:
 | Setup | 96 rails, 4 lanes | 256 / 3 | 256 / 3, overlap | 256 / 3, codebook per pair | 256 / 3, pair + overlap | 256 / 3, pair + coded stream | ..., + shared rails | INT8 card |
 |---|---|---|---|---|---|---|---|---|
 | ECP5-85F, tiles that fit (exact: 8 / 9 / 7 / 12 / 8 / 12 / 12 placed; INT8: 38) | 0.77 | 0.77 | 0.73 | 0.97 | 0.84 | 1.05 | **0.90** | 1.58 |
-| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | **6.3** | 5.3 | 5.3 | 7.3 |
-| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | **17.6** | 17.5 | 25.3 |
+| 64 tiles, larger FPGA | 5.8 | 5.2 | 6.3 | 5.3 | 6.3 | 5.3 | **6.4** | 7.3 |
+| 256 tiles, larger FPGA | 15.7 | 15.7 | 15.7 | 15.7 | 15.7 | 17.6 | **17.8** | 25.3 |
 
 The coded-stream column uses the median core clock over five placement seeds (73.22 MHz;
 71.68-75.19, `results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_r256_l3_seeds_pnr.json`,
@@ -449,7 +449,21 @@ Placed for 50 MHz the same card routes **timing-clean at 62.89 MHz** (47,885 LUT
 `..._railshare_r256_l3_50mhz_pnr.json`; the decoder still critical, 15.9 ns, 12.59 routing),
 so the ECP5-85F row uses this card at that clock: **0.90 tok/s** modelled, compute-bound. The card as it is now
 (this, and the flags-first decoder): 16,355 LUT4, 59 EBR, 69.70 / 73.46 / 78.57 MHz over
-three seeds (`..._railshare_r256_l3_seeds_pnr.json`).
+three seeds -- and with the float conversion in four stages (below) 81.39 / 88.37 / 90.51
+(`..._railshare_r256_l3_seeds_pnr.json`).
+
+**The exact Stage B's float conversion in four stages** (CLM-60). With the rest of the card
+fast enough, the 4-tile card's critical path on ECP5 and on Artix-7 alike was the last step
+of `IntToFp32Pipe`: a 118-bit normalize shift, the sticky OR below the kept bits and the
+rounding carry into the exponent in one cycle. Normalize (with the exponent before rounding
+and the zero flag) is now a stage of its own. Whole 4-tile card, ECP5-85F, seeds 1 / 2 / 3:
+**69.70 / 78.57 / 73.46 -> 81.39 / 90.51 / 88.37 MHz** (median 73.46 -> **88.37**),
+16,264 LUT4 (-91), 7,587 FF (+516), 59 EBR; on the Acorn's XC7A200T-3 (nextpnr-xilinx,
+open-source timing) 61.19 -> 71.41 MHz. The critical path is now Stage A's codebook read
+into the lane accumulators on ECP5 (11-12 ns) and the coded-stream decoder's loop on
+Artix-7. A pass costs one cycle more (in + R + 21). Modelled with the new median: 64 tiles
+5.3 -> **6.4 tok/s**, 256 tiles 17.8 (weight-memory-bound); the ECP5-85F row stays the placed
+12-tile card, measured on the three-stage RTL (0.90).
 
 **A real layer at scale on the card as placed** (CLM-59; `rtl_cosim_bf16w_slice.py --resident
 --codebook-share 2 --route-code-short 10 --rail-share --rows 256`): 256 whole rows of layer-0

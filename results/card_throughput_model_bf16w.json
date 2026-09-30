@@ -15,8 +15,8 @@
     "96 rails, 4 lanes (old default)": {
       "artifact": "compiled_r96",
       "layer_cycles_fit": {
-        "cycles_per_group": 631.0,
-        "per_group_beyond_inputs": 119.0,
+        "cycles_per_group": 632.0,
+        "per_group_beyond_inputs": 120.0,
         "per_layer": 164.0,
         "max_residual": 0.0
       },
@@ -42,7 +42,7 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 8,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 1291.1,
+          "compute_ms": 1291.9,
           "weight_memory_ms": 1030.8,
           "codebook_engine_ms": 9.67,
           "host_writes_ms": 0.546,
@@ -53,11 +53,11 @@
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 161.7,
+          "compute_ms": 161.8,
           "weight_memory_ms": 126.0,
           "codebook_engine_ms": 9.67,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.815,
+          "rtl_as_built_tok_s": 5.812,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -77,8 +77,8 @@
     "256 rails, 3 lanes (default)": {
       "artifact": "compiled",
       "layer_cycles_fit": {
-        "cycles_per_group": 791.0,
-        "per_group_beyond_inputs": 279.0,
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
         "per_layer": 324.0,
         "max_residual": 0.0
       },
@@ -104,7 +104,7 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 9,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 1288.7,
+          "compute_ms": 1289.5,
           "weight_memory_ms": 1030.8,
           "codebook_engine_ms": 10.3,
           "host_writes_ms": 0.546,
@@ -115,18 +115,18 @@
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 181.8,
+          "compute_ms": 181.9,
           "weight_memory_ms": 126.0,
           "codebook_engine_ms": 10.3,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.19,
+          "rtl_as_built_tok_s": 5.187,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
           "weight_memory_GBps": 17.9,
-          "compute_ms": 47.6,
+          "compute_ms": 47.7,
           "weight_memory_ms": 63.3,
           "codebook_engine_ms": 10.3,
           "host_writes_ms": 0.546,
@@ -141,7 +141,7 @@
       "layer_cycles_fit": {
         "cycles_per_group": 520.0,
         "per_group_beyond_inputs": 8.0,
-        "per_layer": 595.0,
+        "per_layer": 596.0,
         "max_residual": 0.0
       },
       "weight_stream_bits_per_weight": 13.0,
@@ -177,7 +177,7 @@
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 149.3,
+          "compute_ms": 149.4,
           "weight_memory_ms": 126.0,
           "codebook_engine_ms": 9.9,
           "host_writes_ms": 0.546,
@@ -201,8 +201,8 @@
     "256 rails, 3 lanes, codebook per pair of tiles": {
       "artifact": "compiled",
       "layer_cycles_fit": {
-        "cycles_per_group": 791.0,
-        "per_group_beyond_inputs": 279.0,
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
         "per_layer": 324.0,
         "max_residual": 0.0
       },
@@ -228,7 +228,7 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 941.2,
+          "compute_ms": 941.7,
           "weight_memory_ms": 1030.8,
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
@@ -239,18 +239,18 @@
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 176.9,
+          "compute_ms": 177.0,
           "weight_memory_ms": 126.0,
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.334,
+          "rtl_as_built_tok_s": 5.331,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
           "weight_memory_GBps": 17.9,
-          "compute_ms": 46.3,
+          "compute_ms": 46.4,
           "weight_memory_ms": 63.3,
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
@@ -265,7 +265,7 @@
       "layer_cycles_fit": {
         "cycles_per_group": 520.0,
         "per_group_beyond_inputs": 8.0,
-        "per_layer": 595.0,
+        "per_layer": 596.0,
         "max_residual": 0.0
       },
       "weight_stream_bits_per_weight": 13.0,
@@ -325,8 +325,8 @@
     "256 rails, 3 lanes, codebook per pair, coded route ids": {
       "artifact": "compiled",
       "layer_cycles_fit": {
-        "cycles_per_group": 791.0,
-        "per_group_beyond_inputs": 279.0,
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
         "per_layer": 324.0,
         "max_residual": 0.0
       },
@@ -370,22 +370,22 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 941.8,
+          "compute_ms": 942.3,
           "weight_memory_ms": 903.1,
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 1.05,
+          "rtl_as_built_tok_s": 1.049,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 177.0,
+          "compute_ms": 177.1,
           "weight_memory_ms": 110.4,
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.33,
+          "rtl_as_built_tok_s": 5.327,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
@@ -396,7 +396,7 @@
           "weight_memory_ms": 55.5,
           "codebook_engine_ms": 10.02,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 17.561,
+          "rtl_as_built_tok_s": 17.553,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
@@ -405,40 +405,40 @@
     "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails": {
       "artifact": "compiled",
       "layer_cycles_fit": {
-        "cycles_per_group": 791.0,
-        "per_group_beyond_inputs": 279.0,
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
         "per_layer": 324.0,
         "max_residual": 0.0
       },
       "weight_stream_bits_per_weight": 11.3895,
       "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
-      "core_clock_MHz_post_route": 73.46,
+      "core_clock_MHz_post_route": 88.37,
       "core_clock_MHz_over_seeds": {
-        "min": 69.7,
-        "median": 73.46,
-        "max": 78.57,
+        "min": 81.39,
+        "median": 88.37,
+        "max": 90.51,
         "seeds": [
           1,
           2,
           3
         ],
         "resources": {
-          "lut4": 16355,
-          "dff": 7071,
+          "lut4": 16264,
+          "dff": 7587,
           "dist_ram16": 0,
           "ebr_bram18k": 59,
           "dsp_mult18x18": 13
         }
       },
       "card4_resources": {
-        "lut4": 16355,
-        "dff": 7071,
+        "lut4": 16264,
+        "dff": 7587,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
       },
       "per_tile_estimate": {
-        "lut4": 4088.75,
+        "lut4": 4066.0,
         "ebr": 14.75
       },
       "tiles_that_fit_ecp5_85f": 14,
@@ -458,34 +458,34 @@
         "ECP5-85F dev board, max tiles that fit": {
           "tiles": 12,
           "weight_memory_GBps": 1.1,
-          "compute_ms": 1096.5,
+          "compute_ms": 1097.1,
           "weight_memory_ms": 903.1,
           "codebook_engine_ms": 11.67,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 0.902,
+          "rtl_as_built_tok_s": 0.901,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
         },
         "Mid-range PCIe FPGA card, 64 tiles": {
           "tiles": 64,
           "weight_memory_GBps": 9.0,
-          "compute_ms": 176.5,
+          "compute_ms": 146.8,
           "weight_memory_ms": 110.4,
-          "codebook_engine_ms": 9.99,
+          "codebook_engine_ms": 8.31,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 5.347,
+          "rtl_as_built_tok_s": 6.426,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 7.317
         },
         "Large PCIe FPGA card, 256 tiles": {
           "tiles": 256,
           "weight_memory_GBps": 17.9,
-          "compute_ms": 46.2,
+          "compute_ms": 38.4,
           "weight_memory_ms": 55.5,
-          "codebook_engine_ms": 9.99,
+          "codebook_engine_ms": 8.31,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 17.618,
-          "bound": "compute",
+          "rtl_as_built_tok_s": 17.843,
+          "bound": "weight memory",
           "int8_card_rtl_as_built_tok_s": 25.299
         }
       }
