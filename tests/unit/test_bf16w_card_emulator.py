@@ -149,3 +149,53 @@ def test_emulator_on_real_gemma_weights_equals_the_golden_model():
     x = rng.standard_normal(128) * 2.0 ** rng.integers(-6, 3, 128)
     q, scale = block_fixed(x)
     np.testing.assert_array_equal(_Emu(str(model)).linear(name, x)[0], _golden_rows(ct, q) * scale)
+
+
+def _finite(rng, shape, fmt):
+    """Random 16-bit patterns of the format, every exponent but the non-finite one."""
+    w = rng.integers(0, 1 << 16, shape).astype(np.uint16)
+    if fmt == "bf16":
+        return np.where(((w >> 7) & 0xFF) == 0xFF, w & 0x807F, w).astype(np.uint16)
+    return np.where(((w >> 10) & 0x1F) == 0x1F, w & 0x83FF, w).astype(np.uint16)
+
+
+@pytest.mark.parametrize("fmt", ["bf16", "fp16"])
+def test_the_native_kernel_gives_the_numpy_references_bits(fmt):
+    """railnet_exact_linear_f32 (integer buckets per exponent, a 384-bit sum, one rounding)
+    against the numpy reference: patterns over every exponent -- subnormals, zeros of both
+    signs, spans of 250 binades whose sums round to infinity -- full 32-bit activations,
+    several tokens at once."""
+    from railnet.runtime.bf16w_card_emulator import _native_exact
+
+    if _native_exact() is None:
+        pytest.skip("native library not built")
+    rng = np.random.default_rng(7)
+    for trial in range(12):
+        o, i, t = int(rng.integers(1, 40)), int(rng.integers(1, 400)), int(rng.integers(1, 7))
+        w = _finite(rng, (o, i), fmt)
+        if trial % 3 == 0:  # a narrow band, as in a real layer
+            w = (w & 0x80FF) | (0x3C00 if fmt == "bf16" else 0x3000)
+        q = rng.integers(-(1 << 31) + 1, 1 << 31, (t, i))
+        q[:, : i // 4] = 0  # zeros and small values too
+        q[0, -1] = (1 << 31) - 1
+        ref, e0_ref = exact_linear_f32(w, q, fmt, native=False)
+        got, e0 = exact_linear_f32(w, q, fmt, native=True)
+        assert e0 == e0_ref
+        np.testing.assert_array_equal(got.view(np.uint32), ref.view(np.uint32))
+    # every sum at or above 2^128 is infinity, as int_to_f32_bits has it
+    w = np.array([[0x7F00, 0x0080]], dtype=np.uint16)  # 2^127 and the smallest normal
+    got, e0 = exact_linear_f32(w, np.array([[1 << 30, 1]]), "bf16", native=True)
+    ref, _ = exact_linear_f32(w, np.array([[1 << 30, 1]]), "bf16", native=False)
+    assert got.view(np.uint32)[0, 0] == ref.view(np.uint32)[0, 0] == 0x7F800000
+
+
+def test_the_native_kernel_refuses_what_it_cannot_sum_exactly():
+    from railnet.runtime.bf16w_card_emulator import _native_exact
+
+    if _native_exact() is None:
+        pytest.skip("native library not built")
+    w = np.ones((2, 8), dtype=np.uint16)
+    with pytest.raises(ValueError, match="2\\^31"):
+        exact_linear_f32(w, np.full((1, 8), 1 << 31), "bf16", native=True)
+    with pytest.raises(ValueError, match="8192"):
+        exact_linear_f32(np.ones((1, 8193), dtype=np.uint16), np.ones((1, 8193)), "bf16")

@@ -58,23 +58,112 @@ _TABLES = {fmt: _decode_tables(fmt) for fmt in RAIL_FORMATS}
 _SIG, _EEFF, _LIVE, _EMIN, _EMAX, _NONFINITE = _TABLES["bf16"]
 
 
+_NATIVE_UNSET = object()
+_native_fn = _NATIVE_UNSET
+# per format: (significand, 0 for a dead pattern; effective exponent) as int32 for the
+# native kernel
+_NATIVE_TABLES = {
+    fmt: (
+        np.ascontiguousarray(np.where(t[2], t[0], 0).astype(np.int32)),
+        np.ascontiguousarray(t[1].astype(np.int32)),
+    )
+    for fmt, t in _TABLES.items()
+}
+
+
+def _native_exact():
+    """``railnet_exact_linear_f32`` from the native library, or None (looked up once)."""
+    global _native_fn
+    if _native_fn is _NATIVE_UNSET:
+        fn = None
+        try:
+            from railnet.runtime.linear import _load_cpp_module
+
+            dll = _load_cpp_module()
+            fn = getattr(dll, "railnet_exact_linear_f32", None) if dll is not None else None
+            if fn is not None:
+                import ctypes
+
+                fn.restype = ctypes.c_int
+                fn.argtypes = [
+                    ctypes.c_void_p,
+                    ctypes.c_int64,
+                    ctypes.c_int64,
+                    ctypes.c_void_p,
+                    ctypes.c_int64,
+                    ctypes.c_void_p,
+                    ctypes.c_void_p,
+                    ctypes.c_int32,
+                    ctypes.c_int32,
+                    ctypes.c_void_p,
+                    ctypes.c_int32,
+                ]
+        except Exception:
+            fn = None
+        _native_fn = fn
+    return _native_fn
+
+
+def exponent_range(w_bits: np.ndarray, fmt: str = "bf16") -> tuple[int, int]:
+    """(e0, e1): the smallest and largest effective exponent of the live weights (e1 = 0:
+    every weight is zero); raises for Inf or NaN."""
+    _sig, _eeff, _live, emin_t, emax_t, nonfinite_t = _TABLES[fmt]
+    w = np.asarray(w_bits, dtype=np.uint16)
+    if nonfinite_t.take(w).any():
+        raise ValueError("weights contain Inf or NaN")
+    return int(emin_t.take(w).min()), int(emax_t.take(w).max())
+
+
 def exact_linear_f32(
-    w_bits: np.ndarray, q: np.ndarray, fmt: str = "bf16"
+    w_bits: np.ndarray,
+    q: np.ndarray,
+    fmt: str = "bf16",
+    native: bool | None = None,
+    e_range: tuple[int, int] | None = None,
 ) -> tuple[np.ndarray, int]:
     """float32 values of round(sum_i W_i q_i) for BF16 (or FP16) weight bits (out, in) and
     integer activations q (T, in), |q| < 2^31, in <= 8192. Returns (values scaled by
-    2^-e0, e0): the true result is values * 2^(e0 - rail_scale_exp(fmt))."""
-    sig_t, eeff_t, live_t, emin_t, emax_t, nonfinite_t = _TABLES[fmt]
+    2^-e0, e0): the true result is values * 2^(e0 - rail_scale_exp(fmt)).
+
+    ``native``: the C kernel (``railnet_exact_linear_f32``: per output an integer bucket
+    per exponent, one rounding), when the library has it (None: if available); False:
+    the numpy reference below. The two give the same bits (tests). ``e_range``: the
+    weights' ``exponent_range`` when the caller already has it."""
+    sig_t, eeff_t, live_t, _emin, _emax, _nonfinite = _TABLES[fmt]
     band = BANDS[fmt]
     w = np.asarray(w_bits, dtype=np.uint16)
     if w.shape[1] > 8192:
         raise ValueError("exactness bound assumes at most 8192 inputs")
-    if nonfinite_t.take(w).any():
-        raise ValueError("weights contain Inf or NaN")
-    e0, e1 = int(emin_t.take(w).min()), int(emax_t.take(w).max())
+    e0, e1 = e_range if e_range is not None else exponent_range(w, fmt)
     if e1 == 0:  # all zero
         return np.zeros((q.shape[0], w.shape[0]), dtype=np.float32), 0
     q = np.asarray(q, dtype=np.int64)
+    if np.abs(q).max(initial=0) >= 1 << 31:
+        raise ValueError("activations must be below 2^31 in magnitude")
+    fn = _native_exact() if native is not False else None
+    if native and fn is None:
+        raise RuntimeError("the native exact kernel is not available")
+    if fn is not None:
+        sig_n, eeff_n = _NATIVE_TABLES[fmt]
+        wc = np.ascontiguousarray(w)
+        qt = np.ascontiguousarray(q.T)  # (in, T): a weight's tokens side by side
+        out = np.empty((q.shape[0], w.shape[0]), dtype=np.uint32)
+        status = fn(
+            wc.ctypes.data,
+            w.shape[0],
+            w.shape[1],
+            qt.ctypes.data,
+            q.shape[0],
+            sig_n.ctypes.data,
+            eeff_n.ctypes.data,
+            e0,
+            e1 - e0 + 1,
+            out.ctypes.data,
+            0,
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_exact_linear_f32 returned error code {status}")
+        return out.view(np.float32), e0
     halves = [((q & 0xFFFF).astype(np.float64), 0), ((q >> 16).astype(np.float64), 16)]
     total = np.zeros((q.shape[0], w.shape[0]), dtype=object)
     for lo in range(e0, e1 + 1, band):
@@ -96,6 +185,7 @@ class Bf16wCardEmulator:
         self.act_w = int(act_w)
         self.cache = cache
         self._bits: dict = {}
+        self._e_range: dict = {}  # per weight: its exponent_range, found once
 
     def _weight_bits(self, name: str) -> np.ndarray:
         """The weight's 16-bit patterns: uint16 for BF16, viewed as float16 for FP16
@@ -123,8 +213,11 @@ class Bf16wCardEmulator:
 
         w = self._weight_bits(name)
         fmt = "fp16" if w.dtype == np.float16 else "bf16"
-        f32, e0 = exact_linear_f32(w.view(np.uint16), q, fmt)
+        bits = w.view(np.uint16)
+        if name not in self._e_range:
+            self._e_range[name] = exponent_range(bits, fmt)
+        f32, e0 = exact_linear_f32(bits, q, fmt, e_range=self._e_range[name])
         return f32.astype(np.float64) * 2.0 ** (e0 - rail_scale_exp(fmt)) * scales
 
 
-__all__ = ["Bf16wCardEmulator", "exact_linear_f32"]
+__all__ = ["Bf16wCardEmulator", "exact_linear_f32", "exponent_range"]

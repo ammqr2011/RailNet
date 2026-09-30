@@ -338,8 +338,31 @@ RAILNET_API int railnet_linear_int8_w8a16(
     int32_t num_threads
 );
 
+/**
+ * The exact-weight card's linear, exactly: out[t, o] = float32 bits of the one
+ * round-to-nearest-even rounding of sum_i sig[W[o, i]] * q[i, t] * 2^(eeff[W[o, i]] - e0)
+ * (W: (out_f, in_f) 16-bit patterns; q: (in_f, tokens) integers, |q| < 2^31; sig 0 for a
+ * dead pattern; every live pattern's eeff - e0 in [0, span)). Integers are rounded as
+ * railnet.runtime.bf16_tile_model.int_to_f32_bits does (2^128 and up: infinity).
+ * in_f <= 8192. Returns -1 for a null pointer, -2 for arguments out of range.
+ */
+RAILNET_API int railnet_exact_linear_f32(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* q,
+    int64_t tokens,
+    const int32_t* sig,
+    const int32_t* eeff,
+    int32_t e0,
+    int32_t span,
+    uint32_t* out,
+    int32_t num_threads
+);
+
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* RAILNET_KERNEL_H */
+

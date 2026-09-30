@@ -2414,3 +2414,179 @@ RAILNET_API int railnet_linear_int8_w8a16(
     return 0;
 }
 
+
+// ---------------------------------------------------------------------------
+// The exact-weight card's linear, exactly (railnet/runtime/bf16w_card_emulator.py)
+//
+// out[t, o] = float32 bits of round_to_nearest_even(sum_i sig[w] * q[t, i] * 2^(eeff[w] - e0))
+// for 16-bit weight patterns w = W[o, i] (sig: signed significand, 0 for a dead pattern;
+// eeff: effective exponent, >= e0 for every live pattern) and integer activations
+// |q| < 2^31, in_f <= 8192. Per output and token the terms go into one int64 bucket per
+// exponent (|sig * q| < 2^42, a bucket below 2^55), the buckets into a 384-bit two's
+// complement integer, and that is rounded once -- as railnet.runtime.bf16_tile_model.
+// int_to_f32_bits does: no subnormals (an integer), 2^128 and above to infinity.
+// q is (in_f, T) row-major (a token's activations interleaved), so the inner loop runs
+// over tokens. Returns -1 for a null pointer, -2 for arguments out of range.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+const int RN_EX_LIMBS = 6;  // 384 bits: 2^55 buckets shifted by up to 253 binades
+
+// l += (int64 v) << s, two's complement over RN_EX_LIMBS limbs
+inline void rn_ex_add_shifted(uint64_t* l, int64_t v, int s) {
+    const int limb = s >> 6, off = s & 63;
+    const uint64_t ext = v < 0 ? ~0ULL : 0ULL;
+    uint64_t parts[3];
+    parts[0] = (uint64_t)v << off;
+    parts[1] = off ? (uint64_t)(v >> (64 - off)) : ext;  // arithmetic shift: sign-filled
+    parts[2] = ext;
+    uint64_t carry = 0;
+    for (int k = limb; k < RN_EX_LIMBS; ++k) {
+        const uint64_t add = k - limb < 3 ? parts[k - limb] : ext;
+        const uint64_t a = l[k];
+        uint64_t sum = a + add;
+        uint64_t c1 = sum < a;
+        const uint64_t sum2 = sum + carry;
+        c1 |= sum2 < sum;
+        l[k] = sum2;
+        carry = c1;
+    }
+}
+
+inline int rn_ex_top_bit(uint64_t v) {  // v != 0
+#if defined(_MSC_VER)
+    unsigned long idx;
+    _BitScanReverse64(&idx, v);
+    return (int)idx;
+#else
+    return 63 - __builtin_clzll(v);
+#endif
+}
+
+inline int rn_ex_bit(const uint64_t* m, int p) {
+    return (int)((m[p >> 6] >> (p & 63)) & 1ULL);
+}
+
+// any bit of m below position p set
+inline bool rn_ex_any_below(const uint64_t* m, int p) {
+    const int limb = p >> 6, off = p & 63;
+    for (int k = 0; k < limb; ++k) {
+        if (m[k]) return true;
+    }
+    return off && (m[limb] & ((1ULL << off) - 1ULL));
+}
+
+inline uint32_t rn_ex_to_f32_bits(const uint64_t* l) {
+    uint64_t m[RN_EX_LIMBS];
+    const bool neg = (l[RN_EX_LIMBS - 1] >> 63) != 0;
+    uint64_t carry = 1;
+    for (int k = 0; k < RN_EX_LIMBS; ++k) {  // magnitude: negate if negative
+        const uint64_t v = neg ? ~l[k] : l[k];
+        if (neg) {
+            const uint64_t s = v + carry;
+            carry = s < v;
+            m[k] = s;
+        } else {
+            m[k] = v;
+        }
+    }
+    int top = -1;
+    for (int k = RN_EX_LIMBS - 1; k >= 0 && top < 0; --k) {
+        if (m[k]) top = k * 64 + rn_ex_top_bit(m[k]);
+    }
+    if (top < 0) return 0;
+    const uint32_t sign = neg ? 0x80000000u : 0u;
+    int e = top;
+    uint64_t kept = 0;
+    if (e > 23) {
+        const int shift = e - 23;
+        for (int b = 0; b < 24; ++b) kept |= (uint64_t)rn_ex_bit(m, shift + b) << b;
+        const int half = rn_ex_bit(m, shift - 1);
+        const bool below = rn_ex_any_below(m, shift - 1);
+        if (half && (below || (kept & 1))) {
+            kept += 1;
+            if (kept == (1ULL << 24)) {
+                kept >>= 1;
+                e += 1;
+            }
+        }
+    } else {
+        kept = m[0] << (23 - e);
+    }
+    if (e + 127 >= 255) return sign | 0x7F800000u;
+    return sign | ((uint32_t)(e + 127) << 23) | (uint32_t)(kept & 0x7FFFFF);
+}
+
+}  // namespace
+
+RAILNET_API int railnet_exact_linear_f32(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* q,
+    int64_t tokens,
+    const int32_t* sig,
+    const int32_t* eeff,
+    int32_t e0,
+    int32_t span,
+    uint32_t* out,
+    int32_t num_threads
+) {
+    if (out_f < 0 || in_f < 0 || in_f > 8192 || tokens < 0 || span < 1 || span > 254) {
+        return -2;
+    }
+    if (out_f == 0 || tokens == 0) {
+        return 0;
+    }
+    if (!w || !q || !sig || !eeff || !out) {
+        return -1;
+    }
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+    int bad = 0;
+    #pragma omp parallel
+    {
+        std::vector<int64_t> acc((size_t)(tokens * span));
+        std::vector<uint8_t> used((size_t)span);
+        #pragma omp for schedule(guided)
+        for (int64_t o = 0; o < out_f; ++o) {
+            std::fill(acc.begin(), acc.end(), 0);
+            std::fill(used.begin(), used.end(), 0);
+            const uint16_t* row = w + o * in_f;
+            for (int64_t i = 0; i < in_f; ++i) {
+                const int64_t s = sig[row[i]];
+                if (!s) continue;
+                const int k = eeff[row[i]] - e0;
+                if (k < 0 || k >= span) {
+                    bad = 1;
+                    continue;
+                }
+                used[k] = 1;
+                const int64_t* qi = q + i * tokens;
+                int64_t* a = acc.data() + (int64_t)k * tokens;  // an exponent's tokens together
+                for (int64_t t = 0; t < tokens; ++t) a[t] += s * qi[t];
+            }
+            for (int64_t t = 0; t < tokens; ++t) {
+                uint64_t l[RN_EX_LIMBS] = {0, 0, 0, 0, 0, 0};
+                for (int k = 0; k < span; ++k) {
+                    const int64_t v = acc[(size_t)((int64_t)k * tokens + t)];
+                    if (used[k] && v) rn_ex_add_shifted(l, v, k);
+                }
+                out[t * out_f + o] = rn_ex_to_f32_bits(l);
+            }
+        }
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+    return bad ? -2 : 0;
+}
