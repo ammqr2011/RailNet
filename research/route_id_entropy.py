@@ -14,7 +14,13 @@ from uniform, so fewer bits should do. For every linear of a compiled model this
                 full fixed-width address -- per layer, the best s;
 * card code  -- the code the resident card decodes (hardware/rtl/route_code.py): one s for
                 every layer (--short-bits, 10) and long codes of the card's full route_w
-                (13), so 11 or 14 bits per weight.
+                (13), so 11 or 14 bits per weight;
+* three-class -- a prefix code a card could decode the same way (tags first, then ids):
+                "0" + a bits for the 2^a most frequent routes, "10" + b bits for the next
+                2^b, "11" + route_w for the rest;
+* four-class  -- 2-bit tags for classes of a, b, c and route_w bits.
+For the multi-class codes the best setting for the whole model (one card configuration) and
+the best per layer (a register per layer) are both reported.
 
 Weighted over every weight of the model, against the 13 bits streamed today.
 
@@ -67,6 +73,48 @@ def layer_stats(counts: np.ndarray, short_w: int = 10, route_w: int = 13) -> dic
     }
 
 
+def _classes_bits(cum: np.ndarray, sizes, tags, route_w: int) -> float:
+    """Bits per weight of a prefix code: class i holds the next 2^sizes[i] ranks, costs
+    tags[i] + sizes[i] bits; the last class (route_w bits) takes the rest."""
+    bits, start = 0.0, 0
+    for s, t in zip(sizes, tags):
+        end = min(len(cum), start + (1 << s))
+        lo = float(cum[start - 1]) if start else 0.0
+        hi = float(cum[end - 1]) if end else 0.0
+        bits += (t + s) * (hi - lo)
+        start = end
+    rest = 1.0 - (float(cum[start - 1]) if start else 0.0)
+    return bits + (tags[-1] + route_w) * rest
+
+
+def multi_class(cums: list, weights: list, route_w: int) -> dict:
+    """Best global and per-layer settings of the three- and four-class codes."""
+    out = {}
+    shapes = {
+        "three_class": (
+            [(a, b) for a in range(3, 12) for b in range(a, 13)],
+            lambda cfg: ((cfg[0], cfg[1]), (1, 2, 2)),
+        ),
+        "four_class": (
+            [(a, b, c) for a in range(3, 11) for b in range(a, 12) for c in range(b, 13)],
+            lambda cfg: ((cfg[0], cfg[1], cfg[2]), (2, 2, 2, 2)),
+        ),
+    }
+    w = np.asarray(weights, dtype=np.float64)
+    for key, (cfgs, spec) in shapes.items():
+        table = np.array(
+            [[_classes_bits(c, *spec(cfg), route_w) for c in cums] for cfg in cfgs]
+        )  # (settings, layers)
+        glob = table @ w / w.sum()
+        best = int(np.argmin(glob))
+        out[key] = {
+            "global_setting": list(cfgs[best]),
+            "global_bits": round(float(glob[best]), 4),
+            "per_layer_bits": round(float(table.min(axis=0) @ w / w.sum()), 4),
+        }
+    return out
+
+
 def main() -> int:
     from railnet.artifacts.route_packing import load_route_ids
 
@@ -81,12 +129,17 @@ def main() -> int:
     root = Path(args.artifact)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))["tensors"]
     rows, tot = [], {"weights": 0, "fixed": 0.0, "entropy": 0.0, "two_level": 0.0, "card": 0.0}
+    cums, weights = [], []
     for name, e in manifest.items():
         ids = np.asarray(load_route_ids(str(root), e)).reshape(-1).astype(np.int64)
+        counts = np.bincount(ids)
         row = {
             "tensor": name,
-            **layer_stats(np.bincount(ids), args.short_bits, args.streamed_bits),
+            **layer_stats(counts, args.short_bits, args.streamed_bits),
         }
+        p = np.sort(counts[counts > 0])[::-1]
+        cums.append(np.cumsum(p) / p.sum())
+        weights.append(int(p.sum()))
         rows.append(row)
         w = row["weights"]
         tot["weights"] += w
@@ -104,6 +157,7 @@ def main() -> int:
         "card_code_short_bits": args.short_bits,
         "card_code_bits": round(tot["card"] / w, 4),
     }
+    summary.update(multi_class(cums, weights, args.streamed_bits))
     for key in ("fixed_per_layer_bits", "entropy_bits", "two_level_bits", "card_code_bits"):
         summary[key.replace("_bits", "_vs_today")] = round(
             summary[key] / args.streamed_bits - 1.0, 4
