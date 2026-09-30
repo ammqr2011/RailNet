@@ -465,6 +465,19 @@ Artix-7. A pass costs one cycle more (in + R + 21). Modelled with the new median
 5.3 -> **6.4 tok/s**, 256 tiles 17.8 (weight-memory-bound); the ECP5-85F row stays the placed
 12-tile card, measured on the three-stage RTL (0.90).
 
+**Registered route terms** (`term_reg=True`, part of `export --exact-card`; CLM-60). The next
+critical path ran from the codebook block RAM's output -- 4.26 ns clock-to-output on ECP5, no
+output register -- through the term decode into the lanes' accumulator read address. Each
+tile now registers its decoded terms (x waits a cycle more; the top's drain before Stage B
+too): 4-tile card, seeds 1 / 2 / 3, **95.17 / 91.67 / 94.18 MHz** (median 88.37 -> **94.18**),
+16,418 LUT4, 7,740 FF, 59 EBR, one cycle more per pass. What is critical now is the
+accumulator memory's own read-modify-write and its reads into Stage B (10.5-10.9 ns).
+**Decoded beats wait in a 4-entry FIFO** (the coded stream's decoders advance on its room,
+never on the core's handshake: on Artix-7 the core's acceptance of a beat reached every
+decoder's buffer update across the chip). Modelled with both, one decoder per 4 tiles: 64
+tiles **6.8 tok/s**, 256 tiles 17.8; the ECP5-85F row waits for that 12-tile card's place and
+route.
+
 **A real layer at scale on the card as placed** (CLM-59; `rtl_cosim_bf16w_slice.py --resident
 --codebook-share 2 --route-code-short 10 --rail-share --rows 256`): 256 whole rows of layer-0
 gate_proj (1,152 inputs each, 3,136 distinct routes, 64 output groups) on the resident card

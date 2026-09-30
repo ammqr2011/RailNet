@@ -167,6 +167,7 @@ def test_the_exact_card_as_placed_runs_the_model(tmp_path):
             codebook_share=2,
             route_code_short=5,
             rail_share=True,
+            term_reg=True,
         )
     )
     try:

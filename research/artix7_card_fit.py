@@ -38,6 +38,7 @@ EXACT_CARD = dict(
     codebook_share=2,
     route_code_short=10,
     rail_share=True,
+    term_reg=True,
 )
 # Xilinx 7-series parts on PCIe boards LiteX supports (DS180: LUTs, 36 Kb block RAMs, DSP48E1)
 PARTS = {

@@ -107,19 +107,22 @@ CONFIGS = {
             "fpga_railnet_card12_bf16w_fp16_cbshare_code10_railshare_r256_l3_50mhz_pnr.json",
         ],
     },
-    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, a decoder per 4 tiles": {
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, "
+    "a decoder per 4 tiles": {
         "artifact": ["compiled", "compiled_r256"],
         "rails": 256,
-        # at 4 tiles one decoder group is the card above: the same build
-        "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_r256_l3_pnr.json",
+        # the 4-tile card (one decoder group), swept over seeds
+        "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_r256_l3_pnr.json",
         "cycles": "rails=256, overlap=False",
         "route_code_short": 10,
         "pnr_ecp5_card": [
-            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_r256_l3_pnr.json",
-            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_r256_l3_s1_50mhz_pnr.json",
+            "fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_r256_l3_s1_50mhz_pnr.json",
         ],
-        # its point is the 12-tile clock: no row until that card is placed and routed
+        # its ECP5-85F row is the placed 12-tile card or nothing (the 4-tile card's
+        # extrapolation is what the 12-tile card did not confirm)
         "needs_placed_ecp5_card": True,
+        # one cycle more per group than the fit (the registered terms; measured)
+        "extra_cycles_per_group": 1,
     },
 }
 
@@ -216,12 +219,18 @@ def main() -> int:
         weights = sum(o * i for o, i, _r, _c in layers)
         fit = cycles[cfg["cycles"]]
         bits = route_bits(cfg)
-        pnr = load(cfg["pnr"])
-        if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
-            raise SystemExit(f"{cfg['pnr']}: did not place, route and meet timing")
-        fmax = float(pnr["clocks"]["$glbnet$core_clk"]["post_route_mhz"])
         spread = seed_spread(cfg["pnr"])
-        res = pnr["resources"]
+        if (ROOT / "results" / cfg["pnr"]).exists():
+            pnr = load(cfg["pnr"])
+            if pnr.get("status") != "PNR_COMPLETED" or not pnr.get("timing_met"):
+                raise SystemExit(f"{cfg['pnr']}: did not place, route and meet timing")
+            fmax = float(pnr["clocks"]["$glbnet$core_clk"]["post_route_mhz"])
+            res = pnr["resources"]
+        elif spread is not None:  # a card only swept over seeds
+            pnr = {"harness": {"codebook_share": 2}}
+            fmax, res = float(spread["median"]), spread["resources"]
+        else:
+            raise SystemExit(f"{cfg['pnr']}: no place and route result")
         if spread is not None:
             fmax = float(spread["median"])  # the median placement, not one seed's
             res = spread["resources"]  # the swept build's (the same for every seed)
@@ -240,19 +249,20 @@ def main() -> int:
             else "LUTs"
         )
         placed = ecp5_card(cfg)
-        if placed is None and cfg.get("needs_placed_ecp5_card"):
-            print(cname, "| skipped: its ECP5-85F card is not placed and routed yet", flush=True)
-            continue
         rows = {}
         for sname, (tiles, bw) in SCENARIOS.items():
             n = tiles or fit_ecp5
             f_hz = fmax * 1e6
+            if tiles is None and placed is None and cfg.get("needs_placed_ecp5_card"):
+                rows[sname] = {"pending": "the ECP5-85F card is not placed and routed yet"}
+                print(cname, "|", sname, "pending", flush=True)
+                continue
             if tiles is None and placed is not None:
                 # the ECP5-85F card itself was placed and routed: its tiles and its clock
                 n, f_hz = placed["tiles"], placed["core_clock_MHz_post_route"] * 1e6
+            per_group = fit["per_group_beyond_inputs"] + cfg.get("extra_cycles_per_group", 0)
             cyc = sum(
-                math.ceil(o / n) * (i + fit["per_group_beyond_inputs"]) + fit["per_layer"]
-                for o, i, _r, _c in layers
+                math.ceil(o / n) * (i + per_group) + fit["per_layer"] for o, i, _r, _c in layers
             )
             compute_s = cyc / f_hz
             memory_s = weights * bits / 8 / (bw * 1e9)

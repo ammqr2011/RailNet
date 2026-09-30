@@ -246,6 +246,7 @@ def export_card_verilog(
     route_code_short: int = 0,
     rail_share: bool = False,
     route_code_groups: int = 1,
+    term_reg: bool = False,
 ) -> dict:
     """Export RailNetCardTop (host_clk + core_clk, DRAM weight port) to Verilog.
 
@@ -286,6 +287,7 @@ def export_card_verilog(
         route_code_short=route_code_short,
         rail_share=rail_share,
         route_code_groups=route_code_groups,
+        term_reg=term_reg,
     )
     ports = [ClockSignal("host"), ResetSignal("host"), ClockSignal("core"), ResetSignal("core")]
     ports += [value for _path, _member, value in dut.signature.flatten(dut)]
@@ -335,6 +337,7 @@ def export_card_verilog(
             "route_code_short": route_code_short,
             "rail_share": rail_share,
             "route_code_groups": route_code_groups,
+            "term_reg": term_reg,
         },
         "hw_caps": dut.hw_caps(),
     }
@@ -435,11 +438,17 @@ def main():
         help="--card, coded stream: one decoder per this many groups of tiles, own streams",
     )
     parser.add_argument(
+        "--term-reg",
+        action="store_true",
+        help="--card, bf16w: register the decoded route terms before the lanes",
+    )
+    parser.add_argument(
         "--exact-card",
         action="store_true",
         help="--card with the exact card as placed and routed (docs/RAILS.md): BF16 weights, "
         "256 rails, 3 lanes, 8,192-entry codebooks shared by pairs of tiles, one bank, "
-        "13-bit route ids, FP16 rails, 10-bit short codes, one rail memory for every tile",
+        "13-bit route ids, FP16 rails, 10-bit short codes, one rail memory for every tile, "
+        "registered route terms, a coded-stream decoder per 4 tiles",
     )
     args = parser.parse_args()
 
@@ -456,6 +465,10 @@ def main():
             codebook_share=2,
             route_code_short=10,
             rail_share=True,
+            term_reg=True,
+            # a decoder per 4 tiles, each on its own stream (CLM-56: one for 12 tiles was
+            # the 12-tile card's critical path)
+            route_code_groups=args.tiles // 4 if args.tiles % 4 == 0 else 1,
         )
         for key, value in exact.items():
             setattr(args, key, value)
@@ -475,6 +488,7 @@ def main():
             route_code_short=args.route_code_short,
             rail_share=args.rail_share,
             route_code_groups=args.route_code_groups,
+            term_reg=args.term_reg,
         )
     elif args.dual_clock:
         out = args.out or "hardware/rtl/build/railnet_dual_clk_top.v"

@@ -48,7 +48,8 @@ CARD = dict(
 # 4 lanes (the compile allows 4-term routes), 36-bit codebook words in 9-bit x 4-tile card-memory words
 CARD_BF16W = dict(CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9)
 # the exact card as placed and routed (export --exact-card), with memories sized for this
-# model: 256 rails, 3 lanes, a codebook per pair of tiles, one rail memory, the coded stream
+# model: 256 rails, 3 lanes, a codebook per pair of tiles, one rail memory, the coded stream,
+# registered route terms
 CARD_EXACT = dict(
     CARD,
     datapath="bf16w",
@@ -60,6 +61,7 @@ CARD_EXACT = dict(
     codebook_share=2,
     rail_share=True,
     route_code_short=5,
+    term_reg=True,
 )
 
 

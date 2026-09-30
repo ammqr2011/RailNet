@@ -489,6 +489,76 @@
           "int8_card_rtl_as_built_tok_s": 25.299
         }
       }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, a decoder per 4 tiles": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": "fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_r256_l3_pnr.json",
+      "core_clock_MHz_post_route": 94.18,
+      "core_clock_MHz_over_seeds": {
+        "min": 91.67,
+        "median": 94.18,
+        "max": 95.17,
+        "seeds": [
+          1,
+          2,
+          3
+        ],
+        "resources": {
+          "lut4": 16418,
+          "dff": 7740,
+          "dist_ram16": 0,
+          "ebr_bram18k": 59,
+          "dsp_mult18x18": 13
+        }
+      },
+      "card4_resources": {
+        "lut4": 16418,
+        "dff": 7740,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      },
+      "per_tile_estimate": {
+        "lut4": 4104.5,
+        "ebr": 14.75
+      },
+      "tiles_that_fit_ecp5_85f": 14,
+      "ecp5_85f_bound_by": "block RAM",
+      "ecp5_85f_card_placed_and_routed": null,
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "pending": "the ECP5-85F card is not placed and routed yet"
+        },
+        "Mid-range PCIe FPGA card, 64 tiles": {
+          "tiles": 64,
+          "weight_memory_GBps": 9.0,
+          "compute_ms": 137.8,
+          "weight_memory_ms": 110.4,
+          "codebook_engine_ms": 7.79,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 6.843,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 7.317
+        },
+        "Large PCIe FPGA card, 256 tiles": {
+          "tiles": 256,
+          "weight_memory_GBps": 17.9,
+          "compute_ms": 36.1,
+          "weight_memory_ms": 55.5,
+          "codebook_engine_ms": 7.79,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 17.843,
+          "bound": "weight memory",
+          "int8_card_rtl_as_built_tok_s": 25.299
+        }
+      }
     }
   }
 }
