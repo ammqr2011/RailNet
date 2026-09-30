@@ -1,0 +1,384 @@
+{
+  "description": "What an output group costs the batched exact card: cycles by tokens per pass.",
+  "measured": "2026-09-30",
+  "design": "ResidentWeightTop(datapath='bf16w', num_tiles=4, rails=256, lanes=3, codebook_banks=1, weight_port='onchip', batch=B), layer sequencer",
+  "method": "layers of [2, 4, 6] output groups x 64 and 2048 inputs, B tokens per dispatch, loaded resident; simulated cycles of the second of two dispatches (host writes, activation stream, results), every token's results equal to the golden model; fitted to groups x cycles_per_group + per_layer at each input count",
+  "model": "a layer of G groups: G x max(in + input_extra, stage_b_bound_cycles_per_group) + per_layer_at_small_in + per_layer_per_input x (in - small_in); without overlap the first term is in + per_group_beyond_inputs at every input count",
+  "rows": [
+    {
+      "batch": 1,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 1012
+    },
+    {
+      "batch": 1,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 1700
+    },
+    {
+      "batch": 1,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 2388
+    },
+    {
+      "batch": 1,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 4980
+    },
+    {
+      "batch": 1,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 9636
+    },
+    {
+      "batch": 1,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 14292
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 941
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 1487
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 2033
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 4708
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 8820
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 12932
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 1597
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 2807
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 4017
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 7549
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 12727
+    },
+    {
+      "batch": 2,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 17905
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 1526
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 2594
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 3662
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 7016
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 11128
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 15240
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 2768
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 5022
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 7276
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 12688
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 18910
+    },
+    {
+      "batch": 4,
+      "overlap": false,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 25132
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 2697
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 4809
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 6921
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 11633
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 15745
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 19857
+    }
+  ],
+  "fits": {
+    "batch=1, overlap=False": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 344.0,
+          "per_layer": 324.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2328.0,
+          "per_layer": 324.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 280.0,
+      "input_extra": 280.0,
+      "stage_b_bound_cycles_per_group": 344.0,
+      "per_layer_at_small_in": 324.0,
+      "per_layer_per_input": 0.0,
+      "small_in": 64
+    },
+    "batch=1, overlap=True": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 273.0,
+          "per_layer": 395.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2056.0,
+          "per_layer": 596.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 8.0,
+      "input_extra": 8.0,
+      "stage_b_bound_cycles_per_group": 273.0,
+      "per_layer_at_small_in": 395.0,
+      "per_layer_per_input": 0.101,
+      "small_in": 64
+    },
+    "batch=2, overlap=False": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 605.0,
+          "per_layer": 387.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2589.0,
+          "per_layer": 2371.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 541.0,
+      "input_extra": 541.0,
+      "stage_b_bound_cycles_per_group": 605.0,
+      "per_layer_at_small_in": 387.0,
+      "per_layer_per_input": 1.0,
+      "small_in": 64
+    },
+    "batch=2, overlap=True": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 534.0,
+          "per_layer": 458.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2056.0,
+          "per_layer": 2904.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 8.0,
+      "input_extra": 8.0,
+      "stage_b_bound_cycles_per_group": 534.0,
+      "per_layer_at_small_in": 458.0,
+      "per_layer_per_input": 1.233,
+      "small_in": 64
+    },
+    "batch=4, overlap=False": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 1127.0,
+          "per_layer": 514.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 3111.0,
+          "per_layer": 6466.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 1063.0,
+      "input_extra": 1063.0,
+      "stage_b_bound_cycles_per_group": 1127.0,
+      "per_layer_at_small_in": 514.0,
+      "per_layer_per_input": 3.0,
+      "small_in": 64
+    },
+    "batch=4, overlap=True": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 1056.0,
+          "per_layer": 585.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2056.0,
+          "per_layer": 7521.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 8.0,
+      "input_extra": 8.0,
+      "stage_b_bound_cycles_per_group": 1056.0,
+      "per_layer_at_small_in": 585.0,
+      "per_layer_per_input": 3.496,
+      "small_in": 64
+    }
+  },
+  "evidence_tier": "SIMULATED (cycle-accurate RTL simulation through the real driver)"
+}
