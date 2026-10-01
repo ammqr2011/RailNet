@@ -424,8 +424,8 @@ CLAIMS_DATABASE = [
         "actual_result": "CONFIRMED 2026-09-25 on 3 prompts x 8 greedy tokens (an indication, not a benchmark): the whole Gemma3 1B forward pass on the CPU with every linear replaced by an exact emulation of the card's integer arithmetic (int8 x int16, int32-saturated, host dequantization -- the RTL co-simulations return exactly these integers). per-tensor weights, A=32767: top-1 3/3, mean KL 0.00592, greedy tokens 20/24, int32 saturation 0/20207616; per-row weights, A=32767: top-1 3/3, mean KL 0.00035, greedy tokens 24/24, int32 saturation 0/20207616; per-row weights, A=4096: top-1 3/3, mean KL 0.00032, greedy tokens 21/24, int32 saturation 0/20207616. Per-tensor scales (the INT8 compiler's default) cost 4 of 24 greedy tokens; narrowing activations to A=4096 cost 3. No output saturated int32 in any run. The full run takes ~20 minutes, so the reproduction command reads the recorded result.",
         "evidence_tier": "MEASURED on CPU (emulation of the card's integer arithmetic; few prompts)",
         "hardware_verified": False,
-        "status": "VERIFIED_ON_SMALL_SAMPLE",
-        "notes": "Not a perplexity or benchmark evaluation. Applies to the INT8 hardware path; RailNet's BF16 path is lossless and not affected.",
+        "status": "REFUTED_ON_WIDE_SAMPLE (identical on 3 prompts x 8 tokens, not on 24 x 32)",
+        "notes": "UPDATE 2026-10-01, wide sample (python research/card_quality_wide.py --card int8, results/card_quality_wide_int8.json, the per-row A=32767 variant against the exact CPU path): 24 prompts x 32 greedy tokens -- identical continuations 14/24, tokens matching 606/768 (diverging at token 0 to 27; 2 of 24 differ already at the prompt's first token), prompt-end top-1 22/24, mean KL 3.3e-3, int32 saturation 0/597,961,728; a 295-token passage teacher-forced -- top-1 289/295, mean KL 4.3e-3, perplexity 25.71 against 26.08. The 3-prompt result did not generalize: the INT8 card changes greedy text on a wide sample. The exact (BF16-weight) card on the same sample: 24/24, 768/768, 295/295 (CLM-36). Applies to the INT8 hardware path only.",
     },
     {
         "claim_id": "CLM-30",

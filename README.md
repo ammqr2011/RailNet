@@ -193,9 +193,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   the card into a 0.70 GB checksummed card image (one byte per weight plus codebooks and
   per-row scales), verified weight-for-weight against the checkpoint. Emulating the card's
   exact integer arithmetic across the whole model, per-row int8 weights with full-range int16
-  activations kept the greedy output **identical to BF16** on the 3 prompts tried (KL
-  0.00035). That is a small sample, not a benchmark score; per-tensor scaling did measurably
-  worse.
+  activations kept the greedy output identical to BF16 on the 3 prompts first tried (KL
+  0.00035) -- **but not on a wider sample**: 14 of 24 prompts × 32 tokens identical (606/768
+  tokens), a 295-token passage's next token 289/295 (`results/card_quality_wide_int8.json`).
+  The exact BF16-weight card: 24/24, 768/768, 295/295 (CLM-36). That gap is why the exact card
+  is the default.
 * **Card throughput — modelled, not measured** (CLM-27, `results/card_throughput_model.json`):
   from cycles read off the RTL's own counter (`in_features + 81` per pass), per-tile LUT and
   post-route Fmax from nextpnr (~1,820 LUT4 per tile; 97.9 → 84.8 MHz from 1 to 8 tiles), and
