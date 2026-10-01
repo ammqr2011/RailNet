@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import warnings
 from typing import List
 
 import numpy as np
@@ -74,6 +75,22 @@ def get_available_backends() -> List[str]:
     return backends
 
 
+_FP32_WARNED = False
+
+
+def _warn_fp32() -> None:
+    """Once per process: the fp32 path is neither exact nor fast (see the module doc)."""
+    global _FP32_WARNED
+    if not _FP32_WARNED:
+        _FP32_WARNED = True
+        warnings.warn(
+            "precision='fp32' is not exact and, on current Xeons, ~10x slower than the exact "
+            "fp64 kernel (its AVX2 rail gathers); use precision='fp64'",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+
+
 def cpp_rail_linear(
     x: np.ndarray,
     compiled: CompiledTensor,
@@ -97,6 +114,8 @@ def cpp_rail_linear(
     c = compiled
     out_f = int(c.out_features)
     in_f = int(c.in_features)
+    if precision == "fp32":
+        _warn_fp32()
 
     v3 = v3_plan(c, build=plan) if precision == "fp64" else None
     if v3 is not None:

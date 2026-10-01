@@ -349,8 +349,9 @@ def build_parser():
         "--precision",
         default="fp64",
         help="kernel precision: fp64 (default; exact -- every backend is bit-identical to "
-        "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
-        "Gemma3 1B; ignored by the numpy backend, which is always float64)",
+        "the numpy reference -- and the fastest) or fp32 (not exact: ~3e-5 max abs logit "
+        "error on Gemma3 1B, and ~10x slower than fp64 on current Xeons; kept for "
+        "comparison; ignored by the numpy backend, which is always float64)",
     )
     s.add_argument(
         "--no-verify",
@@ -375,8 +376,9 @@ def build_parser():
         "--precision",
         default="fp64",
         help="kernel precision: fp64 (default; exact -- every backend is bit-identical to "
-        "the numpy reference) or fp32 (fast SIMD, not exact: ~3e-5 max abs logit error on "
-        "Gemma3 1B; ignored by the numpy backend, which is always float64)",
+        "the numpy reference -- and the fastest) or fp32 (not exact: ~3e-5 max abs logit "
+        "error on Gemma3 1B, and ~10x slower than fp64 on current Xeons; kept for "
+        "comparison; ignored by the numpy backend, which is always float64)",
     )
     s.add_argument(
         "--no-verify",
