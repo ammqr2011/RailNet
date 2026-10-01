@@ -253,7 +253,14 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   reads each weight word once for B tokens -- a prompt's tokens, or several sequences decoded
   together (`generate_batch`) -- every token exact; on a real layer 3.91x fewer cycles and 4x
   fewer card-memory reads per token at B = 4 with overlapped passes. The 12-tile card with
-  B = 2 fits the ECP5-85F (207 / 208 EBR).
+  B = 2 fits the ECP5-85F (207 / 208 EBR). **14 tiles on the ECP5-85F** at 60.67 MHz (CLM-64),
+  ~1.0 tok/s modelled. **A stuck dispatch is aborted by one register write** (CLM-66): a DMA
+  cut part way, results never read, even a card memory that stops answering -- the card
+  drains and drops what is left, says where it stopped (`REG_CARD_STATE`), and the next
+  layer is exact with the model still loaded (before, the card took register writes no more
+  until the FPGA was reloaded). **The host's LM head** gives greedy decoding's token from an
+  int8 copy of its table and a proven per-row error bound (CLM-67): the full head's argmax,
+  from half the bytes read (41.0 -> 25.6 ms per token on this CPU).
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
