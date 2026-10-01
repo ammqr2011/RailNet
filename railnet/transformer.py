@@ -100,7 +100,8 @@ def _ensure_kv_cache(
 
 def rms_norm(x: np.ndarray, w: np.ndarray, ctx: TransformerContext) -> np.ndarray:
     """RMSNorm with support for standard (w) or centered (1+w) scaling."""
-    var = np.mean(x * x, axis=-1, keepdims=True)
+    # np.mean's own reduction and division, without its wrapper (the same bits)
+    var = np.add.reduce(x * x, axis=-1, keepdims=True) / x.shape[-1]
     scale = (1.0 + w) if ctx.norm_offset != 0.0 else w
     return x * (1.0 / np.sqrt(var + ctx.eps)) * scale
 
@@ -135,6 +136,12 @@ def softcap(x: np.ndarray, cap: float | None) -> np.ndarray:
 
 
 def causal_mask(scores, seq: int, kv_len: int, pos_offset: int, sliding_window: int | None = None):
+    # nothing to block -- every key at or before the first query, none out of the window
+    # (a one-token decode step): the scores as they are, as np.where would give them
+    if kv_len - 1 <= pos_offset and (
+        not sliding_window or pos_offset + seq - 1 - sliding_window < 0
+    ):
+        return scores
     qi = pos_offset + np.arange(seq)[:, None]
     kj = np.arange(kv_len)[None, :]
     blocked = kj > qi
@@ -149,15 +156,34 @@ def rope_cos_sin(
     base: float | None = None,
     rope_scaling: dict | None = None,
 ):
-    """Compute cos and sin rotary embeddings with optional Meta Llama 3 frequency scaling."""
+    """Compute cos and sin rotary embeddings with optional Meta Llama 3 frequency scaling.
+
+    The last few results are kept on ``ctx`` (read-only): every layer of a step asks for
+    the same positions, with one of a model's one or two bases."""
     if base is None:
         base = ctx.rope_base(0)
+    pos = np.atleast_1d(np.asarray(positions, dtype=np.float64))
+    scaling = rope_scaling or getattr(ctx, "rope_scaling", None)
+    key = (float(base), ctx.head_dim, repr(scaling), pos.tobytes())
+    cache = ctx.__dict__.setdefault("_rope_cache", {})
+    hit = cache.get(key)
+    if hit is not None:
+        return hit
+    if len(cache) >= 16:
+        cache.clear()
+    cos, sin = _rope_cos_sin(pos, ctx.head_dim, base, scaling)
+    cos.setflags(write=False)
+    sin.setflags(write=False)
+    cache[key] = (cos, sin)
+    return cos, sin
 
-    half = np.arange(0, ctx.head_dim, 2, dtype=np.float64)
-    inv_freq = base ** -(half / ctx.head_dim)
+
+def _rope_cos_sin(pos: np.ndarray, head_dim: int, base: float, scaling):
+
+    half = np.arange(0, head_dim, 2, dtype=np.float64)
+    inv_freq = base ** -(half / head_dim)
 
     # Llama 3 RoPE frequency scaling if configured
-    scaling = rope_scaling or getattr(ctx, "rope_scaling", None)
     if scaling and scaling.get("rope_type") == "llama3":
         factor = float(scaling.get("factor", 32.0))
         low_freq_factor = float(scaling.get("low_freq_factor", 1.0))
@@ -172,7 +198,6 @@ def rope_cos_sin(
         smooth = np.clip(smooth, 0.0, 1.0)
         inv_freq = (1.0 - smooth) * (inv_freq / factor) + smooth * inv_freq
 
-    pos = np.atleast_1d(np.asarray(positions, dtype=np.float64))
     freqs = pos[:, None] * inv_freq[None, :]
     emb = np.concatenate([freqs, freqs], axis=-1)
     return np.cos(emb), np.sin(emb)
