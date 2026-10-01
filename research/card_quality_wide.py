@@ -18,6 +18,11 @@ linear's output to float32 once; everything else (norms, attention, embedding, L
 is the host's float64, as on a board.
 
     python research/card_quality_wide.py [--steps 32] -> results/card_quality_wide.json
+    python research/card_quality_wide.py --card int8 -> results/card_quality_wide_int8.json
+
+``--card int8``: the INT8 card instead (CLM-29's per-row variant: int8 weights with one
+scale per output row, int16 activations with one scale per vector, int32-saturated sums,
+dequantized on the host -- the integers the INT8 card RTL returns).
 
 MEASURED on CPU (bit-exact emulation of the card's arithmetic; the RTL equals it on all of
 Gemma3 1B, CLM-61).
@@ -84,6 +89,47 @@ PASSAGE = (
 )
 
 
+class Int8PerRowCard:
+    """The INT8 card's arithmetic on the checkpoint's weights: per-row int8 weights (scale
+    max |row| / 127), per-vector int16 activations (scale max |x| / act_max), the exact
+    integer dot product saturated to int32, dequantized on the host
+    (railnet/runtime/card_emulator.py: quantize_activations, dequantize)."""
+
+    def __init__(self, model_file: str, act_max: int = 32767):
+        self.model_file, self.act_max = model_file, act_max
+        self._w: dict = {}
+        self.saturated = self.outputs = 0
+
+    def _weights(self, name: str):
+        if name not in self._w:
+            from railnet.embedding import _bits_to_f64
+            from railnet.safetensors_reader import read_tensor_bits
+
+            raw, shape, fmt = read_tensor_bits(name, model_file=self.model_file)
+            w = _bits_to_f64(np.asarray(raw).reshape(shape), fmt)
+            s = np.max(np.abs(w), axis=1) / 127.0
+            s[s == 0] = 1.0
+            self._w[name] = (np.clip(np.round(w / s[:, None]), -127, 127).astype(np.int8), s)
+        return self._w[name]
+
+    def linear(self, name: str, x: np.ndarray) -> np.ndarray:
+        from railnet.runtime.card_emulator import (
+            INT32_MAX,
+            INT32_MIN,
+            dequantize,
+            quantize_activations,
+        )
+
+        q, s = self._weights(name)
+        x16, xs = quantize_activations(x, self.act_max)
+        acc = x16 @ q.T.astype(np.float64)  # exact: |sums| < 2^53
+        sat = (acc > INT32_MAX) | (acc < INT32_MIN)
+        self.saturated += int(sat.sum())
+        self.outputs += int(acc.size)
+        y = dequantize(np.clip(acc, INT32_MIN, INT32_MAX), xs, s)
+        return y[0] if np.ndim(x) == 1 else y
+
+
 def _log_softmax(z: np.ndarray) -> np.ndarray:
     z = z - z.max()
     return z - np.log(np.exp(z).sum())
@@ -131,14 +177,18 @@ def main() -> int:
     ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
     ap.add_argument("--steps", type=int, default=32)
     ap.add_argument("--prompts", type=int, default=len(PROMPTS))
-    ap.add_argument("--out", default=str(ROOT / "results" / "card_quality_wide.json"))
+    ap.add_argument("--card", choices=("bf16w", "int8"), default="bf16w")
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    suffix = "" if args.card == "bf16w" else "_int8"
+    args.out = args.out or str(ROOT / "results" / f"card_quality_wide{suffix}.json")
 
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.transformer import RailNetModel
 
     model = RailNetModel.load(args.artifact, source_model=args.model)
-    model.attach_card(Bf16wCardEmulator(args.model))
+    card = Bf16wCardEmulator(args.model) if args.card == "bf16w" else Int8PerRowCard(args.model)
+    model.attach_card(card)
     tok = model.get_tokenizer()
     t0 = time.perf_counter()
 
@@ -188,7 +238,10 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "model": "Gemma3 1B",
         "card": "every linear through Bf16wCardEmulator (32-bit block-fixed activations, exact "
-        "sum of the BF16 weights, rounded once to float32 -- the card RTL's bits)",
+        "sum of the BF16 weights, rounded once to float32 -- the card RTL's bits)"
+        if args.card == "bf16w"
+        else "every linear through the INT8 card's arithmetic (per-row int8 weights, per-vector "
+        "int16 activations, int32-saturated sums, dequantized on the host)",
         "reference": "the exact CPU path (backend 'rail': the BF16 weights' exact product in "
         "float64; matches the dense forward at BF16 bits, CLM-23)",
         "greedy": {
@@ -205,6 +258,8 @@ def main() -> int:
         "wall_s": round(time.perf_counter() - t0, 1),
         "evidence_tier": "MEASURED on CPU (bit-exact emulation of the card's arithmetic)",
     }
+    if args.card == "int8":
+        report["int32_saturated_outputs"] = f"{card.saturated}/{card.outputs}"
     Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", "utf-8")
     print(json.dumps(report["greedy"], indent=2))
     print(f"-> {args.out}")
