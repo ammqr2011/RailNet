@@ -558,5 +558,11 @@ class _ArrayRowLookup:
 
         return tied_logits_rows(self._table(), hs, fmt=self.fmt)
 
+    def argmax_rows(self, hs) -> np.ndarray:
+        from railnet.embedding import q8_argmax_rows
+
+        return q8_argmax_rows(self, hs)
+
     def close(self) -> None:
         self._rows = None
+        self._q8_state = None

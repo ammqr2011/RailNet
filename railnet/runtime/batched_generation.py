@@ -32,7 +32,7 @@ class _Gather:
 
     def __init__(self, card: Any, sequences: int, lm_head=None):
         self.card = card
-        self.lm_head = lm_head  # (n, hidden) -> (n, vocab), RailNetModel.logits_rows
+        self.lm_head = lm_head  # (n, hidden) -> (n,) greedy tokens, RailNetModel.argmax_rows
         self.active = sequences
         self.local = threading.local()
         self._cv = threading.Condition()
@@ -143,7 +143,10 @@ def generate_batch(
     model.preload()  # lazily loaded layers must not load in several threads at once
     encoded = [_encode(model, p, tokenizer) for p in prompts]
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
-    gather = _Gather(source, len(prompts), lm_head=model.logits_rows)
+    tokens_of = getattr(model, "argmax_rows", None) or (
+        lambda hs: np.argmax(model.logits_rows(hs), axis=1)
+    )
+    gather = _Gather(source, len(prompts), lm_head=tokens_of)
     results: list = [None] * len(prompts)
     errors: list = []
 
@@ -153,15 +156,13 @@ def generate_batch(
             ids, tok = encoded[seq]
             caches: list = [None] * model.n_layers
             h, _ = model.run_layers(model.embed(ids), caches, 0, backend="card")
-            # the LM head of every sequence's last row, gathered: logits_rows gives each
-            # row logits(h[-1:])'s bits
-            logits = gather.linear(_Gather.LM_HEAD, h[-1:])
-            out = [int(np.argmax(logits))]
+            # the LM head of every sequence's last row, gathered: argmax_rows gives each
+            # row argmax(logits(h[-1:])) exactly
+            out = [int(gather.linear(_Gather.LM_HEAD, h[-1:])[0])]
             pos = len(ids)
             while len(out) < max_new_tokens and out[-1] not in eos_ids:
                 h, _ = model.run_layers(model.embed([out[-1]]), caches, pos, backend="card")
-                logits = gather.linear(_Gather.LM_HEAD, h[-1:])
-                out.append(int(np.argmax(logits)))
+                out.append(int(gather.linear(_Gather.LM_HEAD, h[-1:])[0]))
                 pos += 1
             res = {"prompt": prompts[seq], "prompt_tokens": ids, "tokens": out}
             if tok is not None:

@@ -1,0 +1,32 @@
+{
+  "description": "The LM head's greedy token from an int8 copy of its table, exactly: Gemma3 1B.",
+  "measured": "2026-10-01",
+  "cpu": {
+    "logical_cpus": 4
+  },
+  "table": {
+    "vocab": 262144,
+    "hidden": 1152,
+    "bf16_mb": 604.0,
+    "int8_mb": 302.0,
+    "build_s": 4.67
+  },
+  "states": 198,
+  "tokens_identical": "198/198",
+  "candidates_per_state": {
+    "median": 4.0,
+    "p90": 14.0,
+    "max": 52,
+    "mean": 6.25
+  },
+  "timing": {
+    "full_lm_head_1_ms": 40.97,
+    "int8_argmax_1_ms": 25.6,
+    "full_lm_head_4_ms": 97.34,
+    "int8_argmax_4_ms": 42.49,
+    "speedup_1": 1.6,
+    "speedup_4": 2.29
+  },
+  "greedy_decode_identical": true,
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

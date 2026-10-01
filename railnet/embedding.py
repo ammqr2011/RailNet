@@ -9,6 +9,7 @@ Compression: NOT CLAIMED (spec 50).
 """
 
 import mmap
+import threading
 
 import numpy as np
 
@@ -266,6 +267,160 @@ def tied_logits_rows(
     return out
 
 
+_q8_fns = _NATIVE_UNSET
+
+
+def _native_q8():
+    """``railnet_lm_head_q8_build`` / ``_approx`` from the native library, or None."""
+    global _q8_fns
+    if _q8_fns is _NATIVE_UNSET:
+        fns = None
+        try:
+            from railnet.runtime.linear import _load_cpp_module
+
+            dll = _load_cpp_module()
+            if dll is not None and hasattr(dll, "railnet_lm_head_q8_approx"):
+                fns = (dll.railnet_lm_head_q8_build, dll.railnet_lm_head_q8_approx)
+        except Exception:
+            fns = None
+        _q8_fns = fns
+    return _q8_fns
+
+
+class Q8ArgmaxHead:
+    """``argmax(tied_logits(rows, h))`` exactly -- the full LM head's token, first index on
+    a tie -- reading an int8 copy of the table: half the bytes of BF16 (302 MB for Gemma3
+    1B instead of 604).
+
+    Per row v: s_v = max |E[v]| / 127, q[v] = round(E[v] / s_v). With h quantized to int16
+    (g = round(h / s_h), s_h = max |h| / 32767) the approximation a_v = s_v s_h (q[v] . g)
+    is an exact integer sum (railnet_lm_head_q8_approx), within
+
+        B_v = ||E[v] - s_v q[v]|| ||h|| + (s_h / 2) s_v ||q[v]||_1 + slack
+
+    of the exact logit t_v: the row's residual by Cauchy-Schwarz, h's rounding to int16, and
+    ``slack`` for the float64 rounding of the LM head order and of this arithmetic, with a
+    wide margin. Every row holding the computed maximum then satisfies a_v + B_v >=
+    max_u (a_u - B_u) - 2 slack (its computed logit is within slack of its exact one, which
+    is at least every other's minus 2 slack); those candidates -- 1 to a few dozen on
+    Gemma3 1B -- are computed exactly in the LM head order (``tied_logits``: a row's bits do
+    not depend on which other rows it is computed with) and the first largest is the token.
+
+    ``stats``: calls, candidates computed exactly, the most in one call.
+    """
+
+    MAX_N = 16  # vectors per approx call
+
+    def __init__(self, rows: np.ndarray, fmt: str = "bf16"):
+        fns = _native_q8()
+        if fns is None or rows.dtype != np.uint16:
+            raise RuntimeError("the int8 LM head argmax needs the native library")
+        build, self._approx = fns
+        self.rows, self.fmt = rows, fmt
+        self.vocab, self.hidden = rows.shape
+        src = rows if rows.flags.c_contiguous else np.ascontiguousarray(rows)
+        self.q = np.empty(rows.shape, dtype=np.int8)
+        self.scale = np.empty(self.vocab)
+        resid, norm, self.l1 = np.empty(self.vocab), np.empty(self.vocab), np.empty(self.vocab)
+        table = _decode_table(fmt)
+        status = build(
+            src.ctypes.data,
+            self.vocab,
+            self.hidden,
+            0 if fmt == "bf16" else 1,
+            table.ctypes.data,
+            self.q.ctypes.data,
+            self.scale.ctypes.data,
+            resid.ctypes.data,
+            norm.ctypes.data,
+            self.l1.ctypes.data,
+            0,
+        )
+        if status != 0:
+            raise RuntimeError(f"railnet_lm_head_q8_build returned error code {status}")
+        self.resid = resid * (1 + 1e-9)
+        self.l1 *= 1 + 1e-9
+        self.slack = 1e-9 * float(norm.max() + 1.0)  # times ||h||
+        self.stats = {"calls": 0, "candidates": 0, "max_candidates": 0}
+
+    def argmax_rows(self, hs) -> np.ndarray:
+        """The token of every row of ``hs`` (n, hidden): ``argmax(tied_logits(rows, h))``."""
+        hs = np.ascontiguousarray(np.atleast_2d(hs), dtype=np.float64)
+        if hs.shape[1] != self.hidden:
+            raise ValueError(
+                f"h has {hs.shape[1]} values per row, the table's rows have {self.hidden}"
+            )
+        out = np.empty(len(hs), dtype=np.int64)
+        if not np.isfinite(hs).all():  # NaN / inf: the full LM head's own argmax
+            for j, h in enumerate(hs):
+                out[j] = int(np.argmax(tied_logits(self.rows, h, fmt=self.fmt)))
+            return out
+        for c0 in range(0, len(hs), self.MAX_N):
+            chunk = hs[c0 : c0 + self.MAX_N]
+            amax = np.abs(chunk).max(axis=1)
+            g_scale = np.where(amax > 0, amax / 32767.0, 1.0)
+            g = np.clip(np.rint(chunk / g_scale[:, None]), -32767, 32767).astype(np.int16)
+            approx = np.empty((len(chunk), self.vocab))
+            status = self._approx(
+                self.q.ctypes.data,
+                self.scale.ctypes.data,
+                self.vocab,
+                self.hidden,
+                g.ctypes.data,
+                g_scale.ctypes.data,
+                len(chunk),
+                approx.ctypes.data,
+                0,
+            )
+            if status != 0:
+                raise RuntimeError(f"railnet_lm_head_q8_approx returned error code {status}")
+            hn = np.sqrt(np.einsum("ij,ij->i", chunk, chunk)) * (1 + 1e-12)
+            for j, h in enumerate(chunk):
+                slack = self.slack * hn[j]
+                bound = self.resid * hn[j] + (self.l1 * (0.5 * g_scale[j]) + slack)
+                floor = float(np.max(approx[j] - bound)) - 2 * slack
+                cand = np.flatnonzero(approx[j] + bound >= floor)
+                exact = tied_logits(self.rows[cand], h, fmt=self.fmt)
+                out[c0 + j] = int(cand[int(np.argmax(exact))])
+                self.stats["calls"] += 1
+                self.stats["candidates"] += int(cand.size)
+                self.stats["max_candidates"] = max(self.stats["max_candidates"], int(cand.size))
+        return out
+
+
+_q8_lock = threading.Lock()
+
+
+def q8_argmax_rows(lookup, hs, wait: bool = False) -> np.ndarray:
+    """``argmax`` of ``lookup``'s LM head for each row of ``hs``: through its Q8ArgmaxHead
+    once that is built -- in a background thread started on the first call (it reads the
+    whole table), so the first tokens do not wait -- and from the full logits until then,
+    or without the native library, or with ``RAILNET_LM_HEAD_Q8=0``. The tokens are the
+    same either way. ``wait``: build it now instead."""
+    import os
+
+    with _q8_lock:
+        state = getattr(lookup, "_q8_state", None)
+        if state is None and os.environ.get("RAILNET_LM_HEAD_Q8", "1") != "0":
+            rows = lookup._table() if hasattr(lookup, "_table") else lookup._rows
+            state = lookup._q8_state = {"head": None, "thread": None}
+
+            def build():
+                try:
+                    state["head"] = Q8ArgmaxHead(rows, lookup.fmt)
+                except RuntimeError:
+                    state["head"] = False
+
+            state["thread"] = threading.Thread(target=build, name="q8-lm-head", daemon=True)
+            state["thread"].start()
+    if state is not None and wait and state["thread"] is not None:
+        state["thread"].join()
+    head = state["head"] if state is not None else None
+    if head:
+        return head.argmax_rows(hs)
+    return np.argmax(lookup.logits_rows(hs), axis=1)
+
+
 class MmapRowLookup:
     def __init__(self, tensor_name="model.embed_tokens.weight", model_file=None):
         model_file = model_file or SR.MODEL_FILE
@@ -291,6 +446,10 @@ class MmapRowLookup:
 
     def close(self):
         self._rows = None
+        state = getattr(self, "_q8_state", None)
+        if state is not None and state["thread"] is not None:
+            state["thread"].join()  # the build reads the mapping
+        self._q8_state = None  # its head holds a view on the mapping
         self._mm.close()
         self._f.close()
 
@@ -310,3 +469,8 @@ class MmapRowLookup:
         """``logits_chunked`` for several hidden vectors (n, hidden) -> (n, vocab), the table
         read once."""
         return tied_logits_rows(self._rows, hs, fmt=self.fmt)
+
+    def argmax_rows(self, hs) -> np.ndarray:
+        """``argmax(logits_rows(hs), axis=1)``, exactly, from an int8 copy of the table
+        (Q8ArgmaxHead)."""
+        return q8_argmax_rows(self, hs)

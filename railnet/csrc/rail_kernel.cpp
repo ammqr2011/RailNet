@@ -2182,6 +2182,172 @@ RAILNET_API int railnet_lm_head_fp64(
 }
 
 // ---------------------------------------------------------------------------
+// The LM head's argmax from an int8 copy of its table (railnet/embedding.py:
+// Q8ArgmaxHead)
+//
+// Greedy decoding needs only the LM head's largest logit, and the LM head is bound by
+// reading its table (604 MB of BF16 for Gemma3 1B). An int8 copy -- one scale per row,
+// s_v = max_i |E[v, i]| / 127, q[v, i] = round(E[v, i] / s_v) -- is half the bytes. With
+// h quantized too (g = round(h / s_h), int16), the approximation s_v s_h (q[v] . g) is an
+// exact integer sum, and
+//   |E[v] . h - s_v s_h (q[v] . g)| <= ||E[v] - s_v q[v]||_2 ||h||_2 + (s_h / 2) s_v ||q[v]||_1
+// (Cauchy-Schwarz on the row's residual; |h_i - s_h g_i| <= s_h / 2). Rows whose upper
+// bound reaches the largest lower bound are the only ones that can hold the exact
+// maximum; the caller computes those exactly in the LM head order
+// (railnet_lm_head_fp64), and the argmax is the full LM head's.
+//
+// build: q, s, the residual norm, the row norm and s_v ||q[v]||_1.
+// approx: out[j, v] = s_v * s_h[j] * (q[v] . g[j]) -- integer products summed in int32
+// lanes (vpmaddwd, at most 1,024 values per block, then int64), so every machine and
+// path gives the same bits.
+// ---------------------------------------------------------------------------
+
+RAILNET_API int railnet_lm_head_q8_build(
+    const uint16_t* rows,
+    int64_t vocab,
+    int64_t hidden,
+    int32_t fmt,
+    const double* table,
+    int8_t* q,
+    double* scale,
+    double* resid,
+    double* norm,
+    double* l1,
+    int32_t num_threads
+) {
+    if (vocab < 0 || hidden <= 0 || (fmt != 0 && fmt != 1)) {
+        return -2;
+    }
+    if (!rows || !q || !scale || !resid || !norm || !l1 || (fmt == 1 && !table)) {
+        return -1;
+    }
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+    #pragma omp parallel for schedule(static)
+    for (int64_t v = 0; v < vocab; ++v) {
+        const uint16_t* e = rows + v * hidden;
+        int8_t* qv = q + v * hidden;
+        double m = 0.0, nn = 0.0;
+        for (int64_t i = 0; i < hidden; ++i) {
+            const double w = fmt == 0 ? rn_bf16_value(e[i]) : table[e[i]];
+            const double a = w < 0 ? -w : w;
+            m = a > m ? a : m;
+            nn += w * w;
+        }
+        const double sv = m > 0.0 ? m / 127.0 : 1.0;
+        double rr = 0.0, aq = 0.0;
+        for (int64_t i = 0; i < hidden; ++i) {
+            const double w = fmt == 0 ? rn_bf16_value(e[i]) : table[e[i]];
+            double t = nearbyint(w / sv);
+            t = t > 127.0 ? 127.0 : (t < -127.0 ? -127.0 : t);
+            qv[i] = (int8_t)t;
+            const double r = w - sv * t;
+            rr += r * r;
+            aq += t < 0 ? -t : t;
+        }
+        scale[v] = sv;
+        resid[v] = sqrt(rr);
+        norm[v] = sqrt(nn);
+        l1[v] = sv * aq;
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+    return 0;
+}
+
+// q[v] . g for one row and up to 16 int16 vectors, exactly.
+static inline void rn_q8_dots(const int8_t* qv, const int16_t* g, int64_t hidden, int64_t n,
+                              int64_t* dot) {
+    for (int64_t j = 0; j < n; ++j) {
+        dot[j] = 0;
+    }
+    int64_t i0 = 0;
+#if defined(__AVX2__)
+    const int64_t body = hidden - hidden % 16;
+    for (int64_t b0 = 0; b0 < body; b0 += 1024) {  // int32 lanes: <= 64 pair sums each
+        const int64_t b1 = b0 + 1024 < body ? b0 + 1024 : body;
+        __m256i acc[16];
+        for (int64_t j = 0; j < n; ++j) {
+            acc[j] = _mm256_setzero_si256();
+        }
+        for (int64_t i = b0; i < b1; i += 16) {
+            const __m256i w = _mm256_cvtepi8_epi16(_mm_loadu_si128((const __m128i*)(qv + i)));
+            for (int64_t j = 0; j < n; ++j) {
+                const __m256i x = _mm256_loadu_si256((const __m256i*)(g + j * hidden + i));
+                acc[j] = _mm256_add_epi32(acc[j], _mm256_madd_epi16(w, x));
+            }
+        }
+        for (int64_t j = 0; j < n; ++j) {
+            int32_t lanes[8];
+            _mm256_storeu_si256((__m256i*)lanes, acc[j]);
+            for (int k = 0; k < 8; ++k) {
+                dot[j] += lanes[k];
+            }
+        }
+    }
+    i0 = body;
+#endif
+    for (int64_t i = i0; i < hidden; ++i) {
+        for (int64_t j = 0; j < n; ++j) {
+            dot[j] += (int64_t)qv[i] * (int64_t)g[j * hidden + i];
+        }
+    }
+}
+
+RAILNET_API int railnet_lm_head_q8_approx(
+    const int8_t* q,
+    const double* scale,
+    int64_t vocab,
+    int64_t hidden,
+    const int16_t* g,
+    const double* g_scale,
+    int64_t n,
+    double* out,
+    int32_t num_threads
+) {
+    if (vocab < 0 || hidden <= 0 || n < 0 || n > 16) {
+        return -2;
+    }
+    if (vocab == 0 || n == 0) {
+        return 0;
+    }
+    if (!q || !scale || !g || !g_scale || !out) {
+        return -1;
+    }
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) {
+        omp_set_num_threads(num_threads);
+    }
+#else
+    (void)num_threads;
+#endif
+    #pragma omp parallel for schedule(static, 512)
+    for (int64_t v = 0; v < vocab; ++v) {
+        int64_t dot[16];
+        rn_q8_dots(q + v * hidden, g, hidden, n, dot);
+        for (int64_t j = 0; j < n; ++j) {
+            out[j * vocab + v] = scale[v] * g_scale[j] * (double)dot[j];
+        }
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) {
+        omp_set_num_threads(orig_threads);
+    }
+#endif
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 // Bit-packed route ids (railnet/artifacts/route_packing.py: pack_route_ids)
 //
 // `count` ids of `width` bits (1-25), MSB first, back to back from bit 0. Id i

@@ -43,6 +43,14 @@ def _step_logits(model, h, caches, pos_offset, backend):
     return model.logits(h)
 
 
+def _step_token(model, h, caches, pos_offset, backend) -> int:
+    """The greedy token after a step: argmax(logits(h)), exactly -- from the LM head's int8
+    copy and its error bound where the model has it (RailNetModel.next_token)."""
+    h, _ = model.run_layers(h, caches, pos_offset, backend=backend)
+    nt = getattr(model, "next_token", None)
+    return int(nt(h)) if nt is not None else int(np.argmax(model.logits(h)))
+
+
 def generate(
     model,
     prompt,
@@ -71,14 +79,12 @@ def generate(
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
 
     caches: list = [None] * model.n_layers
-    logits = _step_logits(model, model.embed(ids), caches, 0, backend)
-    next_tok = int(np.argmax(logits))
+    next_tok = _step_token(model, model.embed(ids), caches, 0, backend)
 
     out_tokens = [next_tok]
     pos = len(ids)
     while len(out_tokens) < max_new_tokens and next_tok not in eos_ids:
-        logits = _step_logits(model, model.embed([next_tok]), caches, pos, backend)
-        next_tok = int(np.argmax(logits))
+        next_tok = _step_token(model, model.embed([next_tok]), caches, pos, backend)
         out_tokens.append(next_tok)
         pos += 1
 

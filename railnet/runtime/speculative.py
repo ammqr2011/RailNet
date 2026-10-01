@@ -38,6 +38,22 @@ def propose(context: list, draft: int, ngram: int = 3) -> list:
     return []
 
 
+def _next_token(model, h) -> int:
+    """argmax(logits(h)) -- exactly, from the int8 LM head where the model has it."""
+    nt = getattr(model, "next_token", None)
+    return int(nt(h)) if nt is not None else int(np.argmax(model.logits(h)))
+
+
+def _row_tokens(model, h) -> np.ndarray:
+    """The token after every row of ``h``."""
+    rows = getattr(model, "argmax_rows", None)
+    if rows is not None:
+        return np.asarray(rows(h))
+    if hasattr(model, "logits_rows"):
+        return np.argmax(model.logits_rows(h), axis=1)
+    return np.array([int(np.argmax(model.logits(h[i : i + 1]))) for i in range(len(h))])
+
+
 def generate_speculative(
     model,
     prompt,
@@ -64,7 +80,7 @@ def generate_speculative(
 
     caches: list = [None] * model.n_layers
     h, _ = model.run_layers(model.embed(ids), caches, 0, backend=backend)
-    out = [int(np.argmax(model.logits(h)))]
+    out = [_next_token(model, h)]
     pos = len(ids)  # positions in the cache
     steps = drafted = accepted = 0
     ctx = model.ctx
@@ -80,12 +96,11 @@ def generate_speculative(
         steps += 1
         drafted += len(guess)
         kept = 0  # chunk rows whose token was the right one: row 0 always
-        # every row's logits in one LM head pass (its table read once); row i's equal
-        # logits(h[i : i + 1]) bit for bit
-        row_logits = model.logits_rows(h) if hasattr(model, "logits_rows") else None
+        # every row's token in one LM head pass (its table read once); row i's equals
+        # argmax(logits(h[i : i + 1]))
+        row_tokens = _row_tokens(model, h)
         for i in range(len(chunk)):
-            li = row_logits[i] if row_logits is not None else model.logits(h[i : i + 1])
-            t = int(np.argmax(li))
+            t = int(row_tokens[i])
             out.append(t)
             kept = i + 1
             if t in eos_ids or len(out) >= max_new_tokens:

@@ -367,6 +367,13 @@ def host_ms_per_token(context: int = 256) -> float | None:
         return None
     rows = load("host_step_cost.json")["per_context"]
     row = min(rows, key=lambda r: abs(r["context"] - context))
+    # greedy decoding takes its token from the LM head's int8 copy and its error bound
+    # (railnet/embedding.py: Q8ArgmaxHead, the same token): its measured time, where
+    # results/lm_head_argmax.json has it, instead of the full LM head's
+    argmax = ROOT / "results" / "lm_head_argmax.json"
+    if argmax.exists():
+        ms = load("lm_head_argmax.json")["timing"]["int8_argmax_1_ms"]
+        return float(row["embed_norms_attention_gelu_ms"]) + float(ms)
     return float(row["host_ms_per_token"])
 
 

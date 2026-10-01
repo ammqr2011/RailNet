@@ -316,6 +316,18 @@ RAILNET_API int railnet_lm_head_fp64(
     int32_t num_threads
 );
 
+/* An int8 copy of a 16-bit LM head table, for its argmax (railnet/embedding.py:
+ * Q8ArgmaxHead): per row the scale, the int8 values, the residual norm, the row norm and
+ * scale * ||q||_1. */
+RAILNET_API int railnet_lm_head_q8_build(
+    const uint16_t* rows, int64_t vocab, int64_t hidden, int32_t fmt, const double* table,
+    int8_t* q, double* scale, double* resid, double* norm, double* l1, int32_t num_threads);
+
+/* out[j, v] = scale[v] * g_scale[j] * (q[v] . g[j]) for n <= 16 int16 vectors, exactly. */
+RAILNET_API int railnet_lm_head_q8_approx(
+    const int8_t* q, const double* scale, int64_t vocab, int64_t hidden, const int16_t* g,
+    const double* g_scale, int64_t n, double* out, int32_t num_threads);
+
 /**
  * RailNet INT8 inference with float activations (W8A_Float).
  * Dequantizes on-the-fly via scale factor: y = scale * sum(G[r] * rails[r]).

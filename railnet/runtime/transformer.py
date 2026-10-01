@@ -552,6 +552,23 @@ class RailNetModel:
         )
         return softcap(raw, self.ctx.final_softcap)
 
+    def argmax_rows(self, h) -> np.ndarray:
+        """The greedy token after every row of ``h``: ``argmax(logits_rows(h), axis=1)``,
+        exactly (first index on a tie), from the LM head's int8 copy and its error bound
+        (railnet/embedding.py: Q8ArgmaxHead) -- half the table read, the same tokens."""
+        rows = getattr(self._lm_head, "argmax_rows", None)
+        if rows is None or self.ctx.final_softcap:
+            # a softcap may round distinct logits to one value: take the full logits' argmax
+            return np.argmax(self.logits_rows(h), axis=1)
+        hn = np.stack(
+            [rms_norm(h[j : j + 1], self._final_norm, self.ctx)[0] for j in range(len(h))]
+        )
+        return np.asarray(rows(hn), dtype=np.int64)
+
+    def next_token(self, h) -> int:
+        """The greedy token after ``h``'s last row: ``argmax(logits(h))``, exactly."""
+        return int(self.argmax_rows(h[-1:])[0])
+
     def forward_dense(self, input_ids, **kw):
         """Verification reference: same ops, weights streamed dense from the safetensors."""
         return self.forward(input_ids, backend="dense", **kw)
