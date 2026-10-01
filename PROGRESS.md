@@ -1,7 +1,34 @@
-# RailNet — İlerleme Durumu (2026-09-30)
+# RailNet — İlerleme Durumu (2026-10-01)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Kart iptali/kurtarma, kesin int8 LM head argmax'ı, geniş kalite örneği (2026-10-01)
+
+- **Kart takılınca kurtarma (CLM-66, simülasyonda DOĞRULANDI + P&R):** CTRL bit 1 (yumuşak sıfırlama) bir
+  sonraki CTRL yazımına dek *set kalıyordu* — sıralayıcılı kart CTRL'e hiç yazmadığı için çekirdek kalıcı
+  sıfırda kalıyordu — ve yalnız geçiş FSM'ini sıfırlıyordu. Yarıda kalan bir katmandan sonra (DMA kesildi,
+  sonuçlar okunmadı) programlama motoru hiç durmayan bir fetch'i bekliyor, hiçbir register yazımı kabul
+  edilmiyordu: kart ancak FPGA yeniden yüklenerek kurtulurdu (eski RTL'de test edildi). Şimdi: darbe;
+  çekirdek (FSM, tile'lar, yayıcı, toplayıcı) iptal boyunca sıfırda; resident motor sıralayıcıyı/fetch'i
+  durduruyor, gelen aktivasyonları boşaltıyor, sonuçları ve borçlu DRAM yanıtlarını atıyor, 64 sessiz
+  çevrimden sonra FIFO/çözücüleri temizliyor; yazmalar o zamana dek bekletiliyor. `REG_CARD_STATE` /
+  `REG_CARD_PROGRESS` (0xA0/0xA4) kartın nerede olduğunu söylüyor; yetenek biti `abort`. Kart üstü: saat
+  geçişindeki eski sonuçlar düşürülüyor; FrameGate/FramePad kesik çerçeveleri temizliyor; LitePCIe
+  taşıyıcısı DMA'yı zaman aşımıyla yokluyor. Sürücü: `abort()`, `CardTimeoutError` ("1/4 çıkış grubunda,
+  96 girdinin 48'i alınmış"), `load_resident` önceki çalışmanın bıraktığını iptal ediyor. 10 RTL testi
+  (Verilator dahil) + kart üstü + taşıyıcı testleri; tüm donanım takımı geçti. 4 tile P&R: 94.88 MHz medyan
+  (önce 94.18), +438 LUT4 (%2.7).
+- **LM head'den kesin açgözlü token, int8 kopyadan (CLM-67):** satır başına ölçekli int8 tablo (302 MB, arka
+  planda 4.7 s'de kuruluyor) + kanıtlı satır hata sınırı (artığın Cauchy-Schwarz'ı + h'nin int16 yuvarlaması);
+  yalnız maksimumu taşıyabilecek satırlar (medyan 4, en çok 52) LM head sırasında kesin hesaplanıyor →
+  tam LM head'in argmax'ı (eşitlikte ilk indeks). 198/198 durum ve açgözlü decode aynı; tek vektör 41.0 →
+  25.6 ms, dört 97.3 → 42.5 ms (int8 geçişi bellek tabanında). `generate`, spekülatif ve çoklu dizi bunu
+  kullanıyor. Kartlı host işi/token 49.7 → 39.1 ms: 256 tile 9.5 → 10.5 tok/s (modellenmiş).
+- **CLM-36 geniş örnek (DOĞRULANDI):** 24 istem × 32 token, 24/24 aynı devam (768/768); 295 token'lık pasaj
+  teacher-forced: top-1 295/295, perpleksite 26.0839258 vs 26.0839259.
+- **CLM-65 (ÖLÇÜLDÜ, CPU):** kesin CPU yolu 2.80 tok/s; spekülatif 2.97 (1.06×); 4 dizi birlikte 5.65 (2.02×);
+  tüm token'lar aynı.
 
 ## YENİ: Toplu geçişler (B token / ağırlık okuması) ve Gemma3 1B'nin tamamı kart RTL'inde (2026-09-30)
 

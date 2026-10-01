@@ -47,6 +47,11 @@
 11. **Ölçüm disiplini:** zamanlama ölçerken başka hiçbir şey koşturmayın (tek meşgul çekirdek bile
     OpenMP çağrılarını 20–80× yavaşlatabiliyordu; şimdi ~1.3×).
 
+3c. **2026-10-01:** kart iptali/kurtarma (CLM-66; `docs/CARD_INTERFACE.md` "Aborting a dispatch"),
+   kesin int8 LM head argmax'ı (CLM-67, host işi 49.7 → 39.1 ms/token), CLM-36 geniş örnekte doğrulandı
+   (24 istem + 295 token pasaj), CLM-65 CPU çoklu dizi 2.02×. `main` = 31e6cf1 (CI yeşil); 184d75c ve
+   e32aa36 CI'da.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
@@ -83,6 +88,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    12 tile overlap B=2, Acorn 24 tile. Sonuçlar modelin toplu satırlarını açacak
    (`research/card_throughput_model_bf16w.py`, şu an "pending").
 4. fp32 (kesin olmayan) çekirdek bu CPU'da kesin v3'ten yavaş (AVX2 gather) — ya düzelt ya kaldır.
+4b. Sıradaki adaylar (2026-10-01): kart üstünde iptalin 12/14 tile P&R maliyeti (4 tile'da kayıp yok);
+    LM head örnekleme/log-olasılık için de sınırlı hesap (şu an yalnız açgözlü token); host dikkatini
+    (13.5 ms/token, 256 bağlam) kısaltmak; kartta zaman aşımı sayaçlı donanım bekçisi (watchdog).
 5. Gerçek bir FP16 checkpoint (HF kapalı); F16'dan int8/karma hassasiyet.
 6. sky130 signoff4 (CLM-17): Docker'lı ortamda (FP16'lı kart ECP5'te P&R edildi).
 7. `C:\Users\Mohamed NEGM\RailNetWork`: kullanıcının Windows makinesinde; bu bulut konteynerinden erişilemez (silme orada yapılmalı).
