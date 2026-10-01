@@ -266,3 +266,18 @@ def test_the_verilated_card_aborts_and_recovers():
         assert _exact(drv2, ct, rng) and _exact(drv2, ct, rng)
     finally:
         rtl.close()
+
+
+def test_a_card_built_without_the_abort_engine_says_so_and_still_runs():
+    """ResidentWeightTop(abort=False), a fit study at a device's routing limit: no abort
+    capability, no state registers (the driver reports nothing and only pulses the soft
+    reset), dispatches exact."""
+    rtl = RtlSimBridge(abort=False, **RTL)
+    try:
+        drv, ct, rng = _loaded(rtl)
+        assert drv.card_caps()["abort"] is False
+        assert drv.card_state() == {} and drv.abort() == {}
+        assert rtl.read_csr(0xA0) == 0  # no state register
+        assert _exact(drv, ct, rng) and _exact(drv, ct, rng)
+    finally:
+        rtl.close()

@@ -257,6 +257,7 @@ def build_card(
     term_reg: bool = False,
     batch: int = 1,
     rmw_reg: bool = False,
+    abort: bool = True,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -274,6 +275,7 @@ def build_card(
         + ("_railshare" if rail_share else "")
         + ("_treg" if term_reg else "")
         + ("_rmwreg" if rmw_reg else "")
+        + ("_noabort" if not abort else "")
         + (f"_b{batch}" if batch > 1 else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
@@ -303,6 +305,7 @@ def build_card(
         **({"term_reg": True} if term_reg else {}),
         **({"batch": batch} if batch > 1 else {}),
         **({"rmw_reg": True} if rmw_reg else {}),
+        **({"abort": False} if not abort else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -339,6 +342,7 @@ def build_card(
         "term_reg": term_reg,
         "batch": batch,
         "rmw_reg": rmw_reg,
+        "abort": abort,
         "scope": (
             "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
             "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
@@ -529,6 +533,12 @@ def main() -> int:
         help="--card, bf16w: each lane writes its accumulator a cycle after computing it",
     )
     ap.add_argument(
+        "--no-abort",
+        action="store_true",
+        help="--card: without the abort engine and its state registers (a fit study at the "
+        "device's routing limit; CTRL bit 1 then resets only the pass FSM)",
+    )
+    ap.add_argument(
         "--batch",
         type=int,
         default=1,
@@ -581,6 +591,7 @@ def main() -> int:
             term_reg=args.term_reg,
             batch=args.batch,
             rmw_reg=args.rmw_reg,
+            abort=not args.no_abort,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
@@ -647,6 +658,7 @@ def _card_kwargs(args) -> dict:
         term_reg=args.term_reg,
         batch=args.batch,
         rmw_reg=args.rmw_reg,
+        abort=not args.no_abort,
     )
 
 

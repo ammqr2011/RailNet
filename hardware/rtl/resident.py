@@ -145,6 +145,7 @@ class ResidentWeightTop(wiring.Component):
         rmw_reg: bool = False,
         abort_quiet: int = 64,
         mem_limit: int = 65536,
+        abort: bool = True,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -164,6 +165,9 @@ class ResidentWeightTop(wiring.Component):
         # card-memory response owed has come back): the tail of a host DMA still in flight
         # is drained, not left for the next dispatch
         self.abort_quiet = max(1, int(abort_quiet))
+        # abort=False builds without the abort engine and REG_CARD_STATE / _PROGRESS (CTRL
+        # bit 1 then resets only the core's pass FSM): a fit study at a device's routing limit
+        self.abort = bool(abort)
         # card memory that stops answering must not wedge the card: an abort, or the
         # programming engine, waiting on responses owed gives up after this many cycles
         # without one (REG_CARD_STATE bit 11 then says so)
@@ -275,7 +279,7 @@ class ResidentWeightTop(wiring.Component):
             "word_w": self.word_w,
             "load_w": self.load_w,
             "batch": self.batch,
-            "abort": True,  # CTRL bit 1 aborts a layer; REG_CARD_STATE / _PROGRESS
+            "abort": self.abort,  # CTRL bit 1 aborts a layer; REG_CARD_STATE / _PROGRESS
         }
 
     def elaborate(self, platform):
@@ -311,7 +315,7 @@ class ResidentWeightTop(wiring.Component):
         # REG_CARD_STATE / REG_CARD_PROGRESS: the core answers the read (0, an address it
         # does not decode) with its usual handshake; the data comes from here
         own_read, own_sel, own_word = Signal(), Signal(), Signal(32)
-        with m.If(self.s_axi_arvalid & self.s_axi_arready):
+        with m.If(self.s_axi_arvalid & self.s_axi_arready & int(self.abort)):
             m.d.sync += [
                 own_read.eq(
                     (self.s_axi_araddr[0:8] == REG_CARD_STATE)
@@ -819,7 +823,7 @@ class ResidentWeightTop(wiring.Component):
         with m.If(commit):
             with m.Switch(snoop_addr[0:8]):
                 with m.Case(REG_CTRL):
-                    with m.If(snoop_data[1]):
+                    with m.If(snoop_data[1] & int(self.abort)):
                         m.d.sync += [
                             aborting.eq(1),
                             abort_left.eq(self.abort_quiet),

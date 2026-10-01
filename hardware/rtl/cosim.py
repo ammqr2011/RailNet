@@ -72,6 +72,7 @@ class RtlSimBridge:
         rmw_reg: bool = False,
         hold_results: bool = False,
         mem_limit: int = 65536,
+        abort: bool = True,
     ):
         # hold_results: m_axis_tready only while the host reads results (read_results), as
         # the board's FramePad holds them back until armed; otherwise always ready.
@@ -109,6 +110,7 @@ class RtlSimBridge:
                 batch=batch,
                 rmw_reg=rmw_reg,
                 mem_limit=mem_limit,
+                abort=abort,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -138,6 +140,7 @@ class RtlSimBridge:
                 batch=batch,
                 rmw_reg=rmw_reg,
                 mem_limit=mem_limit,
+                abort=abort,
             )
         else:
             self.dut = RailNetTop(
