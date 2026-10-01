@@ -858,7 +858,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (card RTL and board gateware; no board) + PLACED & ROUTED (cost)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
-        "notes": "The abort ends 64 core cycles after the last activation beat arrives: a host DMA still delivering the aborted frame after a longer pause would reach the next dispatch (on the board, FrameGate drops such a frame's rest when armed again). Placed and routed (4-tile exact card, ECP5-85F, seeds 1-3, results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_abort_r256_l3_seeds_pnr.json): core clock 94.64 / 95.47 / 94.88 MHz against 95.17 / 91.67 / 94.18 before (median 94.88 vs 94.18: no loss), +438 LUT4 (+2.7%), +173 flip-flops.",
+        "notes": "The abort ends 64 core cycles after the last activation beat arrives: a host DMA still delivering the aborted frame after a longer pause would reach the next dispatch (on the board, FrameGate drops such a frame's rest when armed again). Placed and routed (4-tile exact card, ECP5-85F, seeds 1-3, results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_abort_r256_l3_seeds_pnr.json): core clock 89.28 / 89.63 / 90.51 MHz against 95.17 / 91.67 / 94.18 before (median 89.63 vs 94.18, -4.8%; the critical path is now Stage B's multiply inside a tile, which the abort does not touch -- the placement moved), +661 LUT4 (+4.0%), +191 flip-flops. A first version held the whole grid in reset during an abort (94.88 MHz median at 4 tiles), but that reset on every grid register stopped the 14-tile card routing; the tiles now drain instead.",
     },
     {
         "claim_id": "CLM-65",
