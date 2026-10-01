@@ -12,9 +12,8 @@ provided purely as the verification reference — it is never used for inference
 from __future__ import annotations
 
 import json
-from pathlib import Path
-
 import threading
+from pathlib import Path
 
 import numpy as np
 
@@ -585,6 +584,36 @@ class RailNetModel:
     # ---- tokenizer ----------------------------------------------
 
     def get_tokenizer(self):
+        """The model's tokenizer, loaded once (33 MB of JSON for Gemma3: seconds) and kept;
+        ``prefetch_tokenizer`` starts loading it in the background."""
+        state = self.__dict__.setdefault("_tokenizer_state", {"lock": threading.Lock()})
+        thread = state.get("thread")
+        if thread is not None:
+            thread.join()
+        with state["lock"]:
+            if "tokenizer" not in state:
+                state["tokenizer"] = self._load_tokenizer()
+            return state["tokenizer"]
+
+    def prefetch_tokenizer(self) -> None:
+        """Start loading the tokenizer in a background thread (the layers load meanwhile);
+        ``get_tokenizer`` waits for it. A failure surfaces there, as without the prefetch."""
+        state = self.__dict__.setdefault("_tokenizer_state", {"lock": threading.Lock()})
+        if "tokenizer" in state or state.get("thread") is not None:
+            return
+
+        def load():
+            with state["lock"]:
+                if "tokenizer" not in state:
+                    try:
+                        state["tokenizer"] = self._load_tokenizer()
+                    except Exception:  # get_tokenizer loads again and raises it
+                        pass
+
+        state["thread"] = threading.Thread(target=load, name="tokenizer", daemon=True)
+        state["thread"].start()
+
+    def _load_tokenizer(self):
         embedded = self._rn.tokenizer_json() if self._rn is not None else None
         if embedded is not None:
             try:

@@ -73,6 +73,8 @@ def generate(
     if backend == "rail" and plans_ahead:
         # the v3 plans build in the background; until each is ready, v2 (same bits)
         model.build_plans_ahead()
+    if tokenizer is None and isinstance(prompt, str) and hasattr(model, "prefetch_tokenizer"):
+        model.prefetch_tokenizer()  # loads while the layers load
     _warmup_kernel(model, backend)
 
     ids, tok = _encode(model, prompt, tokenizer)

@@ -303,3 +303,27 @@ def test_embedded_tokenizer_is_used(compiled, tmp_path):
     tok_path.unlink()  # the file must not need it any more
     model = RailNetModel.load(str(path), backend="numpy", source_model=str(st))
     assert model.get_tokenizer().encode("hello world").ids == [1, 2]
+
+
+def test_the_tokenizer_is_loaded_once_per_model(monkeypatch):
+    """generate() / generate_batch() asked the model for its tokenizer per call and per
+    prompt, and every ask parsed tokenizer.json again (seconds for Gemma3)."""
+    import threading
+
+    from railnet.runtime.transformer import RailNetModel
+
+    model = RailNetModel.__new__(RailNetModel)
+    loads = []
+    monkeypatch.setattr(RailNetModel, "_load_tokenizer", lambda self: loads.append(1) or object())
+    model.prefetch_tokenizer()
+    tokens = [None] * 4
+
+    def ask(i):
+        tokens[i] = model.get_tokenizer()
+
+    threads = [threading.Thread(target=ask, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(loads) == 1 and all(t is tokens[0] for t in tokens)
