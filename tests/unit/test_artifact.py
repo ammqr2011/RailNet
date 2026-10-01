@@ -155,3 +155,29 @@ class TestWriteManifestJson:
         write_manifest_json(path, data)
         loaded = json.loads(Path(path).read_text())
         assert loaded["model"] == "test"
+
+
+def test_a_verified_artifact_is_not_re_encoded_but_a_changed_one_is_checked(tmp_path, monkeypatch):
+    """The canonical checksum's re-encoding is skipped only for bytes that already passed
+    (railnet/kernel.py: _checksum_ok); a byte changed anywhere is checked in full."""
+    import hashlib
+    import json
+
+    import railnet.kernel as kernel
+
+    monkeypatch.setenv("RAILNET_CACHE_DIR", str(tmp_path / "cache"))
+    data = {"tensor": "t", "rail_count": 2, "max_terms": 1, "routes": {"0": [[1, 0]]}}
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    good = dict(data, checksum_sha256=hashlib.sha256(canonical).hexdigest())
+    raw = json.dumps(good).encode()
+    stored = good["checksum_sha256"]
+    encodes = []
+    real_dumps = kernel.json.dumps
+    monkeypatch.setattr(
+        kernel.json, "dumps", lambda *a, **k: encodes.append(1) or real_dumps(*a, **k)
+    )
+    assert kernel._checksum_ok(raw, dict(data), stored) and len(encodes) == 1
+    assert kernel._checksum_ok(raw, dict(data), stored) and len(encodes) == 1  # remembered
+    tampered = raw.replace(b'"rail_count": 2', b'"rail_count": 3')
+    assert not kernel._checksum_ok(tampered, dict(data, rail_count=3), stored)
+    assert len(encodes) == 2

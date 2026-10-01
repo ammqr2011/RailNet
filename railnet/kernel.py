@@ -9,8 +9,11 @@ map. It NEVER contains or accepts dense weights.
 """
 
 import hashlib
+import itertools
 import json
+import os
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -28,14 +31,46 @@ def _route_id_array(route_ids) -> np.ndarray:
     return ids.astype(np.int32, copy=False)
 
 
+def _verified_marker(raw: bytes, stored: str) -> Path | None:
+    """Where the cache remembers that these exact bytes passed the canonical checksum
+    ``stored`` (RAILNET_CACHE_DIR, else ~/.cache/railnet), or None without a cache."""
+    root = os.environ.get("RAILNET_CACHE_DIR") or os.path.join(
+        os.path.expanduser("~"), ".cache", "railnet"
+    )
+    if not root or root == "0":
+        return None
+    digest = hashlib.sha256(raw).hexdigest()
+    return Path(root) / "verified" / f"{digest}-{stored}"
+
+
+def _checksum_ok(raw: bytes, data: dict, stored: str) -> bool:
+    """The artifact's checksum: SHA-256 of its canonical JSON without the checksum field.
+    Re-encoding the canonical form costs ~1 s over a whole model's artifacts, so once a
+    file's exact bytes have passed, a marker named by their SHA-256 (and the checksum) is
+    kept in the user's cache, and the same bytes are not re-encoded again: any change to
+    the file changes its hash and is checked in full."""
+    marker = _verified_marker(raw, stored)
+    if marker is not None and marker.exists():
+        return True
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ok = hashlib.sha256(canonical).hexdigest() == stored
+    if ok and marker is not None:
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        except OSError:  # a read-only cache: verify every time
+            pass
+    return ok
+
+
 class CompiledTensor:
     def __init__(self, artifact_path, raw_bits=None, shape=None):
         t0 = time.perf_counter()
-        with open(artifact_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        with open(artifact_path, "rb") as f:
+            raw = f.read()
+        data = json.loads(raw)
         stored = data.pop("checksum_sha256")
-        canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        self.checksum_ok = hashlib.sha256(canonical).hexdigest() == stored
+        self.checksum_ok = _checksum_ok(raw, data, stored)
         if not self.checksum_ok:
             raise RuntimeError(f"Artifact checksum FAIL: {artifact_path}")
         self.tensor_name = data.get("tensor", data.get("scope", "<global>"))
@@ -61,14 +96,13 @@ class CompiledTensor:
         # assigning numpy scalars was ~1 s of a Gemma3 1B model's first token)
         routes = data["routes"]
         n_routes = len(routes)
-        keys = np.fromiter((int(k) for k in routes), dtype=np.int64, count=n_routes)
-        lens = np.fromiter((len(v) for v in routes.values()), dtype=np.int64, count=n_routes)
+        keys = np.fromiter(map(int, routes), dtype=np.int64, count=n_routes)
+        lens = np.fromiter(map(len, routes.values()), dtype=np.int64, count=n_routes)
         total = int(lens.sum())
         if total:
+            chain = itertools.chain.from_iterable  # C-level flattening, no Python frames
             flat = np.fromiter(
-                (x for v in routes.values() for term in v for x in term),
-                dtype=np.int64,
-                count=2 * total,
+                chain(chain(routes.values())), dtype=np.int64, count=2 * total
             ).reshape(total, 2)
             starts = np.cumsum(lens) - lens
             row = np.repeat(keys, lens)
