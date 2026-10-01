@@ -230,8 +230,11 @@ A host whose DMA stops part way, a process that dies before reading its results,
 that stops answering: the card is left mid-layer. A write of CTRL bit 1 aborts it wherever
 it is, and the card keeps its model and programmed layers (`RailNetPCIeDriver.abort()`):
 
-* the core holds its pass FSM, the tiles' Stage A and Stage B, the broadcaster and the
-  result gather in reset (every accumulator bank counts as dirty; the next pass flushes it);
+* the core holds its pass FSM, the broadcaster and the result gather in reset; the tiles
+  are not reset but drain -- Stage A's last beats land within a few cycles, a Stage B walk
+  ends after its rails -- and the abort waits until every tile is idle (every accumulator
+  bank counts as dirty; the next pass flushes it). A reset on every register of the grid
+  had congested the 14-tile card's routing;
 * the resident top stops the layer sequencer and the weight fetch, takes and drops every
   activation beat that arrives, drops results, and discards the card-memory responses the
   aborted layer was still owed; once nothing is owed and no beat has arrived for

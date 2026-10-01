@@ -793,8 +793,9 @@ class ResidentWeightTop(wiring.Component):
         # A write of CTRL bit 1 (the soft reset) aborts the layer wherever it is: the
         # sequencer and the fetch stop, the core is held in its soft reset, activation beats
         # are taken and dropped, results dropped, and card-memory responses still owed are
-        # discarded as they arrive. Once nothing is owed and no beat has arrived for
-        # abort_quiet cycles, the fetch FIFOs, decoders and decoded beats are emptied (the
+        # discarded as they arrive. Once nothing is owed, no beat has arrived for abort_quiet
+        # cycles and the tiles are idle (a Stage B walk ends by itself), the fetch FIFOs,
+        # decoders and decoded beats are emptied (the
         # stream-start flush) and register writes, held until then, go through again: the
         # card is as after a layer that finished, its memories and programmed tiles intact.
         abort_left = Signal(range(self.abort_quiet + 1))
@@ -804,7 +805,7 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += abort_left.eq(self.abort_quiet)
             with m.Elif(abort_left != 0):
                 m.d.sync += abort_left.eq(abort_left - 1)
-            with m.Elif(~owed | give_up):
+            with m.Elif(core.grid_idle & (~owed | give_up)):
                 m.d.sync += [aborting.eq(0), k.eq(0)]
                 if B > 1:
                     m.d.sync += asm_n.eq(0)

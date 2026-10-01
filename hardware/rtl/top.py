@@ -183,6 +183,8 @@ class RailNetTop(wiring.Component):
                 # held high by an on-card engine (ResidentWeightTop) while it aborts a
                 # layer: the core stays in its soft reset until the engine is done
                 "ext_abort": In(1),
+                # no tile is busy (Stage B walking, converting or holding a result)
+                "grid_idle": Out(1),
             }
         )
         # What the capability registers report (railnet/runtime/card_caps.py); a top that
@@ -254,13 +256,16 @@ class RailNetTop(wiring.Component):
             rmw_reg=self.rmw_reg,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
-        # tiles' Stage A and Stage B, the broadcaster and the result gather restart with it,
-        # so an aborted pass's Stage B walk or half-sent results never reach a later pass.
-        # Their memories keep what the host programmed; every accumulator bank counts as
+        # pass FSM, the broadcaster and the result gather restart with it, so no more beats
+        # reach the tiles and an aborted pass's results never reach a later pass. The tiles
+        # are not reset -- a reset on every datapath register of the grid congested the
+        # 14-tile card's routing -- they drain by themselves: Stage A's last beats land
+        # within a few cycles and a Stage B walk ends after its rails (grid_idle; an engine
+        # that aborts, ResidentWeightTop, waits for it). Every accumulator bank counts as
         # dirty afterwards, and the next pass flushes it.
         abort = Signal()
         m.d.comb += abort.eq(csr.ctrl_soft_reset | self.ext_abort)
-        m.submodules.grid = ResetInserter(abort)(grid)
+        m.submodules.grid = grid
         if self.fp16_rails:
             m.d.comb += grid.rail_fp16.eq(csr.rail_fp16)
 
@@ -269,6 +274,10 @@ class RailNetTop(wiring.Component):
 
         gather = ResultGatherConcentrator(num_tiles=self.num_tiles, batch=self.batch)
         m.submodules.gather = ResetInserter(abort)(gather)
+
+        m.d.comb += self.grid_idle.eq(
+            ~Cat(*(getattr(grid, f"tile_busy_{i}") for i in range(self.num_tiles))).any()
+        )
 
         # 2. Connect AXI-Lite Ports to CSR
         m.d.comb += [
