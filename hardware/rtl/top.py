@@ -10,7 +10,6 @@ Combines:
 """
 
 from amaranth import Cat, Module, Mux, Signal, signed, unsigned
-from amaranth.hdl import ResetInserter
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -183,7 +182,8 @@ class RailNetTop(wiring.Component):
                 # held high by an on-card engine (ResidentWeightTop) while it aborts a
                 # layer: the core stays in its soft reset until the engine is done
                 "ext_abort": In(1),
-                # no tile is busy (Stage B walking, converting or holding a result)
+                # no tile is busy (Stage B walking, converting or holding a result) and no
+                # result is being gathered
                 "grid_idle": Out(1),
             }
         )
@@ -256,13 +256,14 @@ class RailNetTop(wiring.Component):
             rmw_reg=self.rmw_reg,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
-        # pass FSM, the broadcaster and the result gather restart with it, so no more beats
-        # reach the tiles and an aborted pass's results never reach a later pass. The tiles
-        # are not reset -- a reset on every datapath register of the grid congested the
-        # 14-tile card's routing -- they drain by themselves: Stage A's last beats land
-        # within a few cycles and a Stage B walk ends after its rails (grid_idle; an engine
-        # that aborts, ResidentWeightTop, waits for it). Every accumulator bank counts as
-        # dirty afterwards, and the next pass flushes it.
+        # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather
+        # starts. Nothing else is reset -- a second reset net on the grid's, broadcaster's and
+        # gather's registers (spread next to every tile) stopped the 14-tile card routing --
+        # it drains by itself: the broadcaster's pipeline in a few cycles, Stage A's last
+        # beats soon after, a Stage B walk after its rails, a gather after its results (which
+        # an engine that aborts drops). grid_idle says when it has; ResidentWeightTop's abort
+        # waits for it. Every accumulator bank counts as dirty afterwards, and the next pass
+        # flushes it.
         abort = Signal()
         m.d.comb += abort.eq(csr.ctrl_soft_reset | self.ext_abort)
         m.submodules.grid = grid
@@ -270,13 +271,14 @@ class RailNetTop(wiring.Component):
             m.d.comb += grid.rail_fp16.eq(csr.rail_fp16)
 
         broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.x_w)
-        m.submodules.broadcaster = ResetInserter(abort)(broadcaster)
+        m.submodules.broadcaster = broadcaster
 
         gather = ResultGatherConcentrator(num_tiles=self.num_tiles, batch=self.batch)
-        m.submodules.gather = ResetInserter(abort)(gather)
+        m.submodules.gather = gather
 
         m.d.comb += self.grid_idle.eq(
             ~Cat(*(getattr(grid, f"tile_busy_{i}") for i in range(self.num_tiles))).any()
+            & ~gather.busy
         )
 
         # 2. Connect AXI-Lite Ports to CSR
