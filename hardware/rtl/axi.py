@@ -50,7 +50,7 @@ class AxiLiteCsr(wiring.Component):
             rdata, rresp, rvalid, rready
         Internal Register Interface:
             ctrl_start: Pulsed 1 when host issues start.
-            ctrl_soft_reset: Reset command from host.
+            ctrl_soft_reset: Pulsed 1 when the host writes CTRL bit 1: abort the pass.
             ctrl_accumulate: If 1, multi-pass mode: preserve Stage-A BRAM (do not flush).
             ctrl_clear: If 1 (bit 7), this pass's Stage B clears the accumulators it reads
                 (BF16-weight tiles), so the next non-accumulating pass skips the flush. Set
@@ -198,9 +198,13 @@ class AxiLiteCsr(wiring.Component):
             self.rail_exp_base.eq(reg_rail_exp_base),
         ]
 
-        # Auto-clear pulses in next cycle if set
+        # Auto-clear pulses in next cycle if set. The soft reset is a pulse too: held, it
+        # kept the core in reset until the host's next CTRL write, which a card driven by
+        # its layer sequencer never makes.
         with m.If(reg_ctrl_start):
             m.d.sync += reg_ctrl_start.eq(0)
+        with m.If(reg_ctrl_soft_reset):
+            m.d.sync += reg_ctrl_soft_reset.eq(0)
         with m.If(reg_prog_strobe):
             m.d.sync += reg_prog_strobe.eq(0)
             # The entry is written at the edge that ends the strobe cycle, with

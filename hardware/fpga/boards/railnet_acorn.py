@@ -79,7 +79,9 @@ class FrameGate(LiteXModule):
     absorb the read-ahead). The gate passes the N words of the frame whose seq the host
     armed (``arm``: [15:0] seq), once, and drops everything else -- padding, spacers,
     stale buffers, a repeated frame. Unarmed at a buffer boundary it takes nothing, so the
-    DMA engine waits there instead of running round the ring.
+    DMA engine waits there instead of running round the ring. Armed again while a frame is
+    still passing -- a dispatch the host aborted, whose activations the card stopped
+    taking -- the rest of that frame is dropped, never handed to the next dispatch.
     """
 
     def __init__(self, buf_words: int = DMA_BUFFER_WORDS):
@@ -132,6 +134,11 @@ class FrameGate(LiteXModule):
                 # the end of a buffer: look for a header in the next one
                 If((pos == buf_words - 1) & ((state != 2) | (remaining == 1)), state.eq(0)),
             ),
+            # armed mid-frame (after an abort): drop the rest of the frame
+            If(
+                self.arm.re & (state == 2),
+                If(take & (pos == buf_words - 1), state.eq(0)).Else(state.eq(3)),
+            ),
         ]
 
 
@@ -139,7 +146,10 @@ class FramePad(LiteXModule):
     """Results as one frame of whole DMA buffers: a header (FRAME_MAGIC_OUT | seq), the
     count M, the M results the host armed for (``arm``: [15:0] seq, [31:16] ignored;
     ``count``: M), and zeros to the end of the buffer -- the stock driver hands the host
-    only whole buffers. Until armed, results wait (the card holds them back)."""
+    only whole buffers. Until armed, results wait (the card holds them back). Armed again
+    before a frame is complete -- an aborted dispatch, whose results will not come -- it
+    first pads that frame's buffer out with zeros, so the new frame starts at a buffer
+    boundary, where the host looks for it (the host skips the cut-off frame's buffer)."""
 
     def __init__(self, buf_words: int = DMA_BUFFER_WORDS):
         self.sink = stream.Endpoint([("data", 32)])
@@ -150,6 +160,7 @@ class FramePad(LiteXModule):
         pos = Signal(max=buf_words)
         remaining = Signal(32)
         state = Signal(3)  # 0 idle, 1 header, 2 count, 3 results, 4 pad
+        pending = Signal()  # armed while a frame was cut short: start it after the pad
         sent = Signal()
         self.comb += [
             sent.eq(self.source.valid & self.source.ready),
@@ -162,7 +173,6 @@ class FramePad(LiteXModule):
             self.source.last.eq(pos == buf_words - 1),
         ]
         self.sync += [
-            If(self.arm.re, state.eq(1), remaining.eq(self.count.storage)),
             If(
                 sent,
                 pos.eq(Mux(pos == buf_words - 1, 0, pos + 1)),
@@ -175,8 +185,16 @@ class FramePad(LiteXModule):
                 ),
                 If(
                     (pos == buf_words - 1) & ((state == 4) | ((state == 3) & (remaining == 1))),
-                    state.eq(0),
+                    state.eq(Mux(pending, 1, 0)),
+                    pending.eq(0),
                 ),
+            ),
+            If(
+                self.arm.re,
+                remaining.eq(self.count.storage),
+                If(state == 0, state.eq(1))
+                .Elif(sent & (pos == buf_words - 1), state.eq(1), pending.eq(0))
+                .Else(state.eq(4), pending.eq(1)),
             ),
         ]
 

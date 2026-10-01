@@ -70,7 +70,11 @@ class RtlSimBridge:
         term_reg: bool = False,
         batch: int = 1,
         rmw_reg: bool = False,
+        hold_results: bool = False,
     ):
+        # hold_results: m_axis_tready only while the host reads results (read_results), as
+        # the board's FramePad holds them back until armed; otherwise always ready.
+        self.hold_results = bool(hold_results)
         # card_top: RailNetCardTop -- the resident top in its own clock domain behind the
         # PCIe-side CDC FIFOs; the bench runs on the host clock, the core on a different one.
         self.domain = "host" if card_top else "sync"
@@ -238,6 +242,11 @@ class RtlSimBridge:
         raw = np.array([int(w) & 0xFFFFFFFF for w in words], dtype=np.uint32)
         return raw.view(np.int32).astype(np.float64) * scale
 
+    def drain_results(self, cycles: int = 64) -> int:
+        """Run ``cycles`` cycles and drop every result word received: the host's side of
+        an abort, whose results were never read. Returns how many were dropped."""
+        return self._call("drain", int(cycles))
+
     def get_link_status(self) -> dict[str, Any]:
         return {"link_up": True, "backend": "rtlsim", "cycles": self.cycles}
 
@@ -267,7 +276,7 @@ class RtlSimBridge:
     async def _tick(self, ctx) -> None:
         # Sample m_axis before the edge: a beat transfers at an edge where
         # tvalid and tready are both high, and tready is always high here.
-        if ctx.get(self.dut.m_axis_tvalid):
+        if ctx.get(self.dut.m_axis_tvalid) and ctx.get(self.dut.m_axis_tready):
             self._out.append(ctx.get(self.dut.m_axis_tdata))
             self.beats_out += 1
         popped = (
@@ -308,7 +317,7 @@ class RtlSimBridge:
 
     async def _bench(self, ctx) -> None:
         dut = self.dut
-        ctx.set(dut.m_axis_tready, 1)
+        ctx.set(dut.m_axis_tready, int(not self.hold_results))
         while True:
             req = self._requests.get()  # blocking: the clock stops between calls
             if req is _STOP:
@@ -321,8 +330,14 @@ class RtlSimBridge:
                 elif kind == "read":
                     self._replies.put(("ok", await self._axi_read(ctx, req[1])))
                 elif kind == "stream":
-                    await self._stream(ctx, req[1])
+                    await self._stream(ctx, req[1], *req[2:])
                     self._replies.put(("ok", None))
+                elif kind == "drain":
+                    for _ in range(req[1]):
+                        await self._tick(ctx)
+                    dropped = len(self._out)
+                    self._out.clear()
+                    self._replies.put(("ok", dropped))
                 elif kind == "load":
                     await self._load(ctx, req[1])
                     self._replies.put(("ok", None))
@@ -374,23 +389,28 @@ class RtlSimBridge:
         ctx.set(dut.s_axi_rready, 0)
         return value
 
-    async def _stream(self, ctx, beats: list[int]) -> None:
+    async def _stream(self, ctx, beats: list[int], last: bool = True) -> None:
+        """``last``: tlast on the final beat (False: a stream cut off, as by a host whose
+        DMA stopped part way)."""
         dut = self.dut
-        for i, beat in enumerate(beats):
-            ctx.set(dut.s_axis_tdata, beat)
-            ctx.set(dut.s_axis_tvalid, 1)
-            ctx.set(dut.s_axis_tlast, int(i == len(beats) - 1))
-            # The beat transfers at the first edge where tready is high.
-            for _ in range(self.max_wait_cycles):
-                ready = ctx.get(dut.s_axis_tready)
-                await self._tick(ctx)
-                if ready:
-                    break
-            else:
-                raise TimeoutError(f"s_axis stalled at beat {i}/{len(beats)}")
-            self.beats_in += 1
-        ctx.set(dut.s_axis_tvalid, 0)
-        ctx.set(dut.s_axis_tlast, 0)
+        try:
+            for i, beat in enumerate(beats):
+                ctx.set(dut.s_axis_tdata, beat)
+                ctx.set(dut.s_axis_tvalid, 1)
+                ctx.set(dut.s_axis_tlast, int(last and i == len(beats) - 1))
+                # The beat transfers at the first edge where tready is high.
+                for _ in range(self.max_wait_cycles):
+                    ready = ctx.get(dut.s_axis_tready)
+                    await self._tick(ctx)
+                    if ready:
+                        break
+                else:
+                    raise TimeoutError(f"s_axis stalled at beat {i}/{len(beats)}")
+                self.beats_in += 1
+        finally:
+            # a stalled stream is given up: the host stops offering its beat
+            ctx.set(dut.s_axis_tvalid, 0)
+            ctx.set(dut.s_axis_tlast, 0)
 
     async def _load(self, ctx, words: list[int]) -> None:
         dut = self.dut
@@ -408,7 +428,11 @@ class RtlSimBridge:
         ctx.set(dut.s_axis_load_tvalid, 0)
 
     async def _collect(self, ctx, n: int) -> list[int]:
-        await self._wait(ctx, lambda: len(self._out) >= n, f"produce {n} output beats")
+        ctx.set(self.dut.m_axis_tready, 1)
+        try:
+            await self._wait(ctx, lambda: len(self._out) >= n, f"produce {n} output beats")
+        finally:
+            ctx.set(self.dut.m_axis_tready, int(not self.hold_results))
         return [self._out.popleft() for _ in range(n)]
 
 
@@ -446,7 +470,7 @@ class RtlDmaTransport:
             for i in range(0, len(data), n)
         ]
 
-    def h2c(self, channel: int, data: bytes) -> None:
+    def h2c(self, channel: int, data: bytes, timeout: float | None = None) -> None:
         if channel == 0:
             self.rtl._call("stream", self._split(data, self._beat, 8 * self._beat))
         elif channel == 1 and self._load_bits:
@@ -456,7 +480,12 @@ class RtlDmaTransport:
         else:
             raise ValueError(f"this card has no H2C channel {channel}")
 
-    def c2h(self, channel: int, nbytes: int) -> bytes:
+    def c2h_drain(self, channel: int = 0) -> int:
+        """Drop the result words the card has sent and the host has not read (after an
+        abort); returns how many."""
+        return self.rtl.drain_results()
+
+    def c2h(self, channel: int, nbytes: int, timeout: float | None = None) -> bytes:
         if channel != 0 or nbytes % self._result:
             raise ValueError(
                 f"C2H channel {channel}, {nbytes} bytes: results are {self._result}-byte words"

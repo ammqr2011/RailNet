@@ -86,13 +86,18 @@ def unpack_results(data: bytes) -> np.ndarray:
     return np.frombuffer(data, dtype="<i4").astype(np.int64)
 
 
+def _timeout(timeout: Optional[float]) -> Dict[str, float]:
+    """The transport's own default unless the caller set a limit."""
+    return {} if timeout is None else {"timeout": float(timeout)}
+
+
 class DmaTransport(Protocol):
     """What a board's PCIe endpoint + DMA engine gives the driver."""
 
     def mmio_write(self, offset: int, value: int) -> None: ...
     def mmio_read(self, offset: int) -> int: ...
-    def h2c(self, channel: int, data: bytes) -> None: ...
-    def c2h(self, channel: int, nbytes: int) -> bytes: ...
+    def h2c(self, channel: int, data: bytes, timeout: Optional[float] = None) -> None: ...
+    def c2h(self, channel: int, nbytes: int, timeout: Optional[float] = None) -> bytes: ...
     def card_mem_write(self, byte_addr: int, data: bytes) -> None: ...
 
 
@@ -136,7 +141,7 @@ class CardDmaBridge:
     def stream_activations(self, x, timeout: Optional[float] = None) -> None:
         data = pack_activations(x)
         self.bytes_h2c += len(data)
-        self.transport.h2c(0, data)
+        self.transport.h2c(0, data, **_timeout(timeout))
 
     def load_words(self, words, timeout: Optional[float] = None) -> None:
         """Model load at REG_LOAD_ADDR: into card DRAM by host DMA (weights, and programs on a
@@ -157,9 +162,15 @@ class CardDmaBridge:
     def read_results(
         self, num_outputs: int, scale: float = 1.0, timeout: Optional[float] = None
     ) -> np.ndarray:
-        data = self.transport.c2h(0, RESULT_BYTES * int(num_outputs))
+        data = self.transport.c2h(0, RESULT_BYTES * int(num_outputs), **_timeout(timeout))
         self.bytes_c2h += len(data)
         return unpack_results(data).astype(np.float64) * scale
+
+    def drain_results(self) -> int:
+        """Drop the result words the card sent and nobody read (after an abort), where the
+        transport can (``c2h_drain``); returns how many (0 where it cannot)."""
+        drain = getattr(self.transport, "c2h_drain", None)
+        return int(drain(0)) if drain is not None else 0
 
     def get_link_status(self) -> Dict[str, Any]:
         return {

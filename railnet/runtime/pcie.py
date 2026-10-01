@@ -87,6 +87,30 @@ REG_SEQ_SHAPE = 0x58
 REG_SEQ_GO = 0x5C
 REG_CODE_LEN = 0x80  # coded stream of decoder group g >= 1: its length, at + 4 (g - 1)
 X_MODE_RECORD, X_MODE_REPLAY = 1, 2
+# what a card with the abort capability is doing (hardware/rtl/resident.py)
+REG_CARD_STATE = 0xA0
+REG_CARD_PROGRESS = 0xA4
+CARD_STATE_BITS = (
+    "layer_running",
+    "group_pass_running",
+    "programming",
+    "aborting",
+    "fetch_armed",
+    "replaying",
+    "core_takes_start",
+    "weight_word_ready",
+)
+_ABORTING = 1 << CARD_STATE_BITS.index("aborting")
+
+
+class CardTimeoutError(TimeoutError):
+    """A dispatch the card did not finish. The driver has aborted it (the card is idle,
+    its model still loaded); ``state`` is what the card was doing when it was aborted."""
+
+    def __init__(self, message: str, state: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.state = dict(state or {})
+
 
 # DMA hardening constants
 DEFAULT_DMA_CHUNK_BYTES = 4096
@@ -940,6 +964,8 @@ class RailNetPCIeDriver:
         self._injected_bridge = False
         # How the last linear was dispatched (passes, codebook placement, ...).
         self.last_dispatch: Dict[str, Any] = {}
+        # What the card was doing when the driver last aborted it (abort()).
+        self.last_abort: Dict[str, Any] = {}
         # Exact-weight cards: whether REG_RAIL_EXP_BASE holds FP16 (bit 8; resets to BF16).
         self._rail_fp16 = False
         # Background layer prefetch; created on first use.
@@ -1272,6 +1298,73 @@ class RailNetPCIeDriver:
     def soft_reset(self) -> None:
         """Issue CSR soft-reset command to unblock hardware FSM."""
         self.write_csr(REG_CTRL, 0x2)
+
+    def card_state(self) -> Dict[str, Any]:
+        """What the card's engine is doing (REG_CARD_STATE, REG_CARD_PROGRESS) on a card
+        with the abort capability; {} on one without."""
+        if not self.card_caps().get("abort"):
+            return {}
+        st, pr = self.read_csr(REG_CARD_STATE), self.read_csr(REG_CARD_PROGRESS)
+        state: Dict[str, Any] = {n: bool(st >> i & 1) for i, n in enumerate(CARD_STATE_BITS)}
+        state.update(
+            activation_mode=("host", "record", "replay", "?")[st >> 8 & 3],
+            coded_stream=bool(st >> 10 & 1),
+            output_group=st >> 16,
+            inputs_taken=pr & 0xFFFF,
+            output_groups=pr >> 16,
+        )
+        return state
+
+    def abort(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Abort whatever the card is doing and bring it back to idle, its model and
+        programmed layers intact: CTRL bit 1, then (a card with the abort capability) wait
+        for the card to finish aborting -- it drains activations still arriving, drops
+        results and card-memory responses the aborted layer was owed, and holds register
+        writes until then -- and drop the results it had already sent the host. Returns the
+        card's state as the abort found it, with ``results_dropped``; {} on a card without
+        the abort capability (whose soft reset aborts only the pass in its tiles)."""
+        with self._lock:
+            state = self.card_state()
+            self.soft_reset()
+            if not state:
+                return {}
+            limit = self.timeout if timeout is None else float(timeout)
+            t0 = time.monotonic()
+            while self.read_csr(REG_CARD_STATE) & _ABORTING:
+                if time.monotonic() - t0 > limit:
+                    raise TimeoutError(f"the card did not finish aborting within {limit}s")
+            drain = getattr(self.bridge, "drain_results", None) if self.bridge else None
+            state["results_dropped"] = int(drain()) if drain is not None else 0
+            self.last_abort = state
+            return state
+
+    def _stuck(self, exc: BaseException, in_f: int, batch: int) -> CardTimeoutError:
+        """A layer dispatch timed out: say where the card stopped, abort it."""
+        try:
+            state = self.abort()
+        except Exception as err:  # the card does not answer at all
+            return CardTimeoutError(
+                f"the card did not finish the layer ({exc}); abort failed: {err}"
+            )
+        if not state:
+            return CardTimeoutError(f"the card did not finish the layer ({exc}); soft reset issued")
+        if state["layer_running"]:
+            where = (
+                f"stopped in output group {state['output_group'] + 1} of "
+                f"{state['output_groups']} with {state['inputs_taken']} of {in_f} inputs taken"
+                + (f" (x{batch} tokens)" if batch > 1 else "")
+            )
+        else:
+            where = "no layer running (its results were not all read?)"
+        flags = [n for n in CARD_STATE_BITS if state.get(n)] + [
+            f"activations: {state['activation_mode']}"
+        ]
+        return CardTimeoutError(
+            f"the card did not finish the layer ({exc}): {where}; "
+            f"[{', '.join(flags)}]; aborted, {state['results_dropped']} results dropped -- "
+            "the card is idle, its model still loaded",
+            state,
+        )
 
     def program_layer(self, compiled: Any) -> None:
         """Flash weight routes, codebook, and rails into hardware BRAMs via CSR in-band interface."""
@@ -1769,6 +1862,11 @@ class RailNetPCIeDriver:
         caps = self.hw_caps()
         if not int(caps.get("resident_words", 0)):
             raise RuntimeError("this hardware has no resident weight memory")
+        if caps.get("abort") and not getattr(self, "_card_idled", False):
+            # before a model's first layer: whatever a previous run left on the card (a
+            # layer it never finished, results it never read) is aborted and dropped
+            self._card_idled = True
+            self.abort()
         bf16w = caps.get("datapath", "int8") == "bf16w"
         if bf16w:
             rails, exp_base, rail_format = self._hw_rails_bf16w(compiled, caps)
@@ -1974,8 +2072,11 @@ class RailNetPCIeDriver:
                 for g, n in enumerate(lens[1:]):
                     self.write_csr(REG_CODE_LEN + 4 * g, n)
             self.write_csr(REG_SEQ_GO, lens[0] if coded else 1)
-            self.bridge.stream_activations(x16, timeout=self.timeout)
-            y = self.bridge.read_results(out_f * batch, scale=1.0, timeout=self.timeout)
+            try:
+                self.bridge.stream_activations(x16, timeout=self.timeout)
+                y = self.bridge.read_results(out_f * batch, scale=1.0, timeout=self.timeout)
+            except TimeoutError as exc:
+                raise self._stuck(exc, in_f, batch) from exc
             self.last_dispatch = {
                 "passes": groups,
                 "output_groups": groups,

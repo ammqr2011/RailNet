@@ -71,6 +71,7 @@ class _Board:
         }
         self.regs = {}
         self.log = []
+        self.out = b""  # result bytes the board has sent and the host not yet read
 
     def channel(self, index):
         board = self
@@ -87,7 +88,7 @@ class _Board:
                     board.log.append(("csr", addr, value))
                 return board.regs.get(addr, 0)
 
-            def write(self, data):
+            def write(self, data, timeout=None):
                 gate = "railnet_act_gate_arm" if index == 0 else "railnet_load_gate_arm"
                 payload = board._gate(data, board.regs.get(board.csr[gate]))
                 board.log.append(("dma", index, len(payload)))
@@ -97,13 +98,15 @@ class _Board:
                     base = board.regs[board.csr["railnet_loader_base"]]
                     board.card.card_mem_write(base * board.stride, payload)
 
-            def read(self, nbytes):
-                count = board.regs[board.csr["railnet_res_pad_count"]]
-                seq = board.regs[board.csr["railnet_res_pad_arm"]]
-                body = struct.pack("<II", FRAME_MAGIC_OUT | seq, count)
-                body += board.card.c2h(0, 4 * count)
-                data = body + bytes(-len(body) % BUF)
-                assert len(data) == nbytes  # whole buffers, as the driver's read() gives
+            def read(self, nbytes, timeout=None):
+                if not board.out:  # FramePad: the armed frame, in whole buffers
+                    count = board.regs[board.csr["railnet_res_pad_count"]]
+                    seq = board.regs[board.csr["railnet_res_pad_arm"]]
+                    body = struct.pack("<II", FRAME_MAGIC_OUT | seq, count)
+                    body += board.card.c2h(0, 4 * count)
+                    board.out = body + bytes(-len(body) % BUF)
+                assert nbytes % BUF == 0 and len(board.out) >= nbytes  # whole buffers
+                data, board.out = board.out[:nbytes], board.out[nbytes:]
                 return data
 
         return _Chan()
@@ -137,10 +140,10 @@ def test_the_transport_arms_before_it_writes_and_reads():
         def mmio_read(self, off):
             return 0
 
-        def h2c(self, ch, data):
+        def h2c(self, ch, data, timeout=None):
             self.h2c_data.append(data)
 
-        def c2h(self, ch, nbytes):
+        def c2h(self, ch, nbytes, timeout=None):
             return bytes(range(nbytes))
 
         def card_mem_write(self, addr, data):
@@ -209,3 +212,47 @@ def test_a_layer_through_the_framed_transport_is_exact():
             np.testing.assert_array_equal(drv.dispatch_linear(x, ct), golden(ct, x, lanes=3))
     finally:
         rtl.close()
+
+
+def test_the_transport_skips_the_padded_tail_of_an_aborted_frame():
+    """After an abort, the board's FramePad pads the cut-off result frame out to its
+    buffer's end before the next frame: the transport reads past that buffer."""
+
+    class _Card:
+        def mmio_write(self, off, v):
+            pass
+
+        def mmio_read(self, off):
+            return 0
+
+        def c2h(self, ch, nbytes, timeout=None):
+            return struct.pack("<3I", 7, 8, 9)
+
+    board, t = _transport(_Card(), 8)
+    stale = struct.pack("<II", FRAME_MAGIC_OUT | 1, 22) + struct.pack("<5I", *range(5))
+    board.out = stale + bytes(-len(stale) % BUF)  # frame 1, cut short and padded
+    t._seq["res"] = 1
+    assert t.c2h(0, 12) == struct.pack("<3I", 7, 8, 9)
+    assert t.stale_buffers == 1
+
+
+def test_a_dma_read_that_gets_nothing_times_out():
+    """The channel device is polled: a card that sends nothing cannot hang the host."""
+    import os
+    import time
+
+    from railnet.runtime.litepcie_card import _LitePCIeChannel
+
+    r, w = os.pipe()
+    chan = _LitePCIeChannel.__new__(_LitePCIeChannel)
+    chan.fd = r
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(TimeoutError, match="read timed out"):
+            chan.read(64, timeout=0.2)
+        assert 0.15 < time.monotonic() - t0 < 2.0
+        os.write(w, bytes(range(64)))
+        assert chan.read(64, timeout=1.0) == bytes(range(64))
+    finally:
+        os.close(r)
+        os.close(w)

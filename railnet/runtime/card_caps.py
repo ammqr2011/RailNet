@@ -18,7 +18,9 @@ configuration in read-only registers of BAR0, fixed at synthesis:
 0x78       word_w [0:13], load_w [13:26]
 0x7C       stream_width [0:16], datapath [16] (1: BF16-weight), rail_share [17],
            route_code_groups [18:22] (coded-stream decoders; 0 on a card without the code),
-           batch [22:26] (tokens per weight pass; 0 on a card built before batching: one)
+           batch [22:26] (tokens per weight pass; 0 on a card built before batching: one),
+           abort [26] (CTRL bit 1 aborts a layer and the card reports what it is doing at
+           0xA0 / 0xA4, hardware/rtl/resident.py)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -69,6 +71,7 @@ _FIELDS: Dict[str, tuple] = {
     "rail_share": (0x7C, 17, 1, "bool"),
     "route_code_groups": (0x7C, 18, 4, "int"),
     "batch": (0x7C, 22, 4, "int"),
+    "abort": (0x7C, 26, 1, "bool"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -98,6 +101,7 @@ _FEATURES = (
     "prog_engine",
     "layer_sequencer",
     "rail_share",
+    "abort",
 )
 _AT_MOST = (
     "max_terms",

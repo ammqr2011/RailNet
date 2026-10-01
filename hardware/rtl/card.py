@@ -44,6 +44,7 @@ from amaranth.lib import wiring
 from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
+from hardware.rtl.axi import REG_CTRL
 from hardware.rtl.cdc import AxiLiteCDCBridge, AxisCDCFIFO
 from hardware.rtl.int8_tile import ACC_W
 from hardware.rtl.resident import ResidentWeightTop
@@ -195,15 +196,34 @@ class RailNetCardTop(wiring.Component):
         m.d.host += level_nz.eq((ld.w_level != 0) | self.s_axis_load_tvalid)
         m.d.comb += load_pending.eq(level_nz | self.s_axis_load_tvalid)
         y = crossing("y_cdc", ACC_W, "core", "host")
+        # An abort (a write of CTRL bit 1) drops the results the core sends from then on
+        # (ResidentWeightTop), but those already in the crossing would reach the host as the
+        # next dispatch's first. They are dropped here, from the abort's write response until
+        # the response to the host's next write -- which the core holds until its abort is
+        # over, so no result of the aborted layer is still to come -- and the crossing is empty.
+        w_addr, w_data = Signal(8), Signal(32)
+        with m.If(self.s_axi_awvalid & self.s_axi_awready):
+            m.d.host += w_addr.eq(self.s_axi_awaddr[0:8])
+        with m.If(self.s_axi_wvalid & self.s_axi_wready):
+            m.d.host += w_data.eq(self.s_axi_wdata)
+        b_done = self.s_axi_bvalid & self.s_axi_bready
+        dropping, written = Signal(), Signal()  # written: a write after the abort's is done
+        with m.If(b_done & (w_addr == REG_CTRL) & w_data[1]):
+            m.d.host += [dropping.eq(1), written.eq(0)]
+        with m.Elif(dropping):
+            with m.If(b_done):
+                m.d.host += written.eq(1)
+            with m.If((written | b_done) & ~y.r_tvalid):
+                m.d.host += dropping.eq(0)
         m.d.comb += [
             y.w_tdata.eq(self.core.m_axis_tdata),
             y.w_tvalid.eq(self.core.m_axis_tvalid),
             y.w_tlast.eq(self.core.m_axis_tlast),
             self.core.m_axis_tready.eq(y.w_tready),
             self.m_axis_tdata.eq(y.r_tdata),
-            self.m_axis_tvalid.eq(y.r_tvalid),
+            self.m_axis_tvalid.eq(y.r_tvalid & ~dropping),
             self.m_axis_tlast.eq(y.r_tlast),
-            y.r_tready.eq(self.m_axis_tready),
+            y.r_tready.eq(self.m_axis_tready | dropping),
         ]
         m.submodules.irq_sync = FFSynchronizer(self.core.irq, self.irq, o_domain="host")
 

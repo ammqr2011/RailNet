@@ -30,7 +30,7 @@ codebook per pair of tiles, coded weight stream, 4 tiles) 73.48 / 134.46 MHz (CL
 
 | Offset | Name | Use |
 |---|---|---|
-| 0x00 | CTRL | bit 0 start, 1 soft reset, 2 accumulate, 3 IRQ enable, 4 arm next bank, 5 auto swap, 6 manual swap, 7 read-and-clear (Stage B zeroes each accumulator as it reads it; the sequencer always does) |
+| 0x00 | CTRL | bit 0 start, 1 soft reset (a pulse: aborts whatever the card is doing, see *Aborting a dispatch*), 2 accumulate, 3 IRQ enable, 4 arm next bank, 5 auto swap, 6 manual swap, 7 read-and-clear (Stage B zeroes each accumulator as it reads it; the sequencer always does) |
 | 0x04 | STATUS | bit 0 busy, 1 done, 2 active bank, 3 bank ready, 4 range_error (BF16 rails); [15:8] tile count |
 | 0x08 | IN_FEATURES | inputs per activation vector |
 | 0x0C | OUT_FEATURES | outputs in a pass |
@@ -49,6 +49,8 @@ codebook per pair of tiles, coded weight stream, 4 tiles) 73.48 / 134.46 MHz (CL
 | 0x60 | CARD_ID | read only: 0x524E4301 ("RNC", capability layout 1); 0 on a card without capability registers |
 | 0x64–0x7C | CAPS0–CAPS6 | read only, fixed at synthesis: what the card is -- tiles, lanes, rails, route-id bits, codebook depth and sharing, coded-stream short width and decoder groups, FP16 rails, overlap, tokens per weight pass (`batch`), card-memory and load word widths, memory sizes, datapath (field layout: `railnet/runtime/card_caps.py`) |
 | 0x80 + 4 (g − 1) | CODE_LEN g | cards with `route_code_groups` G > 1, g = 1 … G − 1: the length in card-memory words of decoder group g's coded stream, which follows group g − 1's in card memory; written before SEQ_GO |
+| 0xA0 | CARD_STATE | read only (cards with the `abort` capability): [0] a layer is running, [1] an output group's pass is running, [2] the programming engine runs, [3] an abort runs, [4] the weight fetch is armed, [5] replaying activations, [6] the core takes a start, [7] the next weight word is ready, [9:8] activation source (0 host, 1 record, 2 replay), [10] coded stream, [31:16] output group |
+| 0xA4 | CARD_PROGRESS | read only: [15:0] inputs taken in the current pass, [31:16] output groups in the layer |
 
 **The card describes itself.** The driver reads CARD_ID and CAPS once (`RailNetPCIeDriver.card_caps()`)
 and drives the card from them; `CardDmaBridge(transport)` takes its byte formats (`word_w`,
@@ -221,6 +223,40 @@ learns of a finished buffer only every 32 buffers, and a one-buffer result frame
 for 31 more. Simulated: the gate and pad in Migen with stale, repeated and multi-buffer
 frames, and a whole layer through the transport onto the card RTL behind a model of them
 (`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`).
+
+### Aborting a dispatch
+
+A host whose DMA stops part way, a process that dies before reading its results, a card
+that stops answering: the card is left mid-layer. A write of CTRL bit 1 aborts it wherever
+it is, and the card keeps its model and programmed layers (`RailNetPCIeDriver.abort()`):
+
+* the core holds its pass FSM, the tiles' Stage A and Stage B, the broadcaster and the
+  result gather in reset (every accumulator bank counts as dirty; the next pass flushes it);
+* the resident top stops the layer sequencer and the weight fetch, takes and drops every
+  activation beat that arrives, drops results, and discards the card-memory responses the
+  aborted layer was still owed; once nothing is owed and no beat has arrived for
+  `abort_quiet` (64) cycles it empties the fetch FIFOs, decoders and decoded beats, and the
+  abort ends (CARD_STATE bit 3 clears);
+* register writes are held until then, so the host's next layer never starts on a card still
+  draining the last; reads (CARD_STATE) go through;
+* the card top drops the results already in its clock crossing, from the abort's write
+  response until the response to the host's next write;
+* on the board top, FrameGate drops the rest of an activation frame the card stopped
+  taking when it is armed for the next, and FramePad pads a cut-off result frame out to its
+  buffer's end before the next frame's header, which the transport finds past it
+  (`LitePCIeCardTransport.stale_buffers`). The transport's DMA reads and writes are polled
+  with a timeout: a card that stops cannot hang the host in `read()`.
+
+The driver aborts on its own: a layer dispatch that times out raises `CardTimeoutError`
+saying where the card stopped -- "stopped in output group 1 of 4 with 48 of 96 inputs
+taken; [layer_running, group_pass_running, fetch_armed, weight_word_ready, activations:
+record]; aborted, the card is idle, its model still loaded" -- and `load_resident` aborts
+whatever a previous run left before a model's first layer. Before this, CTRL bit 1 stayed set
+until the host's next CTRL write (which a card driven by its sequencer never makes, so the
+core stayed in reset) and reset only the pass FSM: after a stalled layer the programming
+engine waited for a fetch that never disarmed and no register write was accepted again --
+the FPGA had to be reloaded (`tests/hardware/test_card_abort.py`,
+`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`).
 
 ### First thing on a board: `railnet card-selftest`
 

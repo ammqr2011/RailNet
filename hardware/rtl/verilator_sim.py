@@ -191,15 +191,15 @@ int sim_axi_read(void* p, uint32_t addr, uint32_t* out, uint64_t max_wait) {
     return 0;
 }
 
-// Activation beats on s_axis (tlast on the last), each transferring at the first edge
-// where tready is high.
-int sim_stream(void* p, const uint32_t* beats, uint64_t n, uint64_t max_wait) {
+// Activation beats on s_axis (tlast on the last unless last == 0: a stream cut off), each
+// transferring at the first edge where tready is high.
+int sim_stream(void* p, const uint32_t* beats, uint64_t n, uint64_t max_wait, int last) {
     Sim* s = (Sim*)p;
     V__TOP__* t = s->t;
     for (uint64_t i = 0; i < n; i++) {
         t->s_axis_tdata = beats[i];
         t->s_axis_tvalid = 1;
-        t->s_axis_tlast = i == n - 1;
+        t->s_axis_tlast = last && i == n - 1;
         uint64_t k = 0;
         for (; k < max_wait; k++) {
             t->eval();
@@ -207,12 +207,25 @@ int sim_stream(void* p, const uint32_t* beats, uint64_t n, uint64_t max_wait) {
             tick(s);
             if (ready) break;
         }
-        if (k == max_wait) return -1 - (int)i;
+        if (k == max_wait) {  // a stalled stream is given up: stop offering the beat
+            t->s_axis_tvalid = 0;
+            t->s_axis_tlast = 0;
+            return -1 - (int)i;
+        }
         s->beats_in++;
     }
     t->s_axis_tvalid = 0;
     t->s_axis_tlast = 0;
     return 0;
+}
+
+// cycles clocks, then drop every result received and not read (after an abort)
+uint64_t sim_drain(void* p, uint64_t cycles) {
+    Sim* s = (Sim*)p;
+    for (uint64_t k = 0; k < cycles; k++) tick(s);
+    uint64_t n = s->out.size();
+    s->out.clear();
+    return n;
 }
 
 // n results from m_axis (tready always high).
@@ -372,8 +385,16 @@ class VerilatorBridge:
             ctypes.c_uint64,
         ]
         L.sim_axi_read.argtypes = [ctypes.c_void_p, ctypes.c_uint32, u32p, ctypes.c_uint64]
-        L.sim_stream.argtypes = [ctypes.c_void_p, u32p, ctypes.c_uint64, ctypes.c_uint64]
+        L.sim_stream.argtypes = [
+            ctypes.c_void_p,
+            u32p,
+            ctypes.c_uint64,
+            ctypes.c_uint64,
+            ctypes.c_int,
+        ]
         L.sim_results.argtypes = [ctypes.c_void_p, u32p, ctypes.c_uint64, ctypes.c_uint64]
+        L.sim_drain.restype = ctypes.c_uint64
+        L.sim_drain.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
         self._sim = L.sim_new(int(dram_latency), int(dram_interval))
         self._ww = -(-self.dut.word_w // 32)
         self.max_wait_cycles = int(max_wait_cycles)
@@ -424,10 +445,15 @@ class VerilatorBridge:
             raise TimeoutError(f"AXI-Lite read of {offset:#x} did not complete ({rc})")
         return int(out[0])
 
-    def stream_activations(self, x: np.ndarray, timeout: float | None = None) -> None:
+    def stream_activations(
+        self, x: np.ndarray, timeout: float | None = None, last: bool = True
+    ) -> None:
+        """``last=False``: no tlast on the final beat (a stream cut off part way)."""
         mask = (1 << self.dut.act_w) - 1
         beats = np.array([int(v) & mask for v in np.asarray(x).astype(np.int64)], dtype=np.uint32)
-        rc = self._lib.sim_stream(self._sim, self._u32(beats), len(beats), self.max_wait_cycles)
+        rc = self._lib.sim_stream(
+            self._sim, self._u32(beats), len(beats), self.max_wait_cycles, int(last)
+        )
         if rc:
             raise TimeoutError(f"s_axis stalled at beat {-rc - 1}/{len(beats)}")
 
@@ -452,6 +478,11 @@ class VerilatorBridge:
         if rc:
             raise TimeoutError(f"the card did not produce {num_outputs} results")
         return out.view(np.int32).astype(np.float64) * scale
+
+    def drain_results(self, cycles: int = 64) -> int:
+        """Run ``cycles`` cycles and drop every result received and not read (the host's
+        side of an abort); returns how many."""
+        return int(self._lib.sim_drain(self._sim, int(cycles)))
 
     def get_link_status(self) -> dict[str, Any]:
         return {"link_up": True, "backend": "verilator", "cycles": self.cycles}

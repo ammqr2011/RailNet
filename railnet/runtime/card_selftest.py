@@ -129,8 +129,11 @@ def run_selftest(driver: Any, vectors: int = 8, seed: int = 0, in_features: int 
         "routes": int(ct.term_rail.shape[0]),
     }
     t0 = time.perf_counter()
-    handle = driver.load_resident(ct)
+    handle = driver.load_resident(ct)  # aborts whatever a previous run left on the card
     report["load_s"] = round(time.perf_counter() - t0, 4)
+    found = getattr(driver, "last_abort", None)
+    if found:  # what the card was doing when the self-test found it
+        report["card_state_at_start"] = {k: v for k, v in found.items() if v}
     report["card_memory_words"] = int(handle.get("words", 0))
     report["coded_stream"] = bool(handle.get("code_short"))
 

@@ -23,7 +23,9 @@ would wait for 31 more); DMA_BUFFER_SIZE equal to the gateware's (8192).
 from __future__ import annotations
 
 import os
+import select
 import struct
+import time
 from typing import Any, Dict, Optional
 
 FRAME_MAGIC_IN = 0x524E0000
@@ -96,15 +98,31 @@ class _LitePCIeChannel:
         for code in (IOCTL_DMA_READER, IOCTL_DMA_WRITER):
             self._fcntl.ioctl(self.fd, code, bytearray(_DMA_RW.pack(1, 0, 0)))
 
-    def write(self, data: bytes) -> None:
+    def _wait(self, event: int, deadline: Optional[float], what: str) -> None:
+        """Block until the device is ready for ``event`` (the driver implements poll()),
+        or raise TimeoutError at ``deadline``: a card that stopped taking activations or
+        sending results must not hang the host in read() or write()."""
+        if deadline is None:
+            return
+        left = deadline - time.monotonic()
+        poller = select.poll()
+        poller.register(self.fd, event)
+        if left <= 0 or not poller.poll(int(left * 1000) + 1):
+            raise TimeoutError(f"LitePCIe DMA {what} timed out")
+
+    def write(self, data: bytes, timeout: Optional[float] = None) -> None:
+        deadline = None if timeout is None else time.monotonic() + timeout
         view = memoryview(data)
         while view:
+            self._wait(select.POLLOUT, deadline, "write")
             n = os.write(self.fd, view)
             view = view[n:]
 
-    def read(self, nbytes: int) -> bytes:
+    def read(self, nbytes: int, timeout: Optional[float] = None) -> bytes:
+        deadline = None if timeout is None else time.monotonic() + timeout
         out = bytearray()
         while len(out) < nbytes:
+            self._wait(select.POLLIN, deadline, "read")
             out += os.read(self.fd, nbytes - len(out))
         return bytes(out)
 
@@ -143,6 +161,7 @@ class LitePCIeCardTransport:
         card_offset: int = CARD_BAR0_OFFSET,
         buffer_size: int = DMA_BUFFER_SIZE,
         stride: Optional[int] = None,
+        load_timeout: Optional[float] = 60.0,
     ):
         missing = [k for k in self.CSRS if k not in csr]
         if missing:
@@ -150,7 +169,9 @@ class LitePCIeCardTransport:
         self.dma0, self.dma1, self.csr = dma0, dma1, dict(csr)
         self.card_offset, self.buffer_size = card_offset, buffer_size
         self._seq = {"act": 0, "res": 0, "load": 0}
+        self.stale_buffers = 0  # result buffers skipped: the tails of aborted frames
         self._stride = stride  # card-memory word stride in bytes; from the card if None
+        self.load_timeout = load_timeout  # seconds a card-memory load may stall
 
     @classmethod
     def open(cls, dma0_path: str, dma1_path: str, csr_csv: str, **kw) -> "LitePCIeCardTransport":
@@ -173,20 +194,32 @@ class LitePCIeCardTransport:
     def mmio_read(self, offset: int) -> int:
         return int(self.dma0.reg(self.card_offset + offset))
 
-    def h2c(self, channel: int, data: bytes) -> None:
+    def h2c(self, channel: int, data: bytes, timeout: Optional[float] = None) -> None:
         if channel != 0:
             raise ValueError("this board streams only activations on H2C channel 0")
         seq = self._next("act")
         self._csr("railnet_act_gate_arm", seq)
-        self.dma0.write(frame(seq, data, self.buffer_size))
+        self.dma0.write(frame(seq, data, self.buffer_size), timeout=timeout)
 
-    def c2h(self, channel: int, nbytes: int) -> bytes:
+    def c2h(self, channel: int, nbytes: int, timeout: Optional[float] = None) -> bytes:
+        """The result frame's ``nbytes``. Buffers ahead of it -- the padded-out rest of a
+        frame an abort cut short (FramePad) -- are skipped (``stale_buffers``)."""
         if channel != 0 or nbytes % 4:
             raise ValueError("results are whole 32-bit words on C2H channel 0")
         seq = self._next("res")
         self._csr("railnet_res_pad_count", nbytes // 4)
         self._csr("railnet_res_pad_arm", seq)
-        data = self.dma0.read(frame_buffers(nbytes, self.buffer_size) * self.buffer_size)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        header = struct.pack("<I", FRAME_MAGIC_OUT | (seq & 0xFFFF))
+        while True:
+            left = None if deadline is None else max(0.0, deadline - time.monotonic())
+            first = self.dma0.read(self.buffer_size, timeout=left)
+            if first[:4] == header:
+                break
+            self.stale_buffers += 1
+        rest = (frame_buffers(nbytes, self.buffer_size) - 1) * self.buffer_size
+        left = None if deadline is None else max(0.0, deadline - time.monotonic())
+        data = first + (self.dma0.read(rest, timeout=left) if rest else b"")
         return unframe(data, seq, nbytes // 4, self.buffer_size)
 
     def card_mem_write(self, byte_addr: int, data: bytes) -> None:
@@ -196,7 +229,7 @@ class LitePCIeCardTransport:
         self._csr("railnet_loader_base", byte_addr // stride)
         seq = self._next("load")
         self._csr("railnet_load_gate_arm", seq)
-        self.dma1.write(frame(seq, data, self.buffer_size))
+        self.dma1.write(frame(seq, data, self.buffer_size), timeout=self.load_timeout)
 
     def _card_stride(self) -> int:
         from railnet.runtime.card_caps import decode_caps

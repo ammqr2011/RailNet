@@ -1,0 +1,100 @@
+{
+  "module": "railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_r256_l3_abort",
+  "measured": "2026-10-01",
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5, one run per seed)",
+  "what": "the 4-tile exact card with the abort engine (CTRL bit 1 a pulse; the core's grid, broadcaster and gather reset on abort; the resident top's abort state, input drain, result drop, owed-response discard, write hold and CARD_STATE / CARD_PROGRESS registers; the card top's host-side result drop), against the same card and seeds before it",
+  "harness": {
+    "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+    "host_clock": "clk pin P3, 100.0 MHz (LPF FREQUENCY)",
+    "core_clock": "EHXPLLL from the 100 MHz pin, 62.5 MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = (8, 5, 10))",
+    "num_tiles": 4,
+    "rails": 256,
+    "codebook_depth": 8192,
+    "x_depth": 2048,
+    "prog_words": 1024,
+    "datapath": "bf16w",
+    "lanes": 3,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "prog_port": "external",
+    "fp16_rails": true,
+    "overlap": false,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "rail_share": true,
+    "route_code_groups": 1,
+    "term_reg": true,
+    "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
+  },
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "runs": [
+    {
+      "seed": 1,
+      "status": "PNR_COMPLETED",
+      "timing_met": true,
+      "core_mhz": 94.64,
+      "host_mhz": 142.47,
+      "resources": {
+        "lut4": 16856,
+        "dff": 7913,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      }
+    },
+    {
+      "seed": 2,
+      "status": "PNR_COMPLETED",
+      "timing_met": true,
+      "core_mhz": 95.47,
+      "host_mhz": 141.34,
+      "resources": {
+        "lut4": 16856,
+        "dff": 7913,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      }
+    },
+    {
+      "seed": 3,
+      "status": "PNR_COMPLETED",
+      "timing_met": true,
+      "core_mhz": 94.88,
+      "host_mhz": 146.28,
+      "resources": {
+        "lut4": 16856,
+        "dff": 7913,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      }
+    }
+  ],
+  "core_mhz": {
+    "min": 94.64,
+    "median": 94.88,
+    "max": 95.47
+  },
+  "all_met_timing": true,
+  "before": {
+    "file": "results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_r256_l3_seeds_pnr.json",
+    "core_mhz": {
+      "min": 91.67,
+      "median": 94.18,
+      "max": 95.17
+    },
+    "lut4": 16418,
+    "dff": 7740
+  },
+  "delta": {
+    "lut4": 438,
+    "dff": 173,
+    "median_core_mhz": 0.7
+  },
+  "command": "python hardware/fpga/pnr_harness.py --card --datapath bf16w --codebook-depth 8192 --codebook-banks 1 --route-w 13 --fp16-rails --rails 256 --lanes 3 --codebook-share 2 --route-code-short 10 --rail-share --term-reg --core-freq 62.5 --seeds 1,2,3"
+}

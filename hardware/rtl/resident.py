@@ -60,14 +60,14 @@ designed (docs/HARDWARE.md). Evidence tier: SIMULATED.
 
 from __future__ import annotations
 
-from amaranth import Cat, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
 from amaranth.hdl import ResetInserter
 from amaranth.lib import wiring
 from amaranth.lib.fifo import SyncFIFO, SyncFIFOBuffered
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
-from hardware.rtl.axi import REG_IN_FEATURES
+from hardware.rtl.axi import REG_CTRL, REG_IN_FEATURES
 from hardware.rtl.int8_tile import ACC_W
 from hardware.rtl.route_code import RouteCodeDecoder
 from hardware.rtl.top import STREAM_FIELD_W, RailNetTop
@@ -86,6 +86,13 @@ REG_SEQ_GO = 0x5C  # runs every group of the layer from REG_WEIGHT_BASE; coded: 
 # words long and follows group g - 1's (REG_SEQ_GO's data is group 0's length)
 REG_CODE_LEN = 0x80
 X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
+# read-only: what the engine is doing, for a driver whose dispatch did not finish --
+# CARD_STATE: layer running [0], group pass running [1], programming [2], aborting [3],
+# fetch armed [4], replaying [5], core takes a start [6], weight word ready [7],
+# activation mode [8:10], coded stream [10], output group [16:32];
+# CARD_PROGRESS: inputs taken in the current pass [0:16], output groups [16:32]
+REG_CARD_STATE = 0xA0
+REG_CARD_PROGRESS = 0xA4
 PROG_WORD_W = 27  # a codebook entry; a rail uses the low 8 bits
 
 _AXI_LITE = {
@@ -135,6 +142,7 @@ class ResidentWeightTop(wiring.Component):
         term_reg: bool = False,
         batch: int = 1,
         rmw_reg: bool = False,
+        abort_quiet: int = 64,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -150,6 +158,10 @@ class ResidentWeightTop(wiring.Component):
             )
         self.weight_port = weight_port
         self.prog_port = prog_port
+        # an abort ends once no activation beat has arrived for this many cycles (and every
+        # card-memory response owed has come back): the tail of a host DMA still in flight
+        # is drained, not left for the next dispatch
+        self.abort_quiet = max(1, int(abort_quiet))
         self.fifo_depth = fifo_depth
         self.num_tiles = num_tiles
         self.prog_words = prog_words
@@ -257,6 +269,7 @@ class ResidentWeightTop(wiring.Component):
             "word_w": self.word_w,
             "load_w": self.load_w,
             "batch": self.batch,
+            "abort": True,  # CTRL bit 1 aborts a layer; REG_CARD_STATE / _PROGRESS
         }
 
     def elaborate(self, platform):
@@ -267,24 +280,40 @@ class ResidentWeightTop(wiring.Component):
         x_addr_w = max(1, (self.x_depth - 1).bit_length())
 
         eng_busy = Signal()
+        aborting = Signal()  # CTRL bit 1: the engine is aborting whatever it was doing
+        hold = Signal()  # register writes wait: the programming engine or an abort runs
+        m.d.comb += hold.eq(eng_busy | aborting)
 
         # ---- AXI-Lite pass-through + snooping of the engine's registers.
         # Write address/data handshakes are held off while the programming
-        # engine runs; everything else passes straight through. ----
-        stalled = ("s_axi_awvalid", "s_axi_awready", "s_axi_wvalid", "s_axi_wready")
+        # engine or an abort runs; everything else passes straight through,
+        # but for the engine's own read-only registers. ----
+        own = ("s_axi_awvalid", "s_axi_awready", "s_axi_wvalid", "s_axi_wready", "s_axi_rdata")
         for name, member in _AXI_LITE.items():
-            if name in stalled:
+            if name in own:
                 continue
             if member.flow == wiring.In:
                 m.d.comb += getattr(core, name).eq(getattr(self, name))
             else:
                 m.d.comb += getattr(self, name).eq(getattr(core, name))
         m.d.comb += [
-            core.s_axi_awvalid.eq(self.s_axi_awvalid & ~eng_busy),
-            self.s_axi_awready.eq(core.s_axi_awready & ~eng_busy),
-            core.s_axi_wvalid.eq(self.s_axi_wvalid & ~eng_busy),
-            self.s_axi_wready.eq(core.s_axi_wready & ~eng_busy),
+            core.s_axi_awvalid.eq(self.s_axi_awvalid & ~hold),
+            self.s_axi_awready.eq(core.s_axi_awready & ~hold),
+            core.s_axi_wvalid.eq(self.s_axi_wvalid & ~hold),
+            self.s_axi_wready.eq(core.s_axi_wready & ~hold),
         ]
+        # REG_CARD_STATE / REG_CARD_PROGRESS: the core answers the read (0, an address it
+        # does not decode) with its usual handshake; the data comes from here
+        own_read, own_sel, own_word = Signal(), Signal(), Signal(32)
+        with m.If(self.s_axi_arvalid & self.s_axi_arready):
+            m.d.sync += [
+                own_read.eq(
+                    (self.s_axi_araddr[0:8] == REG_CARD_STATE)
+                    | (self.s_axi_araddr[0:8] == REG_CARD_PROGRESS)
+                ),
+                own_sel.eq(self.s_axi_araddr[0:8] == REG_CARD_PROGRESS),
+            ]
+        m.d.comb += self.s_axi_rdata.eq(Mux(own_read, own_word, core.s_axi_rdata))
 
         snoop_addr = Signal(12)
         snoop_data = Signal(32)
@@ -331,7 +360,8 @@ class ResidentWeightTop(wiring.Component):
         flush = Signal()
         m.d.sync += flush.eq(flush_req)
         if G == 1:
-            m.submodules.wfifo = fifos[0]
+            # (an abort ends with a flush too: the FIFO may hold the aborted layer's words)
+            m.submodules.wfifo = ResetInserter(flush)(fifos[0])
         else:
             for g, f in enumerate(fifos):
                 m.submodules[f"wfifo{g}"] = ResetInserter(flush)(f)
@@ -402,7 +432,11 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += outstanding[g].eq(outstanding[g] + 1)
             with m.Elif(resp_to[g] & ~fire):
                 m.d.sync += outstanding[g].eq(outstanding[g] - 1)
-            m.d.comb += [fifos[g].w_en.eq(resp_to[g]), fifos[g].w_data.eq(resp_data)]
+            # an abort discards what is still owed to the aborted stream
+            m.d.comb += [
+                fifos[g].w_en.eq(resp_to[g] & ~aborting),
+                fifos[g].w_data.eq(resp_data),
+            ]
         fetch_idle = ~Cat(*armed).any() & Cat(*(o == 0 for o in outstanding)).all()
 
         m.d.comb += self.s_axis_load_tready.eq(1)
@@ -455,6 +489,7 @@ class ResidentWeightTop(wiring.Component):
         pw_valid = Signal()  # the entry the tiles write this cycle (q_valid, a cycle later)
         q_idx = Signal(16)
         q_data = Signal(self.prog_w)
+        prog_owed = Signal()  # card-memory responses still owed to the engine
         if not prog_ext:
             pmem = Memory(shape=unsigned(self.prog_w), depth=self.prog_words, init=[])
             m.submodules.pmem = pmem
@@ -491,6 +526,7 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += p_outstanding.eq(p_outstanding - 1)
             with m.If(p_resp_valid):
                 m.d.sync += q_idx.eq(q_idx + 1)
+            m.d.comb += prog_owed.eq(p_outstanding != 0)
             with m.If(eng_busy & (eng_idx >= eng_total) & (p_outstanding == 0) & ~pw_valid):
                 m.d.sync += eng_busy.eq(0)
         # The entries reach the tiles a cycle later, from registers: the engine's response
@@ -557,12 +593,12 @@ class ResidentWeightTop(wiring.Component):
                 host_valid.eq(self.s_axis_tvalid & asm_full),
                 host_x.eq(Cat(asm, self.s_axis_tdata[0:AW])),
             ]
-            with m.If(self.s_axis_tvalid & self.s_axis_tready & ~asm_full):
+            with m.If(self.s_axis_tvalid & self.s_axis_tready & ~asm_full & ~aborting):
                 m.d.sync += [
                     asm.word_select(asm_n, AW).eq(self.s_axis_tdata[0:AW]),
                     asm_n.eq(asm_n + 1),
                 ]
-            with m.Elif(self.s_axis_tvalid & self.s_axis_tready):
+            with m.Elif(self.s_axis_tvalid & self.s_axis_tready & ~aborting):
                 m.d.sync += asm_n.eq(0)
         else:
             m.d.comb += [
@@ -571,7 +607,9 @@ class ResidentWeightTop(wiring.Component):
                 host_x.eq(self.s_axis_tdata[0:AW]),
             ]
         m.d.comb += [
-            src_valid.eq(~seq_setup & Mux(replaying, 1, host_valid & (x_mode != X_MODE_REPLAY))),
+            src_valid.eq(
+                ~seq_setup & ~aborting & Mux(replaying, 1, host_valid & (x_mode != X_MODE_REPLAY))
+            ),
             src_x.eq(host_x),
             src_last.eq(Mux(replaying, k + 1 >= in_features, self.s_axis_tlast)),
         ]
@@ -662,9 +700,15 @@ class ResidentWeightTop(wiring.Component):
             load.eq(~out_valid | core.s_axis_tready),
             take.eq(load & src_valid & w_ok),
             # an input's first B - 1 beats wait only for room in asm; its last goes with its
-            # weight word
+            # weight word. An abort takes (and drops) every beat that arrives.
             self.s_axis_tready.eq(
-                Mux(asm_full, load & w_ok, 1) & ~seq_setup & ~replaying & (x_mode != X_MODE_REPLAY)
+                aborting
+                | (
+                    Mux(asm_full, load & w_ok, 1)
+                    & ~seq_setup
+                    & ~replaying
+                    & (x_mode != X_MODE_REPLAY)
+                )
             ),
             x_rd.en.eq(load),
             x_rd.addr.eq(k[:x_addr_w]),
@@ -722,10 +766,49 @@ class ResidentWeightTop(wiring.Component):
             with m.If(last_group):
                 m.d.sync += seq_active.eq(0)
 
+        # ---- abort ----
+        # A write of CTRL bit 1 (the soft reset) aborts the layer wherever it is: the
+        # sequencer and the fetch stop, the core is held in its soft reset, activation beats
+        # are taken and dropped, results dropped, and card-memory responses still owed are
+        # discarded as they arrive. Once nothing is owed and no beat has arrived for
+        # abort_quiet cycles, the fetch FIFOs, decoders and decoded beats are emptied (the
+        # stream-start flush) and register writes, held until then, go through again: the
+        # card is as after a layer that finished, its memories and programmed tiles intact.
+        abort_left = Signal(range(self.abort_quiet + 1))
+        owed = Cat(*(o != 0 for o in outstanding)).any() | prog_owed
+        m.d.comb += core.ext_abort.eq(aborting)
+        with m.If(aborting):
+            with m.If(self.s_axis_tvalid):
+                m.d.sync += abort_left.eq(self.abort_quiet)
+            with m.Elif(abort_left != 0):
+                m.d.sync += abort_left.eq(abort_left - 1)
+            with m.Elif(~owed):
+                m.d.sync += [aborting.eq(0), k.eq(0)]
+                if B > 1:
+                    m.d.sync += asm_n.eq(0)
+                m.d.comb += flush_req.eq(1)
+
         # Register writes land after the core's own (at the response handshake)
         # and win over the counter updates above.
         with m.If(commit):
             with m.Switch(snoop_addr[0:8]):
+                with m.Case(REG_CTRL):
+                    with m.If(snoop_data[1]):
+                        m.d.sync += [
+                            aborting.eq(1),
+                            abort_left.eq(self.abort_quiet),
+                            seq_active.eq(0),
+                            seq_running.eq(0),
+                            replaying.eq(0),
+                            x_mode.eq(X_MODE_PASS),
+                            k.eq(0),
+                            out_valid.eq(0),
+                        ]
+                        m.d.sync += [a.eq(0) for a in armed]
+                        if G > 1:
+                            m.d.sync += base_step.eq(0)
+                        if B > 1:
+                            m.d.sync += asm_n.eq(0)
                 with m.Case(REG_WEIGHT_BASE):
                     m.d.sync += [weight_base.eq(snoop_data), k.eq(0)]
                     m.d.sync += [a.eq(0) for a in armed]
@@ -804,11 +887,28 @@ class ResidentWeightTop(wiring.Component):
                     with m.Case(REG_CODE_LEN + 4 * (g - 1)):
                         m.d.sync += code_len[g - 1].eq(snoop_data)
 
-        # ---- results pass straight through ----
+        # ---- results pass straight through (an abort drops them) ----
         m.d.comb += [
             self.m_axis_tdata.eq(core.m_axis_tdata),
-            self.m_axis_tvalid.eq(core.m_axis_tvalid),
+            self.m_axis_tvalid.eq(core.m_axis_tvalid & ~aborting),
             self.m_axis_tlast.eq(core.m_axis_tlast),
-            core.m_axis_tready.eq(self.m_axis_tready),
+            core.m_axis_tready.eq(self.m_axis_tready | aborting),
         ]
+
+        # ---- what the engine is doing (REG_CARD_STATE, REG_CARD_PROGRESS) ----
+        card_state = Cat(
+            seq_active,
+            seq_running,
+            eng_busy,
+            aborting,
+            Cat(*armed).any(),
+            replaying,
+            core.in_ready,
+            w_ok,
+            x_mode,
+            code_on,
+            Const(0, 5),
+            seq_g,
+        )
+        m.d.sync += own_word.eq(Mux(own_sel, Cat(k, seq_groups), card_state))
         return m

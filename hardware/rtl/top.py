@@ -10,6 +10,7 @@ Combines:
 """
 
 from amaranth import Cat, Module, Mux, Signal, signed, unsigned
+from amaranth.hdl import ResetInserter
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -179,6 +180,9 @@ class RailNetTop(wiring.Component):
                 # (ResidentWeightTop) instead of REG_RAIL_EXP_BASE.
                 "ext_rail_exp_base_en": In(1),
                 "ext_rail_exp_base": In(8),
+                # held high by an on-card engine (ResidentWeightTop) while it aborts a
+                # layer: the core stays in its soft reset until the engine is done
+                "ext_abort": In(1),
             }
         )
         # What the capability registers report (railnet/runtime/card_caps.py); a top that
@@ -218,6 +222,7 @@ class RailNetTop(wiring.Component):
             "word_w": None,
             "load_w": None,
             "batch": int(self.batch),
+            "abort": False,  # the pass aborts on a soft reset; no engine state to report
         }
 
     def elaborate(self, platform):
@@ -248,15 +253,22 @@ class RailNetTop(wiring.Component):
             batch=self.batch,
             rmw_reg=self.rmw_reg,
         )
-        m.submodules.grid = grid
+        # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
+        # tiles' Stage A and Stage B, the broadcaster and the result gather restart with it,
+        # so an aborted pass's Stage B walk or half-sent results never reach a later pass.
+        # Their memories keep what the host programmed; every accumulator bank counts as
+        # dirty afterwards, and the next pass flushes it.
+        abort = Signal()
+        m.d.comb += abort.eq(csr.ctrl_soft_reset | self.ext_abort)
+        m.submodules.grid = ResetInserter(abort)(grid)
         if self.fp16_rails:
             m.d.comb += grid.rail_fp16.eq(csr.rail_fp16)
 
         broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.x_w)
-        m.submodules.broadcaster = broadcaster
+        m.submodules.broadcaster = ResetInserter(abort)(broadcaster)
 
         gather = ResultGatherConcentrator(num_tiles=self.num_tiles, batch=self.batch)
-        m.submodules.gather = gather
+        m.submodules.gather = ResetInserter(abort)(gather)
 
         # 2. Connect AXI-Lite Ports to CSR
         m.d.comb += [
@@ -361,7 +373,7 @@ class RailNetTop(wiring.Component):
 
         # 6. Top-Level Control FSM & Performance Counter
         if self.overlap:
-            self._overlapped_control(m, csr, grid, broadcaster, gather, mask_now)
+            self._overlapped_control(m, csr, grid, broadcaster, gather, mask_now, abort)
             return m
         m.d.comb += gather.tile_mask.eq(mask_now)
         state = Signal(range(8), reset=0)
@@ -412,7 +424,7 @@ class RailNetTop(wiring.Component):
             m.d.sync += clear_pass.eq((csr.ctrl_clear | self.seq_start) if clears else 0)
 
         # Global soft-reset abort across all states
-        with m.If(csr.ctrl_soft_reset):
+        with m.If(abort):
             m.d.sync += [
                 state.eq(STATE_IDLE),
                 busy_sig.eq(0),
@@ -597,7 +609,7 @@ class RailNetTop(wiring.Component):
             csr.hw_bank_swap.eq(0),
         ]
 
-    def _overlapped_control(self, m, csr, grid, broadcaster, gather, mask_now):
+    def _overlapped_control(self, m, csr, grid, broadcaster, gather, mask_now, abort):
         """Control with two accumulator banks: an input side (flush, stream, drain, hand
         off) and an output side (Stage B, gather), so the next pass streams while the
         previous one's Stage B walks the rails and its results go out.
@@ -655,7 +667,7 @@ class RailNetTop(wiring.Component):
         with m.If(busy_sig):  # from a start on an idle card to its last result
             m.d.sync += cycle_counter.eq(cycle_counter + 1)
 
-        with m.If(csr.ctrl_soft_reset):
+        with m.If(abort):
             m.d.sync += [
                 in_state.eq(I_IDLE),
                 out_state.eq(O_IDLE),

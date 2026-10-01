@@ -40,6 +40,7 @@ EXACT_CARD = {
     "route_code_short": 10,
     "route_code_groups": 3,
     "batch": 1,
+    "abort": True,
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -69,6 +70,7 @@ GRID = EXACT_CARD | {
     "route_code_short": 0,
     "route_code_groups": 0,
     "batch": 0,  # a card built before batching: one token per pass
+    "abort": False,
     "word_w": None,
     "load_w": None,
 }

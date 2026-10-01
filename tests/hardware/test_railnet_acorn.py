@@ -231,3 +231,111 @@ def test_the_frame_pad_returns_whole_buffers_the_host_can_unframe():
     assert len(out) == 2 * buf  # whole buffers, nothing after
     data = struct.pack(f"<{len(out)}I", *out)
     assert _words(unframe(data, 9, len(results), buffer_size=4 * buf)) == results
+
+
+def test_an_aborted_activation_frame_never_reaches_the_next_dispatch():
+    """Frame 5 spans three buffers, but the card stops taking it part way (the dispatch is
+    aborted). Armed for frame 6, the gate drops the rest of frame 5 -- it would otherwise
+    be handed to the card as the next dispatch's activations -- and passes frame 6."""
+    import struct
+
+    from litex.soc.interconnect import stream
+    from migen import Module
+    from migen.sim import run_simulation
+
+    from hardware.fpga.boards.railnet_acorn import FrameGate
+    from railnet.runtime.litepcie_card import frame
+
+    buf = 16
+    f5 = frame(5, struct.pack("<40I", *range(100, 140)), buffer_size=4 * buf, spacers=0)
+    f6 = frame(6, struct.pack("<3I", 7, 8, 9), buffer_size=4 * buf, spacers=1)
+    words = _words(f5 + f6)
+
+    class Bench(Module):
+        def __init__(self):
+            self.submodules.fifo = stream.SyncFIFO([("data", 32)], depth=1024)
+            self.submodules.gate = FrameGate(buf_words=buf)
+            self.comb += self.fifo.source.connect(self.gate.sink)
+
+    dut = Bench()
+    out = []
+
+    def feed():
+        for w in words:
+            yield dut.fifo.sink.valid.eq(1)
+            yield dut.fifo.sink.data.eq(w)
+            yield
+        yield dut.fifo.sink.valid.eq(0)
+
+    def card():
+        for cyc in range(500):
+            yield dut.gate.arm.re.eq(cyc in (5, 300))
+            yield dut.gate.arm.storage.eq(5 if cyc < 300 else 6)
+            # the card takes 9 words of frame 5, then stops (aborted); later, frame 6. A
+            # word transfers where the ready the gate sees now (last cycle's write) is high.
+            took = (yield dut.gate.source.ready) and (yield dut.gate.source.valid)
+            if took:
+                out.append((yield dut.gate.source.data))
+            yield dut.gate.source.ready.eq(len(out) < 9 or cyc > 300)
+            yield
+
+    run_simulation(dut, [feed(), card()])
+    assert out == list(range(100, 109)) + [7, 8, 9]
+
+
+def test_a_cut_off_result_frame_is_padded_out_before_the_next():
+    """Frame 9 is armed for 22 results; the card sends 5 and is aborted. Armed for frame
+    10 (3 results), the pad finishes frame 9's buffer with zeros and starts frame 10 at a
+    buffer boundary: the host skips the one stale buffer and unframes frame 10."""
+    import struct
+
+    from litex.soc.interconnect import stream
+    from migen import Module
+    from migen.sim import run_simulation
+
+    from hardware.fpga.boards.railnet_acorn import FramePad
+    from railnet.runtime.litepcie_card import FRAME_MAGIC_OUT, unframe
+
+    buf = 16
+
+    class Bench(Module):
+        def __init__(self):
+            self.submodules.fifo = stream.SyncFIFO([("data", 32)], depth=64)
+            self.submodules.pad = FramePad(buf_words=buf)
+            self.comb += self.fifo.source.connect(self.pad.sink)
+
+    dut = Bench()
+    out = []
+
+    def card():
+        for r in range(900, 905):  # 5 of frame 9's 22 results, then the abort
+            yield dut.fifo.sink.valid.eq(1)
+            yield dut.fifo.sink.data.eq(r)
+            yield
+        yield dut.fifo.sink.valid.eq(0)
+        for _ in range(100):
+            yield
+        for r in (1, 2, 3):  # the next dispatch's results
+            yield dut.fifo.sink.valid.eq(1)
+            yield dut.fifo.sink.data.eq(r)
+            yield
+        yield dut.fifo.sink.valid.eq(0)
+
+    def host():
+        for cyc in range(300):
+            arm = {10: (9, 22), 60: (10, 3)}.get(cyc)
+            if arm:
+                yield dut.pad.arm.storage.eq(arm[0])
+                yield dut.pad.count.storage.eq(arm[1])
+            yield dut.pad.arm.re.eq(arm is not None)
+            yield dut.pad.source.ready.eq(1)
+            if (yield dut.pad.source.valid):
+                out.append((yield dut.pad.source.data))
+            yield
+
+    run_simulation(dut, [card(), host()])
+    assert len(out) == 2 * buf  # frame 9's buffer, padded out, then frame 10's
+    assert out[:7] == [FRAME_MAGIC_OUT | 9, 22, 900, 901, 902, 903, 904]
+    assert out[7:buf] == [0] * (buf - 7)
+    data = struct.pack(f"<{len(out)}I", *out)
+    assert _words(unframe(data[4 * buf :], 10, 3, buffer_size=4 * buf)) == [1, 2, 3]
