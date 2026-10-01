@@ -89,7 +89,8 @@ X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
 # read-only: what the engine is doing, for a driver whose dispatch did not finish --
 # CARD_STATE: layer running [0], group pass running [1], programming [2], aborting [3],
 # fetch armed [4], replaying [5], core takes a start [6], weight word ready [7],
-# activation mode [8:10], coded stream [10], output group [16:32];
+# activation mode [8:10], coded stream [10], card memory stopped answering [11],
+# output group [16:32];
 # CARD_PROGRESS: inputs taken in the current pass [0:16], output groups [16:32]
 REG_CARD_STATE = 0xA0
 REG_CARD_PROGRESS = 0xA4
@@ -143,6 +144,7 @@ class ResidentWeightTop(wiring.Component):
         batch: int = 1,
         rmw_reg: bool = False,
         abort_quiet: int = 64,
+        mem_limit: int = 65536,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -162,6 +164,10 @@ class ResidentWeightTop(wiring.Component):
         # card-memory response owed has come back): the tail of a host DMA still in flight
         # is drained, not left for the next dispatch
         self.abort_quiet = max(1, int(abort_quiet))
+        # card memory that stops answering must not wedge the card: an abort, or the
+        # programming engine, waiting on responses owed gives up after this many cycles
+        # without one (REG_CARD_STATE bit 11 then says so)
+        self.mem_limit = max(2, int(mem_limit))
         self.fifo_depth = fifo_depth
         self.num_tiles = num_tiles
         self.prog_words = prog_words
@@ -490,6 +496,21 @@ class ResidentWeightTop(wiring.Component):
         q_idx = Signal(16)
         q_data = Signal(self.prog_w)
         prog_owed = Signal()  # card-memory responses still owed to the engine
+        # A card memory that stops answering (a DRAM controller fault) must not wedge the
+        # card: mem_idle counts the cycles since the last response while any is owed, and
+        # at mem_limit (give_up) an abort or the programming engine writes the debt off and
+        # mem_lost (REG_CARD_STATE bit 11) says so, until the memory answers again.
+        owed = Cat(*(o != 0 for o in outstanding)).any() | prog_owed
+        mem_idle = Signal(range(self.mem_limit + 1))
+        mem_lost = Signal()
+        give_up = Signal()
+        m.d.comb += give_up.eq(mem_idle == self.mem_limit)
+        with m.If(resp_valid | p_resp_valid):  # the memory answers (again)
+            m.d.sync += [mem_idle.eq(0), mem_lost.eq(0)]
+        with m.Elif(~owed):
+            m.d.sync += mem_idle.eq(0)
+        with m.Elif(~give_up):
+            m.d.sync += mem_idle.eq(mem_idle + 1)
         if not prog_ext:
             pmem = Memory(shape=unsigned(self.prog_w), depth=self.prog_words, init=[])
             m.submodules.pmem = pmem
@@ -529,6 +550,8 @@ class ResidentWeightTop(wiring.Component):
             m.d.comb += prog_owed.eq(p_outstanding != 0)
             with m.If(eng_busy & (eng_idx >= eng_total) & (p_outstanding == 0) & ~pw_valid):
                 m.d.sync += eng_busy.eq(0)
+            with m.If(eng_busy & give_up & prog_owed):  # its memory stopped answering
+                m.d.sync += [eng_busy.eq(0), p_outstanding.eq(0), mem_lost.eq(1)]
         # The entries reach the tiles a cycle later, from registers: the engine's response
         # logic (the port's valid, the outstanding count) and the broadcast into every
         # tile's rail and codebook memories are not one path -- on the 12-tile card they
@@ -775,18 +798,20 @@ class ResidentWeightTop(wiring.Component):
         # stream-start flush) and register writes, held until then, go through again: the
         # card is as after a layer that finished, its memories and programmed tiles intact.
         abort_left = Signal(range(self.abort_quiet + 1))
-        owed = Cat(*(o != 0 for o in outstanding)).any() | prog_owed
         m.d.comb += core.ext_abort.eq(aborting)
         with m.If(aborting):
             with m.If(self.s_axis_tvalid):
                 m.d.sync += abort_left.eq(self.abort_quiet)
             with m.Elif(abort_left != 0):
                 m.d.sync += abort_left.eq(abort_left - 1)
-            with m.Elif(~owed):
+            with m.Elif(~owed | give_up):
                 m.d.sync += [aborting.eq(0), k.eq(0)]
                 if B > 1:
                     m.d.sync += asm_n.eq(0)
                 m.d.comb += flush_req.eq(1)
+                with m.If(owed):  # responses that will not come: written off
+                    m.d.sync += [o.eq(0) for o in outstanding]
+                    m.d.sync += mem_lost.eq(1)
 
         # Register writes land after the core's own (at the response handshake)
         # and win over the counter updates above.
@@ -803,6 +828,7 @@ class ResidentWeightTop(wiring.Component):
                             x_mode.eq(X_MODE_PASS),
                             k.eq(0),
                             out_valid.eq(0),
+                            mem_lost.eq(0),
                         ]
                         m.d.sync += [a.eq(0) for a in armed]
                         if G > 1:
@@ -907,7 +933,8 @@ class ResidentWeightTop(wiring.Component):
             w_ok,
             x_mode,
             code_on,
-            Const(0, 5),
+            mem_lost,
+            Const(0, 4),
             seq_g,
         )
         m.d.sync += own_word.eq(Mux(own_sel, Cat(k, seq_groups), card_state))

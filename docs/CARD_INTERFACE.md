@@ -49,7 +49,7 @@ codebook per pair of tiles, coded weight stream, 4 tiles) 73.48 / 134.46 MHz (CL
 | 0x60 | CARD_ID | read only: 0x524E4301 ("RNC", capability layout 1); 0 on a card without capability registers |
 | 0x64–0x7C | CAPS0–CAPS6 | read only, fixed at synthesis: what the card is -- tiles, lanes, rails, route-id bits, codebook depth and sharing, coded-stream short width and decoder groups, FP16 rails, overlap, tokens per weight pass (`batch`), card-memory and load word widths, memory sizes, datapath (field layout: `railnet/runtime/card_caps.py`) |
 | 0x80 + 4 (g − 1) | CODE_LEN g | cards with `route_code_groups` G > 1, g = 1 … G − 1: the length in card-memory words of decoder group g's coded stream, which follows group g − 1's in card memory; written before SEQ_GO |
-| 0xA0 | CARD_STATE | read only (cards with the `abort` capability): [0] a layer is running, [1] an output group's pass is running, [2] the programming engine runs, [3] an abort runs, [4] the weight fetch is armed, [5] replaying activations, [6] the core takes a start, [7] the next weight word is ready, [9:8] activation source (0 host, 1 record, 2 replay), [10] coded stream, [31:16] output group |
+| 0xA0 | CARD_STATE | read only (cards with the `abort` capability): [0] a layer is running, [1] an output group's pass is running, [2] the programming engine runs, [3] an abort runs, [4] the weight fetch is armed, [5] replaying activations, [6] the core takes a start, [7] the next weight word is ready, [9:8] activation source (0 host, 1 record, 2 replay), [10] coded stream, [11] card memory stopped answering (until it answers again), [31:16] output group |
 | 0xA4 | CARD_PROGRESS | read only: [15:0] inputs taken in the current pass, [31:16] output groups in the layer |
 
 **The card describes itself.** The driver reads CARD_ID and CAPS once (`RailNetPCIeDriver.card_caps()`)
@@ -239,6 +239,10 @@ it is, and the card keeps its model and programmed layers (`RailNetPCIeDriver.ab
   abort ends (CARD_STATE bit 3 clears);
 * register writes are held until then, so the host's next layer never starts on a card still
   draining the last; reads (CARD_STATE) go through;
+* a card memory that stops answering (a DRAM controller fault) cannot wedge the card: an
+  abort, or the programming engine, that has had no response for `mem_limit` (65,536)
+  cycles writes the owed responses off and sets CARD_STATE bit 11, and the driver's
+  `CardTimeoutError` says the card's memory stopped answering;
 * the card top drops the results already in its clock crossing, from the abort's write
   response until the response to the host's next write;
 * on the board top, FrameGate drops the rest of an activation frame the card stopped

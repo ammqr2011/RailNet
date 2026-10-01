@@ -71,6 +71,7 @@ class RtlSimBridge:
         batch: int = 1,
         rmw_reg: bool = False,
         hold_results: bool = False,
+        mem_limit: int = 65536,
     ):
         # hold_results: m_axis_tready only while the host reads results (read_results), as
         # the board's FramePad holds them back until armed; otherwise always ready.
@@ -107,6 +108,7 @@ class RtlSimBridge:
                 term_reg=term_reg,
                 batch=batch,
                 rmw_reg=rmw_reg,
+                mem_limit=mem_limit,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -135,6 +137,7 @@ class RtlSimBridge:
                 term_reg=term_reg,
                 batch=batch,
                 rmw_reg=rmw_reg,
+                mem_limit=mem_limit,
             )
         else:
             self.dut = RailNetTop(
@@ -178,6 +181,8 @@ class RtlSimBridge:
         self._load_addr = 0
         self._load_target = 0
         self.dram_reads = 0
+        # dram_dead: the DRAM takes requests and never answers them (a controller fault)
+        self.dram_dead = False
         self.words_loaded = 0
         self._out = collections.deque()
         self._requests: queue.Queue = queue.Queue()
@@ -293,6 +298,10 @@ class RtlSimBridge:
         dut = self.dut
         ready = now - self._dram_last_accept >= self.dram_interval
         ctx.set(dut.w_req_ready, int(ready))
+        if self.dram_dead:  # requests vanish; nothing answers
+            self._dram_q.clear()
+            ctx.set(dut.w_resp_valid, 0)
+            return False
         if ready and ctx.get(dut.w_req_valid):
             addr = int(ctx.get(dut.w_req_addr))
             self._dram_q.append((now + self.dram_latency, self.dram.get(addr, 0)))

@@ -167,6 +167,28 @@ def test_abort_while_the_card_replays_a_later_group():
         rtl.close()
 
 
+def test_a_card_memory_that_stops_answering_does_not_wedge_the_card():
+    """The DRAM takes the card's reads and never answers (a controller fault). The
+    programming engine, then the abort, would wait for those responses forever, register
+    writes held all the while; each gives up after mem_limit cycles without one, and the
+    card says its memory stopped answering. With the memory back, the card is exact again."""
+    rtl = RtlSimBridge(mem_limit=800, max_wait_cycles=6000, **RTL)
+    try:
+        drv, ct, rng = _loaded(rtl)
+        assert _exact(drv, ct, rng)
+        rtl.dram_dead = True
+        with pytest.raises(CardTimeoutError) as info:
+            drv.dispatch_linear(rng.standard_normal(ct.in_features), ct)
+        assert info.value.state["card_memory_silent"]
+        assert "memory stopped answering" in str(info.value)
+        assert not drv.card_state()["aborting"]
+        rtl.dram_dead = False
+        assert _exact(drv, ct, rng) and _exact(drv, ct, rng)
+        assert drv.abort() and not drv.last_abort.get("card_memory_silent")
+    finally:
+        rtl.close()
+
+
 def test_the_soft_reset_is_a_pulse():
     """CTRL bit 1 used to stay set until the host's next CTRL write, which a card driven by
     its layer sequencer never makes: the core stayed in reset and every later layer hung."""

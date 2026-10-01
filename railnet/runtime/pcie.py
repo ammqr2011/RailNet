@@ -1309,6 +1309,8 @@ class RailNetPCIeDriver:
         state.update(
             activation_mode=("host", "record", "replay", "?")[st >> 8 & 3],
             coded_stream=bool(st >> 10 & 1),
+            # a card-memory read went unanswered for the card's mem_limit cycles
+            card_memory_silent=bool(st >> 11 & 1),
             output_group=st >> 16,
             inputs_taken=pr & 0xFFFF,
             output_groups=pr >> 16,
@@ -1335,6 +1337,8 @@ class RailNetPCIeDriver:
                     raise TimeoutError(f"the card did not finish aborting within {limit}s")
             drain = getattr(self.bridge, "drain_results", None) if self.bridge else None
             state["results_dropped"] = int(drain()) if drain is not None else 0
+            if self.read_csr(REG_CARD_STATE) >> 11 & 1:  # the abort itself gave up waiting
+                state["card_memory_silent"] = True
             self.last_abort = state
             return state
 
@@ -1359,6 +1363,8 @@ class RailNetPCIeDriver:
         flags = [n for n in CARD_STATE_BITS if state.get(n)] + [
             f"activations: {state['activation_mode']}"
         ]
+        if state.get("card_memory_silent"):
+            where += "; the card's memory stopped answering (DRAM controller?)"
         return CardTimeoutError(
             f"the card did not finish the layer ({exc}): {where}; "
             f"[{', '.join(flags)}]; aborted, {state['results_dropped']} results dropped -- "
