@@ -230,10 +230,13 @@ def load_route_ids(compiled_dir, entry: dict) -> np.ndarray:
     from pathlib import Path
 
     shape = tuple(entry["shape"])
-    packed = np.load(Path(compiled_dir) / entry["route_map"])
     bit_width = entry.get("route_bit_width")
+    path = Path(compiled_dir) / entry["route_map"]
     if bit_width is None:
-        return packed.reshape(shape)
+        return np.load(path).reshape(shape)
+    # the packed bytes are read once, by the unpacker: map the file instead of copying it
+    # into memory first (1.1 GB for Gemma3 1B)
+    packed = np.load(path, mmap_mode="r")
     n = 1
     for d in shape:
         n *= int(d)
