@@ -1,36 +1,27 @@
 {
   "description": "What a card leaves the host to do per token: Gemma3 1B's work outside the linears.",
-  "measured": "2026-10-03",
+  "measured": "2026-10-04",
   "cpu": {
-    "logical_cpus": 4
+    "logical_cpus": 12
   },
   "method": "decode steps of Gemma3 1B with every linear answered at once (zeros): what is left is the host's per-token work; medians of the timed steps",
   "per_context": [
     {
       "context": 16,
-      "embed_norms_attention_gelu_ms": 7.07,
-      "lm_head_and_argmax_ms": 36.38,
-      "int8_lm_head_token_ms": 23.58,
-      "host_ms_per_token_full_lm_head": 43.45,
-      "host_ms_per_token": 30.65,
+      "embed_norms_attention_gelu_ms": 29.46,
+      "lm_head_and_argmax_ms": 37.6,
+      "lm_head_q8_exact_ms": 32.26,
+      "host_ms_per_token": 67.06,
+      "host_ms_per_token_with_q8": 61.72,
       "card_linear_calls_per_token": 182
     },
     {
       "context": 256,
-      "embed_norms_attention_gelu_ms": 11.58,
-      "lm_head_and_argmax_ms": 36.52,
-      "int8_lm_head_token_ms": 22.57,
-      "host_ms_per_token_full_lm_head": 48.1,
-      "host_ms_per_token": 34.15,
-      "card_linear_calls_per_token": 182
-    },
-    {
-      "context": 1024,
-      "embed_norms_attention_gelu_ms": 16.29,
-      "lm_head_and_argmax_ms": 70.16,
-      "int8_lm_head_token_ms": 42.6,
-      "host_ms_per_token_full_lm_head": 86.45,
-      "host_ms_per_token": 58.89,
+      "embed_norms_attention_gelu_ms": 31.78,
+      "lm_head_and_argmax_ms": 27.1,
+      "lm_head_q8_exact_ms": 23.9,
+      "host_ms_per_token": 58.88,
+      "host_ms_per_token_with_q8": 55.68,
       "card_linear_calls_per_token": 182
     }
   ],

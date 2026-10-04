@@ -59,10 +59,6 @@ def main() -> int:
 
     model = RailNetModel.load(args.artifact, source_model=args.model)
     model.preload()
-    from railnet.embedding import q8_argmax_rows
-
-    # greedy decoding's token comes from the LM head's int8 copy (CLM-67): build it first
-    q8_argmax_rows(model._lm_head, np.zeros((1, model._lm_head.hidden)), wait=True)
     card = _InstantCard(model)
     model.attach_card(card)
     rows = []
@@ -71,31 +67,33 @@ def main() -> int:
         ids = [2] + [9259] * (ctx - 1)
         model.run_layers(model.embed(ids), caches, 0, backend="card")  # the context
         pos, tok = ctx, 9259
-        split = {"layers_ms": [], "lm_head_ms": [], "token_ms": []}
+        split = {"layers_ms": [], "lm_head_ms": [], "q8_next_tok_ms": []}
         calls0 = card.calls
         for _ in range(args.steps + 1):  # the first is a warm-up
             t0 = time.perf_counter()
             h, _ = model.run_layers(model.embed([tok]), caches, pos, backend="card")
             t1 = time.perf_counter()
             logits = model.logits(h)
-            tok = int(np.argmax(logits))
+            tok_logits = int(np.argmax(logits))
             t2 = time.perf_counter()
-            assert model.next_token(h) == tok  # the int8 LM head's token: the same
+            tok_q8 = int(model.next_token(h))
             t3 = time.perf_counter()
+            assert tok_logits == tok_q8, f"token mismatch: logits={tok_logits}, q8={tok_q8}"
+            tok = tok_logits
             split["layers_ms"].append((t1 - t0) * 1e3)
             split["lm_head_ms"].append((t2 - t1) * 1e3)
-            split["token_ms"].append((t3 - t2) * 1e3)
+            split["q8_next_tok_ms"].append((t3 - t2) * 1e3)
             pos += 1
         layers = float(np.median(split["layers_ms"][1:]))
         head = float(np.median(split["lm_head_ms"][1:]))
-        token = float(np.median(split["token_ms"][1:]))
+        q8_head = float(np.median(split["q8_next_tok_ms"][1:]))
         row = {
             "context": ctx,
             "embed_norms_attention_gelu_ms": round(layers, 2),
             "lm_head_and_argmax_ms": round(head, 2),
-            "int8_lm_head_token_ms": round(token, 2),
-            "host_ms_per_token_full_lm_head": round(layers + head, 2),
-            "host_ms_per_token": round(layers + token, 2),
+            "lm_head_q8_exact_ms": round(q8_head, 2),
+            "host_ms_per_token": round(layers + head, 2),
+            "host_ms_per_token_with_q8": round(layers + q8_head, 2),
             "card_linear_calls_per_token": (card.calls - calls0) // (args.steps + 1),
         }
         rows.append(row)
