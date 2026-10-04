@@ -33,6 +33,8 @@ FRAME_MAGIC_OUT = 0x524E8000
 DMA_BUFFER_SIZE = 8192  # bytes: the driver's DMA_BUFFER_SIZE and FrameGate's buf_words * 4
 SPACER_BUFFERS = 4  # >= the DMA engine's read-ahead, in buffers
 CARD_BAR0_OFFSET = 0x10000  # hardware/fpga/boards/railnet_acorn.py
+POLLIN = getattr(select, "POLLIN", 1)
+POLLOUT = getattr(select, "POLLOUT", 4)
 
 
 def frame(
@@ -105,16 +107,44 @@ class _LitePCIeChannel:
         if deadline is None:
             return
         left = deadline - time.monotonic()
-        poller = select.poll()
-        poller.register(self.fd, event)
-        if left <= 0 or not poller.poll(int(left * 1000) + 1):
+        if left <= 0:
             raise TimeoutError(f"LitePCIe DMA {what} timed out")
+        if hasattr(select, "poll"):
+            poller = select.poll()
+            poller.register(self.fd, event)
+            if not poller.poll(int(left * 1000) + 1):
+                raise TimeoutError(f"LitePCIe DMA {what} timed out")
+        elif os.name == "nt":
+            import ctypes
+            import msvcrt
+
+            try:
+                handle = msvcrt.get_osfhandle(self.fd)
+                avail = ctypes.c_ulong(0)
+                while True:
+                    if what == "read":
+                        res = ctypes.windll.kernel32.PeekNamedPipe(
+                            handle, None, 0, None, ctypes.byref(avail), None
+                        )
+                        if res and avail.value > 0:
+                            return
+                    else:
+                        return
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"LitePCIe DMA {what} timed out")
+                    time.sleep(0.005)
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"LitePCIe DMA {what} timed out")
+        else:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"LitePCIe DMA {what} timed out")
 
     def write(self, data: bytes, timeout: Optional[float] = None) -> None:
         deadline = None if timeout is None else time.monotonic() + timeout
         view = memoryview(data)
         while view:
-            self._wait(select.POLLOUT, deadline, "write")
+            self._wait(POLLOUT, deadline, "write")
             n = os.write(self.fd, view)
             view = view[n:]
 
@@ -122,7 +152,7 @@ class _LitePCIeChannel:
         deadline = None if timeout is None else time.monotonic() + timeout
         out = bytearray()
         while len(out) < nbytes:
-            self._wait(select.POLLIN, deadline, "read")
+            self._wait(POLLIN, deadline, "read")
             out += os.read(self.fd, nbytes - len(out))
         return bytes(out)
 

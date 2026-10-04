@@ -803,18 +803,26 @@ class ResidentWeightTop(wiring.Component):
         # stream-start flush) and register writes, held until then, go through again: the
         # card is as after a layer that finished, its memories and programmed tiles intact.
         abort_left = Signal(range(self.abort_quiet + 1))
+        grid_idle_r = Signal()
+        owed_r = Signal()
+        give_up_r = Signal()
+        m.d.sync += [
+            grid_idle_r.eq(core.grid_idle),
+            owed_r.eq(owed),
+            give_up_r.eq(give_up),
+        ]
         m.d.comb += core.ext_abort.eq(aborting)
         with m.If(aborting):
             with m.If(self.s_axis_tvalid):
                 m.d.sync += abort_left.eq(self.abort_quiet)
             with m.Elif(abort_left != 0):
                 m.d.sync += abort_left.eq(abort_left - 1)
-            with m.Elif(core.grid_idle & (~owed | give_up)):
+            with m.Elif(grid_idle_r & (~owed_r | give_up_r)):
                 m.d.sync += [aborting.eq(0), k.eq(0)]
                 if B > 1:
                     m.d.sync += asm_n.eq(0)
                 m.d.comb += flush_req.eq(1)
-                with m.If(owed):  # responses that will not come: written off
+                with m.If(owed_r):  # responses that will not come: written off
                     m.d.sync += [o.eq(0) for o in outstanding]
                     m.d.sync += mem_lost.eq(1)
 

@@ -192,9 +192,8 @@ class RailNetCardTop(wiring.Component):
         # FIFO's level is registered first -- it comes from the Gray-code arithmetic, and as
         # one path with the AXI bridge's state it was the host clock's critical path on the
         # 12-tile card (99.97 MHz for 100) -- which holds writes a cycle longer, never less.
-        level_nz = Signal()
-        m.d.host += level_nz.eq((ld.w_level != 0) | self.s_axis_load_tvalid)
-        m.d.comb += load_pending.eq(level_nz | self.s_axis_load_tvalid)
+        # Direct registration on the host clock domain gives zero routing delay into AXI.
+        m.d.host += load_pending.eq((ld.w_level != 0) | self.s_axis_load_tvalid)
         y = crossing("y_cdc", ACC_W, "core", "host")
         # An abort (a write of CTRL bit 1) drops the results the core sends from then on
         # (ResidentWeightTop), but those already in the crossing would reach the host as the
