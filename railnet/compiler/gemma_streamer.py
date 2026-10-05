@@ -142,7 +142,7 @@ class GemmaLayerWeights:
 
 def gelu_approx(x: np.ndarray) -> np.ndarray:
     """Accurate GELU non-linearity (tanh approximation) used in Gemma."""
-    return 0.5 * x * (1.0 + np.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715 * np.power(x, 3))))
+    return 0.5 * x * (1.0 + np.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715 * (x * x * x))))
 
 
 def rms_norm(x: np.ndarray, weight: np.ndarray, eps: float = 1e-6) -> np.ndarray:

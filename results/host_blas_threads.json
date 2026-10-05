@@ -1,0 +1,67 @@
+{
+  "description": "The host's work per token by numpy's BLAS threads, on an idle CPU and with one core busy.",
+  "measured": "2026-10-05",
+  "cpu": {
+    "logical_cpus": 4
+  },
+  "method": "host work of a Gemma3 1B decode step (every linear answered at once), median of 8 steps; bits: SHA-256 of the hidden states of a 300-token prefill and two decode steps on the exact CPU path",
+  "per_threads": [
+    {
+      "threads": 1,
+      "idle": {
+        "blas_threads": 1,
+        "step_ms_256": 9.72,
+        "step_ms_1024": 37.93
+      },
+      "one_core_busy": {
+        "blas_threads": 1,
+        "step_ms_256": 10.97,
+        "step_ms_1024": 29.88
+      },
+      "bits": "dd773204c8f2856f"
+    },
+    {
+      "threads": 2,
+      "idle": {
+        "blas_threads": 2,
+        "step_ms_256": 9.99,
+        "step_ms_1024": 21.92
+      },
+      "one_core_busy": {
+        "blas_threads": 2,
+        "step_ms_256": 14.69,
+        "step_ms_1024": 22.75
+      },
+      "bits": "dd773204c8f2856f"
+    },
+    {
+      "threads": 3,
+      "idle": {
+        "blas_threads": 3,
+        "step_ms_256": 10.14,
+        "step_ms_1024": 19.42
+      },
+      "one_core_busy": {
+        "blas_threads": 3,
+        "step_ms_256": 10.86,
+        "step_ms_1024": 19.26
+      },
+      "bits": "5e0a1e8d612df44e"
+    },
+    {
+      "threads": 4,
+      "idle": {
+        "blas_threads": 4,
+        "step_ms_256": 10.76,
+        "step_ms_1024": 20.8
+      },
+      "one_core_busy": {
+        "blas_threads": 4,
+        "step_ms_256": 10.4,
+        "step_ms_1024": 143.15
+      },
+      "bits": "bcb95a8708ae6531"
+    }
+  ],
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

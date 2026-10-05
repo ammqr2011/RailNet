@@ -87,6 +87,12 @@ class RailNetModel:
         rnmodel=None,
         lazy: bool = True,
     ):
+        from railnet.blas import use_blas_threads
+
+        # the host's small products on one BLAS thread (RAILNET_BLAS_THREADS): OpenBLAS on
+        # every core collapses when any core is busy -- this model's own background
+        # threads included -- and splits a prefill differently by core count
+        use_blas_threads()
         self.manifest = manifest
         self.compiled_dir = Path(compiled_dir)
         # A railnet.artifacts.rnmodel.RnModelFile when running from a single

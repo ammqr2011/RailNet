@@ -537,7 +537,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (measured cycle, resource and route-count inputs; tile counts, memory bandwidth and MMIO cost assumed)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
-        "notes": "Linears only (no LM head or attention): the model also reports tok_s_with_host_work, with the host's measured work per token (results/host_step_cost.json; the LM head's token from its int8 copy, CLM-67: 34.2 ms at 256 tokens of context) -- 256 tiles 17.8 -> 11.1 tok/s, 64 tiles 6.8 -> 5.5, the 14-tile ECP5-85F 1.008 -> 0.98. The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
+        "notes": "Linears only (no LM head or attention): the model also reports tok_s_with_host_work, with the host's measured work per token (results/host_step_cost.json; the LM head's token from its int8 copy, CLM-67; GELU's cube as x*x*x and the host's BLAS on one thread, 2026-10-05: 26.3 ms at 256 tokens of context, 34.2 before) -- 256 tiles 17.8 -> 12.1 tok/s, 64 tiles 6.8 -> 5.8, the 14-tile ECP5-85F 1.008 -> 0.98. The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
     },
     {
         "claim_id": "CLM-38",
@@ -839,7 +839,7 @@ CLAIMS_DATABASE = [
         "reproduction_command": "pytest tests/unit/test_lm_head_argmax.py -q",
         "reproduction_timeout_s": 600,
         "expected_result": "7 tests pass: the token equals the full LM head's argmax for tables of 16, 67 and 1,152 columns and vectors from 1e-30 to 1e4, ties go to the first index, logits one BF16 step apart are told apart, FP16 tables, NaN and inf vectors, the background build and RAILNET_LM_HEAD_Q8=0",
-        "actual_result": "CONFIRMED 2026-10-01: 7/7 pass; python research/lm_head_argmax.py on the idle container: the values above.",
+        "actual_result": "CONFIRMED 2026-10-01: 7/7 pass; python research/lm_head_argmax.py on the idle container: the values above. UPDATE 2026-10-05: with GELU's cube as x*x*x (numpy's x**3 was a pow() per element) and the host's BLAS on one thread (railnet/blas.py: OpenBLAS on every core collapsed whenever a core was busy -- 20.8 -> 143 ms of a step's host work at 1,024 tokens with a busy loop on one core of four; results/host_blas_threads.json), host work per decoded token is 28.1 / 26.3 / 46.8 ms at 16 / 256 / 1,024 tokens of context (results/host_step_cost.json, idle); the int8 head's token 15.8-20.2 ms, the full head's 31.8-37.7, the token the same at every step. RailNetModel.preload starts the int8 copy's build.",
         "evidence_tier": "MEASURED on CPU (this container) + PROVEN bound (docstring of Q8ArgmaxHead) + TESTED",
         "hardware_verified": False,
         "status": "VERIFIED",

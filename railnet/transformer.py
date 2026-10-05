@@ -114,8 +114,24 @@ def rotate_half(x: np.ndarray) -> np.ndarray:
 
 
 def gelu_tanh(x: np.ndarray) -> np.ndarray:
+    """0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))), the cube as x * x * x, as
+    PyTorch's tanh GELU computes it: numpy's x**3 is a pow() call per element, 40x slower
+    (2.5 s of a 256-token prefill of Gemma3 1B; the bits differ by an ulp or so). Float64
+    in place, two arrays instead of nine -- each a page-faulted allocation on a prefill's
+    (tokens, 6912) gate -- in the expression's order, so the same bits as it."""
     c = np.sqrt(2.0 / np.pi)
-    return 0.5 * x * (1.0 + np.tanh(c * (x + 0.044715 * x**3)))
+    if x.dtype != np.float64:  # the expression's own type promotion
+        return 0.5 * x * (1.0 + np.tanh(c * (x + 0.044715 * (x * x * x))))
+    t = x * x
+    t *= x
+    t *= 0.044715
+    t += x
+    t *= c
+    np.tanh(t, out=t)
+    t += 1.0
+    out = 0.5 * x
+    out *= t
+    return out
 
 
 def silu(x: np.ndarray) -> np.ndarray:
@@ -373,7 +389,8 @@ class GemmaContext(TransformerContext):
         hff = rms_norm(h, norms["pre_feedforward_layernorm"], self)
         g = lin("gate_proj", hff)
         u = lin("up_proj", hff)
-        prod = gelu_tanh(g) * u
+        prod = gelu_tanh(g)
+        prod *= u  # in place: the same product, one array less
         d = lin("down_proj", prod)
 
         h = rms_norm(d, norms["post_feedforward_layernorm"], self)

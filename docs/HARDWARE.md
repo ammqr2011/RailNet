@@ -392,12 +392,20 @@ once (`research/host_step_cost.py`, `results/host_step_cost.json`, this reposito
 takes it from an int8 copy of the table with a rigorous error bound per row, computing
 exactly only the rows that could hold the maximum (`railnet/embedding.py: Q8ArgmaxHead`,
 CLM-67: the same tokens, half the table read): 25.6 ms instead of 41.0 for one vector, 42.5
-instead of 97.3 for four; with the attention steps trimmed too, 34.2 ms of host work per
-token at 256 tokens of context (`results/host_step_cost.json`). The model reports
-`tok_s_with_host_work`: 14-tile ECP5-85F 1.008 -> 0.98, 64 tiles 6.8 -> 5.5, **256 tiles
-17.8 -> 11.1 tokens/s** -- on a large card the host's work is still a third of the token. (Attention used to copy the key/value
-cache for every query head, 70 ms per token at 1,024 tokens of context; it no longer does:
-17 ms.)
+instead of 97.3 for four; with the attention steps trimmed, GELU's cube as `x * x * x` (numpy's
+`x**3` is a `pow()` per element, 40x slower) and the host's BLAS on one thread (below),
+**26.3 ms of host work per token at 256 tokens of context** (28.1 at 16, 46.8 at 1,024;
+`results/host_step_cost.json`). The model reports `tok_s_with_host_work`: 14-tile
+ECP5-85F 1.008 -> 0.98, 64 tiles 6.8 -> 5.8, **256 tiles 17.8 -> 12.1 tokens/s** -- on a
+large card the host's work is still a third of the token. (Attention used to copy the
+key/value cache for every query head, 70 ms per token at 1,024 tokens of context; it no
+longer does.) numpy's BLAS (OpenBLAS) ran the attention's small products on every core,
+and with any core busy -- another program, or the runtime's own background threads -- its
+threads waited on each other: 20.8 ms of a decode step's host work at 1,024 tokens became
+143 ms with a busy loop on one core of four. A model now sets one BLAS thread
+(`railnet/blas.py`, `RAILNET_BLAS_THREADS`): 30-38 ms there idle or loaded, the same at 256
+tokens, and hidden states that no longer depend on the machine's core count (three and
+four threads split a prefill differently; `results/host_blas_threads.json`).
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
