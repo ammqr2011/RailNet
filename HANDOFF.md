@@ -1,4 +1,4 @@
-# Devir notu — RailNet (2026-09-29, bulut oturumu)
+# Devir notu — RailNet (2026-10-05, bulut oturumu)
 
 > İşi devralacak ajan içindir. Bu dosya git'te tutulur (kullanıcı kararı, 2026-09-26). Gizli bilgi
 > (anahtar, token) yazmayın. Kalıcı proje bilgisi `PROGRESS.md`'ye, ölçüm sonuçları `results/`'a
@@ -52,6 +52,19 @@
    (24 istem + 295 token pasaj), CLM-65 CPU çoklu dizi 2.02×. `main` = 31e6cf1 (CI yeşil); 184d75c ve
    e32aa36 CI'da.
 
+3d. **2026-10-05:** kullanıcının 919d4fe/16cb7f5 commit'leri incelendi (CI kırmızıydı → düzeltildi;
+   abort bitişi kayıtlardan + `resp_r` istisnası; Windows DMA beklemesi mypy-temiz; `preload` int8 kopyayı
+   `start_q8_head` ile başlatıyor; `host_step_cost.py` kopyayı bekliyor). Kart için: `write_driver`
+   (LitePCIe sürücüsü `DMA_BUFFER_PER_IRQ 1`), `railnet generate --litepcie`, `build_acorn_bitstream.py
+   --rmw-reg` (burada Vivado'suz uçtan uca çalıştı), `docs/HARDWARE_ACORN_SETUP.md` gerçek komutlarla.
+   Host işi/token 34.2 → 26.3 ms (GELU `x*x*x`; OpenBLAS 1 iş parçacığı — her çekirdekte koşunca tek
+   meşgul çekirdek 1024 bağlamda adımı 20.8 → 143 ms yapıyordu; `railnet/blas.py`). CPU yolunun belleği
+   tepe 5.1 → 3.9 GB (rota kimlikleri plan kurulunca bırakılıyor). `main` = 89b0a93.
+   **Dikkat:** `run_in_background` ile başlatılan bir işi `kill -STOP` ile duraklatmayın — görev
+   yöneticisi onu bitmiş sayıp öldürüyor (exit 147). Uzun P&R'leri `setsid nohup ... &` ile başlatın.
+   **Dikkat:** `scripts/verify_all_claims.py` araştırma betiklerini yeniden koşturup `results/`'u
+   (yüklü makinede ölçülmüş sayılarla) üzerine yazıyor — sonra `git status`'a bakıp geri alın.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
@@ -88,6 +101,11 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    12 tile overlap B=2, Acorn 24 tile. Sonuçlar modelin toplu satırlarını açacak
    (`research/card_throughput_model_bf16w.py`, şu an "pending").
 4. fp32 (kesin olmayan) çekirdek: KAPANDI (2026-10-01) — CLI yardımı ve çalışma zamanı uyarısı artık "kesin değil, fp64'ten ~10× yavaş" diyor; karşılaştırma için duruyor.
+4a. Sıradaki adaylar (2026-10-05): 14 tile ECP5 P&R sonuçları (abort'lu, yeni RTL — kullanıcının
+    "tıkanıklık çözüldü" iddiasının testi; abort'suz, eski RTL — CLM-64 teyidi; sonra abort'suz yeni RTL ile
+    host saati 98.79 → ≥100 MHz mi?); host transandantallerinin (exp/tanh, libm) makineler arası bit
+    eşitliği — gerekirse yerel deterministik çekirdek; host prefill'i (256 token 2 s, kopyalarla bellek
+    sınırlı) — kartta önemsiz (kartın prefill'i dakikalar), CPU yolunda doğrusallar baskın.
 4b. Sıradaki adaylar (2026-10-01): kart üstünde iptalin 12/14 tile P&R maliyeti (4 tile'da kayıp yok);
     LM head örnekleme/log-olasılık için de sınırlı hesap (şu an yalnız açgözlü token); host dikkatini
     (13.5 ms/token, 256 bağlam) kısaltmak; kartta zaman aşımı sayaçlı donanım bekçisi (watchdog).
