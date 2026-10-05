@@ -1,0 +1,921 @@
+{
+  "description": "Aborts at random points, on random cards: the next dispatches are exact every time.",
+  "measured": "2026-10-05",
+  "cases": 40,
+  "all_ok": true,
+  "failed_seeds": [],
+  "by_mode": {
+    "cut": 24,
+    "unread": 16
+  },
+  "card_top_cases": 15,
+  "batch2_cases": 25,
+  "wall_s": 304.4,
+  "rows": [
+    {
+      "seed": 0,
+      "batch": 2,
+      "dram_latency": 12,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.036,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 483,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 1,
+      "batch": 1,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.931,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 89,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 434,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 2,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.108,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 10,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 505,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 3,
+      "batch": 2,
+      "dram_latency": 1,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.579,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 55,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 607,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 4,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 591,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 5,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.294,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 28,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 452,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 6,
+      "batch": 1,
+      "dram_latency": 12,
+      "card_top": true,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 621,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 7,
+      "batch": 2,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 537,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 8,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.777,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 74,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 480,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 9,
+      "batch": 1,
+      "dram_latency": 40,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.766,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 73,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 668,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 10,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": true,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 827,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 11,
+      "batch": 1,
+      "dram_latency": 1,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 414,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 12,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.192,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 18,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 363,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 13,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.271,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 26,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 443,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 14,
+      "batch": 1,
+      "dram_latency": 40,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.846,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 77,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 681,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 15,
+      "batch": 2,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.063,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 6,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 353,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 16,
+      "batch": 2,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 534,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 17,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.373,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 35,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 646,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 18,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 519,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 19,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.078,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 7,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 340,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 20,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 529,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 21,
+      "batch": 1,
+      "dram_latency": 40,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.106,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 10,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 405,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 22,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": true,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 736,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 23,
+      "batch": 1,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.129,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 12,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 357,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 24,
+      "batch": 1,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 428,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 25,
+      "batch": 2,
+      "dram_latency": 1,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.373,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 35,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 558,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 26,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.704,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 67,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 647,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 27,
+      "batch": 1,
+      "dram_latency": 12,
+      "card_top": true,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 625,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 28,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 591,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 29,
+      "batch": 2,
+      "dram_latency": 1,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.275,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 26,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 367,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 30,
+      "batch": 1,
+      "dram_latency": 1,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.589,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 56,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 377,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 31,
+      "batch": 2,
+      "dram_latency": 40,
+      "card_top": true,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 834,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 32,
+      "batch": 2,
+      "dram_latency": 1,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.33,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 31,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 377,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 33,
+      "batch": 2,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 529,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 34,
+      "batch": 1,
+      "dram_latency": 1,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.645,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 61,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 379,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 35,
+      "batch": 1,
+      "dram_latency": 5,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 426,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 36,
+      "batch": 1,
+      "dram_latency": 1,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.407,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 39,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 520,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 37,
+      "batch": 1,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "cut",
+      "fraction_sent": 0.695,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 66,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 406,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 38,
+      "batch": 1,
+      "dram_latency": 5,
+      "card_top": true,
+      "mode": "cut",
+      "fraction_sent": 0.629,
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 60,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 553,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    },
+    {
+      "seed": 39,
+      "batch": 2,
+      "dram_latency": 12,
+      "card_top": false,
+      "mode": "unread",
+      "exact_before": true,
+      "timed_out": true,
+      "stopped_at": {
+        "output_group": 0,
+        "output_groups": 4,
+        "inputs_taken": 0,
+        "activation_mode": "record"
+      },
+      "abort_cycles": 539,
+      "idle_after": true,
+      "exact_after": [
+        true,
+        true
+      ],
+      "ok": true
+    }
+  ],
+  "evidence_tier": "SIMULATED (cycle-accurate RTL through the driver)"
+}

@@ -194,6 +194,21 @@ CONFIGS[
     "extra_cycles_per_group": 2,
     "pnr_artix7_card": "artix7_card_pnr_t12_cg3_rmwreg_abort.json",
 }
+# the same card with 24 tiles (six decoder groups) on the Acorn: its XC7A200T has the logic and
+# block RAM for twice the ECP5-85F's tiles; at 24 the board's DDR3 sets the pace
+CONFIGS[
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms "
+    "and accumulator writes, a decoder per 4 tiles, abort engine, 24 tiles on the Acorn"
+] = {
+    "artifact": ["compiled", "compiled_r256"],
+    "rails": 256,
+    "pnr": None,
+    "cycles": "rails=256, overlap=False",
+    "route_code_short": 10,
+    "extra_cycles_per_group": 2,
+    "pnr_artix7_card": "artix7_card_pnr_t24_cg6_rmwreg_abort.json",
+    "only_scenarios": ["SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools"],
+}
 _BASE_NAME = (
     "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, "
     "a decoder per 4 tiles"
@@ -453,6 +468,8 @@ def main() -> int:
         placed = ecp5_card(cfg)
         rows = {}
         for sname, (tiles, bw) in SCENARIOS.items():
+            if cfg.get("only_scenarios") and sname not in cfg["only_scenarios"]:
+                continue
             n = tiles or fit_ecp5
             f_hz = fmax * 1e6 if fmax else None
             if f_hz is None and tiles not in (None, "acorn"):

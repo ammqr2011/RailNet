@@ -281,3 +281,14 @@ def test_a_card_built_without_the_abort_engine_says_so_and_still_runs():
         assert _exact(drv, ct, rng) and _exact(drv, ct, rng)
     finally:
         rtl.close()
+
+
+@pytest.mark.parametrize("seed", [10, 21])
+def test_random_aborts_recover(seed):
+    """research/card_abort_fuzz.py's cases (40 there, all exact): seed 10 never reads a
+    batched layer's results behind the clock crossing with a 40-cycle card memory; seed 21
+    cuts a one-token DMA a tenth of the way in, the same memory."""
+    from research.card_abort_fuzz import run_case
+
+    case = run_case(seed)
+    assert case["ok"], case

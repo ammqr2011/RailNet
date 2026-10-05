@@ -854,7 +854,7 @@ CLAIMS_DATABASE = [
         "reproduction_command": "pytest tests/hardware/test_card_abort.py -q",
         "reproduction_timeout_s": 1800,
         "expected_result": "11 tests pass (one needs verilator)",
-        "actual_result": "CONFIRMED 2026-09-30: 9/9 pass; with the RTL changes stashed, the same scenarios end in 'RTL did not accept an AXI-Lite write' (a cut stream, unread results) or a hung next layer (a plain soft reset), and both new board-gateware tests fail.",
+        "actual_result": "CONFIRMED 2026-09-30: 9/9 pass; with the RTL changes stashed, the same scenarios end in 'RTL did not accept an AXI-Lite write' (a cut stream, unread results) or a hung next layer (a plain soft reset), and both new board-gateware tests fail. UPDATE 2026-10-05: with the abort's end condition taken from registers (the maintainer's 919d4fe) and a cycle after a card-memory response not ending it, 40 random aborts (research/card_abort_fuzz.py, results/card_abort_fuzz.json: 24 activation DMAs cut at 0-93% of the inputs, 16 layers whose results were never read; 25 at two tokens per pass, 15 behind the card top's clock crossing; card-memory latency 1-40 cycles) all left the card idle and the next two dispatches exact, the model still loaded; two of them run in tests/hardware/test_card_abort.py.",
         "evidence_tier": "SIMULATED (card RTL and board gateware; no board) + PLACED & ROUTED (cost)",
         "hardware_verified": False,
         "status": "VERIFIED_IN_SIMULATION",
