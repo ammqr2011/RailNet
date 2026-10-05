@@ -375,7 +375,12 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
     try:
         c._v3_plan = built
     except AttributeError:  # an object that refuses new attributes: plan per call
-        pass
+        return built
+    # the plan is all the v3 kernels read: the route ids go where they can be read again
+    if os.environ.get("RAILNET_KEEP_ROUTE_IDS", "0") != "1":
+        release = getattr(c, "release_route_ids", None)
+        if release is not None:
+            release()
     return built
 
 

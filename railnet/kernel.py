@@ -13,6 +13,7 @@ import itertools
 import json
 import os
 import time
+from typing import Callable, Optional
 from pathlib import Path
 
 import numpy as np
@@ -64,6 +65,36 @@ def _checksum_ok(raw: bytes, data: dict, stored: str) -> bool:
 
 
 class CompiledTensor:
+    # The route-id map (out, in), the largest part of a tensor (2 bytes a weight). A tensor
+    # given route_ids_loader (the runtime sets one: it can read them from its artifact
+    # again) lets it go once the v3 kernel's plan is built -- that kernel reads only its
+    # plan -- and reads it again if anything asks for it later (release_route_ids). Gemma3
+    # 1B: 1.4 GB of a 5.3 GB process.
+    route_ids_loader: Optional[Callable[[], np.ndarray]] = None
+
+    @property
+    def route_ids(self) -> np.ndarray:
+        ids = self.__dict__.get("_route_ids")
+        if ids is None:
+            loader = self.__dict__.get("route_ids_loader")
+            if loader is None:
+                raise AttributeError("route_ids")
+            ids = _route_id_array(loader()).reshape(self.shape)
+            self._route_ids = ids
+        return ids
+
+    @route_ids.setter
+    def route_ids(self, value) -> None:
+        self._route_ids = value
+
+    def release_route_ids(self) -> bool:
+        """Let the route-id map go where it can be read again; True if it was let go."""
+        if self.route_ids_loader is None or self.__dict__.get("_route_ids") is None:
+            return False
+        self._route_ids = None
+        self.__dict__.pop("_route_ids_i32", None)
+        return True
+
     def __init__(self, artifact_path, raw_bits=None, shape=None):
         t0 = time.perf_counter()
         with open(artifact_path, "rb") as f:

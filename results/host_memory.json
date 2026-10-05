@@ -1,0 +1,42 @@
+{
+  "description": "The exact CPU path's memory: Gemma3 1B's process after a short greedy decode.",
+  "measured": "2026-10-05",
+  "route_ids_kept": {
+    "tokens": [
+      80554,
+      236761,
+      108,
+      818,
+      5499,
+      529,
+      80554,
+      563
+    ],
+    "peak_mb": 5106,
+    "rss_mb": 5106,
+    "anon_mb": 4508,
+    "file_mb": 598,
+    "v3_plans_mb": 2755,
+    "route_ids_held_mb": 1331
+  },
+  "route_ids_released": {
+    "tokens": [
+      80554,
+      236761,
+      108,
+      818,
+      5499,
+      529,
+      80554,
+      563
+    ],
+    "peak_mb": 3859,
+    "rss_mb": 3776,
+    "anon_mb": 3177,
+    "file_mb": 598,
+    "v3_plans_mb": 2755,
+    "route_ids_held_mb": 0
+  },
+  "same_tokens": true,
+  "evidence_tier": "MEASURED (Linux /proc; this container)"
+}

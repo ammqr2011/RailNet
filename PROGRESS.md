@@ -1,7 +1,60 @@
-# RailNet — İlerleme Durumu (2026-10-01)
+# RailNet — İlerleme Durumu (2026-10-05)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Kullanıcı commit'lerinin incelenmesi, host işi 34.2 → 26.3 ms/token, kart için CLI (2026-10-05)
+
+- **Kullanıcının 919d4fe / 16cb7f5 commit'leri çekildi ve incelendi.** CI kırmızıydı (yeni betikte ruff;
+  Linux'ta mypy `ctypes.windll` / `msvcrt.get_osfhandle`'ı reddediyor) → düzeltildi, niyet korundu:
+  - *Abort bitiş koşulu kayıtlardan* (grid_idle / owed / give_up bir çevrim eski): doğru, tek bir istisna
+    hariç — vazgeçme çevriminde gelen bir DRAM yanıtı geri kalan borcu silip `mem_lost`'u yanlış
+    kurardı. Bir yanıtı izleyen çevrim artık iptali bitirmiyor (`resp_r`). Abort/kart üstü/LitePCIe/kart
+    tepesi takımları geçti (30 test). **P&R ile doğrulanmadı** — 14 tile abort'lu P&R yeni RTL ile koşuyor.
+  - *`load_pending` tek kayıt:* yüklemenin ilk kelimesiyle aynı çevrimde gelen yazma artık bekletilmiyor;
+    Acorn yükleme akışı kullanmadığı için (s_axis_load boşta) etkisi yok — yorumda yazıldı.
+  - *Windows DMA beklemesi:* `sys.platform` bloğunda (mypy temiz); pipe olmayan tutamaçta süre sonuna dek
+    dönmüyor.
+  - *`preload` LM head int8 kopyasını başlatıyor:* `embedding.start_q8_head` ile (atılan tam LM head
+    hesabı ve tüm istisnaları yutma kaldırıldı).
+  - *`host_step_cost.py`:* int8 kopyanın kurulmasını yine bekliyor (kurulurken ölçülen adımlar tam LM
+    head'i ölçüyordu, CPU'yu da kurulumla paylaşarak — kullanıcının 12 CPU'lu ölçümü bu yüzden 4× yavaştı);
+    `host_ms_per_token` yine kod çözmenin gerçek maliyeti (int8 head), model bunu okuyor.
+  - *`scripts/build_acorn_bitstream.py`:* `--rmw-reg` eklendi (XC7A200T'de P&R edilen 12 tile kart); burada
+    Vivado'suz uçtan uca çalıştı (12 tile Verilog, SoC, Yosys denetimi ok, sürücü, csr.csv).
+  - *`docs/HARDWARE_ACORN_SETUP.md`:* var olan komutlarla yeniden yazıldı (Linux host şart; sürücü
+    yapıdan; `card-selftest`; `generate --litepcie`); durum açıkça: hiçbiri kartta çalışmadı.
+- **Kart için yeni:** `railnet_acorn.write_driver` — SoC'ye özgü LitePCIe kernel sürücüsü,
+  `DMA_BUFFER_PER_IRQ 1` ve 8 KB buffer ile (önceden elle düzenlenmesi gerekiyordu; test). `railnet generate
+  <compiled> --litepcie DMA0 DMA1 CSR_CSV`: modelin tüm doğrusalları kartta (`ExactCardDevice`); kart RTL'i
+  aygıtların yerine konarak test edildi, token'lar CPU yolununkiyle aynı. Kernel modülü burada derlenemedi
+  (kernel başlıkları yok).
+- **Host işi/token 34.2 → 26.3 ms (256 bağlam; 16: 30.7 → 28.1, 1024: 58.9 → 46.8), ÖLÇÜLDÜ:**
+  - GELU'nun küpü `x**3` idi: numpy eleman başına `pow()` çağırıyor — 256 token'lık prefill'de GELU'nun
+    147 ms'sinin 128'i. Artık `x * x * x` (PyTorch'un tanh GELU'su da böyle), yerinde (9 dizi yerine 2; aynı
+    bitler). Bitler `pow`'unkinden ~1 ulp farklı; tüm yollar host kodunu paylaştığı için kesinlik
+    karşılaştırmaları geçerli (exactness + unit takımları geçti).
+  - **OpenBLAS çökmesi:** numpy'nin BLAS'ı dikkatin küçük çarpımlarını her çekirdekte koşuyordu; herhangi
+    bir çekirdek meşgulse (başka program ya da çalışma zamanının kendi arka plan iş parçacıkları) iş
+    parçacıkları birbirini bekliyor: 1024 bağlamda adımın host işi 20.8 → 143 ms (bir çekirdekte meşgul
+    döngü), P&R yanında 596 ms. `railnet/blas.py` model oluşturulurken 1 iş parçacığı kuruyor
+    (`RAILNET_BLAS_THREADS`; kullanıcının `OPENBLAS_NUM_THREADS`'ine dokunmuyor): yüklü/boşta 30–38 ms, 256
+    bağlamda fark yok, CPU decode aynı (3.01 tok/s, aynı token'lar). Ayrıca **gizli durumlar artık çekirdek
+    sayısına bağlı değil** (1 ve 2 iş parçacığı aynı bitler; 3 ve 4 farklı — prefill çarpımları iş
+    parçacığı sayısına göre bölünüyor). `results/host_blas_threads.json`.
+  - Model (MODELLENMİŞ): host işiyle 256 tile 11.1 → 12.1 tok/s, 64 tile 5.5 → 5.8, ECP5 14 tile 0.98.
+- **CPU yolunun belleği tepe 5.1 → 3.9 GB (ÖLÇÜLDÜ):** süreç her tensörün rota kimliklerini (1.33 GB) v3
+  planlarının (2.76 GB) yanında tutuyordu; v3 çekirdeği yalnız planı okuyor. Plan kurulunca rota kimlikleri
+  bırakılıyor (`CompiledTensor.release_route_ids`; gerekirse derlenmiş dizinden/.rnmodel'den yeniden
+  okunuyor) ve plan iş parçacığı her katmandan sonra belleği sisteme geri veriyor (glibc `malloc_trim`;
+  0.7 GB). 8 token'lık decode sonrası: tepe 5,106 → 3,859 MB, son 3,776 MB, aynı token'lar
+  (`results/host_memory.json`). `RAILNET_KEEP_ROUTE_IDS=1` eski davranış.
+- **İlk token süresi:** bu konteynerde çok gürültülü (aynı ayarda 11–17 s); `preload`'un int8 kopyayı
+  erkenden kurmasının TTFT'ye zararı ölçülebilir değil — kullanıcının değişikliği bırakıldı.
+- **Bilinen sınır (yeni bulgu):** host'un transandantal fonksiyonları (numpy `exp`/`tanh`, libm) ve
+  OpenBLAS çekirdek seçimi CPU'ya/işletim sistemine göre değişebilir → farklı makinelerde son bitler
+  farklı olabilir. Kart-CPU token eşitliği aynı makinede geçerli; makineler arası bit eşitliği iddia edilmiyor.
+- `main` → `89b0a93` (CI yeşil; kullanıcı commit'leri + düzeltmeler), force yok.
 
 ## YENİ: Kart iptali/kurtarma, kesin int8 LM head argmax'ı, geniş kalite örneği (2026-10-01)
 

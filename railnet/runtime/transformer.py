@@ -11,7 +11,10 @@ provided purely as the verification reference — it is never used for inference
 
 from __future__ import annotations
 
+import ctypes
+import functools
 import json
+import sys
 import threading
 from pathlib import Path
 
@@ -74,6 +77,25 @@ class _LazyLinearsList(list):
     def __repr__(self):
         loaded = sum(1 for x in super().__iter__() if x is not None)
         return f"<LazyLinearsList: {loaded}/{self._n_layers} layers loaded>"
+
+
+def _trim_heap() -> None:
+    """Return freed heap memory to the system (glibc's malloc_trim; nothing elsewhere). The
+    allocator keeps freed blocks of a size it has seen -- a layer's route ids, 2-16 MB
+    each, let go once its v3 plans are built -- and the process would hold them (0.7 GB
+    on Gemma3 1B)."""
+    fn = _trim_heap.__dict__.get("fn", 0)
+    if fn == 0:
+        fn = None
+        if sys.platform.startswith("linux"):
+            try:
+                fn = ctypes.CDLL("libc.so.6").malloc_trim
+                fn.argtypes, fn.restype = [ctypes.c_size_t], ctypes.c_int
+            except (OSError, AttributeError):
+                fn = None
+        _trim_heap.__dict__["fn"] = fn
+    if fn is not None:
+        fn(0)
 
 
 class RailNetModel:
@@ -238,14 +260,16 @@ class RailNetModel:
             if entry.get("status") != "PASS" or entry.get("layer") != b:
                 continue
             if self._rn is not None:
-                compiled[entry["role"]] = self._rn.compiled_tensor(name)
-                continue
-            route_ids = load_route_ids(self.compiled_dir, entry)
-            compiled[entry["role"]] = CompiledTensor(
-                str(self.compiled_dir / entry["artifact"]),
-                route_ids,
-                tuple(entry["shape"]),
-            )
+                ct = self._rn.compiled_tensor(name)
+                ct.route_ids_loader = functools.partial(self._rn.route_ids, name)
+            else:
+                ct = CompiledTensor(
+                    str(self.compiled_dir / entry["artifact"]),
+                    load_route_ids(self.compiled_dir, entry),
+                    tuple(entry["shape"]),
+                )
+                ct.route_ids_loader = functools.partial(load_route_ids, self.compiled_dir, entry)
+            compiled[entry["role"]] = ct
         return compiled
 
     def preload(self) -> None:
@@ -437,6 +461,8 @@ class RailNetModel:
                 for b in range(self.n_layers):
                     for c in self._linears[b].values():
                         v3_plan(c, build=True)
+                    # the layer's route ids went with its plans: give the memory back
+                    _trim_heap()
             except BaseException as exc:  # noqa: BLE001 - reported, then the forward builds
                 self.plan_error = exc
 
