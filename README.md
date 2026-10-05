@@ -262,7 +262,10 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   layer is exact with the model still loaded (before, the card took register writes no more
   until the FPGA was reloaded). **The host's LM head** gives greedy decoding's token from an
   int8 copy of its table and a proven per-row error bound (CLM-67): the full head's argmax,
-  from half the bytes read (41.0 -> 25.6 ms per token on this CPU).
+  from half the bytes read (41.0 -> 25.6 ms per token on this CPU). With it, the host's whole
+  work per token beside a card is 26.3 ms at 256 tokens of context (CLM-68: GELU's cube
+  without numpy's per-element `pow()`, numpy's BLAS on one thread so a busy core no longer
+  stalls attention -- 143 ms -> 30-38 ms at 1,024 tokens with one core taken).
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.
@@ -357,14 +360,19 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   faster than the previous exact kernel (v2) and 19× faster than v1, all three giving the same
   bits (CLM-43); v2 on the author's 12-thread desktop measured 7.6× slower than BLAS
   (`results/linear_vs_blas_benchmark.json`). v3 needs a per-tensor plan built at first use,
-  ~5.5 bytes per weight in RAM (3.8 GB for all linears; a `lean` model skips it and runs v2).
+  ~4 bytes per weight in RAM at 256 rails (2.76 GB for all linears; a `lean` model skips it
+  and runs v2); a tensor's route ids are let go once its plan is built, so the whole process
+  peaks at 3.9 GB (5.1 before; CLM-68, `results/host_memory.json`).
   On the whole model (a fresh compile of all 182 tensors, same VM) every linear runs v3 and the
   float64 logits equal v2's bit for bit (`research/v3_full_model_identity.py`); an exact decode
   token takes **~0.36 s** (2.82 tok/s: linears ~0.27 s, LM head ~0.03 s; it was 1.54 s at the
   start of 2026-09-26 — CLM-43, CLM-47, `benchmarks/benchmark_inference_speed.py`). The LM head
   sums every logit in a defined order (LM head order version 1, `railnet/embedding.py`), so the
   logits no longer depend on the BLAS build or thread count; logits recorded before that date
-  used dgemv and differ in low-order bits (<1e-15 relative).
+  used dgemv and differ in low-order bits (<1e-15 relative). Attention's products still go
+  through numpy's BLAS, on one thread since 2026-10-05 (with three or more, OpenBLAS split a
+  prefill differently by thread count); its kernels and numpy's exp/tanh can still differ
+  between CPUs, so bit-for-bit comparisons are made on one machine.
   With another process keeping one core busy the same token takes ~0.53 s (it took ~1.4 s
   before the library bounded OpenMP's spin-wait, CLM-50).
   The first token comes after ~11.6 s (`generate()` builds the v3 plans in the background; CLM-51).

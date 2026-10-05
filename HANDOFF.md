@@ -62,6 +62,9 @@
    tepe 5.1 → 3.9 GB (rota kimlikleri plan kurulunca bırakılıyor). `main` = 89b0a93.
    **Dikkat:** `run_in_background` ile başlatılan bir işi `kill -STOP` ile duraklatmayın — görev
    yöneticisi onu bitmiş sayıp öldürüyor (exit 147). Uzun P&R'leri `setsid nohup ... &` ile başlatın.
+   **Dikkat:** oturum boşta kalınca konteyner geri alınıyor (2026-10-05'te iki kez) ve `setsid nohup`
+   ile başlatılan P&R'ler de ölüyor. Saatler süren P&R'leri ancak oturum aktifken koşturun ve
+   bitene dek düzenli yoklayın; tur bitince kaybolurlar.
    **Dikkat:** `scripts/verify_all_claims.py` araştırma betiklerini yeniden koşturup `results/`'u
    (yüklü makinede ölçülmüş sayılarla) üzerine yazıyor — sonra `git status`'a bakıp geri alın.
 
