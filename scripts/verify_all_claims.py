@@ -980,6 +980,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "A configuration given to the driver may leave a feature off (layer sequencer, program engine, FP16 rails, overlap, coded stream) or claim less memory; tiles, lanes, rails, route-id width, codebook sharing and banks, datapath and word widths must match. REG_STATUS still reports the tile count in 8 bits; CAPS0 has 9.",
     },
+    {
+        "claim_id": "CLM-68",
+        "category": "Host: per-token work under load, and the exact CPU path's memory",
+        "claim": "The host's own work per token (everything but the linears) does not collapse when a core is busy, its bits do not depend on the machine's core count, and the exact CPU path holds no route-id map once a tensor's v3 plan is built.",
+        "claimed_value": "Gemma3 1B, 4 vCPUs: a decode step's host work at 1,024 tokens of context 20.8 ms idle -> 143 ms with a busy loop on one core when numpy's OpenBLAS ran on every core; on one thread (railnet/blas.py, the default) 30-38 ms idle or loaded, 9.7-11.0 at 256 tokens either way; hidden states of a 300-token prefill identical on 1 and 2 BLAS threads, different on 3 and 4. GELU's cube x*x*x instead of numpy's per-element pow(). Host work per token idle 28.1 / 26.3 / 46.8 ms at 16 / 256 / 1,024 tokens (30.7 / 34.2 / 58.9 before). Memory after an 8-token decode, every plan built: peak 5,106 -> 3,859 MB, final 3,776 MB, the same tokens.",
+        "source": "railnet/blas.py, railnet/transformer.py (gelu_tanh), railnet/kernel.py (CompiledTensor.route_ids, release_route_ids), railnet/runtime/linear.py (v3_plan), railnet/runtime/transformer.py (route_ids_loader, _trim_heap), research/host_blas_threads.py, research/host_memory.py, research/host_step_cost.py",
+        "reproduction_command": "pytest tests/unit/test_blas_threads.py tests/unit/test_route_ids_release.py -q",
+        "reproduction_timeout_s": 900,
+        "expected_result": "6 tests pass: one BLAS thread by default, RAILNET_BLAS_THREADS raises it, a user's OPENBLAS_NUM_THREADS / OMP_NUM_THREADS or RAILNET_BLAS_THREADS=0 leaves the BLAS alone; route ids let go once the plan is built and read back identical; the same logits and tokens with them kept or let go.",
+        "actual_result": "CONFIRMED 2026-10-05: 6/6 pass; research/host_blas_threads.py, research/host_memory.py and research/host_step_cost.py on the idle container (a place-and-route run paused): the values above (results/host_blas_threads.json, results/host_memory.json, results/host_step_cost.json).",
+        "evidence_tier": "MEASURED on CPU (this container) + TESTED",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Only OpenBLAS (numpy's wheels) is set; another BLAS is left as it is. The bits still depend on the CPU's OpenBLAS kernels and on numpy's exp/tanh (SIMD or the platform's libm), so different machines may differ in the last bits of the host's work; comparisons between the card and the CPU path are made on one machine. The memory figure counts the process (VmHWM, RSS); the LM head's table is file-mapped (598 MB, shared and evictable).",
+    },
 ]
 
 
