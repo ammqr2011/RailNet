@@ -25,6 +25,7 @@ from __future__ import annotations
 import os
 import select
 import struct
+import sys
 import time
 from typing import Any, Dict, Optional
 
@@ -33,8 +34,26 @@ FRAME_MAGIC_OUT = 0x524E8000
 DMA_BUFFER_SIZE = 8192  # bytes: the driver's DMA_BUFFER_SIZE and FrameGate's buf_words * 4
 SPACER_BUFFERS = 4  # >= the DMA engine's read-ahead, in buffers
 CARD_BAR0_OFFSET = 0x10000  # hardware/fpga/boards/railnet_acorn.py
-POLLIN = getattr(select, "POLLIN", 1)
+POLLIN = getattr(select, "POLLIN", 1)  # select has neither on Windows
 POLLOUT = getattr(select, "POLLOUT", 4)
+
+if sys.platform == "win32":
+
+    def _win32_pipe_wait(fd: int, deadline: float) -> bool:
+        """Wait until the pipe ``fd`` has bytes to read (True) or ``deadline`` (False). A
+        handle that is not a pipe, or whose writer has gone, says True: read() decides."""
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(fd)
+        avail = ctypes.c_ulong(0)
+        peek = ctypes.windll.kernel32.PeekNamedPipe
+        while True:
+            if not peek(handle, None, 0, None, ctypes.byref(avail), None) or avail.value:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.002)
 
 
 def frame(
@@ -109,36 +128,16 @@ class _LitePCIeChannel:
         left = deadline - time.monotonic()
         if left <= 0:
             raise TimeoutError(f"LitePCIe DMA {what} timed out")
-        if hasattr(select, "poll"):
-            poller = select.poll()
-            poller.register(self.fd, event)
-            if not poller.poll(int(left * 1000) + 1):
+        if sys.platform == "win32":
+            # Windows has no poll(); its channels are pipes (the tests, a simulated card):
+            # a read waits for bytes in the pipe, a write goes ahead
+            if event == POLLIN and not _win32_pipe_wait(self.fd, deadline):
                 raise TimeoutError(f"LitePCIe DMA {what} timed out")
-        elif os.name == "nt":
-            import ctypes
-            import msvcrt
-
-            try:
-                handle = msvcrt.get_osfhandle(self.fd)
-                avail = ctypes.c_ulong(0)
-                while True:
-                    if what == "read":
-                        res = ctypes.windll.kernel32.PeekNamedPipe(
-                            handle, None, 0, None, ctypes.byref(avail), None
-                        )
-                        if res and avail.value > 0:
-                            return
-                    else:
-                        return
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"LitePCIe DMA {what} timed out")
-                    time.sleep(0.005)
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"LitePCIe DMA {what} timed out")
-        else:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"LitePCIe DMA {what} timed out")
+            return
+        poller = select.poll()
+        poller.register(self.fd, event)
+        if not poller.poll(int(left * 1000) + 1):
+            raise TimeoutError(f"LitePCIe DMA {what} timed out")
 
     def write(self, data: bytes, timeout: Optional[float] = None) -> None:
         deadline = None if timeout is None else time.monotonic() + timeout

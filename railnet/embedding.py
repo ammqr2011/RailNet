@@ -391,12 +391,9 @@ class Q8ArgmaxHead:
 _q8_lock = threading.Lock()
 
 
-def q8_argmax_rows(lookup, hs, wait: bool = False) -> np.ndarray:
-    """``argmax`` of ``lookup``'s LM head for each row of ``hs``: through its Q8ArgmaxHead
-    once that is built -- in a background thread started on the first call (it reads the
-    whole table), so the first tokens do not wait -- and from the full logits until then,
-    or without the native library, or with ``RAILNET_LM_HEAD_Q8=0``. The tokens are the
-    same either way. ``wait``: build it now instead."""
+def start_q8_head(lookup):
+    """Start building ``lookup``'s Q8ArgmaxHead in a background thread (it reads the whole
+    table), once; returns its state, or None without one (``RAILNET_LM_HEAD_Q8=0``)."""
     import os
 
     with _q8_lock:
@@ -413,6 +410,17 @@ def q8_argmax_rows(lookup, hs, wait: bool = False) -> np.ndarray:
 
             state["thread"] = threading.Thread(target=build, name="q8-lm-head", daemon=True)
             state["thread"].start()
+    return state
+
+
+def q8_argmax_rows(lookup, hs, wait: bool = False) -> np.ndarray:
+    """``argmax`` of ``lookup``'s LM head for each row of ``hs``: through its Q8ArgmaxHead
+    once that is built -- in a background thread started on the first call or by
+    ``start_q8_head`` (RailNetModel.preload), so the first tokens do not wait -- and from
+    the full logits until then, or without the native library, or with
+    ``RAILNET_LM_HEAD_Q8=0``. The tokens are the same either way. ``wait``: build it now
+    instead."""
+    state = start_q8_head(lookup)
     if state is not None and wait and state["thread"] is not None:
         state["thread"].join()
     head = state["head"] if state is not None else None

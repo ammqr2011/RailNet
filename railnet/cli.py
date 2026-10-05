@@ -112,6 +112,22 @@ def cmd_generate(args):
         model.attach_card(args.card)
         out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
         out["backend"] = "card emulator (INT8 W8A16, the card's exact integer results)"
+    elif args.litepcie:
+        # The exact card on a board: every linear of the compiled model loaded into the
+        # card's memory and run there; the rest of the model on the host.
+        from railnet.runtime.card_device import ExactCardDevice
+        from railnet.runtime.card_dma import CardDmaBridge
+        from railnet.runtime.litepcie_card import LitePCIeCardTransport
+        from railnet.runtime.pcie import RailNetPCIeDriver
+
+        model = RailNetModel.load(args.artifact, verify=not args.no_verify)
+        dma0, dma1, csr = args.litepcie
+        driver = RailNetPCIeDriver(
+            bridge=CardDmaBridge(LitePCIeCardTransport.open(dma0, dma1, csr))
+        )
+        model.attach_card(ExactCardDevice(driver, model))
+        out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
+        out["backend"] = "exact card over LitePCIe (BF16 weights; the CPU path's tokens)"
     else:
         model = RailNetModel.load(
             args.artifact, backend=args.backend, precision=args.precision, verify=not args.no_verify
@@ -368,6 +384,13 @@ def build_parser():
         "--card",
         default=None,
         help="card image (.rncard): run every linear through the card's INT8 arithmetic",
+    )
+    s.add_argument(
+        "--litepcie",
+        nargs=3,
+        metavar=("DMA0", "DMA1", "CSR_CSV"),
+        help="run every linear of the compiled model on the exact card on a board: the "
+        "LitePCIe DMA channel devices and the SoC's csr.csv (as card-selftest)",
     )
     s.add_argument("--prompt", default="Hello")
     s.add_argument("--max-tokens", type=int, default=32)

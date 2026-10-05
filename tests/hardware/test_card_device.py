@@ -283,3 +283,75 @@ def test_the_exact_card_runs_an_fp16_model(tmp_path):
         assert tokens == emulated.generate(ids, max_new_tokens=2, backend="rail")["tokens"]
     finally:
         rtl.close()
+
+
+def test_railnet_generate_runs_on_a_board(tmp_path, monkeypatch, capsys):
+    """``railnet generate <compiled> --litepcie DMA0 DMA1 CSR_CSV``: the board's transport
+    (here the exact card's RTL in its place), every linear loaded into card memory, the
+    tokens those of the exact CPU path."""
+    import json
+    import types
+
+    from railnet import cli
+    from railnet.compiler.model import compile_model
+    from railnet.runtime import litepcie_card
+
+    src, _ = _build_model(np.random.default_rng(0), tmp_path)
+    out = tmp_path / "compiled"
+    compile_model(str(src), out_dir=str(out), rails=256, max_terms=3, max_iters=8, verbose=False)
+    ids = [3, 1, 4, 1, 5]
+
+    class Tok:
+        def encode(self, text):
+            return types.SimpleNamespace(ids=ids)
+
+        def decode(self, tokens):
+            return " ".join(map(str, tokens))
+
+    monkeypatch.setattr(RailNetModel, "get_tokenizer", lambda self: Tok())
+    monkeypatch.setattr(RailNetModel, "prefetch_tokenizer", lambda self: None)
+    rtl = RtlSimBridge(
+        **dict(
+            CARD,
+            datapath="bf16w",
+            rails=256,
+            lanes=3,
+            codebook_banks=1,
+            codebook_depth=256,
+            route_w=9,
+            codebook_share=2,
+            route_code_short=5,
+            rail_share=True,
+            term_reg=True,
+        )
+    )
+    opened = []
+
+    def open_board(dma0, dma1, csr_csv, **kw):
+        opened.append((dma0, dma1, csr_csv))
+        return RtlDmaTransport(rtl)
+
+    monkeypatch.setattr(litepcie_card.LitePCIeCardTransport, "open", open_board)
+    try:
+        args = cli.build_parser().parse_args(
+            [
+                "generate",
+                str(out),
+                "--litepcie",
+                "/dev/litepcie0",
+                "/dev/litepcie1",
+                "csr.csv",
+                "--prompt",
+                "pi",
+                "--max-tokens",
+                "2",
+            ]  # fmt: skip
+        )
+        args.func(args)
+    finally:
+        rtl.close()
+    got = json.loads(capsys.readouterr().out)
+    assert opened == [("/dev/litepcie0", "/dev/litepcie1", "csr.csv")]
+    want = RailNetModel.load(str(out)).generate(ids, max_new_tokens=2, backend="rail")
+    assert got["tokens"] == want["tokens"] and got["prompt_tokens"] == ids
+    assert got["backend"].startswith("exact card over LitePCIe")

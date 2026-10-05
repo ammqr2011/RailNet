@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import sys
 import time
 from pathlib import Path
@@ -58,7 +59,12 @@ def main() -> int:
     from railnet.runtime.transformer import RailNetModel
 
     model = RailNetModel.load(args.artifact, source_model=args.model)
-    model.preload()
+    model.preload()  # also starts building the LM head's int8 copy, in the background
+    from railnet.embedding import q8_argmax_rows
+
+    # Greedy decoding's token comes from that copy (CLM-67). Wait for it: steps timed while
+    # it builds would time the full LM head instead, on a CPU shared with the build.
+    q8_argmax_rows(model._lm_head, np.zeros((1, model._lm_head.hidden)), wait=True)
     card = _InstantCard(model)
     model.attach_card(card)
     rows = []
@@ -92,8 +98,10 @@ def main() -> int:
             "embed_norms_attention_gelu_ms": round(layers, 2),
             "lm_head_and_argmax_ms": round(head, 2),
             "lm_head_q8_exact_ms": round(q8_head, 2),
-            "host_ms_per_token": round(layers + head, 2),
-            "host_ms_per_token_with_q8": round(layers + q8_head, 2),
+            # what greedy decoding costs (next_token: the int8 copy); the throughput models
+            # read this one
+            "host_ms_per_token": round(layers + q8_head, 2),
+            "host_ms_per_token_full_lm_head": round(layers + head, 2),
             "card_linear_calls_per_token": (card.calls - calls0) // (args.steps + 1),
         }
         rows.append(row)
@@ -101,7 +109,11 @@ def main() -> int:
     report = {
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
-        "cpu": {"logical_cpus": os.cpu_count()},
+        "cpu": {
+            "logical_cpus": os.cpu_count(),
+            "platform": platform.platform(),
+            "processor": platform.processor() or platform.machine(),
+        },
         "method": "decode steps of Gemma3 1B with every linear answered at once (zeros): what "
         "is left is the host's per-token work; medians of the timed steps",
         "per_context": rows,

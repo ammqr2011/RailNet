@@ -479,6 +479,28 @@ def check_elaboration(soc, gateware_dir, card_verilog) -> dict:
     }
 
 
+def write_driver(soc, dst) -> Path:
+    """The LitePCIe kernel driver for this SoC, in ``dst``/kernel (``make`` there; the
+    headers are the SoC's), configured as LitePCIeCardTransport needs: the completion of
+    every DMA buffer reported (``DMA_BUFFER_PER_IRQ 1``; with the default 32 a one-buffer
+    result frame would wait for 31 more) and buffers as large as FrameGate's and FramePad's.
+    Returns the kernel directory."""
+    import re
+
+    from litepcie.software import generate_litepcie_software
+
+    generate_litepcie_software(soc, str(dst))
+    kernel = Path(dst) / "kernel"
+    config = kernel / "config.h"
+    text = config.read_text(encoding="utf-8")
+    for name, value in (("DMA_BUFFER_PER_IRQ", 1), ("DMA_BUFFER_SIZE", 4 * DMA_BUFFER_WORDS)):
+        text, n = re.subn(rf"(#define {name}\s+)\d+", rf"\g<1>{value}", text)
+        if n != 1:
+            raise RuntimeError(f"{config}: no single #define {name} to set")
+    config.write_text(text, encoding="utf-8")
+    return kernel
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--card-verilog", required=True, help="railnet_card_top.v (export.py)")
@@ -496,7 +518,10 @@ def main() -> int:
     soc = RailNetAcornSoC(str(card_v), params, railnet_clk_freq=args.railnet_clk)
     builder = Builder(soc, output_dir=args.output_dir, compile_software=False)
     builder.build(run=args.build)
+    kernel = write_driver(soc, Path(args.output_dir) / "driver")
     check = check_elaboration(soc, Path(args.output_dir) / "gateware", card_v)
+    check["driver"] = str(kernel)
+    check["csr_csv"] = str(Path(args.output_dir) / "csr.csv")
     print(json.dumps(check, indent=2))
     return 0 if check["ok"] else 1
 

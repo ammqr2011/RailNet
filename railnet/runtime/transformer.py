@@ -243,16 +243,15 @@ class RailNetModel:
         return compiled
 
     def preload(self) -> None:
-        """Eagerly load and cache all linear layers and LM head structures across the model."""
+        """Eagerly load and cache all linear layers across the model, and start building
+        the LM head's int8 copy (greedy decoding's token, CLM-67) in the background, so the
+        first decode steps do not wait for it or take their tokens from the full LM head."""
         for _ in self._linears:
             pass
         if hasattr(self._lm_head, "argmax_rows"):
-            try:
-                from railnet.embedding import q8_argmax_rows
+            from railnet.embedding import start_q8_head
 
-                q8_argmax_rows(self._lm_head, np.zeros((1, getattr(self._lm_head, "hidden", 1152))))
-            except Exception:
-                pass
+            start_q8_head(self._lm_head)
 
     @property
     def is_fully_compiled(self) -> bool:

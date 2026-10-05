@@ -76,6 +76,7 @@ def test_the_board_top_generates_and_elaborates_with_the_card(tmp_path):
         RailNetAcornSoC,
         check_elaboration,
         stride_bits,
+        write_driver,
     )
     from hardware.rtl.export import export_card_verilog
 
@@ -104,6 +105,13 @@ def test_the_board_top_generates_and_elaborates_with_the_card(tmp_path):
     assert "railnet_loader_base" in csr and "pcie_dma1" in csr
     check = check_elaboration(soc, tmp_path / "soc" / "gateware", card_v)
     assert check["ok"], json.dumps(check, indent=2)
+    # the kernel driver the transport needs: this SoC's headers, every buffer reported
+    kernel = write_driver(soc, tmp_path / "driver")
+    config = (kernel / "config.h").read_text()
+    assert "#define DMA_BUFFER_PER_IRQ     1\n" in config
+    assert "#define DMA_BUFFER_SIZE        8192\n" in config
+    assert "PCIE_DMA1" in (kernel / "csr.h").read_text().upper()
+    assert (kernel / "main.c").exists() and (kernel / "Makefile").exists()
 
 
 def _words(data: bytes) -> list:

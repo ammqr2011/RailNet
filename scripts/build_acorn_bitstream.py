@@ -3,7 +3,9 @@
 
 This script automates the complete pipeline:
 1. Environment pre-flight checks (LiteX, Migen, Yosys, Vivado).
-2. Verilog export of the exact RailNetCardTop (12 tiles, BF16-weights, FP16-rails, abort engine).
+2. Verilog export of the exact RailNetCardTop (12 tiles, BF16 weights, FP16 rails, registered
+   accumulator writes, abort engine) -- the card placed and routed on the XC7A200T with open
+   tools (results/artix7_card_pnr_t12_cg3_rmwreg_abort.json).
 3. LiteX SoC generation wrapping PCIe (LitePCIe Gen2x4) + DDR3 (LiteDRAM) around the card.
 4. Elaboration and port-width verification using Yosys.
 5. Vivado synthesis, P&R, and bitstream (.bit) generation (when Vivado is present).
@@ -15,7 +17,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -56,9 +57,11 @@ def main() -> int:
     # 1. Pre-flight checks
     vivado_found = check_tool("vivado")
     yosys_found = check_tool("yosys") or check_tool("yowasp-yosys")
-    print(f"[*] Toolchain status:")
+    print("[*] Toolchain status:")
     print(f"    - Yosys:  {'FOUND' if yosys_found else 'NOT FOUND'}")
-    print(f"    - Vivado: {'FOUND' if vivado_found else 'NOT FOUND (bitstream requires Vivado 2022+)'}")
+    print(
+        f"    - Vivado: {'FOUND' if vivado_found else 'NOT FOUND (bitstream requires Vivado 2022+)'}"
+    )
 
     # Check LiteX python packages
     missing_pkgs = []
@@ -81,6 +84,7 @@ def main() -> int:
         "--exact-card",
         "--tiles",
         str(args.tiles),
+        "--rmw-reg",
         "--out",
         str(card_v),
     ]
@@ -97,7 +101,7 @@ def main() -> int:
         return 1
 
     # 3. Step 2: Generate LiteX SoC
-    print(f"\n[*] Step 2: Generating LiteX SoC for Acorn CLE-215+...")
+    print("\n[*] Step 2: Generating LiteX SoC for Acorn CLE-215+...")
     soc_cmd = [
         sys.executable,
         "-m",

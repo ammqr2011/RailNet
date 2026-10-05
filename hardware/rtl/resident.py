@@ -803,13 +803,19 @@ class ResidentWeightTop(wiring.Component):
         # stream-start flush) and register writes, held until then, go through again: the
         # card is as after a layer that finished, its memories and programmed tiles intact.
         abort_left = Signal(range(self.abort_quiet + 1))
-        grid_idle_r = Signal()
-        owed_r = Signal()
-        give_up_r = Signal()
+        # The end condition is taken from registers, a cycle old, off the paths from every
+        # tile's busy flag and the memory counters into the flush. That is exact: once the
+        # abort has started no tile starts again and no read is issued, so the grid's
+        # idleness and the debt change only when a response arrives -- and a cycle that
+        # follows one (resp_r) does not end the abort, so a response at the very cycle
+        # the memory was given up on keeps the debt it pays rather than having the rest of
+        # it written off.
+        grid_idle_r, owed_r, give_up_r, resp_r = Signal(), Signal(), Signal(), Signal()
         m.d.sync += [
             grid_idle_r.eq(core.grid_idle),
             owed_r.eq(owed),
             give_up_r.eq(give_up),
+            resp_r.eq(resp_valid | p_resp_valid),
         ]
         m.d.comb += core.ext_abort.eq(aborting)
         with m.If(aborting):
@@ -817,7 +823,7 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += abort_left.eq(self.abort_quiet)
             with m.Elif(abort_left != 0):
                 m.d.sync += abort_left.eq(abort_left - 1)
-            with m.Elif(grid_idle_r & (~owed_r | give_up_r)):
+            with m.Elif(grid_idle_r & ~resp_r & (~owed_r | give_up_r)):
                 m.d.sync += [aborting.eq(0), k.eq(0)]
                 if B > 1:
                     m.d.sync += asm_n.eq(0)

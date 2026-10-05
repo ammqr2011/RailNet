@@ -188,11 +188,16 @@ class RailNetCardTop(wiring.Component):
             self.core.s_axis_load_tvalid.eq(ld.r_tvalid),
             ld.r_tready.eq(self.core.s_axis_load_tready),
         ]
-        # A write waits while a model-load word is arriving or still in the crossing. The
-        # FIFO's level is registered first -- it comes from the Gray-code arithmetic, and as
-        # one path with the AXI bridge's state it was the host clock's critical path on the
-        # 12-tile card (99.97 MHz for 100) -- which holds writes a cycle longer, never less.
-        # Direct registration on the host clock domain gives zero routing delay into AXI.
+        # A write waits while a model-load word is in the crossing. The hold is a register
+        # -- the FIFO's level comes from the Gray-code arithmetic, and as one path with the
+        # AXI bridge's state it was the host clock's critical path on the 12-tile card
+        # (99.97 MHz for 100); the 14-tile card's (98.79 MHz) was the load stream's valid,
+        # ORed in after the register -- so it holds writes a cycle longer at the end of a
+        # load, and a write that arrives in the very cycle a load's first word does is not
+        # held. That needs a host that writes a register while its own load is still being
+        # sent, which no driver here does: the board streams no model load (card memory is
+        # written through the DMA loader, s_axis_load idle), and the simulated cards'
+        # bridges send the whole load before the next write.
         m.d.host += load_pending.eq((ld.w_level != 0) | self.s_axis_load_tvalid)
         y = crossing("y_cdc", ACC_W, "core", "host")
         # An abort (a write of CTRL bit 1) drops the results the core sends from then on
