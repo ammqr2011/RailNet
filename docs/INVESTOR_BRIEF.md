@@ -55,10 +55,10 @@ real PCIe driver code:
   card as placed and routed, at its 60.7 MHz), ~6.8 (64 tiles) and ~17.8 (256) on larger
   FPGAs counting the card's linears alone, for output that matches the exact result
   (CLM-37, CLM-55, CLM-56, CLM-58, CLM-64). **With the host's own work per token** --
-  embedding, norms, attention and the 262,144-way LM head's token, measured at ~39 ms on
+  embedding, norms, attention and the 262,144-way LM head's token, measured at 34 ms on
   this repository's CPU (the token taken exactly from an int8 copy of the LM head, CLM-67)
-  and sequential with the card in one sequence's decode -- that is **0.97**, **5.4** and
-  **10.5** tokens/s: at 256 tiles the host's work is still about half of each token. The 64- and 256-tile rows take the 4-tile card's clock and are claimed only once
+  and sequential with the card in one sequence's decode -- that is **0.98**, **5.5** and
+  **11.1** tokens/s: at 256 tiles the host's work is still about a third of each token. The 64- and 256-tile rows take the 4-tile card's clock and are claimed only once
   placed and routed themselves. Batched passes (CLM-62) serve a prompt's tokens or several
   sequences at up to 3.9x the rate per token.
 - **Silicon cost vs Taalas** (CLM-13, CLM-15): a die-area / fleet-cost model. Its memory-density

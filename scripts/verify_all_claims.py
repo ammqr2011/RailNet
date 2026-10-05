@@ -537,7 +537,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MODELLED (measured cycle, resource and route-count inputs; tile counts, memory bandwidth and MMIO cost assumed)",
         "hardware_verified": False,
         "status": "MODELLED_ONLY",
-        "notes": "Linears only (no LM head or attention): the model also reports tok_s_with_host_work, with the host's measured work per token (results/host_step_cost.json; the LM head's token from its int8 copy, results/lm_head_argmax.json, CLM-67: ~39 ms) -- 256 tiles 17.8 -> 10.5 tok/s, 64 tiles 6.8 -> 5.4, the 14-tile ECP5-85F 1.008 -> 0.97. The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
+        "notes": "Linears only (no LM head or attention): the model also reports tok_s_with_host_work, with the host's measured work per token (results/host_step_cost.json; the LM head's token from its int8 copy, CLM-67: 34.2 ms at 256 tokens of context) -- 256 tiles 17.8 -> 11.1 tok/s, 64 tiles 6.8 -> 5.5, the 14-tile ECP5-85F 1.008 -> 0.98. The 64/256-tile scenarios assume an FPGA with enough block RAM for whole-layer codebooks in every tile; the codebook's second bank is dropped (codebook_banks=1), which rules out auto-swap.",
     },
     {
         "claim_id": "CLM-38",
@@ -834,7 +834,7 @@ CLAIMS_DATABASE = [
         "claim_id": "CLM-67",
         "category": "Host LM head: the greedy token from an int8 copy, exactly",
         "claim": "The host takes greedy decoding's token from an int8 copy of the LM head and a rigorous per-row error bound, computing exactly only the rows that could hold the maximum: the full LM head's token every time, from half the table read",
-        "claimed_value": "Gemma3 1B (262,144 x 1,152 BF16 table, 604 MB; int8 copy 302 MB, built in the background in 4.7 s): 198/198 hidden states (prefill positions of prose, code, lists, Turkish, and greedy decode steps) give the full LM head's argmax; a 24-token greedy decode identical; 4 rows computed exactly per state (median; p90 14, max 52); one vector 41.0 -> 25.6 ms (1.6x), four 97.3 -> 42.5 ms (2.3x) on 4 vCPUs, the int8 pass at the memory floor (15.6 GB/s). Host work per decoded token with a card 49.7 -> 39.1 ms",
+        "claimed_value": "Gemma3 1B (262,144 x 1,152 BF16 table, 604 MB; int8 copy 302 MB, built in the background in 4.7 s): 198/198 hidden states (prefill positions of prose, code, lists, Turkish, and greedy decode steps) give the full LM head's argmax; a 24-token greedy decode identical; 4 rows computed exactly per state (median; p90 14, max 52); one vector 41.0 -> 25.6 ms (1.6x), four 97.3 -> 42.5 ms (2.3x) on 4 vCPUs, the int8 pass at the memory floor (15.6 GB/s). Host work per decoded token with a card 49.7 -> 34.2 ms at 256 tokens of context (results/host_step_cost.json, measured in the same steps, the token checked against the full LM head's at each)",
         "source": "railnet/csrc/rail_kernel.cpp (railnet_lm_head_q8_build, railnet_lm_head_q8_approx), railnet/embedding.py (Q8ArgmaxHead, q8_argmax_rows), railnet/runtime/transformer.py (argmax_rows, next_token), railnet/runtime/generation.py, speculative.py, batched_generation.py; research/lm_head_argmax.py -> results/lm_head_argmax.json; tests/unit/test_lm_head_argmax.py",
         "reproduction_command": "pytest tests/unit/test_lm_head_argmax.py -q",
         "reproduction_timeout_s": 600,
@@ -873,7 +873,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (CPU, this container)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "The v3 kernel's cost per call is set by walking the layer's plan, nearly independent of rows (q_proj ~1.2 ms for 1-8 rows), so rows from several sequences are almost free; attention, norms and the LM head's per-row work are not. Speculative chunks pay for rejected guesses and row-exact attention, so on open prose they gain nothing on the CPU; the card is where a chunk costs about one token (CLM-63).",
+        "notes": "UPDATE 2026-10-03 (idle, after the int8 LM head token, CLM-67, and the host step changes): plain 2.72 tok/s, speculative 3.27 (1.20x), four sequences together 6.55 (2.41x), every token identical again -- a chunk's or a batch's several LM head rows now cost little more than one. The v3 kernel's cost per call is set by walking the layer's plan, nearly independent of rows (q_proj ~1.2 ms for 1-8 rows), so rows from several sequences are almost free; attention, norms and the LM head's per-row work are not. Speculative chunks pay for rejected guesses and row-exact attention, so on open prose they gain nothing on the CPU; the card is where a chunk costs about one token (CLM-63).",
     },
     {
         "claim_id": "CLM-64",

@@ -392,9 +392,10 @@ once (`research/host_step_cost.py`, `results/host_step_cost.json`, this reposito
 takes it from an int8 copy of the table with a rigorous error bound per row, computing
 exactly only the rows that could hold the maximum (`railnet/embedding.py: Q8ArgmaxHead`,
 CLM-67: the same tokens, half the table read): 25.6 ms instead of 41.0 for one vector, 42.5
-instead of 97.3 for four, so ~39 ms of host work per token. The model reports
-`tok_s_with_host_work`: 14-tile ECP5-85F 1.008 -> 0.97, 64 tiles 6.8 -> 5.4, **256 tiles
-17.8 -> 10.5 tokens/s** -- on a large card the host's work is still half the token. (Attention used to copy the key/value
+instead of 97.3 for four; with the attention steps trimmed too, 34.2 ms of host work per
+token at 256 tokens of context (`results/host_step_cost.json`). The model reports
+`tok_s_with_host_work`: 14-tile ECP5-85F 1.008 -> 0.98, 64 tiles 6.8 -> 5.5, **256 tiles
+17.8 -> 11.1 tokens/s** -- on a large card the host's work is still a third of the token. (Attention used to copy the key/value
 cache for every query head, 70 ms per token at 1,024 tokens of context; it no longer does:
 17 ms.)
 
