@@ -1,7 +1,26 @@
-# RailNet — İlerleme Durumu (2026-10-05)
+# RailNet — İlerleme Durumu (2026-10-06)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Tile başına aktivasyon kopyası, rastgele abort taraması (2026-10-06)
+
+- **Artix-7 kritik yolunun kök nedeni bulundu (sentezlenmiş netlist'ten DOĞRULANDI):** yayıcı her
+  tile'ın aktivasyon girişini tek kayıttan sürüyor; grid'in `x_q`'ları ve tile'ların `x_d`/`x_dd`'leri aynı
+  bitleri tutuyor ve Yosys aynı flip-flop'ları birleştiriyor. 12 tile'lı kartın netlist'inde her tile'ın
+  `x_q`/`x_d`'si ve her şeridin `r1_x`'i TEK net'ti: bir kayıt 36 şeridin hepsini besliyor, işaretin
+  negasyonu tile 0'da bir kez hesaplanıp her şeridin toplayıcısına çipin öbür ucuna gidiyordu (kritik yol:
+  tile 0 `r1_x` → tile 6 şerit 2 akümülatörü, 18.4 ns'nin 15.2'si yönlendirme, 54.17 MHz).
+  `hardware/rtl/synth_attrs.py`: `LOCAL_COPY` bu kayıtları işaretliyor (`equivalent_register_removal="no"`,
+  `keep` — Vivado okur); ECP5, Artix-7 ve kart dışa aktarma Yosys betikleri önce bu kayıtların
+  flip-flop'larına `keep` koyuyor. Dışa aktarılan Verilog artık öznitelik taşıyor (önce `opt` birleştiriyor,
+  `-noattr` işareti siliyordu) → Vivado da kopyaları görecek. Yeniden sentezlenen 12 tile: 12 ayrı `x_d`
+  ve `r1_x` (önce 1), +1,400 FF. Testler geçti. **P&R sonucu bekleniyor** (Artix-7 12 tile, 54.17 MHz'e karşı).
+- **40 rastgele abort, hepsinde sonraki dispatch'ler kesin (SİMÜLE):** kesik DMA (girdilerin %0–93'ü) ya da
+  hiç okunmayan sonuçlar; B=1/2; kart belleği gecikmesi 1–40; saat geçişi var/yok. 40/40 kart boşta, sonraki
+  iki dispatch bit-exact, model yüklü. Kullanıcının kayıtlı abort bitiş koşuluyla (919d4fe) + `resp_r`.
+  `results/card_abort_fuzz.json`; iki örnek CI'da.
+- **Dikkat:** konteyner oturum boşta kalınca geri alınıyor (iki kez); P&R'ler ancak tur sürerken koşabiliyor.
 
 ## YENİ: Kullanıcı commit'lerinin incelenmesi, host işi 34.2 → 26.3 ms/token, kart için CLI (2026-10-05)
 
