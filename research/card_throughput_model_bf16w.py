@@ -192,7 +192,7 @@ CONFIGS[
         "s1_router2_50mhz_pnr.json",
     ],
     "extra_cycles_per_group": 2,
-    "pnr_artix7_card": "artix7_card_pnr_t12_cg3_rmwreg_abort_localx.json",
+    "pnr_artix7_card": "artix7_card_pnr_t12_cg3_rmwreg_abort_startreg.json",
 }
 # 14 tiles with the abort engine on the ECP5-85F (a decoder per 2 tiles): routed timing-clean
 # with the registered abort end condition and the per-tile activation copies (2026-10-06)

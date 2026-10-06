@@ -190,6 +190,14 @@ class RailNetGrid(wiring.Component):
         # after the pulse, so the lanes' rails cycles of zeroing still end before the stream.
         flush_hub = Signal()
         m.d.sync += flush_hub.eq(self.flush)
+        # Stage B's start likewise, two cycles late: as one net from the pass control (gated
+        # by its abort) into every tile's Stage B start and the resets it drives, it was the
+        # 12-tile Artix-7 card's next critical path (aborting -> tile 6's start -> a far
+        # flip-flop's reset, 18.0 of 18.7 ns routing, 53.50 MHz). The tiles start together,
+        # as before; the control waits for all_done, and a start on its way counts as busy,
+        # so an abort that comes meanwhile waits for that Stage B too.
+        start_hub = Signal()
+        m.d.sync += start_hub.eq(self.start_reduction)
 
         for i in range(self.num_tiles):
             # 1. Local route table for this tile (double depth for ping-pong).
@@ -264,7 +272,12 @@ class RailNetGrid(wiring.Component):
             # Streamed route id, registered with x so it lines up the same way.
             route_q = Signal(16, reset=0)
 
-            with m.If(self.flush | self.start_reduction):
+            flush_t = Signal(name=f"flush_t{i}", attrs=LOCAL_COPY)
+            start_t = Signal(name=f"start_t{i}", attrs=LOCAL_COPY)
+            m.d.sync += [flush_t.eq(flush_hub), start_t.eq(start_hub)]
+            # (the stream starts long after either: rails + 3 cycles after a flush, a whole
+            # Stage B after a start)
+            with m.If(flush_t | start_t):
                 m.d.sync += [
                     k_counter.eq(0),
                     valid_q.eq(0),
@@ -339,16 +352,14 @@ class RailNetGrid(wiring.Component):
                     tile.prog_cb_addr.eq(self.prog_cb_addr),
                     tile.prog_cb_data.eq(self.prog_cb_data),
                 ]
-            flush_t = Signal(name=f"flush_t{i}", attrs=LOCAL_COPY)
-            m.d.sync += flush_t.eq(flush_hub)
             m.d.comb += [
                 tile.x.eq(x_q),
                 tile.flush.eq(flush_t),
-                tile.start_reduction.eq(self.start_reduction),
+                tile.start_reduction.eq(start_t),
                 tile.active_bank.eq(self.active_bank),
                 tile.prog_bank.eq(self.prog_bank),
                 getattr(self, f"tile_done_{i}").eq(tile.done),
-                getattr(self, f"tile_busy_{i}").eq(tile.busy),
+                getattr(self, f"tile_busy_{i}").eq(tile.busy | start_t | start_hub),
                 getattr(self, f"tile_y_{i}").eq(tile.y),
                 # Programming
                 tile.prog_rail_en.eq(self.prog_rail_en & is_targeted),

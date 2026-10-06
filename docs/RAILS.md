@@ -82,8 +82,9 @@ places:
 * **Cycles per pass.** A pass streams its inputs (one per cycle), then Stage B walks the
   rails. With read-and-clear (Stage B zeroes each accumulator as it reads it; the driver
   sets it on a linear's last chunk and the on-card sequencer on every pass) the next pass
-  skips the flush walk, so a steady pass costs **in_features + rails + 21** cycles instead
-  of in_features + 2 x rails + 25 (20 and 24 before the float conversion took a fourth stage) (`tests/hardware/test_pass_cycles_rails.py`). With
+  skips the flush walk, so a steady pass costs **in_features + rails + 23** cycles instead
+  of in_features + 2 x rails + 27 (21 and 25 before Stage B's start was registered in every
+  tile, 20 and 24 before the float conversion took a fourth stage) (`tests/hardware/test_pass_cycles_rails.py`). With
   overlapped passes (`overlap=True`) the next output group streams into a second bank of
   accumulators while Stage B walks the first, and the rails cost about nothing per pass
   as long as a layer has more inputs than rails -- every Gemma3 1B linear has 1,024 or more.

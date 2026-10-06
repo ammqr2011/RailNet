@@ -123,8 +123,8 @@ def test_host_passes_with_overlap_stay_exact(weight_stream):
 
 
 def test_host_pass_cycles_with_overlap():
-    """A host pass costs what it did without overlap -- in + R + 21 once its bank is clean
-    -- except that after reset each of the two banks is flushed once (in + 2R + 25)."""
+    """A host pass costs what it did without overlap -- in + R + 23 once its bank is clean
+    -- except that after reset each of the two banks is flushed once (in + 2R + 27)."""
     from railnet.runtime.pcie import REG_CYCLE_COUNT, RailNetPCIeDriver
     from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
 
@@ -142,7 +142,7 @@ def test_host_pass_cycles_with_overlap():
             np.testing.assert_array_equal(drv.dispatch_linear(x, ct), golden(ct, x))
             assert drv.last_dispatch["passes"] == 1
             cycles.append(bridge.read_csr(REG_CYCLE_COUNT))
-        flushed, cleared = 2 * rails + 25, rails + 21
+        flushed, cleared = 2 * rails + 27, rails + 23
         assert cycles == [32 + flushed, 64 + flushed, 32 + cleared, 64 + cleared]
     finally:
         bridge.close()

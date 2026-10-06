@@ -340,8 +340,9 @@ Stage A lanes, not four. Two RTL changes go with it:
 * **Read-and-clear.** Stage B zeroes each accumulator as it reads it (`StageAInt8Bram.clear`;
   CTRL bit 7, set by the driver on a linear's last chunk and always by the sequencer), and the
   top tracks that the accumulators are clean, so the next pass skips the flush walk: a pass
-  costs in_features + rails + 21 cycles instead of in_features + 2 x rails + 25 (20 and 24
-  until the exact Stage B's float conversion took a fourth pipeline stage).
+  costs in_features + rails + 23 cycles instead of in_features + 2 x rails + 27 (21 and 25
+  until Stage B's start was registered in every tile, 20 and 24 until the exact Stage B's
+  float conversion took a fourth pipeline stage).
 * **Overlapped passes** (`overlap=True` on the tile, grid, `RailNetTop`, `ResidentWeightTop`,
   `pnr_harness.py --overlap`): each lane has two accumulator banks; a clearing pass hands its
   bank to Stage B and the sequencer's next pass streams into the other at once (a split
@@ -410,6 +411,19 @@ four threads split a prefill differently; `results/host_blas_threads.json`). Sin
 tanh and the rotary tables are `railnet/hostmath.py`'s, in a defined order, the same bits
 on every kind of CPU (CLM-69) -- OpenBLAS's kernel for the CPU and numpy's SIMD code had
 changed the last bits of 98 % of the hidden states between CPUs.
+
+**Stage B's start, registered in every tile (2026-10-06).** With the activation copies and
+the AXI-Stream slice in place, the 12-tile Artix-7 card's critical path (seed 3: 53.50 MHz)
+was the pass control's Stage B start: combinational from the abort flag (`aborting` gates
+the pass state machine), out to every tile's `_starting` and from there to the synchronous
+resets it drives -- 18.0 of 18.7 ns routing across the device. The grid now registers the
+start once at the hub and once in each tile (`start_hub`, `start_t` with `LOCAL_COPY`), as
+it does the flush: the tiles still start together, two cycles later; the control waits for
+their done pulse; and a start on its way counts as busy, so an abort that comes meanwhile
+waits for that Stage B. Same seed, same placement settings: **53.50 -> 63.08 MHz** core,
+host 105.46 MHz (`results/artix7_card_pnr_t12_cg3_rmwreg_abort_startreg.json`; open-source
+timing, not Vivado), the best 12-tile Artix-7 result so far (55.93 with the copies alone,
+seed 1). A pass costs two cycles more. Modelled on the Acorn: 0.80 -> 0.90 tok/s.
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the
