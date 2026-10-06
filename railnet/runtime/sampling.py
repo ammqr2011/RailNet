@@ -78,6 +78,40 @@ class Sampler:
         return self.choose(ids, vals)
 
 
+def next_tokens(model, hs, samplers: list) -> list:
+    """The token after each row of ``hs`` (n, hidden) by its own sampler -- exactly what
+    ``samplers[j].next_token(model, hs[j : j + 1])`` gives, each drawing from its own
+    generator -- with the LM head's table read once for all of them: the top-k rows in one
+    ``topk_rows`` call (the largest k asked; a sampler takes its own k first, the same
+    entries in the same order), the others' logits in one ``logits_rows`` call."""
+    from railnet.embedding import topk_exact
+
+    hs = np.atleast_2d(np.asarray(hs, dtype=np.float64))
+    out: list = [None] * len(samplers)
+    topk_rows = getattr(model, "topk_rows", None)
+    vocab = _vocab(model)
+    with_k = [j for j, s in enumerate(samplers) if s.top_k and topk_rows is not None]
+    if with_k and topk_rows is not None:
+        k = max(min(samplers[j].top_k, vocab) for j in with_k)
+        ids, vals = topk_rows(hs[with_k], k)
+        for row, j in enumerate(with_k):
+            kj = min(samplers[j].top_k, vocab)
+            out[j] = samplers[j].choose(ids[row][:kj], vals[row][:kj])
+    rest = [j for j in range(len(samplers)) if out[j] is None]
+    if rest:
+        rows = getattr(model, "logits_rows", None)
+        if rows is not None:
+            logits = rows(hs[rest])
+        else:
+            logits = np.stack([model.logits(hs[j : j + 1]) for j in rest])
+        for row, j in enumerate(rest):
+            s = samplers[j]
+            n = min(s.top_k, logits[row].size) if s.top_k else logits[row].size
+            ids_j, vals_j = topk_exact(logits[row], n)
+            out[j] = s.choose(ids_j, vals_j)
+    return [int(t) for t in out]
+
+
 def _vocab(model) -> int:
     head = getattr(model, "_lm_head", None)
     return int(getattr(head, "vocab", 0)) or int(model.config.get("vocab_size", 0)) or 1 << 62
@@ -94,4 +128,4 @@ def make_sampler(
     return Sampler(temperature=temperature, top_k=top_k, top_p=top_p, seed=seed)
 
 
-__all__ = ["Sampler", "make_sampler"]
+__all__ = ["Sampler", "make_sampler", "next_tokens"]

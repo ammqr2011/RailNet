@@ -1053,7 +1053,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "TESTED (+ a functional check on Gemma3 1B)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Aggregate throughput against concurrency on Gemma3 1B is measured by research/serving_throughput.py (not yet run on an idle machine). The property holds because the exact kernel and the card compute each row on its own and the host's attention, norms, LM head and sampler are per sequence; a batching server whose matrix products change their rounding with the batch would not have it.",
+        "notes": "Aggregate throughput, Gemma3 1B on the exact CPU path, 32 new tokens per request, greedy and sampled alternating, the idle 4-vCPU container (research/serving_throughput.py, results/serving_throughput.json): 2.01 tok/s with one request, 2.63 with two, 3.70-4.03 with four, 4.10-4.16 with eight (2.05x), every request's tokens as alone. It saturates near four: a step's linears cost 0.40 s for one row, 0.53 for four and 0.90 for eight (the kernel's eight-token blocks, from 1.00), and each sequence's host work (attention, norms, the Python forward in its own thread) adds per sequence. The property holds because the exact kernel and the card compute each row on its own and the host's attention, norms, LM head and sampler are per sequence; a batching server whose matrix products change their rounding with the batch would not have it.",
     },
     {
         "claim_id": "CLM-73",

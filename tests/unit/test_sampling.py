@@ -122,3 +122,43 @@ def test_generate_samples_reproducibly(tiny_model):
         for s in range(6)
     }
     assert len(seeds) > 1  # the seed matters
+
+
+def test_next_tokens_draws_what_each_sampler_draws_alone():
+    """Several samplers' tokens with the LM head read once: each as its own next_token."""
+    from railnet.runtime.sampling import next_tokens
+
+    class M:  # a model whose logits are the hidden row itself
+        _lm_head = None
+        config = {"vocab_size": 50}
+
+        def logits(self, h):
+            return np.asarray(h)[-1] * 1.0
+
+        def logits_rows(self, hs):
+            return np.asarray(hs) * 1.0
+
+        def topk_rows(self, hs, k):
+            from railnet.embedding import topk_exact
+
+            pairs = [topk_exact(r, k) for r in np.asarray(hs)]
+            return np.stack([a for a, _ in pairs]), np.stack([b for _, b in pairs])
+
+    rng = np.random.default_rng(9)
+    hs = rng.standard_normal((6, 50)) * 3
+    hs[2, 7] = hs[2, 9] = hs[2].max() + 1  # a tie
+    kws = [
+        dict(temperature=0.7, top_k=5, seed=1),
+        dict(temperature=1.3, seed=2),
+        dict(temperature=1.0, top_k=2, seed=3),
+        dict(temperature=0.9, top_p=0.5, seed=4),
+        dict(temperature=1.1, top_k=17, top_p=0.9, seed=5),
+        dict(temperature=2.0, top_k=1, seed=6),
+    ]
+    for _ in range(3):  # three steps: each generator's stream advances the same way
+        alone = [Sampler(**kw) for kw in kws]
+        together = [Sampler(**kw) for kw in kws]
+        for _step in range(4):
+            a = [s.next_token(M(), hs[j : j + 1]) for j, s in enumerate(alone)]
+            b = next_tokens(M(), hs, together)
+            assert a == b

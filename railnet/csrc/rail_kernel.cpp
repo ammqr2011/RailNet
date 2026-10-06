@@ -1426,20 +1426,23 @@ static void rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
 // Stage B of a block for a token block: acc[(r * RN3_ROWS + b) * RN3_TB + t]; each row's
 // tokens as vector lanes (per row and token the rn_stage_b sequence), the block's rows as
 // eight independent chains. y[t * out_features + b] for t < nt, b < nr.
-static inline void rn3_stage_b_rows_tb(const double* acc, const double* rails, int32_t rail_count,
-                                       int nr, int nt, double* y, int64_t out_features) {
+// ``tbs``: tokens per (rail, row) entry of acc (RN3_TB, or 8 for the 8-token blocks, whose
+// two halves of four go through here one after the other).
+static inline void rn3_stage_b_rows_tbs(const double* acc, int tbs, const double* rails,
+                                        int32_t rail_count, int nr, int nt, double* y,
+                                        int64_t out_features) {
 #if defined(__AVX2__)
     static_assert(RN3_TB == 4, "one AVX2 vector of tokens per row");
     __m256d s[RN3_ROWS];
     const __m256d r0 = _mm256_set1_pd(rails[0]);
     for (int b = 0; b < RN3_ROWS; ++b) {
-        s[b] = _mm256_mul_pd(_mm256_loadu_pd(acc + b * RN3_TB), r0);
+        s[b] = _mm256_mul_pd(_mm256_loadu_pd(acc + b * tbs), r0);
     }
     for (int32_t r = 1; r < rail_count; ++r) {
         const __m256d rv = _mm256_set1_pd(rails[r]);
-        const double* a = acc + (int64_t)r * RN3_ROWS * RN3_TB;
+        const double* a = acc + (int64_t)r * RN3_ROWS * tbs;
         for (int b = 0; b < RN3_ROWS; ++b) {
-            s[b] = _mm256_add_pd(s[b], _mm256_mul_pd(_mm256_loadu_pd(a + b * RN3_TB), rv));
+            s[b] = _mm256_add_pd(s[b], _mm256_mul_pd(_mm256_loadu_pd(a + b * tbs), rv));
         }
     }
     for (int b = 0; b < nr; ++b) {
@@ -1453,11 +1456,61 @@ static inline void rn3_stage_b_rows_tb(const double* acc, const double* rails, i
     for (int b = 0; b < nr; ++b) {
         for (int t = 0; t < nt; ++t) {
             y[(int64_t)t * out_features + b] =
-                rn_stage_b(acc + b * RN3_TB + t, rails, rail_count, RN3_ROWS * RN3_TB);
+                rn_stage_b(acc + b * tbs + t, rails, rail_count, RN3_ROWS * tbs);
         }
     }
 #endif
 }
+
+static inline void rn3_stage_b_rows_tb(const double* acc, const double* rails, int32_t rail_count,
+                                       int nr, int nt, double* y, int64_t out_features) {
+    rn3_stage_b_rows_tbs(acc, RN3_TB, rails, rail_count, nr, nt, y, out_features);
+}
+
+#if defined(__AVX2__)
+// Eight tokens a pass (two AVX2 vectors per lane): each plan entry's index is decoded once
+// for eight tokens, and an entry's eight values are one cache line of the token table --
+// half the table reads per token of the four-token blocks, which are bound by them (the
+// tables live in L2, read at random). Per token the same adds in the same order: the
+// same bits as rn3_block_tb and as one railnet_linear_fp64_v3 call.
+// xxb8[e * 8 + b] = entry e of token b's signed table; acc[slot * 8 + b].
+static void rn3_block_tb8(const uint16_t* p, const double* xxb, double* acc) {
+    const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
+    p += 2;
+    __m256d lo[RN3_STEP], hi[RN3_STEP];
+    for (int k = 0; k < RN3_STEP; ++k) {
+        lo[k] = _mm256_setzero_pd();
+        hi[k] = _mm256_setzero_pd();
+    }
+    for (uint32_t g = 0; g < n_groups; ++g) {
+        const int32_t len = p[0];
+        const unsigned keep = p[1];
+        const uint16_t* slot = p + 2;
+        p += RN3_HDR;
+        for (int32_t s = 0; s < len; ++s, p += RN3_STEP) {
+            uint64_t w[2];
+            memcpy(w, p, 16);
+            for (int k = 0; k < 8; ++k) {
+                const double* e = xxb + (size_t)((w[k >> 2] >> (16 * (k & 3))) & 0xFFFF) * 8;
+                lo[k] = _mm256_add_pd(lo[k], _mm256_load_pd(e));
+                hi[k] = _mm256_add_pd(hi[k], _mm256_load_pd(e + 4));
+            }
+            const double* e8 = xxb + (size_t)p[8] * 8;
+            lo[8] = _mm256_add_pd(lo[8], _mm256_load_pd(e8));
+            hi[8] = _mm256_add_pd(hi[8], _mm256_load_pd(e8 + 4));
+        }
+        for (int k = 0; k < RN3_STEP; ++k) {
+            double* dst = acc + (size_t)slot[k] * 8;
+            _mm256_storeu_pd(dst, lo[k]);
+            _mm256_storeu_pd(dst + 4, hi[k]);
+            const __m256d m =
+                _mm256_castsi256_pd(_mm256_set1_epi64x(-(int64_t)((keep >> k) & 1u)));
+            lo[k] = _mm256_and_pd(lo[k], m);
+            hi[k] = _mm256_and_pd(hi[k], m);
+        }
+    }
+}
+#endif
 
 RAILNET_API int railnet_linear_fp64_batch_v3(
     const double* x,
@@ -1478,25 +1531,31 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
         rail_count <= 0 || rail_count > RN3_MAX_RAILS) {
         return -2;
     }
-    const int64_t n_tblocks = (n_tokens + RN3_TB - 1) / RN3_TB;
+    // tokens per block: 8 when there are more than 4 (AVX2 builds), else 4
+#if defined(__AVX2__)
+    const int64_t TB = n_tokens > RN3_TB ? 8 : RN3_TB;
+#else
+    const int64_t TB = RN3_TB;
+#endif
+    const int64_t n_tblocks = (n_tokens + TB - 1) / TB;
     const int64_t table = 2 * in_features + 1;
     // Per token block: the signed tables of its tokens, interleaved token-minor.
-    // Aligned to a cache line, so no entry's RN3_TB doubles straddle two lines.
-    void* xxb_mem = malloc((size_t)(n_tblocks * table * RN3_TB) * sizeof(double) + 64);
+    // Aligned to a cache line, so no entry's TB doubles straddle two lines.
+    void* xxb_mem = malloc((size_t)(n_tblocks * table * TB) * sizeof(double) + 64);
     if (!xxb_mem) {
         return -3;
     }
     double* xxb = (double*)(((uintptr_t)xxb_mem + 63) & ~(uintptr_t)63);
     for (int64_t tb = 0; tb < n_tblocks; ++tb) {
-        double* dst = xxb + tb * table * RN3_TB;
-        for (int64_t b = 0; b < RN3_TB; ++b) {
-            const int64_t tok = tb * RN3_TB + b;
+        double* dst = xxb + tb * table * TB;
+        for (int64_t b = 0; b < TB; ++b) {
+            const int64_t tok = tb * TB + b;
             for (int64_t i = 0; i < in_features; ++i) {
                 const double v = tok < n_tokens ? x[tok * in_features + i] : 0.0;
-                dst[i * RN3_TB + b] = v;
-                dst[(in_features + 1 + i) * RN3_TB + b] = -v;
+                dst[i * TB + b] = v;
+                dst[(in_features + 1 + i) * TB + b] = -v;
             }
-            dst[in_features * RN3_TB + b] = 0.0;
+            dst[in_features * TB + b] = 0.0;
         }
     }
     const int64_t n_blocks = (out_features + RN3_ROWS - 1) / RN3_ROWS;
@@ -1513,14 +1572,14 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
     // Token blocks go in groups whose tables fit in about half a core's L2 (the
     // entries hit them at random): within a group every row block runs all its
     // token blocks while its plan is in L1, and the plan is streamed once per group.
-    const int64_t tblock_bytes = table * RN3_TB * (int64_t)sizeof(double);
+    const int64_t tblock_bytes = table * TB * (int64_t)sizeof(double);
     int64_t group = RN3_TABLE_BUDGET / tblock_bytes;
     if (group < 1) {
         group = 1;
     }
     #pragma omp parallel
     {
-        double* acc = (double*)malloc((size_t)(RN3_ROWS * width * RN3_TB) * sizeof(double));
+        double* acc = (double*)malloc((size_t)(RN3_ROWS * width * TB) * sizeof(double));
         if (!acc) {
             #pragma omp atomic write
             status = -3;
@@ -1535,14 +1594,27 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
                 const int64_t j0 = blk * RN3_ROWS;
                 const int nr = (int)(out_features - j0 < RN3_ROWS ? out_features - j0 : RN3_ROWS);
                 for (int64_t tb = t0; tb < t1; ++tb) {
-                    memset(acc, 0, (size_t)(RN3_ROWS * width * RN3_TB) * sizeof(double));
-                    rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc);
-                    int64_t nt = n_tokens - tb * RN3_TB;
-                    if (nt > RN3_TB) {
-                        nt = RN3_TB;
+                    memset(acc, 0, (size_t)(RN3_ROWS * width * TB) * sizeof(double));
+                    int64_t nt = n_tokens - tb * TB;
+                    if (nt > TB) {
+                        nt = TB;
                     }
-                    rn3_stage_b_rows_tb(acc, rails, rail_count, nr, (int)nt,
-                                        y + tb * RN3_TB * out_features + j0, out_features);
+                    double* yb = y + tb * TB * out_features + j0;
+#if defined(__AVX2__)
+                    if (TB == 8) {
+                        rn3_block_tb8(plan + row_offsets[j0], xxb + tb * table * 8, acc);
+                        // the two halves of four tokens, each the four-token Stage B
+                        rn3_stage_b_rows_tbs(acc, 8, rails, rail_count, nr,
+                                             (int)(nt < 4 ? nt : 4), yb, out_features);
+                        if (nt > 4) {
+                            rn3_stage_b_rows_tbs(acc + 4, 8, rails, rail_count, nr, (int)(nt - 4),
+                                                 yb + 4 * out_features, out_features);
+                        }
+                        continue;
+                    }
+#endif
+                    rn3_block_tb(plan + row_offsets[j0], xxb + tb * table * RN3_TB, acc);
+                    rn3_stage_b_rows_tb(acc, rails, rail_count, nr, (int)nt, yb, out_features);
                 }
             }
         }

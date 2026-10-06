@@ -438,6 +438,9 @@ def rail_linear_batch(
     """
     x = np.asarray(x)
     c = compiled
+    if x.ndim != 2 or x.shape[1] != int(c.in_features):
+        # the native kernels read n x in_features values: anything else would read past x
+        raise ValueError(f"x must be (n, {int(c.in_features)}), not {x.shape}")
     n = int(x.shape[0])
     choice = _resolve_backend(backend, precision)
     dll = _load_cpp_module() if choice in ("cpp", "c++", "simd") else None

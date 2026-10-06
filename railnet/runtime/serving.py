@@ -29,7 +29,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from railnet.runtime.batched_generation import _Gather, _RailLinears
-from railnet.runtime.sampling import Sampler, make_sampler
+from railnet.runtime.sampling import Sampler, make_sampler, next_tokens
 
 
 @dataclass
@@ -237,11 +237,20 @@ class Engine:
             except BaseException as exc:  # noqa: BLE001
                 for i in greedy:
                     errors[i] = exc
-        for i, s in enumerate(live):
-            if ready[i] and s.sampler is not None and errors[i] is None:
-                try:
-                    nxt[i] = int(s.sampler.next_token(model, last[i]))
-                except BaseException as exc:  # noqa: BLE001
+        sampled = [
+            i
+            for i, s in enumerate(live)
+            if ready[i] and s.sampler is not None and errors[i] is None
+        ]
+        if sampled:  # every sampled sequence's LM head in one call too
+            try:
+                toks = next_tokens(
+                    model, np.vstack([last[i] for i in sampled]), [live[i].sampler for i in sampled]
+                )
+                for i, t in zip(sampled, toks):
+                    nxt[i] = t
+            except BaseException as exc:  # noqa: BLE001
+                for i in sampled:
                     errors[i] = exc
 
         now = time.perf_counter()
