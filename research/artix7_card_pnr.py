@@ -36,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from hardware.rtl.synth_attrs import YOSYS_KEEP_LOCAL_COPIES  # noqa: E402
 from research.artix7_card_fit import EXACT_CARD  # noqa: E402
 
 BUILD = ROOT / "hardware" / "fpga" / "build"
@@ -140,6 +141,7 @@ def main() -> int:
     ys = BUILD / f"{name}.ys"
     ys.write_text(
         f"read_rtlil {il.name}\n"
+        f"{YOSYS_KEEP_LOCAL_COPIES}\n"
         "synth_xilinx -flatten -abc9 -arch xc7 -top top\n"
         f"write_json {name}.json\n",
         encoding="utf-8",

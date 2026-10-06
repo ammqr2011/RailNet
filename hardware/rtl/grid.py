@@ -22,6 +22,7 @@ from hardware.rtl.int8_tile import (
 from hardware.rtl.bf16w_tile import ACC_W as BF16W_ACC_W
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
 from hardware.rtl.bf16w_tile import RailNetBf16wTile, RouteDecoderPair, term_width
+from hardware.rtl.synth_attrs import LOCAL_COPY
 
 ROUTE_DEPTH_DEFAULT = 512
 
@@ -248,8 +249,10 @@ class RailNetGrid(wiring.Component):
             in_valid = getattr(self, f"in_valid_{i}")
             in_x = getattr(self, f"in_x_{i}")
 
-            # Synchronous pipeline register to align input activation with 1-cycle SRAM read latency
-            x_q = Signal.like(in_x)
+            # Synchronous pipeline register to align input activation with 1-cycle SRAM read latency.
+            # Each tile's own: fed alike by the broadcaster, the tiles' registers would be merged
+            # into one driving every lane of the grid (hardware/rtl/synth_attrs.py)
+            x_q = Signal.like(in_x, attrs=LOCAL_COPY)
             valid_q = Signal(1, reset=0)
             # Streamed route id, registered with x so it lines up the same way.
             route_q = Signal(16, reset=0)

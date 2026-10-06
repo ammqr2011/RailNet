@@ -38,6 +38,7 @@ from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.fp32 import Bf16ToFp32, CombFp32Adder, Fp32Multiplier
 from hardware.rtl.int8_tile import CODEBOOK_DEPTH, StageAInt8Bram
+from hardware.rtl.synth_attrs import LOCAL_COPY
 
 RAILS_DEFAULT = 256  # the compiler's default (railnet/compiler/compiler.py: DEFAULT_RAILS)
 ACT_W = 32
@@ -918,11 +919,13 @@ class RailNetBf16wTile(wiring.Component):
             for _ in range(self.lanes)
         ]
         # x waits one cycle for the route decoder's registered codebook read (and one more
-        # with term_reg, for the registered terms).
-        x_d = Signal.like(self.x)
+        # with term_reg, for the registered terms). Every tile keeps its own copy, next to
+        # its lanes: merged with the other tiles' (the same bits), one register would feed
+        # every lane of the grid (hardware/rtl/synth_attrs.py).
+        x_d = Signal.like(self.x, attrs=LOCAL_COPY)
         m.d.sync += x_d.eq(self.x)
         if self.term_reg:
-            x_dd = Signal.like(self.x)
+            x_dd = Signal.like(self.x, attrs=LOCAL_COPY)
             m.d.sync += x_dd.eq(x_d)
             x_d = x_dd
         flushing = Const(0, 1)

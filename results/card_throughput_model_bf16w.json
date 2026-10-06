@@ -851,6 +851,26 @@
         }
       }
     },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms and accumulator writes, a decoder per 4 tiles, abort engine, 24 tiles on the Acorn": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {}
+    },
     "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms, a decoder per 4 tiles, 2 tokens per pass": {
       "artifact": "compiled",
       "layer_cycles_fit": {

@@ -55,6 +55,7 @@ except ImportError:
     HAVE_NEXTPNR_ECP5 = False
 
 from hardware.rtl.cdc import RailNetDualClockTop
+from hardware.rtl.synth_attrs import YOSYS_KEEP_LOCAL_COPIES
 from hardware.rtl.int8_tile import RailNetInt8Tile, StageBInt8
 from hardware.rtl.tiles import StageABram
 from hardware.rtl.top import RailNetTop
@@ -334,6 +335,7 @@ def synth_and_pnr_ecp5(
     print(f"[{name} - ECP5] 2. Running Yosys synth_ecp5...")
     ys_content = (
         f"read_rtlil {il_rel}\n"
+        f"{YOSYS_KEEP_LOCAL_COPIES}\n"
         f"hierarchy -top {name}\n"
         f"synth_ecp5 -top {name} {synth_opts} -json {json_rel}\n"
     )
