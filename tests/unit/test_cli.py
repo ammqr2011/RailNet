@@ -317,3 +317,24 @@ def test_generate_sampling_flags_thread_through(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cmd_generate(_parse(["generate", "compiled", "--temperature", "1", "--draft", "2"]))
     capsys.readouterr()
+
+
+def test_cache_reports_and_clears(tmp_path, monkeypatch, capsys):
+    from railnet.cli import cmd_cache
+
+    root = tmp_path / "cache"
+    (root / "plans" / "v").mkdir(parents=True)
+    (root / "plans" / "v" / "a.words.npy").write_bytes(b"x" * 2048)
+    (root / "parsed").mkdir()
+    (root / "parsed" / "b.npz").write_bytes(b"y" * 10)
+    monkeypatch.setenv("RAILNET_CACHE_DIR", str(root))
+    cmd_cache(_parse(["cache"]))
+    out = json.loads(capsys.readouterr().out)
+    assert out["parts"]["plans"]["files"] == 1 and out["parts"]["parsed"]["files"] == 1
+    cmd_cache(_parse(["cache", "--clear", "plans"]))
+    out = json.loads(capsys.readouterr().out)
+    assert out["cleared"] == ["plans"] and out["parts"]["plans"]["files"] == 0
+    assert out["parts"]["parsed"]["files"] == 1
+    cmd_cache(_parse(["cache", "--clear"]))
+    out = json.loads(capsys.readouterr().out)
+    assert out["total_mb"] == 0 and not (root / "parsed").exists()

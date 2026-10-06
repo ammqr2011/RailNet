@@ -548,7 +548,53 @@ def build_parser():
     s.add_argument("sub")
     s.add_argument("path")
     s.set_defaults(func=cmd_info)
+    s = sub.add_parser(
+        "cache",
+        help="what the user's cache holds (RAILNET_CACHE_DIR, else ~/.cache/railnet): parsed "
+        "artifacts, checksum markers, the exact kernel's plans; --clear empties it",
+    )
+    s.add_argument(
+        "--clear",
+        nargs="?",
+        const="all",
+        choices=["all", "plans", "parsed", "verified", "digests"],
+        help="remove everything (default) or one part; it is rebuilt as needed",
+    )
+    s.set_defaults(func=cmd_cache)
     return p
+
+
+def cmd_cache(args):
+    """The cache's parts and sizes; with --clear, remove them (each is rebuilt on use)."""
+    import shutil
+
+    from railnet.kernel import _cache_root
+
+    root = _cache_root()
+    if root is None:
+        print(json.dumps({"cache": None, "note": "RAILNET_CACHE_DIR=0: no cache"}))
+        return 0
+    parts = ("parsed", "verified", "plans", "digests")
+
+    def size(d: Path) -> tuple[int, int]:
+        files = [f for f in d.rglob("*") if f.is_file()] if d.exists() else []
+        return len(files), sum(f.stat().st_size for f in files)
+
+    removed = []
+    if args.clear:
+        for name in parts if args.clear == "all" else (args.clear,):
+            if (root / name).exists():
+                shutil.rmtree(root / name, ignore_errors=True)
+                removed.append(name)
+    report: dict = {"cache": str(root), "parts": {}}
+    for name in parts:
+        n, b = size(root / name)
+        report["parts"][name] = {"files": n, "mb": round(b / 2**20, 1)}
+    report["total_mb"] = round(sum(v["mb"] for v in report["parts"].values()), 1)
+    if args.clear:
+        report["cleared"] = removed
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def main():
