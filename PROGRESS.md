@@ -21,8 +21,15 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Konteyner yeniden başladı** (oturum ~3 saat boşta kaldı): seed-2 çifti (flushreg 311 / localx 454
   aşırı kullanımda, 44/32 iterasyonda takılıydı — muhtemelen yönlenmeyecekti) ve skid seed 3 öldü.
   Skid seed 1 **yönlenmedi** (173 iterasyon sonra tile 11 Stage B'de 7 aşırı kullanılmış tel; cihazın üst
-  kenarı). Skid seed 3 yeniden koşuyor. 24 tile Artix-7 iter 4'te (1,759) ~3 saatte ilerlemediği için
-  durduruldu — açık araçlarla fizibilitesi açık.
+  kenarı). Skid seed 3: 53.50 MHz — kritik yol `aborting` → durum makinesi → her tile'ın Stage B
+  `_starting`'i → uzak FF'lerin senkron reset'i (18.7 ns'nin 18.0'ı yönlendirme). 24 tile Artix-7 iter 4'te
+  (1,759) ~3 saatte ilerlemediği için durduruldu — açık araçlarla fizibilitesi açık.
+- **Stage B başlatması hub'da ve her tile'da kayıtlı (grid.py `start_hub`/`start_t`, LOCAL_COPY):** tile'lar
+  yine birlikte, 2 çevrim geç başlıyor; yoldaki başlatma `tile_busy` sayılıyor (abort onu da bekliyor).
+  **Artix-7 12 tile aynı seed: 53.50 → 63.08 MHz** (host 105.46; açık araç zamanlaması, Vivado değil) —
+  şimdiye kadarki en iyi 12 tile sonucu. Geçiş 2 çevrim uzun (in + R + 23); donanım takımı geçti (çevrim
+  sayısı testleri güncellendi). Acorn modeli 0.80 → 0.90 tok/s (MODELLENMİŞ). ECP5 14 tile yeni RTL ile
+  yeniden P&R ediliyor (önceki 63.01 MHz).
 
 ## YENİ: Host matematiği her makinede aynı bitler (2026-10-06, ikinci yarı)
 
