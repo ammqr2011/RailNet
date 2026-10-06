@@ -45,7 +45,7 @@ from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.axi import REG_CTRL
-from hardware.rtl.cdc import AxiLiteCDCBridge, AxisCDCFIFO
+from hardware.rtl.cdc import AxiLiteCDCBridge, AxisCDCFIFO, AxisSkid
 from hardware.rtl.int8_tile import ACC_W
 from hardware.rtl.resident import ResidentWeightTop
 
@@ -168,15 +168,22 @@ class RailNetCardTop(wiring.Component):
             return fifo
 
         x = crossing("x_cdc", 32, "host", "core")
+        # a register slice between the crossing's read side and the core: the core's ready
+        # (which an abort gates) no longer drives the crossing's read pointer in its cycle
+        m.submodules.x_skid = xs = DomainRenamer({"sync": "core"})(AxisSkid(32))
         m.d.comb += [
             x.w_tdata.eq(self.s_axis_tdata),
             x.w_tvalid.eq(self.s_axis_tvalid),
             x.w_tlast.eq(self.s_axis_tlast),
             self.s_axis_tready.eq(x.w_tready),
-            self.core.s_axis_tdata.eq(x.r_tdata),
-            self.core.s_axis_tvalid.eq(x.r_tvalid),
-            self.core.s_axis_tlast.eq(x.r_tlast),
-            x.r_tready.eq(self.core.s_axis_tready),
+            xs.i_data.eq(x.r_tdata),
+            xs.i_valid.eq(x.r_tvalid),
+            xs.i_last.eq(x.r_tlast),
+            x.r_tready.eq(xs.i_ready),
+            self.core.s_axis_tdata.eq(xs.o_data),
+            self.core.s_axis_tvalid.eq(xs.o_valid),
+            self.core.s_axis_tlast.eq(xs.o_last),
+            xs.o_ready.eq(self.core.s_axis_tready),
         ]
         ld = crossing("load_cdc", self.load_w, "host", "core")
         m.d.comb += [

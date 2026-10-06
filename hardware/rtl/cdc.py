@@ -111,6 +111,54 @@ class AxisCDCFIFO(wiring.Component):
         return m
 
 
+class AxisSkid(wiring.Component):
+    """An AXI4-Stream register slice: one beat a cycle through, no combinational path between
+    its two sides. Its ``i_ready`` comes from a register (the second slot is empty) and its
+    output from registers, so a consumer's ready -- however far it is and whatever it depends
+    on -- does not reach the producer's logic in the same cycle. Two slots: the output beat
+    and the one taken while the output was held.
+
+    The card puts one between the activation crossing's read side and the core: there the
+    core's ready (which an abort gates) drove the crossing FIFO's read pointer across the
+    device (the 12-tile Artix-7 card's critical path, 18.0 of 19.9 ns routing).
+    """
+
+    def __init__(self, width: int):
+        self.width = width
+        super().__init__(
+            {
+                "i_data": In(width),
+                "i_last": In(1),
+                "i_valid": In(1),
+                "i_ready": Out(1),
+                "o_data": Out(width),
+                "o_last": Out(1),
+                "o_valid": Out(1),
+                "o_ready": In(1),
+            }
+        )
+
+    def elaborate(self, platform):
+        m = Module()
+        o_data, o_last, o_valid = Signal(self.width), Signal(), Signal()
+        b_data, b_last, b_valid = Signal(self.width), Signal(), Signal()
+        m.d.comb += [
+            self.o_data.eq(o_data),
+            self.o_last.eq(o_last),
+            self.o_valid.eq(o_valid),
+            self.i_ready.eq(~b_valid),
+        ]
+        take = self.i_valid & ~b_valid
+        with m.If(~o_valid | self.o_ready):  # the output slot moves on
+            with m.If(b_valid):
+                m.d.sync += [o_data.eq(b_data), o_last.eq(b_last), o_valid.eq(1), b_valid.eq(0)]
+            with m.Else():
+                m.d.sync += [o_data.eq(self.i_data), o_last.eq(self.i_last), o_valid.eq(take)]
+        with m.Elif(take):  # the output is held: the beat waits in the second slot
+            m.d.sync += [b_data.eq(self.i_data), b_last.eq(self.i_last), b_valid.eq(1)]
+        return m
+
+
 # ---------------------------------------------------------------------------
 #  2.  AXI4-Lite CDC Bridge (Request / Response FIFO pair)
 # ---------------------------------------------------------------------------
