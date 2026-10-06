@@ -32,25 +32,75 @@ def _route_id_array(route_ids) -> np.ndarray:
     return ids.astype(np.int32, copy=False)
 
 
-def _verified_marker(raw: bytes, stored: str) -> Path | None:
-    """Where the cache remembers that these exact bytes passed the canonical checksum
-    ``stored`` (RAILNET_CACHE_DIR, else ~/.cache/railnet), or None without a cache."""
+def _cache_root() -> Path | None:
+    """The user's cache (RAILNET_CACHE_DIR, else ~/.cache/railnet); None when it is "0"."""
     root = os.environ.get("RAILNET_CACHE_DIR") or os.path.join(
         os.path.expanduser("~"), ".cache", "railnet"
     )
     if not root or root == "0":
         return None
-    digest = hashlib.sha256(raw).hexdigest()
-    return Path(root) / "verified" / f"{digest}-{stored}"
+    return Path(root)
 
 
-def _checksum_ok(raw: bytes, data: dict, stored: str) -> bool:
+def _verified_marker(raw: bytes, stored: str, digest: str | None = None) -> Path | None:
+    """Where the cache remembers that these exact bytes passed the canonical checksum
+    ``stored``, or None without a cache."""
+    root = _cache_root()
+    if root is None:
+        return None
+    digest = digest or hashlib.sha256(raw).hexdigest()
+    return root / "verified" / f"{digest}-{stored}"
+
+
+# An artifact parsed once is kept in the user's cache as arrays (``parsed/<SHA-256 of its
+# bytes>.npz``): its metadata, rails and route-term tables. The JSON parse and the term
+# scatter were ~4 s of a Gemma3 1B model's first token; the arrays load in milliseconds.
+# Only bytes that passed the checksum are kept, named by their own hash, so a changed file
+# is a miss and is parsed and checked in full. Bump the version when the layout changes.
+_PARSED_VERSION = 1
+_PARSED_FIELDS = ("rails", "term_rail", "term_sign", "term_active")
+
+
+def _parsed_path(digest: str) -> Path | None:
+    root = _cache_root()
+    return None if root is None else root / "parsed" / f"v{_PARSED_VERSION}-{digest}.npz"
+
+
+def _parsed_load(digest: str) -> dict | None:
+    path = _parsed_path(digest)
+    if path is None or not path.exists():
+        return None
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            out = {k: z[k] for k in _PARSED_FIELDS}
+            out["meta"] = json.loads(str(z["meta"]))
+        return out
+    except (OSError, ValueError, KeyError):  # unreadable or foreign: parse the artifact
+        return None
+
+
+def _parsed_store(digest: str, parsed: dict) -> None:
+    path = _parsed_path(digest)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")
+        np.savez(
+            tmp, meta=np.array(json.dumps(parsed["meta"])), **{k: parsed[k] for k in _PARSED_FIELDS}
+        )
+        os.replace(tmp, path)  # whole files only, for a concurrent reader
+    except OSError:  # a read-only cache: parse every time
+        pass
+
+
+def _checksum_ok(raw: bytes, data: dict, stored: str, digest: str | None = None) -> bool:
     """The artifact's checksum: SHA-256 of its canonical JSON without the checksum field.
     Re-encoding the canonical form costs ~1 s over a whole model's artifacts, so once a
     file's exact bytes have passed, a marker named by their SHA-256 (and the checksum) is
     kept in the user's cache, and the same bytes are not re-encoded again: any change to
     the file changes its hash and is checked in full."""
-    marker = _verified_marker(raw, stored)
+    marker = _verified_marker(raw, stored, digest)
     if marker is not None and marker.exists():
         return True
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -99,51 +149,37 @@ class CompiledTensor:
         t0 = time.perf_counter()
         with open(artifact_path, "rb") as f:
             raw = f.read()
-        data = json.loads(raw)
-        stored = data.pop("checksum_sha256")
-        self.checksum_ok = _checksum_ok(raw, data, stored)
-        if not self.checksum_ok:
-            raise RuntimeError(f"Artifact checksum FAIL: {artifact_path}")
-        self.tensor_name = data.get("tensor", data.get("scope", "<global>"))
-        self.rail_count = data["rail_count"]
-        self.max_terms = data["max_terms"]
-        self.dtype = data.get("dtype", "bf16")
-        self.scale = float(data.get("scale", 1.0))
+        digest = hashlib.sha256(raw).hexdigest()
+        parsed = _parsed_load(digest)
+        data: dict = {}
+        if parsed is None:
+            data = json.loads(raw)
+            stored = data.pop("checksum_sha256")
+            if not _checksum_ok(raw, data, stored, digest):
+                self.checksum_ok = False
+                raise RuntimeError(f"Artifact checksum FAIL: {artifact_path}")
+            parsed = self._parse(data)
+            if "compressed_routes" not in data:  # the rare form that needs its JSON again
+                _parsed_store(digest, parsed)
+        self.checksum_ok = True
+        meta = parsed["meta"]
+        self.tensor_name = meta["tensor_name"]
+        self.rail_count = meta["rail_count"]
+        self.max_terms = meta["max_terms"]
+        self.dtype = meta["dtype"]
+        self.scale = float(meta["scale"])
         if self.dtype == "int8":
-            self.rails_f64 = np.array(data["rails"], dtype=np.float64)
-            self.rails_int32 = np.array(data["rails"], dtype=np.int32)
+            self.rails_f64 = parsed["rails"].astype(np.float64)
+            self.rails_int32 = parsed["rails"].astype(np.int32)
         else:
-            self.rails_f64 = codec_for(self.dtype).to_f64(np.array(data["rails"], dtype=np.uint16))
+            self.rails_f64 = codec_for(self.dtype).to_f64(parsed["rails"].astype(np.uint16))
             self.rails_int32 = None
-
-        is_compact = data.get("metadata", {}).get("route_encoding") == "compact"
-        rows = len(data["routes"]) if is_compact else 65_536
-        mt = self.max_terms
-        self.term_rail = np.zeros((rows, mt), dtype=np.int32)
-        self.term_sign = np.zeros((rows, mt), dtype=np.int8)
-        self.term_active = np.zeros((rows, mt), dtype=bool)
-
-        # every route's terms in one flat array, scattered at once (a per-element loop
-        # assigning numpy scalars was ~1 s of a Gemma3 1B model's first token)
-        routes = data["routes"]
-        n_routes = len(routes)
-        keys = np.fromiter(map(int, routes), dtype=np.int64, count=n_routes)
-        lens = np.fromiter(map(len, routes.values()), dtype=np.int64, count=n_routes)
-        total = int(lens.sum())
-        if total:
-            chain = itertools.chain.from_iterable  # C-level flattening, no Python frames
-            flat = np.fromiter(
-                chain(chain(routes.values())), dtype=np.int64, count=2 * total
-            ).reshape(total, 2)
-            starts = np.cumsum(lens) - lens
-            row = np.repeat(keys, lens)
-            slot = np.arange(total, dtype=np.int64) - np.repeat(starts, lens)
-            self.term_rail[row, slot] = flat[:, 0]
-            self.term_sign[row, slot] = flat[:, 1]
-            self.term_active[row, slot] = True
+        self.term_rail = parsed["term_rail"].astype(np.int32, copy=False)
+        self.term_sign = parsed["term_sign"]
+        self.term_active = parsed["term_active"]
 
         if shape is None:
-            shape = data.get("shape")
+            shape = meta["shape"]
             if shape is None:
                 raise ValueError("shape must be provided or present in the artifact JSON")
 
@@ -164,6 +200,53 @@ class CompiledTensor:
         self.out_features = int(shape[0])
         self.in_features = int(shape[1])
         self.load_seconds = time.perf_counter() - t0
+
+    @staticmethod
+    def _parse(data: dict) -> dict:
+        """An artifact's JSON (checksum verified) as the arrays a CompiledTensor keeps."""
+        dtype = data.get("dtype", "bf16")
+        mt = data["max_terms"]
+        is_compact = data.get("metadata", {}).get("route_encoding") == "compact"
+        rows = len(data["routes"]) if is_compact else 65_536
+        term_rail = np.zeros((rows, mt), dtype=np.int32)
+        term_sign = np.zeros((rows, mt), dtype=np.int8)
+        term_active = np.zeros((rows, mt), dtype=bool)
+
+        # every route's terms in one flat array, scattered at once (a per-element loop
+        # assigning numpy scalars was ~1 s of a Gemma3 1B model's first token)
+        routes = data["routes"]
+        n_routes = len(routes)
+        keys = np.fromiter(map(int, routes), dtype=np.int64, count=n_routes)
+        lens = np.fromiter(map(len, routes.values()), dtype=np.int64, count=n_routes)
+        total = int(lens.sum())
+        if total:
+            chain = itertools.chain.from_iterable  # C-level flattening, no Python frames
+            flat = np.fromiter(
+                chain(chain(routes.values())), dtype=np.int64, count=2 * total
+            ).reshape(total, 2)
+            starts = np.cumsum(lens) - lens
+            row = np.repeat(keys, lens)
+            slot = np.arange(total, dtype=np.int64) - np.repeat(starts, lens)
+            term_rail[row, slot] = flat[:, 0]
+            term_sign[row, slot] = flat[:, 1]
+            term_active[row, slot] = True
+        return {
+            "meta": {
+                "tensor_name": data.get("tensor", data.get("scope", "<global>")),
+                "rail_count": data["rail_count"],
+                "max_terms": mt,
+                "dtype": dtype,
+                "scale": float(data.get("scale", 1.0)),
+                "shape": data.get("shape"),
+            },
+            "rails": np.array(data["rails"], dtype=np.int64),
+            # term_rail fits 16 bits where the rails do (half the cache); widened on load
+            "term_rail": term_rail.astype(np.uint16)
+            if int(data["rail_count"]) <= 65_535
+            else term_rail,
+            "term_sign": term_sign,
+            "term_active": term_active,
+        }
 
     @classmethod
     def from_parts(

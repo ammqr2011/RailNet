@@ -181,3 +181,68 @@ def test_a_verified_artifact_is_not_re_encoded_but_a_changed_one_is_checked(tmp_
     tampered = raw.replace(b'"rail_count": 2', b'"rail_count": 3')
     assert not kernel._checksum_ok(tampered, dict(data, rail_count=3), stored)
     assert len(encodes) == 2
+
+
+def test_a_parsed_artifact_is_cached_as_arrays_and_a_changed_one_is_parsed_again(
+    tmp_path, monkeypatch
+):
+    """railnet/kernel.py: an artifact that passed its checksum is kept in the user's cache
+    as arrays, named by the SHA-256 of its bytes; the next load reads them instead of the
+    JSON, with the same tensor. A changed file is a miss and fails its checksum; a broken
+    cache file is ignored; RAILNET_CACHE_DIR=0 keeps nothing."""
+    import hashlib
+
+    import pytest
+
+    import railnet.kernel as kernel
+
+    data = {
+        "tensor": "t",
+        "rail_count": 2,
+        "max_terms": 2,
+        "dtype": "bf16",
+        "rails": [16256, 16384],
+        "routes": {"0": [[1, 0]], "1": [[0, 1], [1, -1]]},
+        "metadata": {"route_encoding": "compact"},
+        "shape": [1, 2],
+    }
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    art = tmp_path / "t.json"
+    art.write_text(json.dumps(dict(data, checksum_sha256=hashlib.sha256(canonical).hexdigest())))
+    ids = np.array([0, 1], dtype=np.uint16)
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("RAILNET_CACHE_DIR", str(cache))
+    parses = []
+    real_loads = kernel.json.loads
+    monkeypatch.setattr(  # the artifact's bytes parsed (the cache's metadata is a str)
+        kernel.json,
+        "loads",
+        lambda s, *a, **k: (parses.append(1) if isinstance(s, bytes) else None) or real_loads(s),
+    )
+
+    def fields(c):
+        arrays = (c.rails_f64, c.term_rail, c.term_sign, c.term_active)
+        return (c.tensor_name, c.rail_count, c.max_terms, c.dtype, c.scale, c.shape) + tuple(
+            (a.dtype.str, a.shape, a.tobytes()) for a in arrays
+        )
+
+    first = kernel.CompiledTensor(str(art), ids, (1, 2))
+    assert len(parses) == 1 and len(list((cache / "parsed").glob("*.npz"))) == 1
+    second = kernel.CompiledTensor(str(art), ids, (1, 2))
+    assert len(parses) == 1  # from the cache, not the JSON
+    assert fields(second) == fields(first)
+    assert second.term_rail.dtype == np.int32 and second.term_active[1].tolist() == [1, 1]
+
+    (next((cache / "parsed").glob("*.npz"))).write_bytes(b"not an npz")
+    assert fields(kernel.CompiledTensor(str(art), ids, (1, 2))) == fields(first)
+
+    art.write_text(art.read_text().replace("16384", "16385"))  # checksum no longer holds
+    with pytest.raises(RuntimeError, match="checksum"):
+        kernel.CompiledTensor(str(art), ids, (1, 2))
+
+    monkeypatch.setenv("RAILNET_CACHE_DIR", "0")
+    off = tmp_path / "off.json"
+    off.write_text(json.dumps(dict(data, checksum_sha256=hashlib.sha256(canonical).hexdigest())))
+    before = sorted(p.name for p in tmp_path.rglob("*"))
+    kernel.CompiledTensor(str(off), ids, (1, 2))
+    assert sorted(p.name for p in tmp_path.rglob("*")) == before
