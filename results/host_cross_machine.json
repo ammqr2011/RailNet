@@ -1,0 +1,105 @@
+{
+  "description": "The host's bits on CPUs of other kinds: numpy's own math against railnet/hostmath.py.",
+  "measured": "2026-10-06",
+  "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the exact CPU path, one BLAS thread; *_before: the same probe at fb03ddc",
+  "profiles": {
+    "this machine (AVX-512, OpenBLAS SkylakeX)": {
+      "env": {},
+      "numpy_share_of_values_differing": {
+        "exp": 0.0,
+        "tanh": 0.0,
+        "power": 0.0,
+        "sin": 0.0,
+        "cos": 0.0,
+        "scores_decode": 0.0,
+        "mix_decode": 0.0,
+        "scores_prefill": 0.0,
+        "mix_prefill": 0.0
+      },
+      "host_share_of_values_differing": {
+        "exp": 0.0,
+        "tanh": 0.0,
+        "power": 0.0,
+        "sin": 0.0,
+        "cos": 0.0,
+        "scores_decode": 0.0,
+        "mix_decode": 0.0,
+        "scores_prefill": 0.0,
+        "mix_prefill": 0.0
+      },
+      "gemma3_hidden_sha256": "bb5176a146fd1a88",
+      "gemma3_hidden_share_differing": 0.0,
+      "gemma3_hidden_sha256_before": "dd773204c8f2856f",
+      "wall_s": 103.8
+    },
+    "no AVX-512 (numpy AVX2, OpenBLAS Haswell -- also AMD Zen's)": {
+      "env": {
+        "NPY_DISABLE_CPU_FEATURES": "X86_V4 AVX512_ICL AVX512_SPR AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL",
+        "OPENBLAS_CORETYPE": "Haswell"
+      },
+      "numpy_share_of_values_differing": {
+        "exp": 0.0467,
+        "tanh": 0.0,
+        "power": 0.0391,
+        "sin": 0.0,
+        "cos": 0.0,
+        "scores_decode": 0.0,
+        "mix_decode": 0.9082,
+        "scores_prefill": 0.0,
+        "mix_prefill": 0.0
+      },
+      "host_share_of_values_differing": {
+        "exp": 0.0,
+        "tanh": 0.0,
+        "power": 0.0,
+        "sin": 0.0,
+        "cos": 0.0,
+        "scores_decode": 0.0,
+        "mix_decode": 0.0,
+        "scores_prefill": 0.0,
+        "mix_prefill": 0.0
+      },
+      "gemma3_hidden_sha256": "bb5176a146fd1a88",
+      "gemma3_hidden_share_differing": 0.0,
+      "gemma3_hidden_sha256_before": "feb09a26e6e7de46",
+      "wall_s": 102.6,
+      "gemma3_hidden_share_differing_before": 0.9804
+    },
+    "no AVX2 (numpy SSE, OpenBLAS SandyBridge)": {
+      "env": {
+        "NPY_DISABLE_CPU_FEATURES": "X86_V4 AVX512_ICL AVX512_SPR AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL X86_V3 AVX2 FMA3 AVX F16C",
+        "OPENBLAS_CORETYPE": "Sandybridge"
+      },
+      "numpy_share_of_values_differing": {
+        "exp": 0.0467,
+        "tanh": 0.2661,
+        "power": 0.0391,
+        "sin": 0.0,
+        "cos": 0.0,
+        "scores_decode": 0.8003,
+        "mix_decode": 0.9053,
+        "scores_prefill": 0.7988,
+        "mix_prefill": 0.8091
+      },
+      "host_share_of_values_differing": {
+        "exp": 0.0,
+        "tanh": 0.0,
+        "power": 0.0,
+        "sin": 0.0,
+        "cos": 0.0,
+        "scores_decode": 0.0,
+        "mix_decode": 0.0,
+        "scores_prefill": 0.0,
+        "mix_prefill": 0.0
+      },
+      "gemma3_hidden_sha256": "bb5176a146fd1a88",
+      "gemma3_hidden_share_differing": 0.0,
+      "gemma3_hidden_sha256_before": "c6abb32edd229036",
+      "wall_s": 102.2,
+      "gemma3_hidden_share_differing_before": 0.9882
+    }
+  },
+  "gemma3_same_bits_on_every_profile": true,
+  "gemma3_same_bits_on_every_profile_before": false,
+  "evidence_tier": "MEASURED on CPU (this container; other CPUs emulated)"
+}

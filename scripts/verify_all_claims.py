@@ -993,7 +993,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED on CPU (this container) + TESTED",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Only OpenBLAS (numpy's wheels) is set; another BLAS is left as it is. The bits still depend on the CPU's OpenBLAS kernels and on numpy's exp/tanh (SIMD or the platform's libm), so different machines may differ in the last bits of the host's work; comparisons between the card and the CPU path are made on one machine. The memory figure counts the process (VmHWM, RSS); the LM head's table is file-mapped (598 MB, shared and evictable).",
+        "notes": "Only OpenBLAS (numpy's wheels) is set; another BLAS is left as it is. The bits depended on the CPU's OpenBLAS kernels and on numpy's exp/tanh too (SIMD or the platform's libm): since 2026-10-06 the host's float64 math is railnet/hostmath.py's and the same on every machine (CLM-69), and the float64 path no longer calls the BLAS at all. The memory figure counts the process (VmHWM, RSS); the LM head's table is file-mapped (598 MB, shared and evictable).",
+    },
+    {
+        "claim_id": "CLM-69",
+        "category": "Host: the same bits on every machine",
+        "claim": "The host's float64 work -- exp, tanh, the rotary tables and the attention's two products -- is defined by elementwise IEEE operations in a fixed order (railnet/hostmath.py, HOST_MATH_VERSION 1; native AVX2 kernels with the same operations), so Gemma3 1B's hidden states on the exact CPU path have the same bits on CPUs of other kinds.",
+        "claimed_value": "numpy's own math, other CPUs emulated on this one (NPY_DISABLE_CPU_FEATURES, OPENBLAS_CORETYPE): exp 4.7 % of values differing without AVX-512, tanh 26.6 % without AVX2, power 3.9 %, OpenBLAS's decode-step weighted sum 91 % on the Haswell / Zen kernel, scores and products 80 % on the Sandy Bridge kernel; Gemma3 1B hidden states (300-token prefill + 2 decode steps) 98.0 / 98.8 % of values differing, three different hashes. With hostmath: 0 values differing on every probe, one hash (bb5176a146fd1a88) on all three profiles. exp within 1 ulp of numpy's, tanh within 3, sin / cos within 4e-16, log within 1 ulp. Host work per decode step, interleaved A/B on the loaded container: 29.9 vs 32.7 ms (numpy's) at 1,024 tokens of context, 16.5 vs 14.4 ms at 256; a 256-token prefill 1.45 vs 1.31 s.",
+        "source": "railnet/hostmath.py, railnet/csrc/rail_kernel.cpp (railnet_host_*), railnet/transformer.py (gelu_tanh, silu, softmax_last, softcap, _rope_cos_sin, attend), research/host_cross_machine.py -> results/host_cross_machine.json, tests/unit/test_hostmath.py",
+        "reproduction_command": "pytest tests/unit/test_hostmath.py -q",
+        "reproduction_timeout_s": 600,
+        "expected_result": "9 tests pass: the native kernels equal the numpy definition bit for bit (every vector alignment, special values, strided cache views), the accuracy bounds above, the defined summation orders, the numpy fallback, and the same bits in subprocesses with AVX-512 and AVX2 turned off and other OpenBLAS kernels.",
+        "actual_result": "CONFIRMED 2026-10-06: 9/9 pass; research/host_cross_machine.py: the values above (results/host_cross_machine.json; the 'before' hashes from the same probe at fb03ddc).",
+        "evidence_tier": "MEASURED on CPU (this container; other CPUs emulated) + TESTED",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Emulated, not other machines: numpy's SIMD targets and OpenBLAS's kernels are switched on this CPU. sin and cos come from the C library (glibc here on every profile); Linux's and Windows' differ, and hostmath's sincos replaces both -- that difference is argued, not measured. The reductions left to numpy (RMSNorm's sum of squares, softmax's max and sum) are its pairwise loops, identical on every SIMD target (checked) but numpy's code: a numpy that changed them would change the bits. The fp32 (inexact) path keeps numpy's math. MSVC builds rely on /fp:precise not contracting into FMAs (Visual Studio 2022's default), as the exact linear kernel already does.",
     },
 ]
 

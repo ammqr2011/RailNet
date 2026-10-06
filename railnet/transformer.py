@@ -6,13 +6,17 @@ Supports multiple model families:
   * Qwen-2.5: standard RMSNorm (w), SwiGLU, QKV attention bias support
 
 Only the linear backend differs between dense reference and RailNet; all non-linear
-operations (RMSNorm, RoPE, attention, activations) are shared bit-exact.
+operations (RMSNorm, RoPE, attention, activations) are shared bit-exact. In float64 their
+transcendentals and the attention's products are railnet/hostmath.py's, in a defined
+order, so the host gives the same bits on every machine (numpy's own exp, tanh, power,
+sin and cos and OpenBLAS's products depend on the CPU and the C library).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
+from railnet import hostmath
 from railnet.dtypes.bf16 import bf16_array_to_float32, fp32_array_to_bf16_bits
 
 
@@ -113,34 +117,28 @@ def rotate_half(x: np.ndarray) -> np.ndarray:
     return np.concatenate([-x2, x1], axis=-1)
 
 
-def gelu_tanh(x: np.ndarray) -> np.ndarray:
+def gelu_tanh(x: np.ndarray, mul: np.ndarray | None = None) -> np.ndarray:
     """0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))), the cube as x * x * x, as
     PyTorch's tanh GELU computes it: numpy's x**3 is a pow() call per element, 40x slower
-    (2.5 s of a 256-token prefill of Gemma3 1B; the bits differ by an ulp or so). Float64
-    in place, two arrays instead of nine -- each a page-faulted allocation on a prefill's
-    (tokens, 6912) gate -- in the expression's order, so the same bits as it."""
-    c = np.sqrt(2.0 / np.pi)
+    (2.5 s of a 256-token prefill of Gemma3 1B; the bits differ by an ulp or so). Times
+    ``mul`` (the up projection) when given. Float64: the host's (railnet/hostmath.py), in
+    the expression's order, one native pass over the (tokens, 6912) gate."""
     if x.dtype != np.float64:  # the expression's own type promotion
-        return 0.5 * x * (1.0 + np.tanh(c * (x + 0.044715 * (x * x * x))))
-    t = x * x
-    t *= x
-    t *= 0.044715
-    t += x
-    t *= c
-    np.tanh(t, out=t)
-    t += 1.0
-    out = 0.5 * x
-    out *= t
-    return out
+        c = np.sqrt(2.0 / np.pi)
+        out = 0.5 * x * (1.0 + np.tanh(c * (x + 0.044715 * (x * x * x))))
+        return out if mul is None else out * mul
+    return hostmath.gelu_tanh(x, mul)
 
 
 def silu(x: np.ndarray) -> np.ndarray:
     """SiLU (Swish) activation: x * sigmoid(x)."""
-    return x / (1.0 + np.exp(-np.clip(x, -60.0, 60.0)))
+    exp = hostmath.exp if x.dtype == np.float64 else np.exp
+    return x / (1.0 + exp(-np.clip(x, -60.0, 60.0)))
 
 
 def softmax_last(x: np.ndarray) -> np.ndarray:
-    e = np.exp(x - x.max(axis=-1, keepdims=True))
+    exp = hostmath.exp if x.dtype == np.float64 else np.exp
+    e = exp(x - x.max(axis=-1, keepdims=True))
     return e / e.sum(axis=-1, keepdims=True)
 
 
@@ -148,7 +146,8 @@ def softcap(x: np.ndarray, cap: float | None) -> np.ndarray:
     """Gemma2/3 logit softcapping: cap * tanh(x / cap) (no-op when cap is falsy)."""
     if not cap:
         return x
-    return cap * np.tanh(x / cap)
+    tanh = hostmath.tanh if np.asarray(x).dtype == np.float64 else np.tanh
+    return cap * tanh(x / cap)
 
 
 def causal_mask(scores, seq: int, kv_len: int, pos_offset: int, sliding_window: int | None = None):
@@ -197,7 +196,7 @@ def rope_cos_sin(
 def _rope_cos_sin(pos: np.ndarray, head_dim: int, base: float, scaling):
 
     half = np.arange(0, head_dim, 2, dtype=np.float64)
-    inv_freq = base ** -(half / head_dim)
+    inv_freq = hostmath.power(base, -(half / head_dim))
 
     # Llama 3 RoPE frequency scaling if configured
     if scaling and scaling.get("rope_type") == "llama3":
@@ -216,7 +215,8 @@ def _rope_cos_sin(pos: np.ndarray, head_dim: int, base: float, scaling):
 
     freqs = pos[:, None] * inv_freq[None, :]
     emb = np.concatenate([freqs, freqs], axis=-1)
-    return np.cos(emb), np.sin(emb)
+    sin, cos = hostmath.sincos(emb)
+    return cos, sin
 
 
 # ── Transformer Context Base & Implementations ───────────────────────────────
@@ -282,11 +282,17 @@ class TransformerContext:
             return out
         heads, kvh = qh.shape[0], kh.shape[0]
         qg = np.ascontiguousarray(qh).reshape(kvh, (heads // kvh) * seq, qh.shape[2])
-        scores = np.matmul(qg, kh.transpose(0, 2, 1)).reshape(heads, seq, kv_len) * self.q_scale
+        exact = qg.dtype == kh.dtype == vh.dtype == np.float64  # else numpy's (BLAS) products
+        if exact:
+            scores = hostmath.attn_scores(qg, kh)
+        else:
+            scores = np.matmul(qg, kh.transpose(0, 2, 1))
+        scores = scores.reshape(heads, seq, kv_len) * self.q_scale
         scores = softcap(scores, cap)
         scores = causal_mask(scores, seq, kv_len, pos_offset, sliding_window=sliding_window)
         probs = softmax_last(scores).reshape(kvh, (heads // kvh) * seq, kv_len)
-        return np.matmul(probs, vh).reshape(heads, seq, vh.shape[2])
+        mixed = hostmath.attn_mix(probs, vh) if exact else np.matmul(probs, vh)
+        return mixed.reshape(heads, seq, vh.shape[2])
 
     def forward_block(
         self,
@@ -389,8 +395,7 @@ class GemmaContext(TransformerContext):
         hff = rms_norm(h, norms["pre_feedforward_layernorm"], self)
         g = lin("gate_proj", hff)
         u = lin("up_proj", hff)
-        prod = gelu_tanh(g)
-        prod *= u  # in place: the same product, one array less
+        prod = gelu_tanh(g, u)  # gelu(g) * u
         d = lin("down_proj", prod)
 
         h = rms_norm(d, norms["post_feedforward_layernorm"], self)

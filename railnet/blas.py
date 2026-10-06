@@ -1,16 +1,20 @@
 """How many threads numpy's BLAS (OpenBLAS, in numpy's wheels) may use for the host's work.
 
-The linears run in RailNet's own kernels (or on the card); numpy's BLAS does only the
-host's small products -- attention's scores and weighted sums, a few times (4, 256) x
-(256, context) per layer and token. OpenBLAS runs them on every core by default, and when
+The linears run in RailNet's own kernels (or on the card), and the attention's products in
+railnet/hostmath.py's (float64; OpenBLAS's kernel for the CPU changed their last bits from
+machine to machine); numpy's BLAS is left with what is not float64 -- the inexact fp32
+path's attention -- and the dense reference. Before, it did the host's small products --
+attention's scores and weighted sums, a few times (4, 256) x (256, context) per layer and
+token. OpenBLAS runs them on every core by default, and when
 any core is busy -- another program, or this one's own background threads (the int8 LM
 head's build, the plans built ahead, the tokenizer) -- its threads wait on each other. A
 decode step's host work at 1,024 tokens of context, four cores: 20.8 ms idle, 143 ms with a
 busy loop on one core, 596 ms beside a place-and-route run; on one thread 30-38 ms either
 way (9.7-11.0 at 256 tokens, as on four). And the bits: one and two threads give the same
 hidden states, three and four each others' (OpenBLAS splits a prefill's products by thread
-count), so on one thread they do not depend on the machine's core count
-(research/host_blas_threads.py, results/host_blas_threads.json).
+count), so on one thread they did not depend on the machine's core count
+(research/host_blas_threads.py, results/host_blas_threads.json) -- but they did on its kind
+of CPU, which is why the products moved to hostmath.
 
 ``use_blas_threads()`` (called when a RailNetModel is made) sets RAILNET_BLAS_THREADS
 threads, 1 by default; 0 leaves the BLAS alone, as does OPENBLAS_NUM_THREADS or

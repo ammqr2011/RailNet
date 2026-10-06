@@ -387,6 +387,29 @@ RAILNET_API int railnet_exact_linear_f32(
     int32_t num_threads
 );
 
+/* The host's float64 math in a defined order (railnet/hostmath.py, version 1): the same
+ * elementwise IEEE operations in the same order as its numpy reference, so the same bits
+ * on every machine. exp and tanh elementwise over n values; the attention's products for
+ * G groups of R rows: scores out[g, r, t] = q[g, r, :] . k[g, t, :], each dot in eight
+ * lanes (index mod 8, increasing) combined as ((l0 + l1) + (l2 + l3)) + ((l4 + l5) +
+ * (l6 + l7)), and mix out[g, r, :] = sum_t p[g, r, t] v[g, t, :], each column's sum from
+ * +0.0 in increasing t. The inputs'
+ * rows are contiguous; *_gs and *_rs are their group and row strides in values; out is
+ * contiguous. Return -1 for a null pointer, -2 for arguments out of range. */
+RAILNET_API int railnet_host_math_version(void);
+RAILNET_API int railnet_host_exp(const double* x, int64_t n, double* out);
+RAILNET_API int railnet_host_tanh(const double* x, int64_t n, double* out);
+/* GELU, tanh form, as railnet/transformer.py's gelu_tanh's steps (c = sqrt(2 / pi)), times
+ * mul[i] when mul is not null. */
+RAILNET_API int railnet_host_gelu_tanh(const double* x, const double* mul, int64_t n, double c,
+                                       double* out);
+RAILNET_API int railnet_host_attn_scores(
+    const double* q, int64_t q_gs, int64_t q_rs, const double* k, int64_t k_gs, int64_t k_rs,
+    int64_t groups, int64_t rows, int64_t keys, int64_t dim, double* out);
+RAILNET_API int railnet_host_attn_mix(
+    const double* p, int64_t p_gs, int64_t p_rs, const double* v, int64_t v_gs, int64_t v_rs,
+    int64_t groups, int64_t rows, int64_t keys, int64_t dim, double* out);
+
 #ifdef __cplusplus
 }
 #endif

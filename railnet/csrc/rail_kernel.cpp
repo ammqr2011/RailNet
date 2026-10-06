@@ -2781,3 +2781,330 @@ RAILNET_API int railnet_exact_linear_f32(
 #endif
     return bad ? -2 : 0;
 }
+
+// ---------------------------------------------------------------------------
+// The host's float64 math in a defined order (railnet/hostmath.py, HOST_MATH_VERSION 1)
+//
+// numpy's exp, tanh and power run SIMD code picked for the CPU, and its matrix products
+// OpenBLAS's kernel for the CPU, so the host's last bits differed from machine to machine.
+// These are railnet/hostmath.py's numpy references operation for operation: every step an
+// IEEE add, subtract, multiply, divide, round-to-integer or exact scaling by a power of
+// two, with no contraction into fused multiply-adds (-ffp-contract=off, /fp:precise).
+
+static const double RN_LN2_HI = 0x1.62e42fee00000p-1;
+static const double RN_LN2_LO = 0x1.a39ef35793c76p-33;
+static const double RN_INV_LN2 = 0x1.71547652b82fep+0;
+static const double RN_EXP_HI = 0x1.62e42fefa39efp+9;
+static const double RN_EXP_LO = -0x1.74910d52d3051p+9;
+static const double RN_INV_FACT[14] = {
+    0x1.0000000000000p+0, 0x1.0000000000000p+0, 0x1.0000000000000p-1, 0x1.5555555555555p-3,
+    0x1.5555555555555p-5, 0x1.1111111111111p-7, 0x1.6c16c16c16c17p-10, 0x1.a01a01a01a01ap-13,
+    0x1.a01a01a01a01ap-16, 0x1.71de3a556c734p-19, 0x1.27e4fb7789f5cp-22, 0x1.ae64567f544e4p-26,
+    0x1.1eed8eff8d898p-29, 0x1.6124613a86d09p-33,
+};
+
+RAILNET_API int railnet_host_math_version(void) {
+    return 1;
+}
+
+// 2^k for integer-valued k in [-1022, 1023], exactly
+static inline double rn_pow2(double k) {
+    const uint64_t bits = (uint64_t)((int64_t)k + 1023) << 52;
+    double d;
+    memcpy(&d, &bits, sizeof d);
+    return d;
+}
+
+// p * 2^k rounded once (p in [0.5, 2), k in [-1100, 1100]): hostmath._scale2
+static inline double rn_scale2(double p, double k) {
+    if (k > 1023.0) return (p * rn_pow2(k - 1023.0)) * 0x1p+1023;
+    if (k < -1022.0) return (p * rn_pow2(k + 1022.0)) * 0x1p-1022;
+    return p * rn_pow2(k);
+}
+
+static inline double rn_exp_core(double x) {
+    const double k = nearbyint(x * RN_INV_LN2);
+    const double r = (x - k * RN_LN2_HI) - k * RN_LN2_LO;
+    double h = RN_INV_FACT[13];
+    for (int n = 12; n >= 0; --n) h = h * r + RN_INV_FACT[n];
+    return rn_scale2(h, k);
+}
+
+// exp(y) - 1 for y in [0, 44]
+static inline double rn_expm1_core(double y) {
+    const double k = nearbyint(y * RN_INV_LN2);
+    const double r = (y - k * RN_LN2_HI) - k * RN_LN2_LO;
+    double h = RN_INV_FACT[13];
+    for (int n = 12; n >= 1; --n) h = h * r + RN_INV_FACT[n];
+    const double q = h * r;
+    const double s = rn_pow2(k);
+    return s * q + (s - 1.0);
+}
+
+static inline double rn_host_exp1(double x) {
+    if (x != x) return x;
+    if (x > RN_EXP_HI) return HUGE_VAL;
+    if (x < RN_EXP_LO) return 0.0;
+    return rn_exp_core(x);
+}
+
+static inline double rn_host_tanh1(double x) {
+    if (x != x) return x;
+    const double a = fabs(x);
+    double t = 1.0;
+    if (!(a > 22.0)) {
+        const double em = rn_expm1_core(2.0 * a);
+        t = em / (em + 2.0);
+    }
+    return copysign(t, x);
+}
+
+#if defined(__AVX2__)
+// The same operations four values at a time: comparisons and blends select what the
+// scalar code's branches do, and multiplying by 1.0 (outside rn_scale2's two ends) is exact.
+static inline __m256d rn_v_pow2(__m256d k) {  // 2^k, k integer-valued in [-1022, 1023]
+    const __m256d t =
+        _mm256_add_pd(_mm256_add_pd(k, _mm256_set1_pd(1023.0)), _mm256_set1_pd(0x1p52));
+    return _mm256_castsi256_pd(_mm256_slli_epi64(_mm256_castpd_si256(t), 52));
+}
+
+static inline __m256d rn_v_scale2(__m256d p, __m256d k) {
+    const __m256d hi = _mm256_cmp_pd(k, _mm256_set1_pd(1023.0), _CMP_GT_OQ);
+    const __m256d lo = _mm256_cmp_pd(k, _mm256_set1_pd(-1022.0), _CMP_LT_OQ);
+    __m256d e = _mm256_blendv_pd(k, _mm256_sub_pd(k, _mm256_set1_pd(1023.0)), hi);
+    e = _mm256_blendv_pd(e, _mm256_add_pd(k, _mm256_set1_pd(1022.0)), lo);
+    __m256d f = _mm256_blendv_pd(_mm256_set1_pd(1.0), _mm256_set1_pd(0x1p+1023), hi);
+    f = _mm256_blendv_pd(f, _mm256_set1_pd(0x1p-1022), lo);
+    return _mm256_mul_pd(_mm256_mul_pd(p, rn_v_pow2(e)), f);
+}
+
+// k and r of x = k ln 2 + r
+static inline __m256d rn_v_reduce(__m256d x, __m256d* r) {
+    const __m256d k = _mm256_round_pd(_mm256_mul_pd(x, _mm256_set1_pd(RN_INV_LN2)),
+                                      _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    *r = _mm256_sub_pd(_mm256_sub_pd(x, _mm256_mul_pd(k, _mm256_set1_pd(RN_LN2_HI))),
+                       _mm256_mul_pd(k, _mm256_set1_pd(RN_LN2_LO)));
+    return k;
+}
+
+static inline __m256d rn_v_exp(__m256d x) {
+    const __m256d xc =
+        _mm256_min_pd(_mm256_max_pd(x, _mm256_set1_pd(RN_EXP_LO)), _mm256_set1_pd(RN_EXP_HI));
+    __m256d r;
+    const __m256d k = rn_v_reduce(xc, &r);
+    __m256d h = _mm256_set1_pd(RN_INV_FACT[13]);
+    for (int n = 12; n >= 0; --n)
+        h = _mm256_add_pd(_mm256_mul_pd(h, r), _mm256_set1_pd(RN_INV_FACT[n]));
+    __m256d y = rn_v_scale2(h, k);
+    y = _mm256_blendv_pd(y, _mm256_set1_pd(HUGE_VAL),
+                         _mm256_cmp_pd(x, _mm256_set1_pd(RN_EXP_HI), _CMP_GT_OQ));
+    y = _mm256_blendv_pd(y, _mm256_setzero_pd(),
+                         _mm256_cmp_pd(x, _mm256_set1_pd(RN_EXP_LO), _CMP_LT_OQ));
+    return _mm256_blendv_pd(y, x, _mm256_cmp_pd(x, x, _CMP_UNORD_Q));
+}
+
+static inline __m256d rn_v_tanh(__m256d x) {
+    const __m256d sign = _mm256_set1_pd(-0.0);
+    const __m256d a = _mm256_andnot_pd(sign, x);
+    const __m256d y = _mm256_mul_pd(_mm256_set1_pd(2.0), _mm256_min_pd(a, _mm256_set1_pd(22.0)));
+    __m256d r;
+    const __m256d k = rn_v_reduce(y, &r);
+    __m256d h = _mm256_set1_pd(RN_INV_FACT[13]);
+    for (int n = 12; n >= 1; --n)
+        h = _mm256_add_pd(_mm256_mul_pd(h, r), _mm256_set1_pd(RN_INV_FACT[n]));
+    const __m256d q = _mm256_mul_pd(h, r);
+    const __m256d s = rn_v_pow2(k);
+    const __m256d em =
+        _mm256_add_pd(_mm256_mul_pd(s, q), _mm256_sub_pd(s, _mm256_set1_pd(1.0)));
+    __m256d t = _mm256_div_pd(em, _mm256_add_pd(em, _mm256_set1_pd(2.0)));
+    t = _mm256_blendv_pd(t, _mm256_set1_pd(1.0),
+                         _mm256_cmp_pd(a, _mm256_set1_pd(22.0), _CMP_GT_OQ));
+    t = _mm256_or_pd(_mm256_andnot_pd(sign, t), _mm256_and_pd(sign, x));
+    return _mm256_blendv_pd(t, x, _mm256_cmp_pd(x, x, _CMP_UNORD_Q));
+}
+#endif
+
+RAILNET_API int railnet_host_exp(const double* x, int64_t n, double* out) {
+    if (n < 0) return -2;
+    if (n && (!x || !out)) return -1;
+    int64_t i = 0;
+#if defined(__AVX2__)
+    for (; i + 4 <= n; i += 4) _mm256_storeu_pd(out + i, rn_v_exp(_mm256_loadu_pd(x + i)));
+#endif
+    for (; i < n; ++i) out[i] = rn_host_exp1(x[i]);
+    return 0;
+}
+
+RAILNET_API int railnet_host_tanh(const double* x, int64_t n, double* out) {
+    if (n < 0) return -2;
+    if (n && (!x || !out)) return -1;
+    int64_t i = 0;
+#if defined(__AVX2__)
+    for (; i + 4 <= n; i += 4) _mm256_storeu_pd(out + i, rn_v_tanh(_mm256_loadu_pd(x + i)));
+#endif
+    for (; i < n; ++i) out[i] = rn_host_tanh1(x[i]);
+    return 0;
+}
+
+// GELU (tanh form) as railnet/transformer.py's gelu_tanh computes it, in place, step by
+// step: t = x * x; t *= x; t *= 0.044715; t += x; t *= c; t = tanh(t); t += 1;
+// out = 0.5 * x; out *= t -- and out *= mul[i] when mul is given (the up projection).
+static inline double rn_host_gelu1(double x, double c) {
+    double t = x * x;
+    t = t * x;
+    t = t * 0.044715;
+    t = t + x;
+    t = t * c;
+    t = rn_host_tanh1(t);
+    t = t + 1.0;
+    return (0.5 * x) * t;
+}
+
+RAILNET_API int railnet_host_gelu_tanh(const double* x, const double* mul, int64_t n, double c,
+                                       double* out) {
+    if (n < 0) return -2;
+    if (n && (!x || !out)) return -1;
+    int64_t i = 0;
+#if defined(__AVX2__)
+    const __m256d vc = _mm256_set1_pd(c), k3 = _mm256_set1_pd(0.044715);
+    for (; i + 4 <= n; i += 4) {
+        const __m256d xv = _mm256_loadu_pd(x + i);
+        __m256d t = _mm256_mul_pd(_mm256_mul_pd(xv, xv), xv);
+        t = _mm256_mul_pd(_mm256_add_pd(_mm256_mul_pd(t, k3), xv), vc);
+        t = _mm256_add_pd(rn_v_tanh(t), _mm256_set1_pd(1.0));
+        __m256d o = _mm256_mul_pd(_mm256_mul_pd(_mm256_set1_pd(0.5), xv), t);
+        if (mul) o = _mm256_mul_pd(o, _mm256_loadu_pd(mul + i));
+        _mm256_storeu_pd(out + i, o);
+    }
+#endif
+    for (; i < n; ++i) {
+        const double o = rn_host_gelu1(x[i], c);
+        out[i] = mul ? o * mul[i] : o;
+    }
+    return 0;
+}
+
+static inline double rn_combine8(const double* l) {
+    return ((l[0] + l[1]) + (l[2] + l[3])) + ((l[4] + l[5]) + (l[6] + l[7]));
+}
+
+// NR rows of q against every key: the rows share each key's loads
+template <int NR>
+static void rn_scores_block(const double* q, int64_t q_rs, const double* k, int64_t k_rs,
+                            int64_t keys, int64_t dim, double* out, int64_t out_rs) {
+    const int64_t full = dim - dim % 8;
+    for (int64_t t = 0; t < keys; ++t) {
+        const double* kt = k + t * k_rs;
+        double l[NR][8];
+#if defined(__AVX2__)
+        __m256d a[NR][2];
+        for (int i = 0; i < NR; ++i) a[i][0] = a[i][1] = _mm256_setzero_pd();
+        for (int64_t d = 0; d < full; d += 8) {
+            const __m256d k0 = _mm256_loadu_pd(kt + d), k1 = _mm256_loadu_pd(kt + d + 4);
+            for (int i = 0; i < NR; ++i) {
+                const double* qi = q + i * q_rs + d;
+                a[i][0] = _mm256_add_pd(a[i][0], _mm256_mul_pd(_mm256_loadu_pd(qi), k0));
+                a[i][1] = _mm256_add_pd(a[i][1], _mm256_mul_pd(_mm256_loadu_pd(qi + 4), k1));
+            }
+        }
+        for (int i = 0; i < NR; ++i) {
+            _mm256_storeu_pd(l[i], a[i][0]);
+            _mm256_storeu_pd(l[i] + 4, a[i][1]);
+        }
+#else
+        for (int i = 0; i < NR; ++i)
+            for (int j = 0; j < 8; ++j) l[i][j] = 0.0;
+        for (int64_t d = 0; d < full; d += 8)
+            for (int i = 0; i < NR; ++i)
+                for (int j = 0; j < 8; ++j) l[i][j] += q[i * q_rs + d + j] * kt[d + j];
+#endif
+        for (int64_t d = full; d < dim; ++d)
+            for (int i = 0; i < NR; ++i) l[i][d - full] += q[i * q_rs + d] * kt[d];
+        for (int i = 0; i < NR; ++i) out[i * out_rs + t] = rn_combine8(l[i]);
+    }
+}
+
+RAILNET_API int railnet_host_attn_scores(
+    const double* q, int64_t q_gs, int64_t q_rs, const double* k, int64_t k_gs, int64_t k_rs,
+    int64_t groups, int64_t rows, int64_t keys, int64_t dim, double* out) {
+    if (groups < 0 || rows < 0 || keys < 0 || dim < 0) return -2;
+    if (!groups || !rows || !keys) return 0;
+    if (!q || !k || !out) return -1;
+    for (int64_t g = 0; g < groups; ++g) {
+        const double* qg = q + g * q_gs;
+        const double* kg = k + g * k_gs;
+        double* og = out + g * rows * keys;
+        int64_t r = 0;
+        for (; r + 4 <= rows; r += 4)
+            rn_scores_block<4>(qg + r * q_rs, q_rs, kg, k_rs, keys, dim, og + r * keys, keys);
+        for (; r < rows; ++r)
+            rn_scores_block<1>(qg + r * q_rs, q_rs, kg, k_rs, keys, dim, og + r * keys, keys);
+    }
+    return 0;
+}
+
+// out[r, d] = sum_t p[r, t] v[t, d], each sum from +0.0 in increasing t. The value rows
+// stream past in order (a decode step's come from memory: walking them by columns instead
+// missed the cache on every row), once per block of 4 rows, whose sums stay in the L1
+// cache (4 x dim values) and take four keys per load and store.
+RAILNET_API int railnet_host_attn_mix(
+    const double* p, int64_t p_gs, int64_t p_rs, const double* v, int64_t v_gs, int64_t v_rs,
+    int64_t groups, int64_t rows, int64_t keys, int64_t dim, double* out) {
+    if (groups < 0 || rows < 0 || keys < 0 || dim < 0) return -2;
+    if (!groups || !rows || !dim) return 0;
+    if (!p || !v || !out) return -1;
+    const int64_t RB = 4;
+    std::vector<double> acc((size_t)(RB * dim));
+    for (int64_t g = 0; g < groups; ++g) {
+        const double* vg = v + g * v_gs;
+        for (int64_t r0 = 0; r0 < rows; r0 += RB) {
+            const int64_t nr = rows - r0 < RB ? rows - r0 : RB;
+            const double* pr = p + g * p_gs + r0 * p_rs;
+            std::fill(acc.begin(), acc.end(), 0.0);
+            int64_t t = 0;
+            for (; t + 4 <= keys; t += 4) {
+                const double* v0 = vg + t * v_rs;
+                const double* v1 = v0 + v_rs;
+                const double* v2 = v1 + v_rs;
+                const double* v3 = v2 + v_rs;
+                for (int64_t i = 0; i < nr; ++i) {
+                    const double* pi = pr + i * p_rs + t;
+                    const double p0 = pi[0], p1 = pi[1], p2 = pi[2], p3 = pi[3];
+                    double* a = acc.data() + i * dim;
+                    int64_t d = 0;
+#if defined(__AVX2__)
+                    const __m256d q0 = _mm256_set1_pd(p0), q1 = _mm256_set1_pd(p1);
+                    const __m256d q2 = _mm256_set1_pd(p2), q3 = _mm256_set1_pd(p3);
+                    for (; d + 4 <= dim; d += 4) {
+                        __m256d s = _mm256_loadu_pd(a + d);
+                        s = _mm256_add_pd(s, _mm256_mul_pd(q0, _mm256_loadu_pd(v0 + d)));
+                        s = _mm256_add_pd(s, _mm256_mul_pd(q1, _mm256_loadu_pd(v1 + d)));
+                        s = _mm256_add_pd(s, _mm256_mul_pd(q2, _mm256_loadu_pd(v2 + d)));
+                        s = _mm256_add_pd(s, _mm256_mul_pd(q3, _mm256_loadu_pd(v3 + d)));
+                        _mm256_storeu_pd(a + d, s);
+                    }
+#endif
+                    for (; d < dim; ++d) {
+                        double s = a[d];
+                        s += p0 * v0[d];
+                        s += p1 * v1[d];
+                        s += p2 * v2[d];
+                        s += p3 * v3[d];
+                        a[d] = s;
+                    }
+                }
+            }
+            for (; t < keys; ++t) {
+                const double* vt = vg + t * v_rs;
+                for (int64_t i = 0; i < nr; ++i) {
+                    const double pt = pr[i * p_rs + t];
+                    double* a = acc.data() + i * dim;
+                    for (int64_t d = 0; d < dim; ++d) a[d] += pt * vt[d];
+                }
+            }
+            for (int64_t i = 0; i < nr; ++i)
+                memcpy(out + (g * rows + r0 + i) * dim, acc.data() + i * dim, sizeof(double) * dim);
+        }
+    }
+    return 0;
+}

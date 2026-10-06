@@ -266,7 +266,11 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   from half the bytes read (41.0 -> 25.6 ms per token on this CPU). With it, the host's whole
   work per token beside a card is 26.3 ms at 256 tokens of context (CLM-68: GELU's cube
   without numpy's per-element `pow()`, numpy's BLAS on one thread so a busy core no longer
-  stalls attention -- 143 ms -> 30-38 ms at 1,024 tokens with one core taken).
+  stalls attention -- 143 ms -> 30-38 ms at 1,024 tokens with one core taken). **The host's
+  bits are the same on every machine** (CLM-69): exp, tanh, the rotary tables and the
+  attention's products are `railnet/hostmath.py`'s, in a defined order -- numpy's own and
+  OpenBLAS's changed the last bits of 98 % of Gemma3 1B's hidden states between this CPU
+  and an emulated AVX2-only or SSE-only one; now one hash on all three.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

@@ -486,6 +486,30 @@ def get_native_kernel(force_rebuild: bool = False):
                 ctypes.c_int32,  # num_threads
             ]
             dll.railnet_lm_head_fp64_batch.restype = ctypes.c_int
+        # the host's float64 math in a defined order (absent from older libraries)
+        if hasattr(dll, "railnet_host_math_version"):
+            dll.railnet_host_math_version.argtypes = []
+            dll.railnet_host_math_version.restype = ctypes.c_int
+            for name in ("railnet_host_exp", "railnet_host_tanh"):
+                fn = getattr(dll, name)
+                fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p]  # x, n, out
+                fn.restype = ctypes.c_int
+            dll.railnet_host_gelu_tanh.argtypes = [
+                ctypes.c_void_p,  # const double* x
+                ctypes.c_void_p,  # const double* mul (or null)
+                ctypes.c_int64,  # n
+                ctypes.c_double,  # c = sqrt(2 / pi)
+                ctypes.c_void_p,  # double* out
+            ]
+            dll.railnet_host_gelu_tanh.restype = ctypes.c_int
+            for name in ("railnet_host_attn_scores", "railnet_host_attn_mix"):
+                fn = getattr(dll, name)
+                fn.argtypes = (
+                    [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64] * 2  # a, b: data, strides
+                    + [ctypes.c_int64] * 4  # groups, rows, keys, dim
+                    + [ctypes.c_void_p]  # out
+                )
+                fn.restype = ctypes.c_int
         if hasattr(dll, "railnet_lm_head_q8_build"):
             dll.railnet_lm_head_q8_build.argtypes = [
                 ctypes.c_void_p,  # const uint16_t* rows [vocab, hidden]
