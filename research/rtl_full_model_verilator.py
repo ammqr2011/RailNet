@@ -190,7 +190,11 @@ def main() -> int:
         "greedy_token_same": bool(np.argmax(logits_card) == np.argmax(logits_rail)),
     }
     report["evidence_tier"] = (
-        "SIMULATED (the card RTL compiled by Verilator, cycle-identical to the Amaranth "
+        "SIMULATED (the board's card top compiled by Verilator: the core behind the PCIe-side "
+        "clock crossings, host clock 100 MHz, core ~77 MHz; real checkpoint weights; no PCIe "
+        "link, DMA engine or board)"
+        if args.card_top
+        else "SIMULATED (the card RTL compiled by Verilator, cycle-identical to the Amaranth "
         "simulation; real checkpoint weights; no PCIe link, DMA engine, clock crossing or board)"
     )
     print(json.dumps(report["comparison"], indent=2), flush=True)
