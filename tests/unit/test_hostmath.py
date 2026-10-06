@@ -180,3 +180,52 @@ def test_the_numpy_definition_on_its_own():
     b = hm.tanh(x), hm.exp(x)
     assert all(np.array_equal(_bits(u), _bits(w)) for u, w in zip(a, b))
     assert hashlib.sha256(a[0].tobytes()).digest() == hashlib.sha256(b[0].tobytes()).digest()
+
+
+def _scalar_build(tmp_path):
+    """The native library built without AVX2 (the scalar code beside every vector loop)."""
+    import ctypes
+    import shutil
+
+    from railnet.csrc.builder import CPP_SRC
+
+    cc = shutil.which("g++") or shutil.which("clang++")
+    if cc is None:
+        pytest.skip("needs a C++ compiler")
+    out = tmp_path / "scalar.so"
+    cmd = [cc, "-O2", "-shared", "-fPIC", "-std=c++17", "-ffp-contract=off", "-fopenmp"]
+    res = subprocess.run([*cmd, str(CPP_SRC), "-o", str(out)], capture_output=True, text=True)
+    if res.returncode:
+        pytest.skip(f"the scalar build failed: {res.stderr[-500:]}")
+    dll = ctypes.CDLL(str(out))
+    for name in ("railnet_host_exp", "railnet_host_tanh"):
+        getattr(dll, name).argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p]
+    dll.railnet_host_gelu_tanh.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int64,
+        ctypes.c_double,
+        ctypes.c_void_p,
+    ]
+    for name in ("railnet_host_attn_scores", "railnet_host_attn_mix"):
+        getattr(dll, name).argtypes = (
+            [ctypes.c_void_p, ctypes.c_int64, ctypes.c_int64] * 2
+            + [ctypes.c_int64] * 4
+            + [ctypes.c_void_p]
+        )
+    return dll
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="builds with g++ / clang++")
+def test_the_scalar_code_gives_the_same_bits(tmp_path, monkeypatch):
+    """Built for a CPU without AVX2 the kernels run their scalar loops: the same bits."""
+    dll = _scalar_build(tmp_path)
+    monkeypatch.setattr(hm, "_native", dll)
+    x = _inputs()
+    assert np.array_equal(_bits(hm.exp(x)), _bits(hm.exp_reference(x)))
+    assert np.array_equal(_bits(hm.tanh(x)), _bits(hm.tanh_reference(x)))
+    u = np.random.default_rng(6).standard_normal(x.size)
+    assert np.array_equal(_bits(hm.gelu_tanh(x, u)), _bits(hm.gelu_tanh_reference(x, u)))
+    for q, k, p, v in _attn_cases():
+        assert np.array_equal(hm.attn_scores(q, k), hm.attn_scores_reference(q, k))
+        assert np.array_equal(hm.attn_mix(p, v), hm.attn_mix_reference(p, v))

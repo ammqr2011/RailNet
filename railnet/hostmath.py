@@ -308,17 +308,18 @@ def gelu_tanh_reference(x, mul=None) -> np.ndarray:
     """0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))), the cube as x * x * x, in this
     order of steps (PyTorch's tanh GELU's expression), times ``mul`` when given."""
     x = _f64(x)
-    t = x * x
-    t *= x
-    t *= 0.044715
-    t += x
-    t *= _GELU_C
-    t = tanh_reference(t)
-    t += 1.0
-    out = 0.5 * x
-    out *= t
-    if mul is not None:
-        out *= mul
+    with np.errstate(over="ignore", invalid="ignore"):  # as the native pass: no warnings
+        t = x * x
+        t *= x
+        t *= 0.044715
+        t += x
+        t *= _GELU_C
+        t = tanh_reference(t)
+        t += 1.0
+        out = 0.5 * x
+        out *= t
+        if mul is not None:
+            out *= mul
     return out
 
 
