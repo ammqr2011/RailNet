@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 
 
+from hardware.rtl.synth_attrs import YOSYS_KEEP_LOCAL_COPIES
 from hardware.rtl.top import RailNetTop
 
 
@@ -303,12 +304,19 @@ def export_card_verilog(
         rtlil.convert(dut, name=top_name, ports=ports), encoding="utf-8", newline="\n"
     )
     ys_file = out_file.with_suffix(".ys")
+    # The per-tile copies of the activation (synth_attrs.LOCAL_COPY) are kept through opt
+    # (which would merge them) and written out with their attributes, which Vivado reads;
+    # every other attribute (source locations, Amaranth's and Yosys's bookkeeping) is not.
+    strip = " ".join(f"-remove {a}" for a in _INTERNAL_ATTRS)
     ys_file.write_text(
         f"read_rtlil {il_file.name}\n"
+        f"{YOSYS_KEEP_LOCAL_COPIES}\n"
         f"hierarchy -top {top_name}\n"
         f"proc\n"
         f"opt\n"
-        f"write_verilog -noattr {out_file.name}\n",
+        f"attrmap {strip}\n"
+        f"attrmap -modattr {strip}\n"
+        f"write_verilog {out_file.name}\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -356,6 +364,16 @@ def export_card_verilog(
     return params
 
 
+# attributes the card's Verilog does not carry: where each line came from, and Amaranth's
+# and Yosys's own bookkeeping
+_INTERNAL_ATTRS = (
+    "src",
+    "generator",
+    "top",
+    "amaranth.hierarchy",
+    "amaranth.decoding",
+    "hdlname",
+)
 CARD_WRAPPER_V = Path(__file__).resolve().parents[1] / "fpga" / "railnet_card_wrapper.v"
 
 

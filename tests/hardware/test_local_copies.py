@@ -85,3 +85,38 @@ def test_each_tile_keeps_its_activation_registers(tmp_path, monkeypatch):
     plain = _nets(tmp_path, monkeypatch, marked=False)  # what the 12-tile card was
     assert plain["tile_0.x_d"] == plain["tile_1.x_d"]
     assert plain["tile_0.lane0.r1_x"] == plain["tile_1.lane0.r1_x"]
+
+
+@pytest.mark.skipif(YOSYS is None, reason="needs yosys")
+def test_the_exported_card_tells_vivado_to_keep_them(tmp_path):
+    """The Verilog the board build hands Vivado (export_card_verilog) keeps every tile's
+    registers, each declared with equivalent_register_removal = "no", which Vivado reads
+    (Yosys's opt in the export would merge them without the keep step, and -noattr dropped
+    the attribute)."""
+    import re
+
+    from hardware.rtl.export import export_card_verilog
+
+    out = tmp_path / "card.v"
+    export_card_verilog(
+        out_path=str(out),
+        num_tiles=2,
+        rails=8,
+        codebook_depth=16,
+        x_depth=64,
+        datapath="bf16w",
+        codebook_banks=1,
+        route_w=8,
+        prog_port="onchip",
+        term_reg=True,
+        rmw_reg=True,
+    )
+    text = out.read_text()
+    # declared reg, marked, the activation's width: the grid's x_q and the tile's x_d and
+    # x_dd per tile (Yosys may name a register after another of its nets, e.g. the lane's x)
+    marked = re.findall(
+        r'\(\* equivalent_register_removal = "no" \*\)\s*\(\* keep = "true" \*\)\s*'
+        r"reg (?:signed )?\[(\d+):0\] ",
+        text,
+    )
+    assert marked == ["31"] * 6
