@@ -17,10 +17,10 @@ okumasını **birden çok token'a/kullanıcıya bölmekten** ve bant genişliği
 
 | # | Hedef | Ölçüt (bitti sayılması için) | Durum |
 |:-:|:--|:--|:-:|
-| K1 | **RailNet Serve** — OpenAI uyumlu sunucu, sürekli toplu işleme (continuous batching), akış, istek başına seed | Eşzamanlı N istek; her isteğin token'ları tek başına çalıştırılmasıyla **aynı** (batch-invariance); toplam tok/s eşzamanlılıkla ölçeklenir (CPU yolu ölçülü) | 🔨 başladı |
+| K1 | **RailNet Serve** — OpenAI uyumlu sunucu, sürekli toplu işleme (continuous batching), akış, istek başına seed | Eşzamanlı N istek; her isteğin token'ları tek başına çalıştırılmasıyla **aynı** (batch-invariance); toplam tok/s eşzamanlılıkla ölçeklenir (CPU yolu ölçülü) | ✅ işlevsel (CLM-72: batch-invariance + parçalı prefill testli, Gemma3 1B API'den çalışıyor); toplam tok/s ölçümü boş makinede bekliyor |
 | K2 | **Kartta çok kullanıcı** — B token/ağırlık geçişi kartları sunucunun arkasında | Kart (emülatör + RTL co-sim) arkasında sunucu; B=4/8 için toplam tok/s modeli + P&R (Artix-7 B=4) | ⏳ |
 | K3 | **Kart CPU'yu geçsin** (toplam throughput) | Acorn/ECP5'te B kullanıcıyla modellenmiş toplam tok/s > CPU kesin yolu (2.8 tok/s); büyük kart satırı tek dizide de | ⏳ |
-| K4 | **Kartı donanımsız tam sistem doğrulama** | Sürücü ↔ DMA/çerçeveleme ↔ kart ↔ DRAM gecikmesi uçtan uca simülasyonda, Gemma3 1B'nin tamamı (CLM-61'in kart üstü sürümü güncel RTL ile) | ⏳ |
+| K4 | **Kartı donanımsız tam sistem doğrulama** | Sürücü ↔ DMA/çerçeveleme ↔ kart ↔ DRAM gecikmesi uçtan uca simülasyonda, Gemma3 1B'nin tamamı (CLM-61'in kart üstü sürümü güncel RTL ile) | 🔨 güncel RTL'de tam token ✅ (CLM-73); iki saatli kart üstü Verilator'da ✅ (küçük katmanlar), tam token koşuyor; DMA/LitePCIe kalıyor |
 | K5 | **İkinci gerçek model ailesi** (Qwen2.5 / Llama 3.2) uçtan uca kesin | Derleme 100% PASS, logitler yoğun referansla bit-bit, kartta katman | ⛔ ağ: huggingface.co bu ortamda 403 |
 | K6 | **ASIC yolu** — sky130 tile signoff (DRC/LVS temiz), sonra resident-weight die modeli | DRC 0, LVS 0 | ⛔ Docker/OpenLane gerekiyor |
 
