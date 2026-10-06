@@ -1025,6 +1025,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Greedy decoding (temperature 0) is unchanged and remains the default; speculative decoding and generate_batch stay greedy. Top-p without top-k reads the full LM head and sorts the whole vocabulary per token. The sampled tokens are a function of the exact logits, so a card gives the CPU path's sampled tokens for the same seed.",
     },
+    {
+        "claim_id": "CLM-71",
+        "category": "Time to first token: the v3 plans from the plan cache",
+        "claim": "A run that finds Gemma3 1B's v3 plans in the user's plan cache maps them from their files instead of unpacking route ids and building plans: the first exact token comes 3.6x sooner than with plans built ahead, with identical tokens.",
+        "claimed_value": "benchmarks/benchmark_first_token.py on the idle 4-vCPU container (fresh processes, modes alternated, 2 runs each; the cache filled by an untimed run first): first token 17.50 s (plans on first use) / 13.75 s (built ahead) / 3.85 s (from the cache); first token + 6 decode steps 20.33 / 19.62 / 6.70 s; the same 7 tokens in every run; peak RSS 3.8 GB in every mode (the mapped plan pages count as resident; they are the file's, shared and evictable). The cache holds 2.76 GB for the model.",
+        "source": "railnet/runtime/plan_cache.py, railnet/runtime/linear.py (v3_plan), railnet/kernel.py (CompiledTensor route_ids_loader, plan_source), railnet/artifacts/rnmodel.py (compiled_tensor(lazy=True), plan_source), railnet/runtime/transformer.py (_load_layer_linears), benchmarks/benchmark_first_token.py -> results/first_token_benchmark.json, tests/unit/test_plan_cache.py",
+        "reproduction_command": "pytest tests/unit/test_plan_cache.py -q",
+        "reproduction_timeout_s": 900,
+        "expected_result": "3 tests pass: a later run maps every plan from the cache, unpacks no route map, and gives the same logits, the plans read back equal to those built; the cache off writes nothing and changes nothing; another tensor or other content is another plan; a .rnmodel's plans are cached too.",
+        "actual_result": "CONFIRMED 2026-10-06: 3/3 pass; benchmark as claimed (results/first_token_benchmark.json).",
+        "evidence_tier": "MEASURED (wall clock, one VM, 2 runs per mode) + TESTED",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "The first run of a model still builds its plans (ahead, as CLM-51) and writes them (2.76 GB) to ~/.cache/railnet/plans (RAILNET_CACHE_DIR); RAILNET_PLAN_CACHE=0 turns the cache off. A plan's name hashes the tensor's content (artifact and route-map SHA-256, or the .rnmodel's section hashes), shape, term layout and the native library's source, so an edited model or kernel is a miss; plans of another native-library version are deleted on the next write. A route map's hash is remembered by its path, size, modification time and inode.",
+    },
 ]
 
 

@@ -3,6 +3,27 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Seed'li örnekleme, kesin top-k, disk plan önbelleği (2026-10-06, akşam)
+
+- **Örnekleme (CLM-70, DOĞRULANDI):** `generate()` yalnız açgözlüydü. Artık `temperature`, `top_k`,
+  `top_p`, `seed` (CLI: `--temperature --top-k --top-p --seed`, kart yollarında da). Prosedür adım adım
+  tanımlı (`railnet/runtime/sampling.py`): kesin top-k adayları, `z = logit/T`, `hostmath.exp`, top-p
+  öneki, numpy PCG64'ten tek çekiliş → logitler makineden bağımsız olduğu için token'lar da: Gemma3 1B,
+  seed 1234, 24 token üç CPU profilinde aynı. Top-k int8 LM head'in hata sınırından (`topk_rows`): k-ıncı
+  en büyük alt sınıra ulaşan satırlar kesin hesaplanıyor — tam head'in top-k'sı; top-40 için ortalama
+  128, en çok 298 satır (262,144 yerine). Açgözlü (T=0) varsayılan ve değişmedi.
+- **v3 plan önbelleği (`railnet/runtime/plan_cache.py`):** planlar (Gemma3 1B: 2.76 GB, ~8 s 4 çekirdek)
+  her koşuda yeniden kuruluyordu. Artık kullanıcının önbelleğinde (`~/.cache/railnet/plans`), türetildiği
+  şeyin hash'iyle (artifact + rota haritası SHA-256'sı / `.rnmodel` bölüm hash'leri, şekil, yerel kütüphane
+  kaynağı) saklanıyor ve sonraki koşularda dosyadan eşleniyor (mmap): rota kimliği açılmıyor, plan
+  kurulmuyor, sayfalar dosyanın (paylaşılan, geri alınabilir). Tensörler rota kimliklerini ilk istendiğinde
+  okuyor. `RAILNET_PLAN_CACHE=0` kapatır. Testler: sonraki koşu hiç rota haritası okumuyor, logitler aynı.
+- **Konteyner yeniden başladı** (oturum ~3 saat boşta kaldı): seed-2 çifti (flushreg 311 / localx 454
+  aşırı kullanımda, 44/32 iterasyonda takılıydı — muhtemelen yönlenmeyecekti) ve skid seed 3 öldü.
+  Skid seed 1 **yönlenmedi** (173 iterasyon sonra tile 11 Stage B'de 7 aşırı kullanılmış tel; cihazın üst
+  kenarı). Skid seed 3 yeniden koşuyor. 24 tile Artix-7 iter 4'te (1,759) ~3 saatte ilerlemediği için
+  durduruldu — açık araçlarla fizibilitesi açık.
+
 ## YENİ: Host matematiği her makinede aynı bitler (2026-10-06, ikinci yarı)
 
 - **Bulgu (ÖLÇÜLDÜ, diğer CPU'lar bu makinede emüle edildi):** doğrusallar kesin, LM head tanımlı sırada

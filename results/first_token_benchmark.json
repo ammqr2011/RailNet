@@ -1,33 +1,38 @@
 {
-  "description": "Time to the first exact token, with the v3 plans built on first use or ahead.",
-  "measured": "2026-09-26",
-  "method": "fresh process per run, modes alternated, 2 runs each; first_token_s = warm-up (every layer loaded) + prefill of the 6-token prompt, after the model is opened; then 8 decode steps; total_s = first token + decode",
+  "description": "Time to the first exact token: the v3 plans built on first use, ahead, or from the cache.",
+  "measured": "2026-10-06",
+  "method": "fresh process per run, modes alternated, 2 runs each; first_token_s = warm-up (every layer loaded) + prefill of the 6-token prompt, after the model is opened; then 6 decode steps; total_s = first token + decode",
   "same_tokens_in_every_run": true,
   "median": {
     "on_first_use": {
-      "first_token_s": 18.39,
-      "total_s": 21.8
+      "first_token_s": 17.5,
+      "total_s": 20.33,
+      "peak_rss_mb": 3826.0
     },
     "ahead": {
-      "first_token_s": 11.58,
-      "total_s": 18.2
+      "first_token_s": 13.75,
+      "total_s": 19.62,
+      "peak_rss_mb": 3845.5
+    },
+    "cached": {
+      "first_token_s": 3.85,
+      "total_s": 6.7,
+      "peak_rss_mb": 3802.5
     }
   },
   "runs": [
     {
-      "import_and_load_s": 0.03746846600006393,
-      "first_token_s": 20.53226562100008,
+      "import_and_load_s": 0.06075807399997757,
+      "first_token_s": 18.469109467999942,
       "decode_ms": [
-        420.7537950005644,
-        473.7169519994495,
-        404.293145000338,
-        381.869380000353,
-        393.53084199956356,
-        377.00503599990043,
-        414.4476669998767,
-        388.32756700048776
+        513.8681079999969,
+        450.04004899988104,
+        449.67352100002245,
+        469.3743519999316,
+        476.635220000162,
+        418.07736399982787
       ],
-      "total_s": 23.95929450299991,
+      "total_s": 21.249653803,
       "tokens": [
         9079,
         236761,
@@ -35,28 +40,25 @@
         818,
         7488,
         3207,
-        528,
-        7001,
-        563
+        528
       ],
       "plans_pending_at_end": false,
+      "peak_rss_mb": 3826,
       "mode": "on_first_use",
       "repeat": 0
     },
     {
-      "import_and_load_s": 0.03707916700022906,
-      "first_token_s": 11.567963770999995,
+      "import_and_load_s": 0.04350910900006966,
+      "first_token_s": 13.297394112999882,
       "decode_ms": [
-        1557.8351220001423,
-        1281.8489720002617,
-        1165.4651990002094,
-        1073.88961200013,
-        376.6537060000701,
-        398.0002880007305,
-        420.21676399963326,
-        420.49006999968697
+        1647.9286090000187,
+        1403.2987849998335,
+        1253.8528930001576,
+        852.6375550000012,
+        409.73310200001833,
+        496.1632480001299
       ],
-      "total_s": 18.44691175600019,
+      "total_s": 19.36332275599989,
       "tokens": [
         9079,
         236761,
@@ -64,28 +66,25 @@
         818,
         7488,
         3207,
-        528,
-        7001,
-        563
+        528
       ],
       "plans_pending_at_end": false,
+      "peak_rss_mb": 3845,
       "mode": "ahead",
       "repeat": 0
     },
     {
-      "import_and_load_s": 0.03836503099955735,
-      "first_token_s": 16.253340758000377,
+      "import_and_load_s": 0.043355979999887495,
+      "first_token_s": 3.756404486000065,
       "decode_ms": [
-        417.2385120000399,
-        389.3356759999733,
-        431.404509999993,
-        396.80505900014396,
-        397.5344259997655,
-        403.8612230006038,
-        394.88444099970366,
-        376.2158930003352
+        536.9618710001305,
+        494.530708999946,
+        437.2503429999597,
+        420.13922000001,
+        550.3542129999914,
+        437.93147800010956
       ],
-      "total_s": 19.632589716999973,
+      "total_s": 6.6375757050000175,
       "tokens": [
         9079,
         236761,
@@ -93,28 +92,51 @@
         818,
         7488,
         3207,
-        528,
-        7001,
-        563
+        528
       ],
       "plans_pending_at_end": false,
+      "peak_rss_mb": 3802,
+      "mode": "cached",
+      "repeat": 0
+    },
+    {
+      "import_and_load_s": 0.04904048399998828,
+      "first_token_s": 16.524450012999978,
+      "decode_ms": [
+        522.8067200000623,
+        531.1147820000315,
+        396.6438040001776,
+        419.427474000031,
+        529.1233159998683,
+        482.0514020000246
+      ],
+      "total_s": 19.408937698000045,
+      "tokens": [
+        9079,
+        236761,
+        108,
+        818,
+        7488,
+        3207,
+        528
+      ],
+      "plans_pending_at_end": false,
+      "peak_rss_mb": 3826,
       "mode": "on_first_use",
       "repeat": 1
     },
     {
-      "import_and_load_s": 0.03732868599945505,
-      "first_token_s": 11.59903233499972,
+      "import_and_load_s": 0.05198491199985256,
+      "first_token_s": 14.195553259999997,
       "decode_ms": [
-        1410.794843000076,
-        1238.6413889998948,
-        1139.226910000616,
-        701.3717730005737,
-        414.01811100058694,
-        415.56994099937583,
-        383.1661399999575,
-        387.1736430000965
+        1659.291893000045,
+        1352.7607040000476,
+        1105.9630060001382,
+        623.4119240000382,
+        493.2100009998521,
+        447.1109769999657
       ],
-      "total_s": 17.945490175000486,
+      "total_s": 19.88045606300011,
       "tokens": [
         9079,
         236761,
@@ -122,18 +144,43 @@
         818,
         7488,
         3207,
-        528,
-        7001,
-        563
+        528
       ],
       "plans_pending_at_end": false,
+      "peak_rss_mb": 3846,
       "mode": "ahead",
+      "repeat": 1
+    },
+    {
+      "import_and_load_s": 0.049513233999959994,
+      "first_token_s": 3.940576695000118,
+      "decode_ms": [
+        457.74534499992114,
+        468.32687799997075,
+        459.35972699999184,
+        501.2219349998759,
+        529.2113670000163,
+        407.86332599986963
+      ],
+      "total_s": 6.76780339600009,
+      "tokens": [
+        9079,
+        236761,
+        108,
+        818,
+        7488,
+        3207,
+        528
+      ],
+      "plans_pending_at_end": false,
+      "peak_rss_mb": 3803,
+      "mode": "cached",
       "repeat": 1
     }
   ],
   "machine": {
-    "platform": "Linux-6.18.44-fc-v37-x86_64-with-glibc2.39",
+    "platform": "Linux-6.18.44-fc-v70-x86_64-with-glibc2.39",
     "cpu_count": 4,
-    "note": "4-vCPU cloud Xeon, nothing else running"
+    "note": "idle container; plan cache filled by the first (untimed) run"
   }
 }

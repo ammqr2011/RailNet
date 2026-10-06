@@ -382,7 +382,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   `results/host_cross_machine.json`).
   With another process keeping one core busy the same token takes ~0.53 s (it took ~1.4 s
   before the library bounded OpenMP's spin-wait, CLM-50).
-  The first token comes after ~11.6 s (`generate()` builds the v3 plans in the background; CLM-51).
+  The first token comes after ~3.9 s once the exact kernel's plans are in the user's plan
+  cache (CLM-71; the first run builds them in the background, 13.8 s, and keeps them).
   The CPU path is the exactness reference and a software model of the rail datapath. An
   earlier "2.4× faster than dense" figure compared against the `dense` *verification*
   backend, which re-decodes every weight on every call, and is withdrawn.
