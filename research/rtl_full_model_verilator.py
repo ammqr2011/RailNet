@@ -57,6 +57,12 @@ def main() -> int:
     ap.add_argument(
         "--rmw-reg", action="store_true", help="registered accumulator writes (the placed card)"
     )
+    ap.add_argument(
+        "--card-top",
+        action="store_true",
+        help="the board's card top: the core behind the PCIe-side clock crossings, the host "
+        "clock at 100 MHz and the core at ~77 (VerilatorBridge card_top)",
+    )
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_full_model_verilator.json"))
     args = ap.parse_args()
     ids = [int(t) for t in args.ids.split(",")]
@@ -101,6 +107,7 @@ def main() -> int:
         overlap=args.overlap,
         resident_words=1 << 26,
         x_depth=8192,
+        card_top=args.card_top,
     )
     t_build = time.perf_counter() - t0
     model = load_model()
@@ -111,7 +118,7 @@ def main() -> int:
     words = sum(h["words"] for h in driver._resident.values())
     coded = sum(bool(h["code_short"]) for h in driver._resident.values())
     model.attach_card(device)
-    c0, t2 = bridge.cycles, time.perf_counter()
+    c0, core0, t2 = bridge.cycles, bridge.core_cycles, time.perf_counter()
     logits_card = np.asarray(model.forward(ids, backend="card"), dtype=np.float64)
     t_run = time.perf_counter() - t2
     cycles = bridge.cycles - c0
@@ -132,6 +139,8 @@ def main() -> int:
         },
         "term_reg": True,
         "rmw_reg": args.rmw_reg,
+        "card_top": args.card_top,
+        "core_cycles": bridge.core_cycles - core0,
         "batch": args.batch,
         "overlap": args.overlap,
         "linears_loaded": len(device.names),

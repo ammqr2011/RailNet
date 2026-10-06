@@ -1,0 +1,51 @@
+{
+  "description": "A whole Gemma3 1B forward pass with every linear on the exact card's RTL.",
+  "measured": "2026-10-06",
+  "artifact": "compiled",
+  "prompt_ids": [
+    2,
+    9259
+  ],
+  "card": {
+    "hw_caps": {
+      "num_tiles": 12,
+      "rails": 256,
+      "lanes": 3,
+      "codebook_depth": 8192,
+      "codebook_share": 2,
+      "rail_share": true,
+      "route_code_short": 10,
+      "route_code_groups": 3,
+      "word_w": 156
+    },
+    "term_reg": true,
+    "rmw_reg": true,
+    "batch": 1,
+    "overlap": false,
+    "linears_loaded": 182,
+    "linears_coded": 182,
+    "card_memory_words": 50994388,
+    "linear_calls": 182,
+    "vectors": 364,
+    "card_cycles": 140293234,
+    "card_cycles_per_token": 70146617,
+    "csr_writes": 3277,
+    "dram_reads": 103455986,
+    "verilator_build_s": 83.9,
+    "load_s": 731.1,
+    "run_s": 813.7,
+    "sim_kcycles_per_s": 172.4
+  },
+  "emulator_s": 115.1,
+  "comparison": {
+    "vocab": 262144,
+    "card_bit_identical_to_emulator": true,
+    "logits_differing_from_emulator": 0,
+    "logits_on_cpu_exact_bf16_bits": "262105/262144",
+    "max_relative_difference_to_cpu_exact": 0.22214861609895264,
+    "greedy_token_card": 607,
+    "greedy_token_cpu_exact": 607,
+    "greedy_token_same": true
+  },
+  "evidence_tier": "SIMULATED (the card RTL compiled by Verilator, cycle-identical to the Amaranth simulation; real checkpoint weights; no PCIe link, DMA engine, clock crossing or board)"
+}
