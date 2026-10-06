@@ -121,6 +121,9 @@ class CompiledTensor:
     # plan -- and reads it again if anything asks for it later (release_route_ids). Gemma3
     # 1B: 1.4 GB of a 5.3 GB process.
     route_ids_loader: Optional[Callable[[], np.ndarray]] = None
+    # What the tensor's v3 plan is derived from (a string, or a callable giving one), set by
+    # the loader: the plan cache's key (railnet/runtime/plan_cache.py); None: not cached.
+    plan_source: object = None
 
     @property
     def route_ids(self) -> np.ndarray:
@@ -145,11 +148,15 @@ class CompiledTensor:
         self.__dict__.pop("_route_ids_i32", None)
         return True
 
-    def __init__(self, artifact_path, raw_bits=None, shape=None):
+    def __init__(self, artifact_path, raw_bits=None, shape=None, route_ids_loader=None):
+        """``raw_bits``: the route ids; or None and ``route_ids_loader``, which reads them
+        when something first asks (a tensor whose v3 plan comes from the plan cache never
+        does: railnet/runtime/plan_cache.py)."""
         t0 = time.perf_counter()
         with open(artifact_path, "rb") as f:
             raw = f.read()
         digest = hashlib.sha256(raw).hexdigest()
+        self.artifact_digest = digest
         parsed = _parsed_load(digest)
         data: dict = {}
         if parsed is None:
@@ -189,6 +196,8 @@ class CompiledTensor:
             self.route_ids = _route_id_array(
                 decompress_route_ids(data["compressed_routes"])
             ).reshape(shape)
+        elif raw_bits is None and route_ids_loader is not None:
+            self.route_ids_loader = route_ids_loader  # read on first use
         else:
             if raw_bits is None:
                 raise ValueError(
@@ -261,9 +270,10 @@ class CompiledTensor:
         route_len: np.ndarray,
         route_rail: np.ndarray,
         route_neg: np.ndarray,
-        route_ids: np.ndarray,
+        route_ids: Optional[np.ndarray],
         shape,
         scale: float = 1.0,
+        route_ids_loader: Optional[Callable[[], np.ndarray]] = None,
     ) -> "CompiledTensor":
         """Build a CompiledTensor from flat binary route-table arrays.
 
@@ -307,7 +317,12 @@ class CompiledTensor:
         ).astype(np.int8)
         self.term_active[row_of_term, pos_in_route] = True
 
-        self.route_ids = _route_id_array(route_ids).reshape(tuple(shape))
+        if route_ids is None:
+            if route_ids_loader is None:
+                raise ValueError(f"{name}: route_ids or route_ids_loader is needed")
+            self.route_ids_loader = route_ids_loader  # read on first use
+        else:
+            self.route_ids = _route_id_array(route_ids).reshape(tuple(shape))
         self.shape = tuple(int(d) for d in shape)
         self.out_features = int(self.shape[0])
         self.in_features = int(self.shape[1])

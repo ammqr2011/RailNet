@@ -325,7 +325,8 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
     For every row it lists each rail's signed input indices in exact-order-version-1
     order, nine lanes running the rails of eight rows back to back: about 4-5.7 bytes
     per weight on Gemma3 1B (route ids are 2; fewer with more rails, which route in
-    fewer terms) -- a runtime cache derived from the artifact, never stored in it. Returns None, and the caller
+    fewer terms) -- derived from the artifact, never stored in it, but kept in the user's
+    plan cache for the next run (railnet/runtime/plan_cache.py). Returns None, and the caller
     falls back to v2 (same bits), if the library has no v3, the tensor does not fit
     (``_v3_fits``), the plan cannot be encoded, or ``build`` is False and no plan is cached.
     """
@@ -333,11 +334,18 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
     cached = getattr(c, "_v3_plan", None)
     if cached is not None and cached[1].size == out_f + 1:
         return cached
-    if not build or not _v3_fits(c):
+    if not _v3_fits(c):
         return None
     dll = _load_cpp_module()
     fn = getattr(dll, "railnet_fp64_v3_plan", None) if dll is not None else None
     if fn is None or getattr(dll, "railnet_linear_fp64_v3", None) is None:
+        return None
+    from railnet.runtime import plan_cache
+
+    kept = plan_cache.load(c)  # built by an earlier run: mapped from its file
+    if kept is not None:
+        return _keep_plan(c, kept)
+    if not build:
         return None
     routes, route_bytes = _routes_for_v2(c)
     term_r = np.ascontiguousarray(c.term_rail.reshape(-1), dtype=np.int32)
@@ -371,17 +379,22 @@ def v3_plan(c, build: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
     )
     if filled != words:
         raise RuntimeError(f"railnet_fp64_v3_plan returned {filled}, expected {words}")
-    built = (plan_words, row_offsets)
+    # kept for the next run, and used from the file (the pages are the file's)
+    built = plan_cache.store(c, plan_words, row_offsets) or (plan_words, row_offsets)
+    return _keep_plan(c, built)
+
+
+def _keep_plan(c, plan: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     try:
-        c._v3_plan = built
+        c._v3_plan = plan
     except AttributeError:  # an object that refuses new attributes: plan per call
-        return built
+        return plan
     # the plan is all the v3 kernels read: the route ids go where they can be read again
     if os.environ.get("RAILNET_KEEP_ROUTE_IDS", "0") != "1":
         release = getattr(c, "release_route_ids", None)
         if release is not None:
             release()
-    return built
+    return plan
 
 
 def auto_backend(precision: str = "fp64") -> str:

@@ -465,7 +465,16 @@ class RnModelFile:
         dtype = np.uint16 if width <= 16 else np.int32
         return unpack_route_ids(packed, width, n, dtype=dtype).reshape(t["shape"])
 
-    def compiled_tensor(self, name: str):
+    def plan_source(self, name: str) -> str:
+        """What a tensor's v3 plan is derived from: its sections' SHA-256 (the header's)."""
+        s = self.header["tensors"][name]["sections"]
+        parts = ("rails", "route_keys", "route_len", "route_rail", "route_neg", "route_map")
+        return "rnmodel:" + ",".join(self.header["sections"][s[k]]["sha256"] for k in parts)
+
+    def compiled_tensor(self, name: str, lazy: bool = False):
+        """A tensor of the file; ``lazy``: its route ids read when first asked for."""
+        import functools
+
         from railnet.kernel import CompiledTensor
 
         t = self.header["tensors"][name]
@@ -481,7 +490,8 @@ class RnModelFile:
             route_len=self.section(s["route_len"]),
             route_rail=self.section(s["route_rail"]),
             route_neg=negs,
-            route_ids=self.route_ids(name),
+            route_ids=None if lazy else self.route_ids(name),
+            route_ids_loader=functools.partial(self.route_ids, name) if lazy else None,
             shape=t["shape"],
             scale=t["scale"],
         )

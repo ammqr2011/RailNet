@@ -1,9 +1,12 @@
-"""Time to the first exact token, with the v3 plans built on first use or ahead.
+"""Time to the first exact token: the v3 plans built on first use, ahead, or from the cache.
 
 A fresh process per run: load the compiled model, then generation's own sequence --
 optionally RailNetModel.build_plans_ahead(), the warm-up (load every layer, wake the
 kernel), the prefill (first token), then decode steps -- each timed. With plans ahead,
 linears whose plan is not ready run v2 (the same bits), so the tokens must not change.
+"on_first_use" and "ahead" run with the plan cache off (RAILNET_PLAN_CACHE=0); "cached"
+runs ahead with the plan cache (railnet/runtime/plan_cache.py) filled by a run before the
+timed ones. Each run also reports its peak resident memory (VmHWM).
 
     python benchmarks/benchmark_first_token.py [--artifact compiled] [--steps 8] [--repeat 2]
         -> results/first_token_benchmark.json
@@ -31,7 +34,7 @@ from railnet.runtime.generation import _encode, _step_logits, _warmup_kernel
 from railnet.runtime.transformer import RailNetModel
 m = RailNetModel.load(sys.argv[1], backend="cpp", precision="fp64")
 t_load = time.perf_counter()
-if sys.argv[3] == "ahead":
+if sys.argv[3] in ("ahead", "cached"):
     m.build_plans_ahead()
 _warmup_kernel(m, "rail")
 ids, _ = _encode(m, "The capital of France is", None)
@@ -45,9 +48,14 @@ for _ in range(int(sys.argv[2])):
     steps.append((time.perf_counter() - s) * 1000.0)
     nxt = int(np.argmax(logits)); toks.append(nxt); pos += 1
 t_end = time.perf_counter()
+hwm = 0
+with open("/proc/self/status") as f:  # Linux; 0 elsewhere
+    for line in f:
+        if line.startswith("VmHWM:"):
+            hwm = int(line.split()[1]) // 1024
 print(json.dumps({"import_and_load_s": t_load - t0, "first_token_s": t_first - t_load,
                   "decode_ms": steps, "total_s": t_end - t_load, "tokens": toks,
-                  "plans_pending_at_end": m.plans_pending}))
+                  "plans_pending_at_end": m.plans_pending, "peak_rss_mb": hwm}))
 """
 
 
@@ -60,16 +68,28 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "results" / "first_token_benchmark.json"))
     args = ap.parse_args()
 
+    modes = ("on_first_use", "ahead", "cached")
+
+    def child(mode: str) -> str:
+        env = dict(os.environ)
+        if mode == "cached":
+            env.pop("RAILNET_PLAN_CACHE", None)
+        else:
+            env["RAILNET_PLAN_CACHE"] = "0"
+        return subprocess.run(
+            [sys.executable, "-c", CHILD, args.artifact, str(args.steps), mode],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    child("cached")  # fills the plan cache (a no-op when it is already filled)
     runs = []
     for rep in range(args.repeat):
-        for mode in ("on_first_use", "ahead"):
-            out = subprocess.run(
-                [sys.executable, "-c", CHILD, args.artifact, str(args.steps), mode],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
+        for mode in modes:
+            out = child(mode)
             res = json.loads(out.strip().splitlines()[-1])
             res.update(mode=mode, repeat=rep)
             runs.append(res)
@@ -98,8 +118,12 @@ def main() -> int:
         ),
         "same_tokens_in_every_run": len({tuple(r["tokens"]) for r in runs}) == 1,
         "median": {
-            mode: {"first_token_s": med(mode, "first_token_s"), "total_s": med(mode, "total_s")}
-            for mode in ("on_first_use", "ahead")
+            mode: {
+                "first_token_s": med(mode, "first_token_s"),
+                "total_s": med(mode, "total_s"),
+                "peak_rss_mb": med(mode, "peak_rss_mb"),
+            }
+            for mode in modes
         },
         "runs": runs,
         "machine": {

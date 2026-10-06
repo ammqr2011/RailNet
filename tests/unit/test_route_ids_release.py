@@ -27,6 +27,12 @@ def compiled(tmp_path_factory):
     return out
 
 
+@pytest.fixture(autouse=True)
+def _no_plan_cache(monkeypatch):
+    """Plans built here, not mapped from an earlier run's (tests/unit/test_plan_cache.py)."""
+    monkeypatch.setenv("RAILNET_PLAN_CACHE", "0")
+
+
 def _tensors(model):
     return [c for layer in model._linears for c in layer.values()]
 

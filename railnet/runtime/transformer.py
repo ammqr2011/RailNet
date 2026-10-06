@@ -98,6 +98,14 @@ def _trim_heap() -> None:
         fn(0)
 
 
+def _route_plan_source(artifact_digest: str, route_map) -> str:
+    """What a compiled directory's tensor's v3 plan is derived from: its artifact's and its
+    route map's SHA-256."""
+    from railnet.runtime.plan_cache import file_digest
+
+    return f"dir:{artifact_digest}:{file_digest(route_map)}"
+
+
 class RailNetModel:
     def __init__(
         self,
@@ -259,16 +267,21 @@ class RailNetModel:
         for name, entry in self.manifest["tensors"].items():
             if entry.get("status") != "PASS" or entry.get("layer") != b:
                 continue
+            # the route ids are read when first asked for: a tensor whose v3 plan is in the
+            # plan cache (railnet/runtime/plan_cache.py) never needs them
             if self._rn is not None:
-                ct = self._rn.compiled_tensor(name)
-                ct.route_ids_loader = functools.partial(self._rn.route_ids, name)
+                ct = self._rn.compiled_tensor(name, lazy=True)
+                ct.plan_source = functools.partial(self._rn.plan_source, name)
             else:
                 ct = CompiledTensor(
                     str(self.compiled_dir / entry["artifact"]),
-                    load_route_ids(self.compiled_dir, entry),
+                    None,
                     tuple(entry["shape"]),
+                    route_ids_loader=functools.partial(load_route_ids, self.compiled_dir, entry),
                 )
-                ct.route_ids_loader = functools.partial(load_route_ids, self.compiled_dir, entry)
+                ct.plan_source = functools.partial(
+                    _route_plan_source, ct.artifact_digest, self.compiled_dir / entry["route_map"]
+                )
             compiled[entry["role"]] = ct
         return compiled
 

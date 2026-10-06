@@ -21,6 +21,12 @@ pytestmark = pytest.mark.skipif(not L.is_cpp_exact(), reason="exact C++ kernel n
 TOKENS = [3, 1, 4, 1, 5, 9]
 
 
+@pytest.fixture(autouse=True)
+def _no_plan_cache(monkeypatch):
+    """Plans built here, not mapped from an earlier run's (tests/unit/test_plan_cache.py)."""
+    monkeypatch.setenv("RAILNET_PLAN_CACHE", "0")
+
+
 @pytest.fixture(scope="module")
 def compiled(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("plans_ahead")
