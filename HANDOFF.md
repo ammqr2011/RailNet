@@ -104,6 +104,18 @@
    (`card_throughput_model_bf16w.py`'de B=4 Acorn satırı hazır), ECP5 14 tile yeni RTL, K4 için LitePCIe
    DMA + LiteDRAM'li tam SoC simülasyonu (PHY'ler yerine model gerekiyor).
 
+3i. **2026-10-06 (gece, devam) — K1 hızlandı:** sunucu artık dizi başına thread yerine tek yığılmış ileri
+   geçiş koşuyor (`RailNetModel.run_layers_multi`, `railnet.transformer.Segments`; dikkat dizi başına,
+   gerisi tüm satırlarla bir kez; Gemma/Llama/Qwen ortak `self_attention`). Çekirdeğin 8-token blokları
+   AVX-512'de (çalışma zamanında seçiliyor, `railnet_v3_avx512`, `RAILNET_AVX512=0`; bitler AVX2 ile
+   aynı, testli). Gemma3 1B, 8 kullanıcı: 4.1 → 5.7 → **6.6 tok/s**; kararlı durumda 8 dizilik adım
+   997 ms (doğrusallar 777, dikkat 101, LM head 86). Sınır doğrusallar: satır başı maliyet ~8 satırdan
+   sonra düşmüyor (token tabloları rastgele okunuyor; down_proj'un 885 KB tablosu L2'yi aşıyor — işaretli
+   tek tablo ile yarıya inebilir, plan biçimi değişir). **CI bu commit'lerde faturalandırma yüzünden hiç
+   başlamadı** (GitHub: "recent account payments have failed or your spending limit needs to be
+   increased") — kullanıcı GitHub Billing'i düzeltmeli; o zamana kadar main yalnız yeşil commit'e
+   (bd744c8) ilerletildi, yerel ruff/mypy/pytest koşuluyor.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

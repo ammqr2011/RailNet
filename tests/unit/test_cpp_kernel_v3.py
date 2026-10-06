@@ -129,15 +129,27 @@ def test_v3_matches_v1_bit_for_bit(dll, seed, route_dtype):
     )
 
 
+@pytest.fixture(params=["avx2", "avx512"])
+def isa(request, dll):
+    """The batched kernel's eight-token blocks with two AVX2 vectors per lane, and with one
+    AVX-512 vector where the CPU and the OS have it (chosen at run time): the same bits."""
+    was = dll.railnet_v3_avx512(-1)
+    on = dll.railnet_v3_avx512(1 if request.param == "avx512" else 0)
+    if request.param == "avx512" and not on:
+        pytest.skip("no AVX-512 on this machine")
+    yield request.param
+    dll.railnet_v3_avx512(1 if was else 0)
+
+
 @pytest.mark.parametrize("seed", range(12))
-def test_batch_v3_matches_v1_per_token(dll, seed):
+def test_batch_v3_matches_v1_per_token(dll, seed, isa):
     _x, X, routes, (tr, ts, rails, out_f, in_f, R, T) = _raw_case(seed)
     plan, off = _plan(dll, routes.astype(np.uint16), tr, ts, out_f, in_f, R, T)
     want = np.stack([_v1(dll, row, routes, tr, ts, rails, out_f, in_f, R, T) for row in X])
     np.testing.assert_array_equal(_bits(_b3(dll, X, plan, off, rails, out_f, in_f, R)), _bits(want))
 
 
-def test_batch_v3_in_several_passes(dll):
+def test_batch_v3_in_several_passes(dll, isa):
     """A token table too big for one pass over the rows (in_features 20,000: 1.3 MB per
     4-token block) runs one block per pass; 9 tokens leave a partial last block."""
     rng = np.random.default_rng(3)

@@ -3,6 +3,24 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Sunucu 8 kullanıcıda 6.6 tok/s — yığılmış ileri geçiş + AVX-512 (2026-10-06, gece geç)
+
+- **Yığılmış çoklu-dizi ileri geçiş:** motor her diziyi ayrı thread'de koşup her doğrusalda bariyerde
+  buluşturuyordu (norm/GELU/artık dizi başına GIL altında). Artık `RailNetModel.run_layers_multi` tüm
+  dizilerin satırlarını tek blokta koşuyor; yalnız dikkat dizi başına kendi KV önbelleği üzerinde
+  (`Segments`). Satırlar ve her katmanın K/V'si dizi tek başına koşulduğundaki ile **bit-bit aynı**
+  (testli; Llama ve Qwen'de de motor `generate()` token'larını veriyor).
+- **AVX-512 8-token bloğu:** şerit başına tek 512-bit vektör (AVX2'de iki); çalışma zamanında CPU+OS
+  desteğine göre seçiliyor, aynı IEEE toplamaları aynı sırada → aynı bitler (testli). Gemma3 1B 182
+  doğrusal: 8 satır 0.834 → 0.740 s, 256 satır 26.3 → 23.4 s (`results/kernel_avx512_ab.json`); gate/up
+  1.5×, down_proj kazançsız (tablo 885 KB > L2'nin yarısı).
+- **Ölçüm (ÖLÇÜLDÜ, boş 4 vCPU):** 1/2/4/8 kullanıcı: 2.24 / 3.14 / 5.91 / **6.62 tok/s** (önce 2.0 / 2.6 /
+  3.7-4.0 / 4.1); her isteğin token'ları tek başınakiyle aynı. 8 dizilik decode adımı 997 ms: doğrusallar
+  777, dikkat 101, LM head 86, diğer host işi 39 (`results/serving_step_profile.json`).
+- **CI:** f62da47'den itibaren GitHub Actions işleri **faturalandırma nedeniyle başlamıyor** (hesap ödemesi
+  başarısız / harcama limiti). Kod hatası değil; kullanıcının GitHub → Settings → Billing & plans'ı
+  düzeltmesi gerekiyor. `main` yalnız CI'da yeşil olan bd744c8'e fast-forward edildi.
+
 ## YENİ: Kızılelma hedefleri, RailNet Serve, kart üstünde tam token (2026-10-06, gece)
 
 - **Büyük hedefler belirlendi (ROADMAP.md "Kızılelma"):** K1 sunucu, K2 kartta çok kullanıcı, K3 kart

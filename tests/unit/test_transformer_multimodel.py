@@ -317,3 +317,22 @@ class TestMultiModelEndToEnd:
             np.linalg.norm(logits_rail) * np.linalg.norm(logits_dense)
         )
         assert cos_sim > 0.999
+
+    @pytest.mark.parametrize("arch", ["llama", "qwen"])
+    def test_served_together_each_request_gets_its_tokens_alone(self, arch, request):
+        """The serving engine stacks several sequences' rows into one block
+        (``RailNetModel.run_layers_multi``); each sequence's attention runs over its own
+        cache, so every request gets generate()'s tokens for it alone."""
+        from railnet.runtime.serving import Engine, Request
+
+        _, compiled_dir, _ = request.getfixturevalue(f"{arch}_synthetic")
+        prompts = [[1, 5, 12], [2, 7, 19, 3, 3], [9]]
+        model = RailNetModel.load(str(compiled_dir))
+        want = [model.generate(p, max_new_tokens=5)["tokens"] for p in prompts]
+        engine = Engine(RailNetModel.load(str(compiled_dir)), max_batch=3, prefill_chunk=2)
+        try:
+            reqs = [engine.submit(Request(p, max_tokens=5)) for p in prompts]
+            got = [r.wait(120).tokens for r in reqs]
+        finally:
+            engine.close()
+        assert got == want

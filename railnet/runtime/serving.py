@@ -2,14 +2,15 @@
 
 Requests join and leave at step boundaries. In a step every active sequence runs one
 forward pass -- a request that just joined its prompt (up to ``prefill_chunk`` tokens of
-it a step), the others their last token -- each in a thread of its own, and every linear they reach together runs once
-with all their rows (``batched_generation._Gather``): on the exact CPU path the kernel
-takes several rows for about the price of one, and a batched card (``ResidentWeightTop(
-batch=B)``) reads each weight word once for B of them. The kernel and the card compute
-every row on its own, and attention, norms and the LM head are per sequence, so a
-request's logits -- and its tokens, greedy or sampled with its own seed
-(railnet/runtime/sampling.py) -- are exactly what ``RailNetModel.generate`` gives it
-alone, whatever else is being served (tests/unit/test_serving.py).
+it a step), the others their last token -- stacked into one block of rows
+(``RailNetModel.run_layers_multi``): every linear runs once with all their rows (on the
+exact CPU path the kernel takes several rows for about the price of one, and a batched
+card, ``ResidentWeightTop(batch=B)``, reads each weight word once for B of them), the
+norms and activations too, and each sequence's attention runs over its own KV cache. The
+kernel, the card and the host's math compute every row on its own, so a request's logits
+-- and its tokens, greedy or sampled with its own seed (railnet/runtime/sampling.py) --
+are exactly what ``RailNetModel.generate`` gives it alone, whatever else is being served
+(tests/unit/test_serving.py).
 
     engine = Engine(model, max_batch=8)
     req = engine.generate([2, 651, 6037], max_tokens=32, temperature=0.8, seed=7)
@@ -28,7 +29,6 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from railnet.runtime.batched_generation import _Gather, _RailLinears
 from railnet.runtime.sampling import Sampler, make_sampler, next_tokens
 
 
@@ -95,14 +95,12 @@ class Engine:
         if backend == "rail":
             if hasattr(model, "build_plans_ahead"):
                 model.build_plans_ahead()  # v3 plans in the background (v2 meanwhile: same bits)
-            self._source = _RailLinears(model)
         elif backend == "card":
             if getattr(model, "_card", None) is None:
                 raise ValueError("backend 'card' needs model.attach_card(...) first")
-            self._source = model._card
         else:
             raise ValueError(f"backend must be 'rail' or 'card', not {backend!r}")
-        model.preload()  # lazily loaded layers must not load in several threads at once
+        model.preload()  # every layer loaded now, not in a request's first step
         self._eos = frozenset(int(x) for x in (model.config.get("eos_token_id") or []))
         self._cv = threading.Condition()
         self._pending: list[_Seq] = []
@@ -190,32 +188,28 @@ class Engine:
         for s in live:
             if s.prompt:  # the next piece of the prompt
                 s.feed, s.prompt = s.prompt[: self.prefill_chunk], s.prompt[self.prefill_chunk :]
-        gather = _Gather(self._source, len(live))
         last: list = [None] * len(live)
         errors: list = [None] * len(live)
-
-        def run(i: int, s: _Seq) -> None:
-            gather.bind(i)
-            try:
-                h, _ = model.run_layers(model.embed(s.feed), s.caches, s.pos, backend="card")
-                last[i] = h[-1:]
-            except BaseException as exc:  # noqa: BLE001 - this request fails, not the engine
+        rows, run = [], []
+        for i, s in enumerate(live):
+            try:  # a bad token id fails its own request, not the step
+                rows.append(model.embed(s.feed))
+                run.append(i)
+            except BaseException as exc:  # noqa: BLE001
                 errors[i] = exc
-            finally:
-                gather.leave()
-
-        saved = getattr(model, "_card", None)
-        model._card = gather  # every sequence's linears through the gather
-        try:
-            threads = [
-                threading.Thread(target=run, args=(i, s), daemon=True) for i, s in enumerate(live)
-            ]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-        finally:
-            model._card = saved
+        if run:
+            try:
+                outs = model.run_layers_multi(
+                    rows,
+                    [live[i].caches for i in run],
+                    [live[i].pos for i in run],
+                    backend=self.backend,
+                )
+                for i, h in zip(run, outs):
+                    last[i] = h[-1:]
+            except BaseException as exc:  # noqa: BLE001 - these requests fail, not the engine
+                for i in run:
+                    errors[i] = exc
         self.stats["steps"] += 1
         self.stats["rows"] += sum(len(s.feed) for s in live)
 

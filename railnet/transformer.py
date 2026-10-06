@@ -175,7 +175,8 @@ def rope_cos_sin(
     """Compute cos and sin rotary embeddings with optional Meta Llama 3 frequency scaling.
 
     The last few results are kept on ``ctx`` (read-only): every layer of a step asks for
-    the same positions, with one of a model's one or two bases."""
+    the same positions, with one of a model's one or two bases -- for each sequence of a
+    serving step, at its own positions."""
     if base is None:
         base = ctx.rope_base(0)
     pos = np.atleast_1d(np.asarray(positions, dtype=np.float64))
@@ -185,7 +186,7 @@ def rope_cos_sin(
     hit = cache.get(key)
     if hit is not None:
         return hit
-    if len(cache) >= 16:
+    if len(cache) >= 64:
         cache.clear()
     cos, sin = _rope_cos_sin(pos, ctx.head_dim, base, scaling)
     cos.setflags(write=False)
@@ -221,6 +222,24 @@ def _rope_cos_sin(pos: np.ndarray, head_dim: int, base: float, scaling):
 
 
 # ── Transformer Context Base & Implementations ───────────────────────────────
+
+
+class Segments:
+    """Several sequences' rows stacked into one block (continuous batching): sequence i's
+    ``lengths[i]`` rows, the first at position ``offsets[i]``, with its own KV cache
+    ``caches[i]``. Passed to ``forward_block`` as its cache, it runs every sequence's
+    linears, norms and activations on all the rows at once -- each row on its own -- and
+    each sequence's attention over its own cache, so every sequence's rows and cache come
+    out as running it alone gives them, bit for bit (tests/unit/test_serving.py)."""
+
+    __slots__ = ("lengths", "caches", "offsets")
+
+    def __init__(self, lengths, caches, offsets):
+        if not len(lengths) == len(caches) == len(offsets):
+            raise ValueError("lengths, caches and offsets must have one entry per sequence")
+        self.lengths = [int(n) for n in lengths]
+        self.caches = list(caches)
+        self.offsets = [int(p) for p in offsets]
 
 
 class TransformerContext:
@@ -295,6 +314,68 @@ class TransformerContext:
         mixed = hostmath.attn_mix(probs, vh) if exact else np.matmul(probs, vh)
         return mixed.reshape(heads, seq, vh.shape[2])
 
+    def attn_cap(self, layer_idx: int) -> float | None:
+        """The attention logits' softcap at ``layer_idx`` (Gemma's; none by default)."""
+        return None
+
+    def attn_window(self, layer_idx: int) -> int | None:
+        """The sliding window at ``layer_idx`` (Gemma's local layers; none by default)."""
+        return None
+
+    def qk_norm(self, qh: np.ndarray, kh: np.ndarray, norms: dict):
+        """The per-head query and key norms (Gemma3's; none by default)."""
+        return qh, kh
+
+    def self_attention(self, q, k, v, norms: dict, cache, pos_offset: int, layer_idx: int):
+        """A block's attention: its (seq, heads * head_dim) query, key and value rows ->
+        (seq, heads * head_dim) and the cache that now holds this step's keys and values.
+        With ``cache`` a ``Segments``, the rows are several sequences', each attending
+        over its own cache at its own positions."""
+        if isinstance(cache, Segments):
+            outs, caches, start = [], [], 0
+            for n, c, p in zip(cache.lengths, cache.caches, cache.offsets):
+                rows = slice(start, start + n)
+                o, c = self._attention_one(q[rows], k[rows], v[rows], norms, c, p, layer_idx)
+                outs.append(o)
+                caches.append(c)
+                start += n
+            if start != q.shape[0]:
+                raise ValueError(f"segments of {start} rows for a block of {q.shape[0]}")
+            return np.concatenate(outs), Segments(cache.lengths, caches, cache.offsets)
+        return self._attention_one(q, k, v, norms, cache, pos_offset, layer_idx)
+
+    def _attention_one(self, q, k, v, norms: dict, cache, pos_offset: int, layer_idx: int):
+        seq = q.shape[0]
+        qh = q.reshape(seq, self.heads, self.head_dim).transpose(1, 0, 2)
+        kh = k.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
+        vh = v.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
+        qh, kh = self.qk_norm(qh, kh, norms)
+
+        positions = pos_offset + np.arange(seq)
+        cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx))
+
+        # Rotate at each token's own position before caching: a cached key must
+        # keep the angle it was computed at. Rotating after the cache applied the
+        # current step's angle to every past key. Rotation is elementwise, so in
+        # a prefill this is bit-identical to rotating after np.repeat.
+        qh = qh * cos[None] + rotate_half(qh) * sin[None]
+        kh = kh * cos[None] + rotate_half(kh) * sin[None]
+
+        # Always go through the cache: a None cache starts one here, so the
+        # prefill's keys/values reach the decode steps. Guarding this with
+        # `cache is not None` left every decode step attending to itself only.
+        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
+
+        ctx_out = self.attend(
+            qh,
+            kh,
+            vh,
+            pos_offset,
+            cap=self.attn_cap(layer_idx),
+            sliding_window=self.attn_window(layer_idx),
+        )
+        return ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim), cache
+
     def forward_block(
         self,
         h: np.ndarray,
@@ -342,6 +423,15 @@ class GemmaContext(TransformerContext):
     def rope_base(self, layer_idx: int) -> float:
         return self.rope_global_base if self.is_global_layer(layer_idx) else self.rope_local_base
 
+    def attn_cap(self, layer_idx: int) -> float | None:
+        return self.attn_softcap
+
+    def attn_window(self, layer_idx: int) -> int | None:
+        return None if self.is_global_layer(layer_idx) else self.sliding_window
+
+    def qk_norm(self, qh: np.ndarray, kh: np.ndarray, norms: dict):
+        return rms_norm(qh, norms["q_norm"], self), rms_norm(kh, norms["k_norm"], self)
+
     def forward_block(
         self,
         h: np.ndarray,
@@ -352,7 +442,6 @@ class GemmaContext(TransformerContext):
         layer_idx: int = 0,
         biases: dict | None = None,
     ) -> tuple[np.ndarray, object]:
-        seq = h.shape[0]
         residual = h
 
         hn = rms_norm(h, norms["input_layernorm"], self)
@@ -360,32 +449,7 @@ class GemmaContext(TransformerContext):
         k = lin("k_proj", hn)
         v = lin("v_proj", hn)
 
-        qh = q.reshape(seq, self.heads, self.head_dim).transpose(1, 0, 2)
-        kh = k.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
-        vh = v.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
-
-        qh = rms_norm(qh, norms["q_norm"], self)
-        kh = rms_norm(kh, norms["k_norm"], self)
-
-        positions = pos_offset + np.arange(seq)
-        cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx))
-
-        # Rotate at each token's own position before caching: a cached key must
-        # keep the angle it was computed at. Rotating after the cache applied the
-        # current step's angle to every past key. Rotation is elementwise, so in
-        # a prefill this is bit-identical to rotating after np.repeat.
-        qh = qh * cos[None] + rotate_half(qh) * sin[None]
-        kh = kh * cos[None] + rotate_half(kh) * sin[None]
-
-        # Always go through the cache: a None cache starts one here, so the
-        # prefill's keys/values reach the decode steps. Guarding this with
-        # `cache is not None` left every decode step attending to itself only.
-        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
-
-        window = None if self.is_global_layer(layer_idx) else self.sliding_window
-        ctx_out = self.attend(qh, kh, vh, pos_offset, cap=self.attn_softcap, sliding_window=window)
-
-        attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
+        attn_out, cache = self.self_attention(q, k, v, norms, cache, pos_offset, layer_idx)
         o = lin("o_proj", attn_out)
 
         # Gemma sandwich norm
@@ -430,7 +494,6 @@ class LlamaContext(TransformerContext):
         layer_idx: int = 0,
         biases: dict | None = None,
     ) -> tuple[np.ndarray, object]:
-        seq = h.shape[0]
         residual = h
 
         # 1. Pre-attention norm
@@ -441,30 +504,7 @@ class LlamaContext(TransformerContext):
         k = lin("k_proj", hn)
         v = lin("v_proj", hn)
 
-        qh = q.reshape(seq, self.heads, self.head_dim).transpose(1, 0, 2)
-        kh = k.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
-        vh = v.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
-
-        positions = pos_offset + np.arange(seq)
-        cos, sin = rope_cos_sin(
-            positions, self, base=self.rope_base(layer_idx), rope_scaling=self.rope_scaling
-        )
-
-        # Rotate at each token's own position before caching: a cached key must
-        # keep the angle it was computed at. Rotating after the cache applied the
-        # current step's angle to every past key. Rotation is elementwise, so in
-        # a prefill this is bit-identical to rotating after np.repeat.
-        qh = qh * cos[None] + rotate_half(qh) * sin[None]
-        kh = kh * cos[None] + rotate_half(kh) * sin[None]
-
-        # Always go through the cache: a None cache starts one here, so the
-        # prefill's keys/values reach the decode steps. Guarding this with
-        # `cache is not None` left every decode step attending to itself only.
-        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
-
-        ctx_out = self.attend(qh, kh, vh, pos_offset)
-
-        attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
+        attn_out, cache = self.self_attention(q, k, v, norms, cache, pos_offset, layer_idx)
         o = lin("o_proj", attn_out)
 
         # Standard pre-norm residual connection
@@ -507,7 +547,6 @@ class QwenContext(TransformerContext):
         layer_idx: int = 0,
         biases: dict | None = None,
     ) -> tuple[np.ndarray, object]:
-        seq = h.shape[0]
         residual = h
 
         # 1. Pre-attention norm
@@ -526,28 +565,7 @@ class QwenContext(TransformerContext):
             if "v_proj" in biases:
                 v = v + biases["v_proj"]
 
-        qh = q.reshape(seq, self.heads, self.head_dim).transpose(1, 0, 2)
-        kh = k.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
-        vh = v.reshape(seq, self.kv_heads, self.head_dim).transpose(1, 0, 2)
-
-        positions = pos_offset + np.arange(seq)
-        cos, sin = rope_cos_sin(positions, self, base=self.rope_base(layer_idx))
-
-        # Rotate at each token's own position before caching: a cached key must
-        # keep the angle it was computed at. Rotating after the cache applied the
-        # current step's angle to every past key. Rotation is elementwise, so in
-        # a prefill this is bit-identical to rotating after np.repeat.
-        qh = qh * cos[None] + rotate_half(qh) * sin[None]
-        kh = kh * cos[None] + rotate_half(kh) * sin[None]
-
-        # Always go through the cache: a None cache starts one here, so the
-        # prefill's keys/values reach the decode steps. Guarding this with
-        # `cache is not None` left every decode step attending to itself only.
-        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
-
-        ctx_out = self.attend(qh, kh, vh, pos_offset)
-
-        attn_out = ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim)
+        attn_out, cache = self.self_attention(q, k, v, norms, cache, pos_offset, layer_idx)
         o = lin("o_proj", attn_out)
 
         # Standard residual connection

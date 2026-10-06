@@ -28,6 +28,10 @@ extern "C" {
 RAILNET_API int railnet_exact_order_version(void);
 RAILNET_API int railnet_has_avx2(void);
 RAILNET_API int railnet_has_avx512(void);
+/* The batched v3 kernel's eight-token blocks with AVX-512 (the same bits as AVX2):
+ * mode 0 off, 1 on if the CPU and the OS have it, -1 query; returns whether it is used.
+ * By default on where supported, unless the environment sets RAILNET_AVX512=0. */
+RAILNET_API int railnet_v3_avx512(int mode);
 
 /**
  * Thread management.

@@ -1,0 +1,54 @@
+{
+  "description": "The batched exact kernel's eight-token blocks with AVX2 and with AVX-512, Gemma3 1B.",
+  "measured": "2026-10-06",
+  "method": "all 182 linears per timing, the medians of 3 reps, the two instruction sets alternated; random rows; every output compared bit for bit",
+  "cpu": {
+    "logical_cpus": 4
+  },
+  "rows": [
+    {
+      "rows": 1,
+      "avx2_s": 0.386,
+      "avx512_s": 0.371,
+      "bit_identical": true,
+      "speedup": 1.04
+    },
+    {
+      "rows": 4,
+      "avx2_s": 0.422,
+      "avx512_s": 0.406,
+      "bit_identical": true,
+      "speedup": 1.04
+    },
+    {
+      "rows": 8,
+      "avx2_s": 0.834,
+      "avx512_s": 0.74,
+      "bit_identical": true,
+      "speedup": 1.13
+    },
+    {
+      "rows": 16,
+      "avx2_s": 1.636,
+      "avx512_s": 1.532,
+      "bit_identical": true,
+      "speedup": 1.07
+    },
+    {
+      "rows": 64,
+      "avx2_s": 6.637,
+      "avx512_s": 6.752,
+      "bit_identical": true,
+      "speedup": 0.98
+    },
+    {
+      "rows": 256,
+      "avx2_s": 26.343,
+      "avx512_s": 23.398,
+      "bit_identical": true,
+      "speedup": 1.13
+    }
+  ],
+  "bit_identical": true,
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

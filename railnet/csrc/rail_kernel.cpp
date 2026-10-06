@@ -1512,6 +1512,106 @@ static void rn3_block_tb8(const uint16_t* p, const double* xxb, double* acc) {
 }
 #endif
 
+// The eight-token block with AVX-512 where the CPU and the OS have it: one 512-bit
+// vector of tokens per lane -- nine loads and nine adds per plan step, as the four-token
+// block, against eighteen and eighteen for two AVX2 vectors, which bound rn3_block_tb8.
+// The same IEEE double adds per token in the same order (no FMA), and the keep mask
+// clears an accumulator to +0.0 as the AND does: the bits of rn3_block_tb8. Chosen at
+// run time (railnet_v3_avx512); the library is still built for AVX2.
+#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+  #define RN3_AVX512 1
+  #define RN3_AVX512_FN __attribute__((target("avx512f")))
+#elif defined(_MSC_VER) && defined(_M_X64)
+  #define RN3_AVX512 1
+  #define RN3_AVX512_FN
+#endif
+
+#if defined(RN3_AVX512)
+RN3_AVX512_FN static void rn3_block_tb8_avx512(const uint16_t* p, const double* xxb,
+                                               double* acc) {
+    const uint32_t n_groups = (uint32_t)p[0] | ((uint32_t)p[1] << 16);
+    p += 2;
+    __m512d a[RN3_STEP];
+    for (int k = 0; k < RN3_STEP; ++k) {
+        a[k] = _mm512_setzero_pd();
+    }
+    for (uint32_t g = 0; g < n_groups; ++g) {
+        const int32_t len = p[0];
+        const unsigned keep = p[1];
+        const uint16_t* slot = p + 2;
+        p += RN3_HDR;
+        for (int32_t s = 0; s < len; ++s, p += RN3_STEP) {
+            uint64_t w[2];
+            memcpy(w, p, 16);
+            for (int k = 0; k < 8; ++k) {
+                // aligned: the table is 64-byte aligned and an entry is 64 bytes
+                const double* e = xxb + (size_t)((w[k >> 2] >> (16 * (k & 3))) & 0xFFFF) * 8;
+                a[k] = _mm512_add_pd(a[k], _mm512_load_pd(e));
+            }
+            a[8] = _mm512_add_pd(a[8], _mm512_load_pd(xxb + (size_t)p[8] * 8));
+        }
+        for (int k = 0; k < RN3_STEP; ++k) {
+            _mm512_storeu_pd(acc + (size_t)slot[k] * 8, a[k]);
+            if (!((keep >> k) & 1u)) {
+                a[k] = _mm512_setzero_pd();
+            }
+        }
+    }
+}
+
+static int rn3_avx512_supported(void) {
+#if defined(_MSC_VER)
+    int r[4];
+    __cpuid(r, 0);
+    if (r[0] < 7) {
+        return 0;
+    }
+    __cpuid(r, 1);
+    if (!(r[2] & (1 << 27))) {  // OSXSAVE
+        return 0;
+    }
+    __cpuidex(r, 7, 0);
+    if (!(r[1] & (1 << 16))) {  // AVX512F
+        return 0;
+    }
+    return (_xgetbv(0) & 0xE6) == 0xE6;  // the OS saves the SSE, AVX and AVX-512 state
+#else
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx512f") ? 1 : 0;  // checks the OS's XCR0 too
+#endif
+}
+#endif
+
+// -1: undecided (the CPU's answer on first use, unless RAILNET_AVX512=0); 0 / 1 fixed.
+static int rn3_avx512_mode = -1;
+
+static int rn3_use_avx512(void) {
+    int mode = rn3_avx512_mode;
+    if (mode < 0) {
+#if defined(RN3_AVX512)
+        const char* env = getenv("RAILNET_AVX512");
+        mode = (env && env[0] == '0') ? 0 : rn3_avx512_supported();
+#else
+        mode = 0;
+#endif
+        rn3_avx512_mode = mode;
+    }
+    return mode;
+}
+
+RAILNET_API int railnet_v3_avx512(int mode) {
+    if (mode == 0) {
+        rn3_avx512_mode = 0;
+    } else if (mode > 0) {
+#if defined(RN3_AVX512)
+        rn3_avx512_mode = rn3_avx512_supported();
+#else
+        rn3_avx512_mode = 0;
+#endif
+    }
+    return rn3_use_avx512();
+}
+
 RAILNET_API int railnet_linear_fp64_batch_v3(
     const double* x,
     const uint16_t* plan,
@@ -1539,6 +1639,9 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
 #endif
     const int64_t n_tblocks = (n_tokens + TB - 1) / TB;
     const int64_t table = 2 * in_features + 1;
+#if defined(__AVX2__) && defined(RN3_AVX512)
+    const int avx512 = TB == 8 && rn3_use_avx512();
+#endif
     // Per token block: the signed tables of its tokens, interleaved token-minor.
     // Aligned to a cache line, so no entry's TB doubles straddle two lines.
     void* xxb_mem = malloc((size_t)(n_tblocks * table * TB) * sizeof(double) + 64);
@@ -1602,6 +1705,12 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
                     double* yb = y + tb * TB * out_features + j0;
 #if defined(__AVX2__)
                     if (TB == 8) {
+  #if defined(RN3_AVX512)
+                        if (avx512) {
+                            rn3_block_tb8_avx512(plan + row_offsets[j0], xxb + tb * table * 8,
+                                                 acc);
+                        } else
+  #endif
                         rn3_block_tb8(plan + row_offsets[j0], xxb + tb * table * 8, acc);
                         // the two halves of four tokens, each the four-token Stage B
                         rn3_stage_b_rows_tbs(acc, 8, rails, rail_count, nr,

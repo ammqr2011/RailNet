@@ -254,6 +254,42 @@ def test_served_on_the_card_each_request_gets_its_card_tokens(compiled, tmp_path
     assert max(calls) > max(len(p) for p, _ in CASES)  # several sequences' rows in one call
 
 
+def test_stacked_sequences_get_their_rows_and_caches_alone(compiled):
+    """``run_layers_multi``: several sequences' rows -- prompts and single tokens, at
+    different positions -- through the layers as one block give each sequence the rows
+    and the KV cache ``run_layers`` gives it alone, bit for bit."""
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    seqs = [[3, 1, 4, 1, 5], [9, 2, 6], [5, 3, 5, 8, 9, 7, 9, 3, 2, 3], [2]]
+    alone_rows, alone_caches = [], []
+    for ids in seqs:  # the first two tokens as a prompt, then one token a step
+        caches: list = [None] * model.n_layers
+        rows = [model.run_layers(model.embed(ids[:2]), caches, 0)[0]]
+        for p in range(2, len(ids)):
+            rows.append(model.run_layers(model.embed(ids[p : p + 1]), caches, p)[0])
+        alone_rows.append(np.concatenate(rows))
+        alone_caches.append(caches)
+    caches_all = [[None] * model.n_layers for _ in seqs]
+    rows_all: list = [[] for _ in seqs]
+    pos = [0] * len(seqs)
+    feeds = [ids[:2] for ids in seqs]
+    while any(feeds):
+        live = [i for i, f in enumerate(feeds) if f]
+        outs = model.run_layers_multi(
+            [model.embed(feeds[i]) for i in live],
+            [caches_all[i] for i in live],
+            [pos[i] for i in live],
+        )
+        for i, h in zip(live, outs):
+            rows_all[i].append(h)
+            pos[i] += len(feeds[i])
+            feeds[i] = seqs[i][pos[i] : pos[i] + 1]
+    for i in range(len(seqs)):
+        np.testing.assert_array_equal(np.concatenate(rows_all[i]), alone_rows[i])
+        for a, b in zip(alone_caches[i], caches_all[i]):
+            np.testing.assert_array_equal(a.k[:, : a.len], b.k[:, : b.len])
+            np.testing.assert_array_equal(a.v[:, : a.len], b.v[:, : b.len])
+
+
 def test_a_prompt_in_chunks_gets_the_bits_of_a_whole_prompt(compiled):
     """The host's softmax adds nothing for the keys a row does not see (hostmath.softmax),
     so a prompt run in chunks -- as the engine runs long ones, a few tokens a step --

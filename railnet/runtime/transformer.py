@@ -24,6 +24,7 @@ from railnet.embedding import MmapRowLookup, _bits_to_f64
 from railnet.kernel import CompiledTensor, rail_linear
 from railnet.safetensors_reader import read_tensor_bits
 from railnet.transformer import (
+    Segments,
     block_forward,
     create_context,
     rms_norm,
@@ -561,6 +562,33 @@ class RailNetModel:
             if capture_hidden:
                 hidden.append(h.copy())
         return (h, caches, hidden) if capture_hidden else (h, caches)
+
+    def run_layers_multi(self, hs, caches, pos_offsets, backend="rail"):
+        """``run_layers`` for several sequences at once: sequence i's rows ``hs[i]``, its
+        per-layer caches ``caches[i]`` (updated in place) and its first row's position
+        ``pos_offsets[i]``. Their rows go through every linear, norm and activation
+        together -- one kernel or card call per linear for all of them -- and each one's
+        attention over its own cache (``Segments``); each sequence's rows come back as
+        ``run_layers`` gives them alone, bit for bit. Returns the list of their rows."""
+        if not len(hs) == len(caches) == len(pos_offsets):
+            raise ValueError("hs, caches and pos_offsets must have one entry per sequence")
+        lengths = [len(h) for h in hs]
+        h = np.concatenate(hs) if len(hs) > 1 else hs[0]
+        make_lin = self._backend(backend)
+        for b in range(self.n_layers):
+            seg = Segments(lengths, [c[b] for c in caches], pos_offsets)
+            h, seg = block_forward(
+                h,
+                self._norms[b],
+                make_lin(b),
+                self.ctx,
+                cache=seg,
+                layer_idx=b,
+                biases=self._biases[b],
+            )
+            for c, cb in zip(caches, seg.caches):
+                c[b] = cb
+        return np.split(h, np.cumsum(lengths)[:-1])
 
     def forward(self, input_ids, backend="rail", capture_hidden=False):
         """Prefill over ``input_ids``; return final-token logits (vocab,) float64.
