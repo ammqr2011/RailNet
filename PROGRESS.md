@@ -20,6 +20,19 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   hiç okunmayan sonuçlar; B=1/2; kart belleği gecikmesi 1–40; saat geçişi var/yok. 40/40 kart boşta, sonraki
   iki dispatch bit-exact, model yüklü. Kullanıcının kayıtlı abort bitiş koşuluyla (919d4fe) + `resp_r`.
   `results/card_abort_fuzz.json`; iki örnek CI'da.
+- **ECP5-85F'te 14 tile ABORT MOTORUYLA timing-temiz (P&R, ÖLÇÜLDÜ):** çekirdek 63.01 MHz, host 117.07 MHz
+  (50/100 karşılandı; motorsuz 14 tile host'ta 98.79'da kalıyordu), 61,874 LUT4, 194/208 EBR, 43 DSP, seed 1.
+  Önceki üç deneme yönlenmemişti. Aradaki değişiklikler: kullanıcının 919d4fe'si (abort bitişi kayıtlardan,
+  `load_pending` tek kayıt), `resp_r`, tile başına aktivasyon kopyası — hangisinin etkili olduğu ayrıştırılmadı.
+  Model: 1.047 tok/s (host işiyle 1.019), ECP5'in en iyi satırı. CLM-64/66 güncellendi.
+- **Artix-7 12 tile (açık araçlar):** kopyalarla 54.17 → 55.93 MHz; sonraki yol flush darbesinin yayılımıydı →
+  hub'da ve tile başına kayıtlı flush (seed 1: 50.36 MHz — yeni kritik yol: abort → çekirdeğin ready'si →
+  aktivasyon CDC FIFO'sunun okuma işaretçisi, 18.0 ns yönlendirme). Tek seed sıralama için yetmiyor; seed 2
+  koşuyor. `AxisSkid` (iki yuvalı AXI-Stream kayıt dilimi) CDC ile çekirdek arasına kondu; testler geçti.
+- **Vivado için:** Acorn SoC'sinde kartın iki saati asenkron (`set_clock_groups`), senkronizörlerde `ASYNC_REG`.
+  Dışa aktarılan Verilog artık öznitelik taşıyor ve kopyaları koruyor.
+- **İlk token:** derlenmiş tensörler ayrıştırılmış önbellekten (dizi olarak) yükleniyor: 182 tensör 0.9–3.0 s
+  (önce 1.7–5.5 s, gürültülü ölçüm).
 - **Dikkat:** konteyner oturum boşta kalınca geri alınıyor (iki kez); P&R'ler ancak tur sürerken koşabiliyor.
 
 ## YENİ: Kullanıcı commit'lerinin incelenmesi, host işi 34.2 → 26.3 ms/token, kart için CLI (2026-10-05)
