@@ -105,6 +105,10 @@ def test_the_board_top_generates_and_elaborates_with_the_card(tmp_path):
     assert "railnet_loader_base" in csr and "pcie_dma1" in csr
     check = check_elaboration(soc, tmp_path / "soc" / "gateware", card_v)
     assert check["ok"], json.dumps(check, indent=2)
+    # the card's two clocks are unrelated for Vivado, its synchronizers ASYNC_REG
+    xdc = next((tmp_path / "soc" / "gateware").glob("*.xdc")).read_text()
+    assert "railnet" in " ".join(ln for ln in xdc.splitlines() if ln.startswith("set_clock_groups"))
+    assert "ASYNC_REG TRUE" in xdc and "railnet_card_top/*stage0*" in xdc
     # the kernel driver the transport needs: this SoC's headers, every buffer reported
     kernel = write_driver(soc, tmp_path / "driver")
     config = (kernel / "config.h").read_text()

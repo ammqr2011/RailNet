@@ -317,6 +317,16 @@ class RailNetAcornSoC(BaseSoC):
             **{("o_" if n in outputs else "i_") + n: s for n, s in card.items()},
         )
         platform.add_source(card_verilog)
+        # The card's two clocks are outputs of one PLL, so Vivado would take them for
+        # related and time the card's crossings between them at their nearest edges; the
+        # card crosses only through its own synchronizers (Gray-coded FIFO pointers, two-flop
+        # synchronizers, Amaranth's FFSynchronizer: stage0 / stage1), so the clocks are
+        # asynchronous to each other and those flops are kept together (ASYNC_REG).
+        platform.add_false_path_constraints(self.crg.cd_sys.clk, self.cd_railnet.clk)
+        platform.add_platform_command(
+            "set_property ASYNC_REG TRUE [get_cells -quiet -hierarchical -filter "
+            "{{NAME =~ railnet_card_top/*stage0* || NAME =~ railnet_card_top/*stage1*}}]"
+        )
 
         # PCIe: BAR0 onto the CSR region (and the card's registers after it), two DMAs.
         self.comb += platform.request("pcie_clkreq_n").eq(0)
