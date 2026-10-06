@@ -1,0 +1,95 @@
+{
+  "module": "railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_r256_l3_s1_router2_harness",
+  "platform": "Lattice ECP5",
+  "target_device": "LFE5U-85K-8CABGA381",
+  "target_freq_mhz": 50.0,
+  "seed": 1,
+  "router": "router2",
+  "status": "PNR_COMPLETED",
+  "pnr_exit_code": 0,
+  "pnr_errors": [],
+  "pnr_log": "/home/user/RailNet/hardware/fpga/build/railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_r256_l3_s1_router2_harness_ecp5_pnr.log",
+  "achieved_fmax_mhz": null,
+  "fmax_post_placement_estimate_mhz": null,
+  "clocks": {
+    "$glbnet$core_clk": {
+      "post_route_mhz": 63.01,
+      "constraint_mhz": 50.0,
+      "pass": true,
+      "post_placement_mhz": 60.99
+    },
+    "$glbnet$clk$TRELLIS_IO_IN": {
+      "post_route_mhz": 117.07,
+      "constraint_mhz": 100.0,
+      "pass": true,
+      "post_placement_mhz": 151.68
+    }
+  },
+  "critical_path_ns": null,
+  "critical_paths": {
+    "$glbnet$core_clk": {
+      "total_ns": 15.88,
+      "logic_ns": 1.12,
+      "routing_ns": 14.76,
+      "source": "card.core.core.grid.tile_12.stg_b.$signal$48_TRELLIS_FF_Q_2",
+      "sink": "card.core.core.grid.tile_11.stg_b.s3_t_TRELLIS_FF_Q_62",
+      "through": "card.core.core.grid.tile_12.stg_b.$signal$48_TRELLIS_FF_Q_2"
+    },
+    "$glbnet$clk$TRELLIS_IO_IN": {
+      "total_ns": 8.55,
+      "logic_ns": 2.32,
+      "routing_ns": 6.23,
+      "source": "card.y_cdc.fifo.consume_r_gry_TRELLIS_FF_Q",
+      "sink": "card.y_cdc.fifo.r_data_TRELLIS_FF_Q_25",
+      "through": "card.y_cdc.fifo.consume_r_gry_TRELLIS_FF_Q"
+    }
+  },
+  "timing_met": true,
+  "routed_success": true,
+  "resources": {
+    "lut4": 61874,
+    "dff": 28925,
+    "dist_ram16": 0,
+    "ebr_bram18k": 194,
+    "dsp_mult18x18": 43
+  },
+  "synthesis_wall_s": 222.13,
+  "pnr_wall_s": 2114.88,
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5 static timing; no physical board)",
+  "lpf_validation": {
+    "exists": true,
+    "has_core_clk": false,
+    "has_cdc": true,
+    "warnings": []
+  },
+  "synth_opts": "",
+  "harness": {
+    "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+    "host_clock": "clk pin P3, 100.0 MHz (LPF FREQUENCY)",
+    "core_clock": "EHXPLLL from the 100 MHz pin, 50.0 MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = (2, 1, 12))",
+    "num_tiles": 14,
+    "rails": 256,
+    "codebook_depth": 8192,
+    "x_depth": 2048,
+    "prog_words": 1024,
+    "datapath": "bf16w",
+    "lanes": 3,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "prog_port": "external",
+    "fp16_rails": true,
+    "overlap": false,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "rail_share": true,
+    "route_code_groups": 7,
+    "term_reg": true,
+    "batch": 1,
+    "rmw_reg": true,
+    "abort": true,
+    "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
+  },
+  "measured": "2026-10-06",
+  "wall_s": 2352.3,
+  "rtl": "9276e00: the abort engine with its end condition taken from registers and the card top's single-register write hold (the maintainer's 919d4fe), the resp_r guard, and every tile's activation registers kept apart (synth_attrs.LOCAL_COPY). With the abort engine the 14-tile card had not routed in three tries before (2026-10-01, router2 stalling at ~200-1,160 overused wires); which of these changes made the difference is not isolated"
+}

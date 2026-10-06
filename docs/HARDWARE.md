@@ -534,6 +534,27 @@ Artix-7 the same change first routed slower (53.22 MHz): there the coded-stream 
 decoded straight from the AXI write, fanned out to every decoder's and FIFO's reset (17.6 ns
 of routing); the flush now comes from a register.
 
+**14 tiles with the abort engine** (2026-10-06). With the engine (CLM-66) the 14-tile card
+had not routed in three tries; it now does, timing-clean: **63.01 MHz core, 117.07 MHz host**
+(50 / 100 met; the card without the engine missed the host's 100 at 98.79), 61,874 LUT4,
+194 / 208 EBR, 43 DSP, router2 in 37 iterations, seed 1 -- modelled **1.047 tok/s** (1.019
+with the host's work), the ECP5-85F's best row. The RTL had three changes since: the
+maintainer's (919d4fe) abort end condition taken from registers and the card top's write
+hold as one register, and every tile keeping its own copy of the activation through
+synthesis (below). Which made the difference is not isolated: one seed each.
+
+**Every tile keeps its own copy of the activation** (`hardware/rtl/synth_attrs.py`). The
+broadcaster drives every tile from one register, so the grid's and the tiles' activation
+registers hold the same bits, and synthesis merges identical flip-flops: in the 12-tile
+card's Artix-7 netlist every tile's `x_q`, `x_d` and every lane's `r1_x` were one net, one
+register for all 36 lanes, the sign's negation computed once in tile 0 and routed to every
+accumulator adder -- that card's critical path (15.2 of 18.4 ns routing, 54.17 MHz). Marked
+`LOCAL_COPY` (Vivado's `equivalent_register_removal = "no"` and `keep`, written into the
+exported Verilog) and kept by a Yosys `setattr` before synthesis, the copies stay apart: 12
+`x_d` nets for 12 tiles, +1,400 flip-flops, 55.93 MHz; the next path was the flush pulse,
+one combinational net from the pass control (gated by its abort) to every lane's flush
+counter, which now reaches the lanes through a register at the hub and one per tile.
+
 **All of Gemma3 1B on the card RTL** (CLM-61; `hardware/rtl/verilator_sim.py`,
 `research/rtl_full_model_verilator.py`). Amaranth's simulator runs the 12-tile card at a few
 thousand cycles a second: slices of layers, not a model. `VerilatorBridge` compiles the same

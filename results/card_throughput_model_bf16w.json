@@ -1,7 +1,7 @@
 {
   "description": "What would the exact-weight (BF16-weight) card do per token? A model on measured inputs.",
   "evidence_tier": "MODELLED (measured RTL layer cycles, nextpnr clock and resources of each card configuration, real layer shapes, rails and route counts; assumed tile counts, memory bandwidth, MMIO cost)",
-  "computed": "2026-10-05",
+  "computed": "2026-10-06",
   "model": "Gemma3 1B, exact BF16 weights, 32-bit activations; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
   "assumptions": {
     "mmio_write_us": 0.5,
@@ -808,9 +808,9 @@
         "ebr_of_208": 0.803
       },
       "artix7_card_placed_and_routed": {
-        "pnr": "artix7_card_pnr_t12_cg3_rmwreg_abort.json",
+        "pnr": "artix7_card_pnr_t12_cg3_rmwreg_abort_localx.json",
         "tiles": 12,
-        "core_clock_MHz_post_route": 54.17,
+        "core_clock_MHz_post_route": 55.93,
         "placer_beta": 0.3,
         "timing": "nextpnr-xilinx on the Project X-Ray database (not Vivado)"
       },
@@ -833,13 +833,13 @@
           "tiles": 12,
           "tokens_per_pass": 1,
           "weight_memory_GBps": 1.3,
-          "compute_ms": 1275.1,
+          "compute_ms": 1235.0,
           "weight_memory_ms": 764.1,
-          "codebook_engine_ms": 13.55,
+          "codebook_engine_ms": 13.12,
           "host_writes_ms": 0.546,
-          "rtl_as_built_tok_s": 0.776,
+          "rtl_as_built_tok_s": 0.801,
           "host_work_ms_per_token": 26.3,
-          "tok_s_with_host_work": 0.76,
+          "tok_s_with_host_work": 0.784,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": null
         },
@@ -848,6 +848,51 @@
         },
         "Large PCIe FPGA card, 256 tiles": {
           "pending": "no 4-tile card of this configuration placed"
+        }
+      }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms and accumulator writes, a decoder per 2 tiles, abort engine": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": {
+        "pnr": "fpga_railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_abort_r256_l3_s1_router2_50mhz_pnr.json",
+        "tiles": 14,
+        "target_MHz": 50.0,
+        "met_target": true,
+        "core_clock_MHz_post_route": 63.01,
+        "lut4": 61874,
+        "lut4_of_83640": 0.74,
+        "ebr": 194,
+        "ebr_of_208": 0.933
+      },
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {
+        "ECP5-85F dev board, max tiles that fit": {
+          "tiles": 14,
+          "tokens_per_pass": 1,
+          "weight_memory_GBps": 1.1,
+          "compute_ms": 942.9,
+          "weight_memory_ms": 903.1,
+          "codebook_engine_ms": 11.65,
+          "host_writes_ms": 0.546,
+          "rtl_as_built_tok_s": 1.047,
+          "host_work_ms_per_token": 26.3,
+          "tok_s_with_host_work": 1.019,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 1.575
         }
       }
     },

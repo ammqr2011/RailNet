@@ -175,8 +175,8 @@ CONFIGS[
     ],
     "extra_cycles_per_group": 2,
 }
-# the card as it is now, with the abort engine (CLM-66): 12 tiles, a decoder per 4, placed
-# on the ECP5-85F (14 tiles with the engine do not route there) and on the Acorn's XC7A200T
+# the card with the abort engine (CLM-66): 12 tiles, a decoder per 4, placed on the ECP5-85F
+# and on the Acorn's XC7A200T
 CONFIGS[
     "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms "
     "and accumulator writes, a decoder per 4 tiles, abort engine"
@@ -192,7 +192,26 @@ CONFIGS[
         "s1_router2_50mhz_pnr.json",
     ],
     "extra_cycles_per_group": 2,
-    "pnr_artix7_card": "artix7_card_pnr_t12_cg3_rmwreg_abort.json",
+    "pnr_artix7_card": "artix7_card_pnr_t12_cg3_rmwreg_abort_localx.json",
+}
+# 14 tiles with the abort engine on the ECP5-85F (a decoder per 2 tiles): routed timing-clean
+# with the registered abort end condition and the per-tile activation copies (2026-10-06)
+CONFIGS[
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms "
+    "and accumulator writes, a decoder per 2 tiles, abort engine"
+] = {
+    "artifact": ["compiled", "compiled_r256"],
+    "rails": 256,
+    "pnr": None,
+    "cycles": "rails=256, overlap=False",
+    "route_code_short": 10,
+    "needs_placed_ecp5_card": True,
+    "pnr_ecp5_card": [
+        "fpga_railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_abort_r256_l3_"
+        "s1_router2_50mhz_pnr.json",
+    ],
+    "extra_cycles_per_group": 2,
+    "only_scenarios": ["ECP5-85F dev board, max tiles that fit"],
 }
 # the same card with 24 tiles (six decoder groups) on the Acorn: its XC7A200T has the logic and
 # block RAM for twice the ECP5-85F's tiles; at 24 the board's DDR3 sets the pace
