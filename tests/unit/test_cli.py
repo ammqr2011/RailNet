@@ -289,3 +289,31 @@ def test_compile_refine_iters_flag_threads_through(monkeypatch):
     assert captured["refine_iters"] is None  # library default (64) applies
     cmd_compile(_parse(["compile", "m.safetensors", "--refine-iters", "16"]))
     assert captured["refine_iters"] == 16
+
+
+def test_generate_sampling_flags_thread_through(monkeypatch, capsys):
+    captured = {}
+
+    class FakeModel:
+        def generate(self, prompt, max_new_tokens=32, **sampling):
+            captured.update(sampling)
+            return {"tokens": [1], "text": "ok"}
+
+    import railnet.runtime.transformer as transformer_mod
+
+    monkeypatch.setattr(
+        transformer_mod.RailNetModel, "load", staticmethod(lambda *a, **k: FakeModel())
+    )
+    from railnet.cli import cmd_generate
+
+    cmd_generate(_parse(["generate", "compiled", "--prompt", "hi"]))
+    assert captured == {}  # greedy: no sampling arguments
+    cmd_generate(
+        _parse(["generate", "compiled", "--temperature", "0.7", "--top-k", "40", "--seed", "3"])
+    )
+    assert captured == {"temperature": 0.7, "top_k": 40, "top_p": 1.0, "seed": 3}
+    with pytest.raises(SystemExit):
+        cmd_generate(_parse(["generate", "compiled", "--top-k", "40"]))
+    with pytest.raises(SystemExit):
+        cmd_generate(_parse(["generate", "compiled", "--temperature", "1", "--draft", "2"]))
+    capsys.readouterr()

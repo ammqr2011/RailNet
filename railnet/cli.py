@@ -104,13 +104,28 @@ def cmd_run(args):
 def cmd_generate(args):
     from railnet.runtime.transformer import RailNetModel
 
+    sampling: dict = {}  # greedy unless asked
+    if args.temperature:
+        if args.draft:
+            raise SystemExit("--draft verifies greedy tokens: it takes no --temperature")
+        sampling = {
+            "temperature": args.temperature,
+            "top_k": args.top_k,
+            "top_p": args.top_p,
+            "seed": args.seed,
+        }
+    elif args.top_k or args.top_p != 1.0:
+        raise SystemExit("--top-k / --top-p sample: give a --temperature above 0")
+
     if args.card:
         # The INT8 card path: artifact is the source safetensors (norms, attention,
         # embedding, LM head on the host); every linear goes through the card's
         # exact integer arithmetic from the card image.
         model = RailNetModel.from_source(args.artifact)
         model.attach_card(args.card)
-        out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
+        out = model.generate(
+            args.prompt, max_new_tokens=args.max_tokens, backend="card", **sampling
+        )
         out["backend"] = "card emulator (INT8 W8A16, the card's exact integer results)"
     elif args.litepcie:
         # The exact card on a board: every linear of the compiled model loaded into the
@@ -126,7 +141,9 @@ def cmd_generate(args):
             bridge=CardDmaBridge(LitePCIeCardTransport.open(dma0, dma1, csr))
         )
         model.attach_card(ExactCardDevice(driver, model))
-        out = model.generate(args.prompt, max_new_tokens=args.max_tokens, backend="card")
+        out = model.generate(
+            args.prompt, max_new_tokens=args.max_tokens, backend="card", **sampling
+        )
         out["backend"] = "exact card over LitePCIe (BF16 weights; the CPU path's tokens)"
     else:
         model = RailNetModel.load(
@@ -141,7 +158,7 @@ def cmd_generate(args):
                 model, args.prompt, max_new_tokens=args.max_tokens, backend="rail", draft=args.draft
             )
         else:
-            out = model.generate(args.prompt, max_new_tokens=args.max_tokens)
+            out = model.generate(args.prompt, max_new_tokens=args.max_tokens, **sampling)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
 
@@ -394,6 +411,18 @@ def build_parser():
     )
     s.add_argument("--prompt", default="Hello")
     s.add_argument("--max-tokens", type=int, default=32)
+    s.add_argument(
+        "--temperature",
+        type=float,
+        default=0.0,
+        help="0 (default): greedy; above 0: sample, the same tokens on every machine for a "
+        "--seed (railnet/runtime/sampling.py)",
+    )
+    s.add_argument("--top-k", type=int, default=0, help="sample from the k likeliest tokens")
+    s.add_argument(
+        "--top-p", type=float, default=1.0, help="sample from the likeliest tokens up to this mass"
+    )
+    s.add_argument("--seed", type=int, default=None, help="the sampler's seed")
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument(
         "--precision",

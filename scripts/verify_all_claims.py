@@ -1010,6 +1010,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Emulated, not other machines: numpy's SIMD targets and OpenBLAS's kernels are switched on this CPU. sin and cos come from the C library (glibc here on every profile); Linux's and Windows' differ, and hostmath's sincos replaces both -- that difference is argued, not measured. The reductions left to numpy (RMSNorm's sum of squares, softmax's max and sum) are its pairwise loops, identical on every SIMD target (checked) but numpy's code: a numpy that changed them would change the bits. The fp32 (inexact) path keeps numpy's math. MSVC builds rely on /fp:precise not contracting into FMAs (Visual Studio 2022's default), as the exact linear kernel already does.",
     },
+    {
+        "claim_id": "CLM-70",
+        "category": "Sampled decoding: exact top-k, the same tokens for a seed on every machine",
+        "claim": "generate() samples with temperature, top-k and top-p by a procedure defined step by step on the exact logits (railnet/runtime/sampling.py), drawing from numpy's PCG64 generator, so a seed gives the same tokens on every machine; the top-k candidates come from the int8 LM head's error bound and are the full head's top k exactly.",
+        "claimed_value": "Gemma3 1B, 'Write a short poem about the sea.', temperature 0.8, top-k 40, top-p 0.95, seed 1234: the same 24 tokens on this CPU and two emulated ones (no AVX-512 / OpenBLAS Haswell; no AVX2 / Sandy Bridge) and in separate runs. Top 40 from the int8 head: 128 rows computed exactly on average (at most 298) of 262,144. Synthetic tables: the int8 top-k equals sorting the full logits for k = 1 .. vocab, duplicate rows included.",
+        "source": "railnet/runtime/sampling.py, railnet/embedding.py (Q8ArgmaxHead.topk_rows, topk_exact, q8_topk_rows), railnet/runtime/transformer.py (topk_rows, generate), railnet/runtime/generation.py, railnet/cli.py (generate --temperature --top-k --top-p --seed), research/host_cross_machine.py -> results/host_cross_machine.json, tests/unit/test_sampling.py",
+        "reproduction_command": "pytest tests/unit/test_sampling.py -q",
+        "reproduction_timeout_s": 900,
+        "expected_result": "5 tests pass: the int8 top-k is the full head's top-k (ties by id) and its argmax np.argmax's; the draw follows the distribution (temperature, top-p) within 1.5 points over 20,000 draws; a seed repeats its draws; top-k 1 is greedy decoding; generate() repeats a seed's tokens and differs across seeds.",
+        "actual_result": "CONFIRMED 2026-10-06: 5/5 pass; research/host_cross_machine.py: the same sampled tokens on all three profiles (results/host_cross_machine.json).",
+        "evidence_tier": "MEASURED on CPU (this container; other CPUs emulated) + TESTED",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Greedy decoding (temperature 0) is unchanged and remains the default; speculative decoding and generate_batch stay greedy. Top-p without top-k reads the full LM head and sorts the whole vocabulary per token. The sampled tokens are a function of the exact logits, so a card gives the CPU path's sampled tokens for the same seed.",
+    },
 ]
 
 

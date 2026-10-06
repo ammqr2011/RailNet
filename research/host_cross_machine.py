@@ -11,7 +11,8 @@ gets --, Sandy Bridge). For each profile:
   difference they make is between C libraries, Linux's and Windows', not emulated);
 * the host's (hostmath) versions of the same: the same bits or not;
 * Gemma3 1B on the exact CPU path: a 300-token prefill and two decode steps, the hidden
-  states hashed (as research/host_blas_threads.py hashes them).
+  states hashed (as research/host_blas_threads.py hashes them), and 24 sampled tokens
+  (temperature 0.8, top-k 40, top-p 0.95, seed 1234; railnet/runtime/sampling.py).
 
     python research/host_cross_machine.py -> results/host_cross_machine.json
 
@@ -100,7 +101,11 @@ for i, pos in enumerate((300, 301)):
     hs.append(h)
 np.save(sys.argv[2], np.concatenate([np.ravel(x) for x in hs]))
 digest = hashlib.sha256(b"".join(np.ascontiguousarray(x).tobytes() for x in hs))
-print(json.dumps({"sha256": digest.hexdigest()[:16]}))
+sampled = model.generate(
+    "Write a short poem about the sea.", max_new_tokens=24, temperature=0.8, top_k=40,
+    top_p=0.95, seed=1234,
+)["tokens"]
+print(json.dumps({"sha256": digest.hexdigest()[:16], "sampled": sampled}))
 """
 
 # The same probe at fb03ddc (2026-10-06), before the host used railnet/hostmath.py: numpy's
@@ -146,7 +151,8 @@ def main() -> int:
         _run(_PRIMITIVES, extra, prim)
         got = dict(np.load(prim))
         gemma = tmp / f"gemma{i}.npy"
-        sha = json.loads(_run(_GEMMA, extra, gemma).strip().splitlines()[-1])["sha256"]
+        probe = json.loads(_run(_GEMMA, extra, gemma).strip().splitlines()[-1])
+        sha = probe["sha256"]
         hidden = np.load(gemma)
         if base is None:
             base = (got, hidden)
@@ -161,6 +167,7 @@ def main() -> int:
             "gemma3_hidden_sha256": sha,
             "gemma3_hidden_share_differing": round(_differ(hidden, base[1]), 4),
             "gemma3_hidden_sha256_before": BEFORE[name],
+            "gemma3_sampled_tokens": probe["sampled"],
             "wall_s": round(time.perf_counter() - t0, 1),
         }
         if name in BEFORE_DIFFERING:
@@ -168,21 +175,24 @@ def main() -> int:
         rows[name] = row
         print(name, json.dumps(row), flush=True)
     shas = {r["gemma3_hidden_sha256"] for r in rows.values()}
+    sampled = {tuple(r["gemma3_sampled_tokens"]) for r in rows.values()}
     report = {
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
         "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; "
         "Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the "
-        "exact CPU path, one BLAS thread; *_before: the same probe at fb03ddc",
+        "exact CPU path, one BLAS thread, and 24 tokens sampled with seed 1234; *_before: "
+        "the same probe at fb03ddc",
         "profiles": rows,
         "gemma3_same_bits_on_every_profile": len(shas) == 1,
         "gemma3_same_bits_on_every_profile_before": len(set(BEFORE.values())) == 1,
+        "gemma3_same_sampled_tokens_on_every_profile": len(sampled) == 1,
         "evidence_tier": "MEASURED on CPU (this container; other CPUs emulated)",
     }
     out = ROOT / "results" / "host_cross_machine.json"
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"-> {out}")
-    return 0 if len(shas) == 1 else 1
+    return 0 if len(shas) == 1 and len(sampled) == 1 else 1
 
 
 if __name__ == "__main__":

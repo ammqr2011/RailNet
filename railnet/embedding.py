@@ -345,16 +345,29 @@ class Q8ArgmaxHead:
 
     def argmax_rows(self, hs) -> np.ndarray:
         """The token of every row of ``hs`` (n, hidden): ``argmax(tied_logits(rows, h))``."""
+        return self.topk_rows(hs, 1)[0][:, 0]
+
+    def topk_rows(self, hs, k: int) -> tuple[np.ndarray, np.ndarray]:
+        """The ``k`` largest logits of every row of ``hs`` (n, hidden), exactly: ``(ids,
+        logits)``, each (n, k), by logit descending and token id ascending on a tie --
+        what sorting the full ``tied_logits(rows, h)`` gives. The candidates are the rows
+        whose upper bound reaches the k-th largest lower bound (less 2 slack): a row of the
+        top k has its exact logit at least the k-th largest exact one, which is at least
+        that lower bound; they are computed exactly and sorted. ``k = 1`` is the argmax."""
         hs = np.ascontiguousarray(np.atleast_2d(hs), dtype=np.float64)
         if hs.shape[1] != self.hidden:
             raise ValueError(
                 f"h has {hs.shape[1]} values per row, the table's rows have {self.hidden}"
             )
-        out = np.empty(len(hs), dtype=np.int64)
-        if not np.isfinite(hs).all():  # NaN / inf: the full LM head's own argmax
+        k = int(k)
+        if not 0 < k <= self.vocab:
+            raise ValueError(f"k = {k} is not in [1, {self.vocab}]")
+        ids = np.empty((len(hs), k), dtype=np.int64)
+        vals = np.empty((len(hs), k))
+        if not np.isfinite(hs).all():  # NaN / inf: the full LM head's own order
             for j, h in enumerate(hs):
-                out[j] = int(np.argmax(tied_logits(self.rows, h, fmt=self.fmt)))
-            return out
+                ids[j], vals[j] = topk_exact(tied_logits(self.rows, h, fmt=self.fmt), k)
+            return ids, vals
         for c0 in range(0, len(hs), self.MAX_N):
             chunk = hs[c0 : c0 + self.MAX_N]
             amax = np.abs(chunk).max(axis=1)
@@ -378,14 +391,36 @@ class Q8ArgmaxHead:
             for j, h in enumerate(chunk):
                 slack = self.slack * hn[j]
                 bound = self.resid * hn[j] + (self.l1 * (0.5 * g_scale[j]) + slack)
-                floor = float(np.max(approx[j] - bound)) - 2 * slack
-                cand = np.flatnonzero(approx[j] + bound >= floor)
+                lower = approx[j] - bound
+                if k == 1:
+                    kth = float(np.max(lower))
+                else:
+                    kth = float(np.partition(lower, self.vocab - k)[self.vocab - k])
+                cand = np.flatnonzero(approx[j] + bound >= kth - 2 * slack)
                 exact = tied_logits(self.rows[cand], h, fmt=self.fmt)
-                out[c0 + j] = int(cand[int(np.argmax(exact))])
+                local, vals[c0 + j] = topk_exact(exact, k)
+                ids[c0 + j] = cand[local]  # cand ascending: a tie keeps the lower id first
                 self.stats["calls"] += 1
                 self.stats["candidates"] += int(cand.size)
                 self.stats["max_candidates"] = max(self.stats["max_candidates"], int(cand.size))
-        return out
+        return ids, vals
+
+
+def topk_exact(logits: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """The ``k`` largest of ``logits`` and their indices, by value descending and index
+    ascending on a tie, a NaN above everything (as ``np.argmax`` takes it): ``k = 1`` is
+    ``np.argmax``."""
+    logits = np.asarray(logits, dtype=np.float64)
+    n = logits.size
+    nan = np.isnan(logits)
+    if k < n and not nan.any():
+        # every index whose value reaches the k-th largest: ties at the edge included
+        kth = np.partition(logits, n - k)[n - k]
+        idx = np.flatnonzero(logits >= kth)
+    else:
+        idx = np.arange(n)
+    order = np.lexsort((idx, -logits[idx], ~nan[idx]))[:k]
+    return idx[order], logits[idx[order]]
 
 
 _q8_lock = threading.Lock()
@@ -427,6 +462,19 @@ def q8_argmax_rows(lookup, hs, wait: bool = False) -> np.ndarray:
     if head:
         return head.argmax_rows(hs)
     return np.argmax(lookup.logits_rows(hs), axis=1)
+
+
+def q8_topk_rows(lookup, hs, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """``lookup``'s LM head's ``k`` largest logits for each row of ``hs``, exactly (ids and
+    logits, (n, k) each, by logit descending, id ascending on a tie): through its
+    Q8ArgmaxHead once built, from the full logits until then -- the same either way."""
+    state = start_q8_head(lookup)
+    head = state["head"] if state is not None else None
+    if head:
+        return head.topk_rows(hs, k)
+    full = lookup.logits_rows(np.atleast_2d(hs))
+    pairs = [topk_exact(row, k) for row in full]
+    return np.stack([a for a, _ in pairs]), np.stack([b for _, b in pairs])
 
 
 class MmapRowLookup:
@@ -482,3 +530,7 @@ class MmapRowLookup:
         """``argmax(logits_rows(hs), axis=1)``, exactly, from an int8 copy of the table
         (Q8ArgmaxHead)."""
         return q8_argmax_rows(self, hs)
+
+    def topk_rows(self, hs, k: int) -> tuple[np.ndarray, np.ndarray]:
+        """The ``k`` largest logits of each row of ``hs``, exactly (q8_topk_rows)."""
+        return q8_topk_rows(self, hs, k)

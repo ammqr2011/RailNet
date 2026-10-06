@@ -563,6 +563,11 @@ class _ArrayRowLookup:
 
         return q8_argmax_rows(self, hs)
 
+    def topk_rows(self, hs, k: int):
+        from railnet.embedding import q8_topk_rows
+
+        return q8_topk_rows(self, hs, k)
+
     def close(self) -> None:
         self._rows = None
         self._q8_state = None

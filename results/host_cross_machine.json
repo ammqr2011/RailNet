@@ -1,7 +1,7 @@
 {
   "description": "The host's bits on CPUs of other kinds: numpy's own math against railnet/hostmath.py.",
   "measured": "2026-10-06",
-  "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the exact CPU path, one BLAS thread; *_before: the same probe at fb03ddc",
+  "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the exact CPU path, one BLAS thread, and 24 tokens sampled with seed 1234; *_before: the same probe at fb03ddc",
   "profiles": {
     "this machine (AVX-512, OpenBLAS SkylakeX)": {
       "env": {},
@@ -30,7 +30,33 @@
       "gemma3_hidden_sha256": "bb5176a146fd1a88",
       "gemma3_hidden_share_differing": 0.0,
       "gemma3_hidden_sha256_before": "dd773204c8f2856f",
-      "wall_s": 103.8
+      "gemma3_sampled_tokens": [
+        108,
+        818,
+        5442,
+        186300,
+        5268,
+        236764,
+        496,
+        95480,
+        12556,
+        236764,
+        107,
+        3497,
+        11707,
+        600,
+        19592,
+        532,
+        8511,
+        6309,
+        236761,
+        107,
+        221706,
+        651,
+        506,
+        3761
+      ],
+      "wall_s": 141.6
     },
     "no AVX-512 (numpy AVX2, OpenBLAS Haswell -- also AMD Zen's)": {
       "env": {
@@ -62,7 +88,33 @@
       "gemma3_hidden_sha256": "bb5176a146fd1a88",
       "gemma3_hidden_share_differing": 0.0,
       "gemma3_hidden_sha256_before": "feb09a26e6e7de46",
-      "wall_s": 102.6,
+      "gemma3_sampled_tokens": [
+        108,
+        818,
+        5442,
+        186300,
+        5268,
+        236764,
+        496,
+        95480,
+        12556,
+        236764,
+        107,
+        3497,
+        11707,
+        600,
+        19592,
+        532,
+        8511,
+        6309,
+        236761,
+        107,
+        221706,
+        651,
+        506,
+        3761
+      ],
+      "wall_s": 135.9,
       "gemma3_hidden_share_differing_before": 0.9804
     },
     "no AVX2 (numpy SSE, OpenBLAS SandyBridge)": {
@@ -95,11 +147,38 @@
       "gemma3_hidden_sha256": "bb5176a146fd1a88",
       "gemma3_hidden_share_differing": 0.0,
       "gemma3_hidden_sha256_before": "c6abb32edd229036",
-      "wall_s": 102.2,
+      "gemma3_sampled_tokens": [
+        108,
+        818,
+        5442,
+        186300,
+        5268,
+        236764,
+        496,
+        95480,
+        12556,
+        236764,
+        107,
+        3497,
+        11707,
+        600,
+        19592,
+        532,
+        8511,
+        6309,
+        236761,
+        107,
+        221706,
+        651,
+        506,
+        3761
+      ],
+      "wall_s": 133.9,
       "gemma3_hidden_share_differing_before": 0.9882
     }
   },
   "gemma3_same_bits_on_every_profile": true,
   "gemma3_same_bits_on_every_profile_before": false,
+  "gemma3_same_sampled_tokens_on_every_profile": true,
   "evidence_tier": "MEASURED on CPU (this container; other CPUs emulated)"
 }

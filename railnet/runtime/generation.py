@@ -1,4 +1,5 @@
-"""Deterministic greedy generation (temperature 0) for a RailNetModel."""
+"""Generation for a RailNetModel: greedy (temperature 0), or sampled with a seed --
+the same tokens on every machine either way (railnet/runtime/sampling.py)."""
 
 from __future__ import annotations
 
@@ -43,10 +44,13 @@ def _step_logits(model, h, caches, pos_offset, backend):
     return model.logits(h)
 
 
-def _step_token(model, h, caches, pos_offset, backend) -> int:
-    """The greedy token after a step: argmax(logits(h)), exactly -- from the LM head's int8
-    copy and its error bound where the model has it (RailNetModel.next_token)."""
+def _step_token(model, h, caches, pos_offset, backend, sampler=None) -> int:
+    """The token after a step: greedy, argmax(logits(h)), exactly -- from the LM head's int8
+    copy and its error bound where the model has it (RailNetModel.next_token) -- or the
+    sampler's."""
     h, _ = model.run_layers(h, caches, pos_offset, backend=backend)
+    if sampler is not None:
+        return sampler.next_token(model, h)
     nt = getattr(model, "next_token", None)
     return int(nt(h)) if nt is not None else int(np.argmax(model.logits(h)))
 
@@ -58,11 +62,18 @@ def generate(
     tokenizer=None,
     backend: str = "rail",
     plans_ahead: bool = True,
+    temperature: float = 0.0,
+    top_k: int = 0,
+    top_p: float = 1.0,
+    seed=None,
 ) -> dict:
-    """Greedy decode.  ``prompt`` may be text or a list of token ids.
+    """Decode: greedy with ``temperature`` 0 (the default), else sampled with
+    ``temperature``, ``top_k``, ``top_p`` from a generator seeded with ``seed``
+    (railnet/runtime/sampling.py: the same tokens on every machine for a seed).
+    ``prompt`` may be text or a list of token ids.
 
     Returns ``{prompt, prompt_tokens, tokens, text?}`` (``text`` only when a
-    tokenizer is available).
+    tokenizer is available), and ``sampling`` when sampled.
 
     With the rail backend, every lazily-loaded layer is loaded (and the kernel
     warmed) before the prefill step; see ``_warmup_kernel``. ``plans_ahead`` builds the
@@ -70,6 +81,9 @@ def generate(
     (``RailNetModel.build_plans_ahead``): the first tokens run the v2 kernel where a plan
     is not ready yet -- the same bits -- instead of waiting for every plan.
     """
+    from railnet.runtime.sampling import make_sampler
+
+    sampler = make_sampler(temperature, top_k, top_p, seed)
     if backend == "rail" and plans_ahead:
         # the v3 plans build in the background; until each is ready, v2 (same bits)
         model.build_plans_ahead()
@@ -81,16 +95,19 @@ def generate(
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
 
     caches: list = [None] * model.n_layers
-    next_tok = _step_token(model, model.embed(ids), caches, 0, backend)
+    next_tok = _step_token(model, model.embed(ids), caches, 0, backend, sampler)
 
     out_tokens = [next_tok]
     pos = len(ids)
     while len(out_tokens) < max_new_tokens and next_tok not in eos_ids:
-        next_tok = _step_token(model, model.embed([next_tok]), caches, pos, backend)
+        next_tok = _step_token(model, model.embed([next_tok]), caches, pos, backend, sampler)
         out_tokens.append(next_tok)
         pos += 1
 
     result = {"prompt": prompt, "prompt_tokens": ids, "tokens": out_tokens}
+    if sampler is not None:
+        result["sampling"] = {"temperature": temperature, "top_k": top_k, "top_p": top_p}
+        result["sampling"]["seed"] = seed
     if tok is not None:
         with contextlib.suppress(Exception):
             result["text"] = tok.decode(out_tokens)

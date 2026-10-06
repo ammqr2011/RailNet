@@ -606,17 +606,41 @@ class RailNetModel:
         """The greedy token after ``h``'s last row: ``argmax(logits(h))``, exactly."""
         return int(self.argmax_rows(h[-1:])[0])
 
+    def topk_rows(self, h, k: int) -> tuple[np.ndarray, np.ndarray]:
+        """The ``k`` largest logits after every row of ``h``, exactly: ``(ids, logits)``,
+        (n, k) each, by logit descending and id ascending on a tie -- sorting
+        ``logits_rows(h)`` -- from the LM head's int8 copy and its error bound
+        (Q8ArgmaxHead.topk_rows), the candidates computed exactly."""
+        from railnet.embedding import topk_exact
+
+        rows = getattr(self._lm_head, "topk_rows", None)
+        if rows is None or self.ctx.final_softcap:
+            pairs = [topk_exact(row, k) for row in self.logits_rows(h)]
+            return np.stack([a for a, _ in pairs]), np.stack([b for _, b in pairs])
+        hn = np.stack(
+            [rms_norm(h[j : j + 1], self._final_norm, self.ctx)[0] for j in range(len(h))]
+        )
+        ids, vals = rows(hn, k)
+        return np.asarray(ids, dtype=np.int64), np.asarray(vals, dtype=np.float64)
+
     def forward_dense(self, input_ids, **kw):
         """Verification reference: same ops, weights streamed dense from the safetensors."""
         return self.forward(input_ids, backend="dense", **kw)
 
     def generate(
-        self, prompt, max_new_tokens: int = 64, tokenizer=None, backend: str = "rail"
+        self, prompt, max_new_tokens: int = 64, tokenizer=None, backend: str = "rail", **sampling
     ) -> dict:
+        """``railnet.runtime.generation.generate``: greedy, or sampled with ``temperature``,
+        ``top_k``, ``top_p`` and ``seed``."""
         from railnet.runtime.generation import generate
 
         return generate(
-            self, prompt, max_new_tokens=max_new_tokens, tokenizer=tokenizer, backend=backend
+            self,
+            prompt,
+            max_new_tokens=max_new_tokens,
+            tokenizer=tokenizer,
+            backend=backend,
+            **sampling,
         )
 
     # ---- tokenizer ----------------------------------------------

@@ -448,6 +448,8 @@ railnet verify-source compiled --source model_data/model.safetensors
 # artifact compiled before compact route indexing? re-encode it in place (minutes, not a recompile)
 railnet migrate compiled --source model_data/model.safetensors
 railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] + tokenizer.json
+# sampled instead of greedy: the same tokens on every machine for a seed (CLM-70)
+railnet generate compiled --prompt "Hello" --temperature 0.8 --top-k 40 --top-p 0.95 --seed 1234
 
 # the default -- --backend auto --precision fp64 -- is exact: every kernel follows one
 # accumulation order and returns bit-identical float64 (CLM-23)
