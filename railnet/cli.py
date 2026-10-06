@@ -549,6 +549,19 @@ def build_parser():
     s.add_argument("path")
     s.set_defaults(func=cmd_info)
     s = sub.add_parser(
+        "serve",
+        help="an OpenAI-style HTTP API (/v1/completions, /v1/chat/completions) over a "
+        "compiled model, requests batched together, each with the tokens it gets alone",
+    )
+    s.add_argument("artifact", help="compiled dir / .rnmodel")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--max-batch", type=int, default=8, help="sequences run together")
+    s.add_argument("--model-name", default=None, help="the name /v1/models reports")
+    s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
+    s.add_argument("--no-verify", action="store_true", help=".rnmodel: open without hashing")
+    s.set_defaults(func=cmd_serve)
+    s = sub.add_parser(
         "cache",
         help="what the user's cache holds (RAILNET_CACHE_DIR, else ~/.cache/railnet): parsed "
         "artifacts, checksum markers, the exact kernel's plans; --clear empties it",
@@ -562,6 +575,47 @@ def build_parser():
     )
     s.set_defaults(func=cmd_cache)
     return p
+
+
+def cmd_serve(args):
+    """Load the model, start the engine and the HTTP server, serve until interrupted."""
+    import sys
+
+    from railnet.runtime.serving import Engine
+    from railnet.runtime.transformer import RailNetModel
+    from railnet.serve import RailNetServer, serve
+
+    model = RailNetModel.load(args.artifact, backend=args.backend, verify=not args.no_verify)
+    try:
+        tokenizer = model.get_tokenizer()
+    except Exception:  # noqa: BLE001 - token-id prompts only
+        tokenizer = None
+    template, special = None, {}
+    cfg_path = Path(args.artifact) / "tokenizer_config.json"
+    for cand in (cfg_path, Path(model.source_model or ".").parent / "tokenizer_config.json"):
+        if cand.is_file():
+            tc = json.loads(cand.read_text(encoding="utf-8"))
+            template = tc.get("chat_template")
+            special = {k: tc[k] for k in ("bos_token", "eos_token") if isinstance(tc.get(k), str)}
+            break
+    name = args.model_name or (model.config.get("_name_or_path") or Path(args.artifact).name)
+    engine = Engine(model, backend="rail", max_batch=args.max_batch)
+    httpd = serve(
+        RailNetServer(engine, tokenizer, name, chat_template=template, special_tokens=special),
+        args.host,
+        args.port,
+    )
+    host, port = httpd.server_address[:2]
+    print(f"railnet serve: {name} on http://{host}:{port}/v1 (max batch {args.max_batch})")
+    sys.stdout.flush()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        engine.close()
+    return 0
 
 
 def cmd_cache(args):

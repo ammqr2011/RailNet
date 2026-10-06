@@ -1,0 +1,214 @@
+"""Continuous batching (railnet/runtime/serving.py): requests that join and leave at
+different steps, greedy or sampled, each get exactly the tokens generate() gives them
+alone."""
+
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+import pytest
+
+from railnet.runtime.serving import Engine, Request
+from railnet.runtime.transformer import RailNetModel
+
+
+@pytest.fixture(scope="module")
+def compiled(tmp_path_factory):
+    from railnet.compiler.model import compile_model
+    from tests.exactness.test_end_to_end_runtime import _build_model
+
+    root = tmp_path_factory.mktemp("serving")
+    src, _ = _build_model(np.random.default_rng(5), root)
+    out = root / "compiled"
+    report = compile_model(
+        str(src), out_dir=str(out), rails=32, max_terms=4, max_iters=8, verbose=False
+    )
+    assert report["verdict"] == "PASS"
+    return out
+
+
+CASES = [
+    ([3, 1, 4, 1, 5], dict(max_tokens=9)),
+    ([9, 2, 6], dict(max_tokens=5, temperature=1.3, seed=11)),
+    ([5, 3, 5, 8, 9, 7, 9, 3, 2, 3], dict(max_tokens=12, temperature=0.9, top_k=5, seed=3)),
+    ([2, 7], dict(max_tokens=7, temperature=2.0, top_p=0.8, seed=99)),
+    ([8, 4, 6, 2, 6, 4, 3], dict(max_tokens=3)),
+]
+
+
+def _alone(model, prompt, kw):
+    sampling = {k: kw[k] for k in ("temperature", "top_k", "top_p", "seed") if k in kw}
+    return model.generate(prompt, max_new_tokens=kw["max_tokens"], **sampling)["tokens"]
+
+
+def test_every_request_gets_its_tokens_alone(compiled):
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    want = [_alone(model, p, kw) for p, kw in CASES]
+    engine = Engine(RailNetModel.load(str(compiled), backend="cpp"), max_batch=3)
+    try:
+        # two at once, the rest arriving while those run; three at most together
+        reqs = [engine.submit(Request(p, **kw)) for p, kw in CASES[:2]]
+        late = []
+
+        def later():
+            for p, kw in CASES[2:]:
+                late.append(engine.submit(Request(p, **kw)))
+
+        t = threading.Thread(target=later)
+        t.start()
+        t.join()
+        for r in reqs + late:
+            r.wait(120)
+        got = [r.tokens for r in reqs + late]
+    finally:
+        engine.close()
+    assert got == want
+    assert all(r.finish_reason in ("stop", "length") for r in reqs + late)
+    assert engine.stats["max_active"] <= 3
+    assert engine.stats["max_active"] >= 2  # they did run together
+
+
+def test_streaming_cancel_and_errors(compiled):
+    engine = Engine(RailNetModel.load(str(compiled), backend="cpp"), max_batch=2)
+    try:
+        seen = []
+        r = engine.submit(Request([3, 1, 4], max_tokens=20, on_token=lambda q, t: seen.append(t)))
+        r.wait(120)
+        assert seen == r.tokens and len(seen) >= 1
+
+        def stop_after_two(q, t):
+            if len(q.tokens) == 2:
+                q.cancel()
+
+        c = engine.generate([3, 1, 4], max_tokens=20, on_token=stop_after_two)
+        assert c.finish_reason == "cancelled" and c.tokens == r.tokens[:2]
+        bad = engine.generate([10**9], max_tokens=3)  # not a token id: this request fails
+        assert bad.finish_reason == "error" and bad.error is not None
+        ok = engine.generate([3, 1, 4], max_tokens=2)  # the engine goes on
+        assert ok.tokens == r.tokens[:2]
+        with pytest.raises(ValueError):
+            engine.submit(Request([], max_tokens=2))
+    finally:
+        engine.close()
+
+
+class _Tok:
+    """Letters for token ids 0..22 (23 is the end of sequence)."""
+
+    def encode(self, text, add_special_tokens=True):
+        class E:
+            ids = ([0] if add_special_tokens else []) + [1 + (ord(c) - 97) % 22 for c in text]
+
+        return E()
+
+    def decode(self, ids):
+        return "".join(chr(96 + i) for i in ids if 0 < i < 23)
+
+
+@pytest.fixture
+def http(compiled):
+    from railnet.serve import RailNetServer, serve
+
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    engine = Engine(model, max_batch=4)
+    httpd = serve(RailNetServer(engine, _Tok(), "tiny"), "127.0.0.1", 0)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}", compiled
+    httpd.shutdown()
+    httpd.server_close()
+    engine.close()
+
+
+def _post(url, body, stream=False):
+    import json
+    import urllib.request
+
+    req = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:
+        raw = r.read().decode()
+    if not stream:
+        return json.loads(raw)
+    events = [ln[6:] for ln in raw.split("\n") if ln.startswith("data: ")]
+    assert events[-1] == "[DONE]"
+    return [json.loads(e) for e in events[:-1]]
+
+
+def test_the_http_api(http):
+    import json
+    import urllib.error
+    import urllib.request
+
+    base, compiled = http
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    tok = _Tok()
+    ids = tok.encode("cab").ids
+    greedy = model.generate(ids, max_new_tokens=6)["tokens"]
+    # greedy text completion: the tokens generate() gives
+    out = _post(base + "/v1/completions", {"prompt": "cab", "max_tokens": 6, "temperature": 0})
+    assert out["railnet"]["tokens"] == greedy
+    assert out["choices"][0]["text"] == tok.decode(greedy)
+    assert out["usage"]["completion_tokens"] == len(greedy)
+    # sampled: the seed comes back, and sending it again gives the same tokens
+    a = _post(base + "/v1/completions", {"prompt": [0, 3, 1, 2], "max_tokens": 8})
+    seed = a["railnet"]["seed"]
+    assert isinstance(seed, int)
+    b = _post(base + "/v1/completions", {"prompt": [0, 3, 1, 2], "max_tokens": 8, "seed": seed})
+    assert b["railnet"]["tokens"] == a["railnet"]["tokens"]
+    want = model.generate([0, 3, 1, 2], max_new_tokens=8, temperature=1.0, seed=seed)["tokens"]
+    assert a["railnet"]["tokens"] == want
+    # streamed: the same text, piece by piece, then the finish reason and usage
+    chunks = _post(
+        base + "/v1/completions",
+        {"prompt": "cab", "max_tokens": 6, "temperature": 0, "stream": True},
+        stream=True,
+    )
+    assert "".join(c["choices"][0]["text"] for c in chunks) == out["choices"][0]["text"]
+    assert chunks[-1]["choices"][0]["finish_reason"] == out["choices"][0]["finish_reason"]
+    # a stop string cuts the text and ends the request
+    text = out["choices"][0]["text"]
+    if len(text) >= 3:
+        s = _post(
+            base + "/v1/completions",
+            {"prompt": "cab", "max_tokens": 6, "temperature": 0, "stop": text[2]},
+        )
+        assert s["choices"][0]["text"] == text[: text.index(text[2])]
+        assert s["choices"][0]["finish_reason"] == "stop"
+    # chat (no template: Gemma's turn markers through the fake tokenizer)
+    c = _post(
+        base + "/v1/chat/completions",
+        {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 4, "temperature": 0},
+    )
+    assert c["object"] == "chat.completion"
+    assert c["choices"][0]["message"]["role"] == "assistant"
+    # the rest of the API
+    with urllib.request.urlopen(base + "/v1/models") as r:
+        assert json.loads(r.read())["data"][0]["id"] == "tiny"
+    with urllib.request.urlopen(base + "/health") as r:
+        assert json.loads(r.read())["stats"]["requests"] >= 5
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base + "/v1/completions", {"prompt": "x", "top_p": 0})
+    assert err.value.code == 400
+
+
+def test_concurrent_http_requests_get_their_own_tokens(http):
+    from concurrent.futures import ThreadPoolExecutor
+
+    base, compiled = http
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    bodies = [
+        {"prompt": [0, 1 + i, 2 + i % 3], "max_tokens": 5 + i % 4, "seed": 100 + i}
+        for i in range(8)
+    ]
+    want = [
+        model.generate(
+            b["prompt"], max_new_tokens=b["max_tokens"], temperature=1.0, seed=b["seed"]
+        )["tokens"]
+        for b in bodies
+    ]
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda b: _post(base + "/v1/completions", b), bodies))
+    assert [g["railnet"]["tokens"] for g in got] == want
