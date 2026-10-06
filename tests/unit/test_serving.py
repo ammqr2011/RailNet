@@ -212,3 +212,43 @@ def test_concurrent_http_requests_get_their_own_tokens(http):
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(lambda b: _post(base + "/v1/completions", b), bodies))
     assert [g["railnet"]["tokens"] for g in got] == want
+
+
+def test_served_on_the_card_each_request_gets_its_card_tokens(compiled, tmp_path):
+    """The engine in front of a card (here the exact card's emulator): every linear of a
+    step goes to the card once with every sequence's rows, and each request's tokens are
+    the card's tokens for it alone."""
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+
+    src = compiled.parent / "model.safetensors"
+    alone_model = RailNetModel.load(str(compiled))
+    alone_model.attach_card(Bf16wCardEmulator(str(src)))
+    want = [
+        alone_model.generate(
+            p,
+            max_new_tokens=kw["max_tokens"],
+            backend="card",
+            **{k: kw[k] for k in ("temperature", "top_k", "top_p", "seed") if k in kw},
+        )["tokens"]
+        for p, kw in CASES
+    ]
+    model = RailNetModel.load(str(compiled))
+    card = Bf16wCardEmulator(str(src))
+    calls = []
+    real = card.linear
+
+    def counting(name, x):
+        calls.append(np.atleast_2d(x).shape[0])
+        return real(name, x)
+
+    card.linear = counting
+    model.attach_card(card)
+    engine = Engine(model, backend="card", max_batch=5)
+    try:
+        reqs = [engine.submit(Request(p, **kw)) for p, kw in CASES]
+        for r in reqs:
+            r.wait(300)
+    finally:
+        engine.close()
+    assert [r.tokens for r in reqs] == want
+    assert max(calls) > max(len(p) for p, _ in CASES)  # several sequences' rows in one call

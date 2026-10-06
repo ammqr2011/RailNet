@@ -560,6 +560,13 @@ def build_parser():
     s.add_argument("--model-name", default=None, help="the name /v1/models reports")
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument("--no-verify", action="store_true", help=".rnmodel: open without hashing")
+    s.add_argument(
+        "--litepcie",
+        nargs=3,
+        metavar=("DMA0", "DMA1", "CSR_CSV"),
+        help="serve from the exact card on a board (as generate --litepcie): every linear of "
+        "a step on the card, all the requests' rows together",
+    )
     s.set_defaults(func=cmd_serve)
     s = sub.add_parser(
         "cache",
@@ -599,7 +606,20 @@ def cmd_serve(args):
             special = {k: tc[k] for k in ("bos_token", "eos_token") if isinstance(tc.get(k), str)}
             break
     name = args.model_name or (model.config.get("_name_or_path") or Path(args.artifact).name)
-    engine = Engine(model, backend="rail", max_batch=args.max_batch)
+    backend = "rail"
+    if args.litepcie:
+        from railnet.runtime.card_device import ExactCardDevice
+        from railnet.runtime.card_dma import CardDmaBridge
+        from railnet.runtime.litepcie_card import LitePCIeCardTransport
+        from railnet.runtime.pcie import RailNetPCIeDriver
+
+        dma0, dma1, csr = args.litepcie
+        driver = RailNetPCIeDriver(
+            bridge=CardDmaBridge(LitePCIeCardTransport.open(dma0, dma1, csr))
+        )
+        model.attach_card(ExactCardDevice(driver, model))
+        backend = "card"
+    engine = Engine(model, backend=backend, max_batch=args.max_batch)
     httpd = serve(
         RailNetServer(engine, tokenizer, name, chat_template=template, special_tokens=special),
         args.host,
