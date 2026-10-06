@@ -252,3 +252,37 @@ def test_served_on_the_card_each_request_gets_its_card_tokens(compiled, tmp_path
         engine.close()
     assert [r.tokens for r in reqs] == want
     assert max(calls) > max(len(p) for p, _ in CASES)  # several sequences' rows in one call
+
+
+def test_a_prompt_in_chunks_gets_the_bits_of_a_whole_prompt(compiled):
+    """The host's softmax adds nothing for the keys a row does not see (hostmath.softmax),
+    so a prompt run in chunks -- as the engine runs long ones, a few tokens a step --
+    leaves the same KV cache and last row as run whole, bit for bit."""
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    ids = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
+    whole: list = [None] * model.n_layers
+    h_whole, _ = model.run_layers(model.embed(ids), whole, 0, backend="rail")
+    for chunk in (1, 2, 4, 7):
+        parts: list = [None] * model.n_layers
+        pos = 0
+        while pos < len(ids):
+            h, _ = model.run_layers(model.embed(ids[pos : pos + chunk]), parts, pos, backend="rail")
+            pos += chunk
+        np.testing.assert_array_equal(h[-1], h_whole[-1])
+        for a, b in zip(whole, parts):
+            np.testing.assert_array_equal(a.k[:, : a.len], b.k[:, : b.len])
+
+
+def test_the_engine_prefills_long_prompts_in_chunks_with_the_same_tokens(compiled):
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    want = [_alone(model, p, kw) for p, kw in CASES]
+    engine = Engine(RailNetModel.load(str(compiled), backend="cpp"), max_batch=5, prefill_chunk=2)
+    try:
+        reqs = [engine.submit(Request(p, **kw)) for p, kw in CASES]
+        for r in reqs:
+            r.wait(300)
+    finally:
+        engine.close()
+    assert [r.tokens for r in reqs] == want
+    # the ten-token prompt took five steps before its first token
+    assert engine.stats["steps"] >= 5 + len(reqs[2].tokens) - 1

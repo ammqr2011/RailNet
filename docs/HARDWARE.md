@@ -639,11 +639,13 @@ per overlapped pass.
 pass. `generate_speculative` guesses the next tokens from the text so far -- what followed
 the latest earlier occurrence of its last n tokens, no draft model -- and runs the last real
 token and B - 1 guesses as one chunk, one pass; it keeps the guesses the model agrees with
-and drops the rest from the KV cache. The tokens are exactly `generate`'s: attention runs a
-verification chunk one query row at a time against exactly the keys a one-token step sees
-(`TransformerContext.row_exact`; as one matrix product, 75 of a 4-token chunk's 96 logits
-differ in their last bits), and the card and the exact CPU path compute every row of a linear
-on its own. Tested on the CPU exact path, the card model and the batched card RTL (four
+and drops the rest from the KV cache. The tokens are exactly `generate`'s: a verification
+chunk's attention gives each row the bits a one-token step gives it -- since 2026-10-06 the
+host's softmax sums in a defined order to which the keys masked at a row's end add nothing
+(`hostmath.softmax`); before, the chunk ran one query row at a time
+(`TransformerContext.row_exact`), as one product with numpy's sum 75 of a 4-token chunk's 96
+logits differed in their last bits -- and the card and the exact CPU path compute every row
+of a linear on its own. Tested on the CPU exact path, the card model and the batched card RTL (four
 tokens per pass: one pass per linear per chunk, the tokens of plain greedy decoding).
 Measured on Gemma3 1B (CLM-63; `research/speculative_decode.py`,
 `results/speculative_decode.json`): five prompts, 200 new tokens, every token identical to

@@ -494,6 +494,14 @@ def get_native_kernel(force_rebuild: bool = False):
                 fn = getattr(dll, name)
                 fn.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p]  # x, n, out
                 fn.restype = ctypes.c_int
+            if hasattr(dll, "railnet_host_softmax_rows"):
+                dll.railnet_host_softmax_rows.argtypes = [
+                    ctypes.c_void_p,  # const double* x
+                    ctypes.c_int64,  # rows
+                    ctypes.c_int64,  # n
+                    ctypes.c_void_p,  # double* out
+                ]
+                dll.railnet_host_softmax_rows.restype = ctypes.c_int
             dll.railnet_host_gelu_tanh.argtypes = [
                 ctypes.c_void_p,  # const double* x
                 ctypes.c_void_p,  # const double* mul (or null)

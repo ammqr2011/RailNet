@@ -9,10 +9,11 @@ kept while they equal those tokens, and the first that does not is replaced by t
 own. A step therefore adds between one and draft + 1 tokens, and the keys and values of
 rejected guesses are dropped from the cache.
 
-The output is ``generate``'s exactly. The chunk's attention runs one query row at a time
-against the keys a one-token step would see (``TransformerContext.row_exact``), and on the
-card, the emulator and the CPU exact path each row of a linear is computed on its own, so
-every row's logits carry the bits a one-token step gives. (The ``dense`` reference backend
+The output is ``generate``'s exactly. The chunk's attention gives each row the bits a
+one-token step gives it -- the host's softmax adds nothing for the keys a row does not see
+(hostmath.softmax; before, the chunk ran one query row at a time, ``TransformerContext.
+row_exact``) -- and on the card, the emulator and the CPU exact path each row of a linear is
+computed on its own, so every row's logits carry the bits a one-token step gives. (The ``dense`` reference backend
 is a BLAS matrix product, whose rounding may depend on the row count: not supported.)
 """
 
@@ -83,16 +84,11 @@ def generate_speculative(
     out = [_next_token(model, h)]
     pos = len(ids)  # positions in the cache
     steps = drafted = accepted = 0
-    ctx = model.ctx
     while len(out) < max_new_tokens and out[-1] not in eos_ids:
         room = max_new_tokens - len(out)  # a chunk may end with at most this many new tokens
         guess = propose(ids + out, min(draft, room - 1), ngram)
         chunk = [out[-1]] + guess
-        prev, ctx.row_exact = ctx.row_exact, True
-        try:
-            h, _ = model.run_layers(model.embed(chunk), caches, pos, backend=backend)
-        finally:
-            ctx.row_exact = prev
+        h, _ = model.run_layers(model.embed(chunk), caches, pos, backend=backend)
         steps += 1
         drafted += len(guess)
         kept = 0  # chunk rows whose token was the right one: row 0 always

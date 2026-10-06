@@ -3,7 +3,8 @@
 railnet/runtime/speculative.py runs the last token and a few guessed ones through the model
 as one chunk (one batched card pass) and keeps the guesses the model agrees with. That is
 only lossless if every row of the chunk gets the bits a one-token step would: the chunk's
-attention runs row by row (TransformerContext.row_exact), and the exact backends compute
+attention gives each row the bits of a one-token step (the host's softmax ignores the keys
+a row does not see; TransformerContext.row_exact runs it row by row), and the exact backends compute
 each row of a linear on its own.
 """
 
@@ -63,8 +64,10 @@ def _model(src, out, card: bool):
     return model
 
 
+@pytest.mark.parametrize("row_exact", [False, True])
 @pytest.mark.parametrize("backend", ["rail", "card"])
-def test_a_chunk_gives_every_row_the_bits_of_one_token_steps(compiled, backend):
+def test_a_chunk_gives_every_row_the_bits_of_one_token_steps(compiled, backend, row_exact):
+    """As a whole chunk (the host's softmax ignores keys a row does not see) and row by row."""
     src, out = compiled
     model = _model(src, out, backend == "card")
     prompt, chunk = [3, 1, 4, 1, 5], [9, 2, 6, 5]
@@ -76,7 +79,7 @@ def test_a_chunk_gives_every_row_the_bits_of_one_token_steps(compiled, backend):
         one.append(model.logits(h))
     caches = [None] * model.n_layers
     model.run_layers(model.embed(prompt), caches, 0, backend=backend)
-    model.ctx.row_exact = True
+    model.ctx.row_exact = row_exact
     try:
         h, _ = model.run_layers(model.embed(chunk), caches, len(prompt), backend=backend)
     finally:

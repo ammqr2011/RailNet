@@ -137,8 +137,9 @@ def silu(x: np.ndarray) -> np.ndarray:
 
 
 def softmax_last(x: np.ndarray) -> np.ndarray:
-    exp = hostmath.exp if x.dtype == np.float64 else np.exp
-    e = exp(x - x.max(axis=-1, keepdims=True))
+    if x.dtype == np.float64:  # the host's: its sum unchanged by keys masked at a row's end
+        return hostmath.softmax(x)
+    e = np.exp(x - x.max(axis=-1, keepdims=True))
     return e / e.sum(axis=-1, keepdims=True)
 
 

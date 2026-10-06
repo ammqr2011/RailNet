@@ -61,6 +61,8 @@ table read once for all of them, CLM-67); sampled ones take their exact top-k fr
 the others go on. `railnet/serve.py` is the HTTP layer (the standard library's threading
 HTTP server).
 
-Limits: a prompt is prefilled in one step, so a long prompt slows the other sequences'
-step it joins (no chunked prefill yet); `max_batch` bounds the sequences per step, not the
-queue.
+A prompt runs at most `prefill_chunk` (256) of its tokens a step, so a long one does not
+hold up the others' steps; its rows still get the bits of a whole-prompt run, because the
+host's softmax adds nothing for the keys a row does not see (`hostmath.softmax`, tested:
+`tests/unit/test_serving.py`, chunks of 1, 2, 4 and 7 tokens). `max_batch` bounds the
+sequences per step, not the queue.

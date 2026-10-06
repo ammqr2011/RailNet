@@ -399,6 +399,8 @@ RAILNET_API int railnet_exact_linear_f32(
 RAILNET_API int railnet_host_math_version(void);
 RAILNET_API int railnet_host_exp(const double* x, int64_t n, double* out);
 RAILNET_API int railnet_host_tanh(const double* x, int64_t n, double* out);
+/* softmax of rows of n values: exp(x - max), the sum in eight lanes (hostmath.softmax). */
+RAILNET_API int railnet_host_softmax_rows(const double* x, int64_t rows, int64_t n, double* out);
 /* GELU, tanh form, as railnet/transformer.py's gelu_tanh's steps (c = sqrt(2 / pi)), times
  * mul[i] when mul is not null. */
 RAILNET_API int railnet_host_gelu_tanh(const double* x, const double* mul, int64_t n, double c,

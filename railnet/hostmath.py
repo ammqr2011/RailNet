@@ -27,16 +27,18 @@ it gives these bits too (tests/unit/test_hostmath.py), and is used when it is bu
 * ``attn_mix``: the probabilities' weighted sum of the values, each column summed from
   +0.0 in increasing key order.
 
-The reductions left to numpy (RMSNorm's sum of squares, softmax's max and sum) are its own
-pairwise loops, the same code on every instruction set (checked: identical bits with
-AVX-512, AVX2 and SSE targets).
+* ``softmax``: exp, then the sum in the same eight-lane order -- so keys masked at the end
+  of a row add nothing, and a prompt run whole, in chunks or row by row gives the same bits.
+
+The reduction left to numpy (RMSNorm's sum of squares) is its own pairwise loop, the same
+code on every instruction set (checked: identical bits with AVX-512, AVX2 and SSE targets).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-HOST_MATH_VERSION = 1
+HOST_MATH_VERSION = 2  # 2: softmax's sum in the eight-lane order (1: numpy's pairwise sum)
 LANES = 8
 
 _h = float.fromhex
@@ -251,6 +253,40 @@ def attn_mix_reference(p, v) -> np.ndarray:
     return out
 
 
+def softmax_reference(x) -> np.ndarray:
+    """softmax over the last axis: e = exp(x - max), divided by its sum in the eight-lane
+    order (lane j: the entries whose index is j mod 8, in increasing index; then
+    ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7))). A masked entry (-inf) adds +0.0 to
+    its lane, so keys masked at the end of a row change nothing: a prompt's rows get the
+    same bits whether it runs whole, in chunks, or one row at a time."""
+    x = _f64(x)
+    shape = x.shape
+    rows = x.reshape(-1, shape[-1])
+    with np.errstate(invalid="ignore", over="ignore"):
+        e = exp_reference(rows - rows.max(axis=-1, keepdims=True))
+        ep = _pad_lanes(e, 1).reshape(len(rows), -1, LANES)
+        lanes = np.zeros((len(rows), LANES))
+        for g in range(ep.shape[1]):
+            lanes += ep[:, g]
+        out = e / _combine(lanes)[:, None]
+    return out.reshape(shape)
+
+
+def softmax(x) -> np.ndarray:
+    """``softmax_reference``'s bits (native when the library is built)."""
+    x = _f64(x)
+    lib = _lib() if x.size >= _NATIVE_MIN else None
+    if lib is None or x.ndim == 0 or x.shape[-1] == 0:
+        return softmax_reference(x)
+    src = np.ascontiguousarray(x)
+    out = np.empty_like(src)
+    n = src.shape[-1]
+    status = lib.railnet_host_softmax_rows(src.ctypes.data, src.size // n, n, out.ctypes.data)
+    if status != 0:
+        raise RuntimeError(f"railnet_host_softmax_rows returned {status}")
+    return out
+
+
 # ── the native library, when built ─────────────────────────────────────────
 
 _UNSET = object()
@@ -402,6 +438,8 @@ __all__ = [
     "log",
     "power",
     "sincos",
+    "softmax",
+    "softmax_reference",
     "tanh",
     "tanh_reference",
 ]

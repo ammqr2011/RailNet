@@ -2804,7 +2804,7 @@ static const double RN_INV_FACT[14] = {
 };
 
 RAILNET_API int railnet_host_math_version(void) {
-    return 1;
+    return 2;  // 2: railnet_host_softmax_rows
 }
 
 // 2^k for integer-valued k in [-1022, 1023], exactly
@@ -2980,6 +2980,38 @@ RAILNET_API int railnet_host_gelu_tanh(const double* x, const double* mul, int64
     for (; i < n; ++i) {
         const double o = rn_host_gelu1(x[i], c);
         out[i] = mul ? o * mul[i] : o;
+    }
+    return 0;
+}
+
+static inline double rn_combine8(const double* l);
+
+// softmax of n-value rows (hostmath.softmax_reference): e = exp(x - max), the sum in eight
+// lanes (index mod 8, increasing) combined as ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7)),
+// then e / sum.
+RAILNET_API int railnet_host_softmax_rows(const double* x, int64_t rows, int64_t n, double* out) {
+    if (rows < 0 || n < 0) return -2;
+    if (!rows || !n) return 0;
+    if (!x || !out) return -1;
+    for (int64_t r = 0; r < rows; ++r) {
+        const double* xr = x + r * n;
+        double* o = out + r * n;
+        double m = xr[0];
+        for (int64_t i = 1; i < n; ++i) m = xr[i] > m ? xr[i] : m;  // as numpy's max, no NaNs
+        int64_t i = 0;
+#if defined(__AVX2__)
+        const __m256d mv = _mm256_set1_pd(m);
+        for (; i + 4 <= n; i += 4)
+            _mm256_storeu_pd(o + i, rn_v_exp(_mm256_sub_pd(_mm256_loadu_pd(xr + i), mv)));
+#endif
+        for (; i < n; ++i) o[i] = rn_host_exp1(xr[i] - m);
+        double l[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        int64_t j = 0;
+        for (; j + 8 <= n; j += 8)
+            for (int k = 0; k < 8; ++k) l[k] += o[j + k];
+        for (int k = 0; j + k < n; ++k) l[k] += o[j + k];
+        const double sum = rn_combine8(l);
+        for (int64_t k = 0; k < n; ++k) o[k] = o[k] / sum;
     }
     return 0;
 }

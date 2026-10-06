@@ -1,8 +1,8 @@
 """Serving several requests at once: continuous batching, each request's tokens as alone.
 
 Requests join and leave at step boundaries. In a step every active sequence runs one
-forward pass -- a request that just joined its whole prompt (prefill), the others their
-last token -- each in a thread of its own, and every linear they reach together runs once
+forward pass -- a request that just joined its prompt (up to ``prefill_chunk`` tokens of
+it a step), the others their last token -- each in a thread of its own, and every linear they reach together runs once
 with all their rows (``batched_generation._Gather``): on the exact CPU path the kernel
 takes several rows for about the price of one, and a batched card (``ResidentWeightTop(
 batch=B)``) reads each weight word once for B of them. The kernel and the card compute
@@ -69,7 +69,8 @@ class _Seq:
         self.req = req
         self.caches: list = [None] * n_layers
         self.pos = 0
-        self.feed = list(req.prompt_ids)  # the next forward's input: the prompt, then a token
+        self.prompt = list(req.prompt_ids)  # what is left of the prompt to run
+        self.feed: list = []  # this step's input: a chunk of the prompt, then a token
         self.sampler = sampler
 
 
@@ -81,12 +82,16 @@ class Engine:
     sequences run together; the rest wait their turn in arrival order.
     """
 
-    def __init__(self, model, backend: str = "rail", max_batch: int = 8):
-        if max_batch < 1:
-            raise ValueError("max_batch must be >= 1")
+    def __init__(self, model, backend: str = "rail", max_batch: int = 8, prefill_chunk: int = 256):
+        if max_batch < 1 or prefill_chunk < 1:
+            raise ValueError("max_batch and prefill_chunk must be >= 1")
         self.model = model
         self.backend = backend
         self.max_batch = int(max_batch)
+        # A prompt runs at most this many tokens a step, so a long one does not hold up the
+        # other sequences' steps. Its rows get the bits a whole-prompt run gives them: the
+        # host's softmax adds nothing for the keys a row does not see (hostmath.softmax).
+        self.prefill_chunk = int(prefill_chunk)
         if backend == "rail":
             if hasattr(model, "build_plans_ahead"):
                 model.build_plans_ahead()  # v3 plans in the background (v2 meanwhile: same bits)
@@ -182,6 +187,9 @@ class Engine:
                 live.append(s)
         if not live:
             return
+        for s in live:
+            if s.prompt:  # the next piece of the prompt
+                s.feed, s.prompt = s.prompt[: self.prefill_chunk], s.prompt[self.prefill_chunk :]
         gather = _Gather(self._source, len(live))
         last: list = [None] * len(live)
         errors: list = [None] * len(live)
@@ -211,9 +219,16 @@ class Engine:
         self.stats["steps"] += 1
         self.stats["rows"] += sum(len(s.feed) for s in live)
 
-        # the next tokens: the greedy ones' LM head in one call (the table read once)
+        # the next tokens: the greedy ones' LM head in one call (the table read once); a
+        # sequence with more prompt to run has no token yet
+        for i, s in enumerate(live):
+            if errors[i] is None and s.prompt:
+                s.pos += len(s.feed)
         nxt: list = [None] * len(live)
-        greedy = [i for i, s in enumerate(live) if s.sampler is None and errors[i] is None]
+        ready = [errors[i] is not None or not s.prompt for i, s in enumerate(live)]
+        greedy = [
+            i for i, s in enumerate(live) if ready[i] and s.sampler is None and errors[i] is None
+        ]
         if greedy:
             try:
                 toks = model.argmax_rows(np.vstack([last[i] for i in greedy]))
@@ -223,7 +238,7 @@ class Engine:
                 for i in greedy:
                     errors[i] = exc
         for i, s in enumerate(live):
-            if s.sampler is not None and errors[i] is None:
+            if ready[i] and s.sampler is not None and errors[i] is None:
                 try:
                     nxt[i] = int(s.sampler.next_token(model, last[i]))
                 except BaseException as exc:  # noqa: BLE001
@@ -232,6 +247,8 @@ class Engine:
         now = time.perf_counter()
         for i, s in enumerate(live):
             req = s.req
+            if not ready[i]:
+                continue
             if errors[i] is not None:
                 req.error = errors[i]
                 self._finish(s, "error")
