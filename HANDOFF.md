@@ -84,6 +84,18 @@
    referans hâlâ numpy). Yeni bir host işlemi eklerken numpy'ın transandantallerini/`@`'ını float64
    yolunda KULLANMAYIN — `hostmath` üzerinden gidin (test: `tests/unit/test_hostmath.py`).
 
+3g. **2026-10-06 (akşam):** seed'li örnekleme (CLM-70: `--temperature --top-k --top-p --seed`; top-k int8
+   LM head'in sınırından kesin; aynı seed → üç CPU profilinde aynı token'lar). v3 plan önbelleği (CLM-71,
+   `railnet/runtime/plan_cache.py`, `~/.cache/railnet/plans`, 2.76 GB): ilk token 13.8 → **3.85 s**; rota
+   kimlikleri artık ilk istendiğinde okunuyor (`route_ids_loader`). Plan kurmayı test eden testler önbelleği
+   kapatıyor (`RAILNET_PLAN_CACHE=0`) — yeni bir plan testi yazarken aynısını yapın ya da
+   `RAILNET_CACHE_DIR`'i tmp'ye çevirin. **Konteyner ~3 saat boşta kalınca yeniden başladı** (P&R'ler öldü;
+   dosyalar kaldı) ve sonrasında aynı kod ~%40 yavaş ölçtü: CPU ölçümlerini aynı oturumda eski kodla A/B
+   yapın (`git archive <rev> railnet | tar -x` + `compiled`/`model_data` symlink). Artix-7: skid seed 1
+   yönlenmedi; skid seed 3 53.50 MHz (kritik yol: `aborting` → Stage B `_starting` → uzak FF reset'i).
+   Stage B başlatma hub + tile başına kayıtlı yapıldı (grid.py `start_hub`/`start_t`; yoldaki başlatma
+   `tile_busy` sayılıyor) — P&R ve donanım testleri koşuyordu.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
