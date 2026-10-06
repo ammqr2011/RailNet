@@ -183,6 +183,13 @@ class RailNetGrid(wiring.Component):
         shared_dec = []  # (tile, route id, valid, programming select), codebook_share=2
         range_errors = []
         r_addr_w = max(1, (self.route_depth - 1).bit_length())
+        # The flush pulse reaches the lanes two cycles after the pass control's: registered
+        # here, then in each tile's own register (LOCAL_COPY). As one net from the control,
+        # gated by its abort, it was the 12-tile Artix-7 card's critical path (17.3 ns of
+        # routing out to the far tiles' flush counters). The control waits rails + 3 cycles
+        # after the pulse, so the lanes' rails cycles of zeroing still end before the stream.
+        flush_hub = Signal()
+        m.d.sync += flush_hub.eq(self.flush)
 
         for i in range(self.num_tiles):
             # 1. Local route table for this tile (double depth for ping-pong).
@@ -332,9 +339,11 @@ class RailNetGrid(wiring.Component):
                     tile.prog_cb_addr.eq(self.prog_cb_addr),
                     tile.prog_cb_data.eq(self.prog_cb_data),
                 ]
+            flush_t = Signal(name=f"flush_t{i}", attrs=LOCAL_COPY)
+            m.d.sync += flush_t.eq(flush_hub)
             m.d.comb += [
                 tile.x.eq(x_q),
-                tile.flush.eq(self.flush),
+                tile.flush.eq(flush_t),
                 tile.start_reduction.eq(self.start_reduction),
                 tile.active_bank.eq(self.active_bank),
                 tile.prog_bank.eq(self.prog_bank),
