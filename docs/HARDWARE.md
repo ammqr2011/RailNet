@@ -405,7 +405,11 @@ threads waited on each other: 20.8 ms of a decode step's host work at 1,024 toke
 143 ms with a busy loop on one core of four. A model now sets one BLAS thread
 (`railnet/blas.py`, `RAILNET_BLAS_THREADS`): 30-38 ms there idle or loaded, the same at 256
 tokens, and hidden states that no longer depend on the machine's core count (three and
-four threads split a prefill differently; `results/host_blas_threads.json`).
+four threads split a prefill differently; `results/host_blas_threads.json`). Since
+2026-10-06 the float64 path does not call the BLAS at all: the attention's products, exp,
+tanh and the rotary tables are `railnet/hostmath.py`'s, in a defined order, the same bits
+on every kind of CPU (CLM-69) -- OpenBLAS's kernel for the CPU and numpy's SIMD code had
+changed the last bits of 98 % of the hidden states between CPUs.
 
 **One codebook per pair of tiles** (`codebook_share=2` on the grid, `RailNetTop`,
 `ResidentWeightTop`, `pnr_harness.py --codebook-share 2`; CLM-54). A resident layer puts the

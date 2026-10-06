@@ -374,10 +374,12 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   start of 2026-09-26 — CLM-43, CLM-47, `benchmarks/benchmark_inference_speed.py`). The LM head
   sums every logit in a defined order (LM head order version 1, `railnet/embedding.py`), so the
   logits no longer depend on the BLAS build or thread count; logits recorded before that date
-  used dgemv and differ in low-order bits (<1e-15 relative). Attention's products still go
-  through numpy's BLAS, on one thread since 2026-10-05 (with three or more, OpenBLAS split a
-  prefill differently by thread count); its kernels and numpy's exp/tanh can still differ
-  between CPUs, so bit-for-bit comparisons are made on one machine.
+  used dgemv and differ in low-order bits (<1e-15 relative). Since 2026-10-06 the rest of the
+  host's float64 work -- exp, tanh, the rotary tables, attention's products -- is
+  `railnet/hostmath.py`'s, in a defined order too (CLM-69): numpy's own and OpenBLAS's
+  depended on the CPU's instruction set and the C library, so the hidden states are now the
+  same bits on every machine (checked with other CPUs emulated: one hash on three profiles,
+  `results/host_cross_machine.json`).
   With another process keeping one core busy the same token takes ~0.53 s (it took ~1.4 s
   before the library bounded OpenMP's spin-wait, CLM-50).
   The first token comes after ~11.6 s (`generate()` builds the v3 plans in the background; CLM-51).
