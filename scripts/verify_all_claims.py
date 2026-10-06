@@ -1068,7 +1068,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (the card RTL compiled by Verilator; real checkpoint weights; no PCIe link, DMA engine, clock crossing or board)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "The same with the board's card top (two clocks, the PCIe-side crossings) is research/rtl_full_model_verilator.py --card-top (VerilatorBridge card_top, tested against the Amaranth card top on small layers).",
+        "notes": "The board's card top too (research/rtl_full_model_verilator.py --card-top -> results/rtl_full_model_verilator_card_top.json: the core behind the PCIe-side clock crossings, host clock 100 MHz, core ~77 MHz; VerilatorBridge card_top, tested against the Amaranth card top on small layers): 262,144 / 262,144 logits as the emulator, greedy token 607, 70,155,352 core cycles per token (+0.01 % over the core alone).",
     },
 ]
 
