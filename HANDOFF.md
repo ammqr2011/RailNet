@@ -96,6 +96,14 @@
    Stage B başlatma hub + tile başına kayıtlı yapıldı (grid.py `start_hub`/`start_t`; yoldaki başlatma
    `tile_busy` sayılıyor) — P&R ve donanım testleri koşuyordu.
 
+3h. **2026-10-06 (gece) — Kızılelma:** ROADMAP'te büyük hedefler K1–K6. K1 `railnet serve` bitti (CLM-72;
+   `docs/SERVING.md`), K4'te güncel RTL ve kart üstü ile tam Gemma token'ı bit-bit (CLM-73,
+   `VerilatorBridge(card_top=True)`). `HOST_MATH_VERSION` 2 (softmax 8 şeritli toplam) — hidden state
+   bitleri bir kez daha değişti; `research/host_cross_machine.py` boş makinede yeniden koşulup CLM-69'daki
+   hash güncellenmeli. Sıradaki: sunucu throughput ölçümü (boş makine), Artix-7 B=4 P&R sonucu → K3 modeli
+   (`card_throughput_model_bf16w.py`'de B=4 Acorn satırı hazır), ECP5 14 tile yeni RTL, K4 için LitePCIe
+   DMA + LiteDRAM'li tam SoC simülasyonu (PHY'ler yerine model gerekiyor).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

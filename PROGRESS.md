@@ -3,6 +3,30 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kızılelma hedefleri, RailNet Serve, kart üstünde tam token (2026-10-06, gece)
+
+- **Büyük hedefler belirlendi (ROADMAP.md "Kızılelma"):** K1 sunucu, K2 kartta çok kullanıcı, K3 kart
+  CPU'yu geçsin (toplam throughput), K4 donanımsız tam sistem doğrulama, K5 ikinci gerçek model ailesi
+  (⛔ huggingface.co bu ortamda 403), K6 ASIC (⛔ Docker/OpenLane).
+- **K1 — `railnet serve` (CLM-72, TESTLİ):** OpenAI uyumlu API (`/v1/completions`, `/v1/chat/completions`,
+  SSE akış, stop dizeleri, `/v1/models`, `/health`), sürekli toplu işleme (`railnet/runtime/serving.py`):
+  istekler adım sınırlarında katılıp ayrılıyor, doğrusallar tüm dizilerin satırlarıyla tek çağrıda. **Her
+  istek, tek başına `generate()` ile alacağı token'ların aynısını alıyor** (açgözlü ve seed'li örnekleme;
+  CPU yolunda, kart emülatöründe ve **toplu-geçişli kart üstü RTL'inde** test edildi). Seed verilmeyen
+  örneklemeye seed atanıp yanıtta döndürülüyor. Gemma3 1B sohbet şablonuyla API'den "Ankara" dedi.
+- **Softmax toplamı tanımlı sırada (HOST_MATH_VERSION 2):** satırın sonunda maskelenmiş anahtarlar
+  toplamı değiştirmiyor → prompt bütün/parça/satır satır aynı bitler. Sunucu uzun prompt'ları adım başına
+  256 token'lık parçalarla dolduruyor (token'lar değişmeden); spekülatif doğrulama artık satır satır
+  dikkat gerektirmiyor.
+- **K4 — güncel RTL'de tam token (CLM-73, SİMÜLE):** 182 doğrusalın hepsi kayıtlı akümülatör yazımı +
+  kayıtlı Stage B başlatma + abort motoruyla: 262,144/262,144 logit emülatörle bit-bit aynı, token 607 CPU
+  ile aynı, 70,146,617 çevrim/token. **Kartın kart üstü sürümü (iki saat, PCIe tarafı CDC FIFO'ları,
+  AxisSkid) Verilator'da**: küçük katmanlarda Amaranth ile aynı sonuçlar, tam token'da da bit-bit aynı
+  (70,155,352 çekirdek çevrimi/token: saat geçişi +%0.01).
+- **Ölçülmeyi bekleyen:** Gemma3 1B'de eşzamanlılığa göre toplam tok/s (`research/serving_throughput.py`,
+  boş makine gerekiyor); Artix-7 B=4 P&R'ı (K3 için; 1.94 M tel, yönlendirme sürüyor); ECP5 14 tile yeni
+  RTL ile P&R; CLM-69 hash'i (softmax sırası değişti, host_cross_machine yeniden koşulmalı).
+
 ## YENİ: Seed'li örnekleme, kesin top-k, disk plan önbelleği (2026-10-06, akşam)
 
 - **Örnekleme (CLM-70, DOĞRULANDI):** `generate()` yalnız açgözlüydü. Artık `temperature`, `top_k`,
