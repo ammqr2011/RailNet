@@ -3,6 +3,28 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Host matematiği her makinede aynı bitler (2026-10-06, ikinci yarı)
+
+- **Bulgu (ÖLÇÜLDÜ, diğer CPU'lar bu makinede emüle edildi):** doğrusallar kesin, LM head tanımlı sırada
+  ama host'un geri kalanı numpy'ındı ve makineye bağlıydı. numpy'ın `exp`'i AVX-512'siz makinede
+  değerlerin %4.7'sinde, `tanh` AVX2'siz makinede %26.6'sında, `power` %3.9'unda farklı son bit veriyor;
+  `sin`/`cos` C kütüphanesinden (Linux ≠ Windows); dikkat çarpımları OpenBLAS'ın CPU'ya göre seçilen
+  çekirdeğinde (Haswell/Zen ya da Sandy Bridge çekirdeğinde değerlerin %80–91'i farklı). Gemma3 1B'nin
+  300 token prefill + 2 decode adımı sonrası gizli durumları üç profilde değerlerin **%98'inde farklı**,
+  üç ayrı hash (`NPY_DISABLE_CPU_FEATURES`, `OPENBLAS_CORETYPE` ile emülasyon).
+- **Çözüm (`railnet/hostmath.py`, `HOST_MATH_VERSION = 1`):** exp, tanh, GELU, RoPE'nin sin/cos/power'ı
+  ve dikkatin iki çarpımı yalnız eleman bazlı IEEE işlemleriyle sabit sırada tanımlı (Cody–Waite + 13.
+  derece Taylor; numpy'a göre 1–3 ulp; skorlar LM head'in 8 şeritli sırasında, ağırlıklı toplam anahtar
+  sırasında). Yerel kütüphanede `railnet_host_*` aynı işlemleri aynı sırada yapıyor (AVX2, FMA yok) —
+  numpy tanımıyla bit-bit aynı (her hizalama, özel değerler, önbellek görünümleri); numpy tanımı yedek.
+- **Sonuç:** üç profilde tek hash (`bb5176a146fd1a88`; `results/host_cross_machine.json`).
+  `tests/unit/test_hostmath.py` (9 test) farklı SIMD/OpenBLAS ortamlarında alt süreçte yeniden koşuyor.
+  GELU tek yerel geçiş (× up), ağırlıklı toplam değer satırlarını sırayla okuyor (sütun sütun gezmek her
+  satırda önbellek ıskalatıyordu). Host işi/decode adımı aynı düzeyde (yüklü makinede iç içe A/B: 1024
+  bağlamda 29.9 vs 32.7 ms, 256'da 16.5 vs 14.4; 256 token prefill 1.45 vs 1.31 s). Bitler bir kez değişti
+  (ulp düzeyi); 3 istemin 61 açgözlü token'ı numpy matematiğiyle aynı. CLM-69 (DOĞRULANDI).
+- `main` = fb03ddc'ye ileri sarıldı (CI yeşil).
+
 ## YENİ: Tile başına aktivasyon kopyası, rastgele abort taraması (2026-10-06)
 
 - **Artix-7 kritik yolunun kök nedeni bulundu (sentezlenmiş netlist'ten DOĞRULANDI):** yayıcı her

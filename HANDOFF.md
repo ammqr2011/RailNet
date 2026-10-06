@@ -77,6 +77,13 @@
    12 tile ~15 dk tek başına, 4 iş paralelken router iterasyonu 2–3 dk. 24 tile Artix-7 yönlendirmesi
    koşuyordu (iter 2: 5,945 aşırı kullanım). Sonuçlar: `results/artix7_card_pnr_t12_*`, `..._t24_*`.
 
+3f. **2026-10-06 (ikinci yarı):** host matematiği makineden bağımsız (CLM-69, `railnet/hostmath.py`,
+   `railnet_host_*`): numpy'ın exp/tanh/power'ı SIMD hedefine, sin/cos C kütüphanesine, dikkat çarpımları
+   OpenBLAS çekirdeğine bağlıydı → Gemma3 1B gizli durumlarının %98'i makineden makineye farklıydı; şimdi
+   emüle edilmiş üç CPU profilinde tek hash. float64 yolu artık BLAS çağırmıyor (fp32 yolu ve yoğun
+   referans hâlâ numpy). Yeni bir host işlemi eklerken numpy'ın transandantallerini/`@`'ını float64
+   yolunda KULLANMAYIN — `hostmath` üzerinden gidin (test: `tests/unit/test_hostmath.py`).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
