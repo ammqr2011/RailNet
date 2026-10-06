@@ -6,6 +6,29 @@
 
 ---
 
+## 🍎 Kızılelma — büyük hedefler (2026-10-06'da belirlendi)
+
+**Kızılelma:** gerçek bir LLM'i (Gemma3 1B ve ötesi) özel RailNet donanımında **bit-bit kesin** ve
+**CPU'dan hızlı** çalıştırmak; sonunda ağırlıkları çipin içinde tutan (resident-weight) bir ASIC.
+Ölçülen gerçek: CPU kesin yolu ~2.8 tok/s, ECP5/Acorn kartları ~0.9–1.0 tok/s (modellenmiş, açık araç
+P&R saatleriyle). Küçük kartlar ağırlık bant genişliğiyle sınırlı (Acorn DDR3 1.3 GB/s → tek dizi için
+~1.3 tok/s tavanı; ağırlık akışı 11.39 bit/ağırlık, entropi sınırı 10.44). Bu yüzden ilerleme ağırlık
+okumasını **birden çok token'a/kullanıcıya bölmekten** ve bant genişliğinden geçiyor.
+
+| # | Hedef | Ölçüt (bitti sayılması için) | Durum |
+|:-:|:--|:--|:-:|
+| K1 | **RailNet Serve** — OpenAI uyumlu sunucu, sürekli toplu işleme (continuous batching), akış, istek başına seed | Eşzamanlı N istek; her isteğin token'ları tek başına çalıştırılmasıyla **aynı** (batch-invariance); toplam tok/s eşzamanlılıkla ölçeklenir (CPU yolu ölçülü) | 🔨 başladı |
+| K2 | **Kartta çok kullanıcı** — B token/ağırlık geçişi kartları sunucunun arkasında | Kart (emülatör + RTL co-sim) arkasında sunucu; B=4/8 için toplam tok/s modeli + P&R (Artix-7 B=4) | ⏳ |
+| K3 | **Kart CPU'yu geçsin** (toplam throughput) | Acorn/ECP5'te B kullanıcıyla modellenmiş toplam tok/s > CPU kesin yolu (2.8 tok/s); büyük kart satırı tek dizide de | ⏳ |
+| K4 | **Kartı donanımsız tam sistem doğrulama** | Sürücü ↔ DMA/çerçeveleme ↔ kart ↔ DRAM gecikmesi uçtan uca simülasyonda, Gemma3 1B'nin tamamı (CLM-61'in kart üstü sürümü güncel RTL ile) | ⏳ |
+| K5 | **İkinci gerçek model ailesi** (Qwen2.5 / Llama 3.2) uçtan uca kesin | Derleme 100% PASS, logitler yoğun referansla bit-bit, kartta katman | ⛔ ağ: huggingface.co bu ortamda 403 |
+| K6 | **ASIC yolu** — sky130 tile signoff (DRC/LVS temiz), sonra resident-weight die modeli | DRC 0, LVS 0 | ⛔ Docker/OpenLane gerekiyor |
+
+Her döngüde: tamamlanan, doğrulanan, kalan ve sıradaki adım PROGRESS/HANDOFF'a yazılır; ölçülen ve
+modellenmiş sonuçlar ayrı tutulur.
+
+---
+
 ## 🚀 Aktif 4 Aşamalı Eylem Planı (Active Milestone Plan)
 
 | Adım | Başlık | Durum | Ana Odak ve Çıktılar |
