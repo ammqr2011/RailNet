@@ -34,6 +34,7 @@ import numpy as np
 
 BUILD = Path(__file__).resolve().parent / "build" / "verilator"
 TOP = "railnet_resident"
+TOP_CARD = "railnet_card"  # RailNetCardTop: the board's card, two clocks
 
 _HARNESS = r"""
 #include "V__TOP__.h"
@@ -64,6 +65,7 @@ struct Sim {
     int64_t last_accept = -1000000000;
     std::deque<uint32_t> out;
     uint64_t dram_reads = 0, beats_in = 0, beats_out = 0;
+    uint64_t core_cycles = 0, t_host = 0, t_core = 0;  // the card top's two clocks
     uint32_t zero[WW > LW ? WW : LW] = {0};
 };
 
@@ -73,16 +75,10 @@ static const uint32_t* dram_word(Sim* s, uint64_t addr) {
     return &s->dram[addr * WW];
 }
 
-// One clock: sample m_axis, drive the card-memory port for the coming edge, then the edge
-// (RtlSimBridge._tick and _dram_edge).
-static void tick(Sim* s) {
+// The card-memory port for the coming edge of its clock (RtlSimBridge._dram_edge): true if
+// a response transfers at it. ``now`` counts that clock's cycles.
+static bool dram_before_edge(Sim* s, int64_t now) {
     V__TOP__* t = s->t;
-    t->eval();
-    if (t->m_axis_tvalid) {
-        s->out.push_back((uint32_t)t->m_axis_tdata);
-        s->beats_out++;
-    }
-    int64_t now = (int64_t)s->cycles;
     bool ready = now - s->last_accept >= s->interval;
     t->w_req_ready = ready;
     t->eval();
@@ -100,6 +96,57 @@ static void tick(Sim* s) {
         t->w_resp_valid = 0;
     }
     t->eval();
+    return popped;
+}
+
+static void sample_results(Sim* s) {
+    V__TOP__* t = s->t;
+    t->eval();
+    if (t->m_axis_tvalid) {
+        s->out.push_back((uint32_t)t->m_axis_tdata);
+        s->beats_out++;
+    }
+}
+
+#if __TWO_CLOCKS__
+// The card top: the host (PCIe-side) clock and the core clock, rising edges every HOST_P and
+// CORE_P time units (edges at the same time are taken together). One tick is one host
+// cycle: every core edge up to and including the next host edge. The card memory answers
+// on the core clock, in core cycles.
+static const uint64_t HOST_P = __HOST_P__, CORE_P = __CORE_P__;
+static void tick(Sim* s) {
+    V__TOP__* t = s->t;
+    for (;;) {
+        bool core_now = s->t_core <= s->t_host;
+        bool host_now = s->t_host <= s->t_core;
+        bool popped = false;
+        if (host_now) sample_results(s);
+        if (core_now) popped = dram_before_edge(s, (int64_t)s->core_cycles);
+        if (core_now) t->core_clk = 1;
+        if (host_now) t->host_clk = 1;
+        t->eval();
+        t->core_clk = 0;
+        t->host_clk = 0;
+        t->eval();
+        if (core_now) {
+            if (popped) s->q.pop_front();
+            s->core_cycles++;
+            s->t_core += CORE_P;
+        }
+        if (host_now) {
+            s->cycles++;
+            s->t_host += HOST_P;
+            return;
+        }
+    }
+}
+#else
+// One clock: sample m_axis, drive the card-memory port for the coming edge, then the edge
+// (RtlSimBridge._tick and _dram_edge).
+static void tick(Sim* s) {
+    V__TOP__* t = s->t;
+    sample_results(s);
+    bool popped = dram_before_edge(s, (int64_t)s->cycles);
     t->clk = 1;
     t->eval();
     t->clk = 0;
@@ -107,6 +154,7 @@ static void tick(Sim* s) {
     if (popped) s->q.pop_front();
     s->cycles++;
 }
+#endif
 
 extern "C" {
 
@@ -116,12 +164,24 @@ void* sim_new(int latency, int interval) {
     s->t = new V__TOP__(s->ctx);
     s->latency = latency;
     s->interval = interval < 1 ? 1 : interval;
+#if __TWO_CLOCKS__
+    s->t->host_clk = 0;
+    s->t->host_rst = 0;
+    s->t->core_clk = 0;
+    s->t->core_rst = 0;
+    s->t->s_axis_load_tvalid = 0;
+    s->t_host = HOST_P;
+    s->t_core = CORE_P;
+#else
     s->t->clk = 0;
     s->t->rst = 0;
+#endif
     s->t->m_axis_tready = 1;
     s->t->eval();
     return s;
 }
+
+uint64_t sim_core_cycles(void* p) { return ((Sim*)p)->core_cycles; }
 
 void sim_free(void* p) {
     Sim* s = (Sim*)p;
@@ -246,16 +306,26 @@ int sim_results(void* p, uint32_t* out, uint64_t n, uint64_t max_wait) {
 """
 
 
-def _verilog(dut) -> str:
+def _verilog(dut, top: str = TOP) -> str:
     """The component as Verilog: RTLIL from Amaranth, ``write_verilog`` from yowasp-yosys."""
     from amaranth.back import rtlil
     from yowasp_yosys import run_yosys
 
     tmp = BUILD / "export"
     tmp.mkdir(parents=True, exist_ok=True)
-    (tmp / "top.il").write_text(rtlil.convert(dut, name=TOP), encoding="utf-8", newline="\n")
+    ports = None
+    if top == TOP_CARD:  # the card top's two clock domains are its own: make them ports
+        from amaranth import ClockSignal, ResetSignal
+
+        ports = [ClockSignal(d) for d in ("host", "core")] + [
+            ResetSignal(d) for d in ("host", "core")
+        ]
+        ports += [value for _path, _member, value in dut.signature.flatten(dut)]
+    (tmp / "top.il").write_text(
+        rtlil.convert(dut, name=top, ports=ports), encoding="utf-8", newline="\n"
+    )
     (tmp / "top.ys").write_text(
-        f"read_rtlil top.il\nhierarchy -top {TOP}\nproc\nopt\nwrite_verilog -noattr top.v\n",
+        f"read_rtlil top.il\nhierarchy -top {top}\nproc\nopt\nwrite_verilog -noattr top.v\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -265,15 +335,25 @@ def _verilog(dut) -> str:
     return (tmp / "top.v").read_text(encoding="utf-8")
 
 
-def build_library(dut, jobs: int | None = None) -> Path:
-    """Compile ``dut`` (a ResidentWeightTop with external ports) and the C++ bench into a
-    shared library; cached by a hash of the Verilog and the bench."""
+def build_library(dut, jobs: int | None = None, clocks: tuple[int, int] | None = None) -> Path:
+    """Compile ``dut`` (a ResidentWeightTop with external ports, or with ``clocks`` -- the
+    host and core clocks' periods -- a RailNetCardTop) and the C++ bench into a shared
+    library; cached by a hash of the Verilog and the bench."""
     if shutil.which("verilator") is None:
         raise RuntimeError("verilator is not installed")
-    verilog = _verilog(dut)
+    top = TOP if clocks is None else TOP_CARD
+    verilog = _verilog(dut, top)
     ww = -(-dut.word_w // 32)
     lw = -(-dut.load_w // 32)
-    harness = _HARNESS.replace("__TOP__", TOP).replace("__WW__", str(ww)).replace("__LW__", str(lw))
+    host_p, core_p = clocks or (1, 1)
+    harness = (
+        _HARNESS.replace("__TOP__", top)
+        .replace("__WW__", str(ww))
+        .replace("__LW__", str(lw))
+        .replace("__TWO_CLOCKS__", "1" if clocks else "0")
+        .replace("__HOST_P__", str(int(host_p)))
+        .replace("__CORE_P__", str(int(core_p)))
+    )
     key = hashlib.sha1((verilog + harness).encode()).hexdigest()[:16]
     out = BUILD / key
     lib = out / "librailnet_sim.so"
@@ -289,9 +369,9 @@ def build_library(dut, jobs: int | None = None) -> Path:
             "--cc",
             "top.v",
             "--top-module",
-            TOP,
+            top,
             "--prefix",
-            f"V{TOP}",
+            f"V{top}",
             "-O3",
             "--x-assign",
             "0",
@@ -334,7 +414,7 @@ def build_library(dut, jobs: int | None = None) -> Path:
             f"-I{include}",
             f"-I{include / 'vltstd'}",
             "harness.cpp",
-            str(obj / f"V{TOP}__ALL.a"),
+            str(obj / f"V{top}__ALL.a"),
             str(obj / "libverilated.a"),
             "-lpthread",
             "-latomic",
@@ -359,21 +439,38 @@ class VerilatorBridge:
         dram_latency: int = 12,
         dram_interval: int = 1,
         max_wait_cycles: int = 200_000_000,
+        card_top: bool = False,
+        clocks: tuple[int, int] = (10, 13),
         **card_kwargs: Any,
     ):
+        """``card_top``: the board's card (``RailNetCardTop``: the core behind the PCIe-side
+        clock crossings) with the host clock and the core clock rising every ``clocks``
+        time units (100 and ~77 MHz by default, as RtlSimBridge's card top); ``cycles``
+        counts host cycles, ``core_cycles`` the core's, and the card memory answers in core
+        cycles."""
         from hardware.rtl.resident import ResidentWeightTop
 
         resident_words = card_kwargs.pop("resident_words", None)
         if resident_words is not None:
             card_kwargs["weight_words"] = resident_words
-        self.dut = ResidentWeightTop(weight_port="external", prog_port="external", **card_kwargs)
+        if card_top:
+            from hardware.rtl.card import RailNetCardTop
+
+            self.dut = RailNetCardTop(weight_port="external", prog_port="external", **card_kwargs)
+        else:
+            self.dut = ResidentWeightTop(
+                weight_port="external", prog_port="external", **card_kwargs
+            )
+        self.card_top = bool(card_top)
         self.hw_caps = self.dut.hw_caps()
-        self._lib = ctypes.CDLL(str(build_library(self.dut)))
+        self._lib = ctypes.CDLL(
+            str(build_library(self.dut, clocks=tuple(clocks) if card_top else None))
+        )
         L = self._lib
         L.sim_new.restype = ctypes.c_void_p
         L.sim_new.argtypes = [ctypes.c_int, ctypes.c_int]
         L.sim_free.argtypes = [ctypes.c_void_p]
-        for name in ("sim_cycles", "sim_dram_reads", "sim_beats_in"):
+        for name in ("sim_cycles", "sim_dram_reads", "sim_beats_in", "sim_core_cycles"):
             getattr(L, name).restype = ctypes.c_uint64
             getattr(L, name).argtypes = [ctypes.c_void_p]
         u32p = ctypes.POINTER(ctypes.c_uint32)
@@ -411,6 +508,11 @@ class VerilatorBridge:
     @property
     def cycles(self) -> int:
         return int(self._lib.sim_cycles(self._sim))
+
+    @property
+    def core_cycles(self) -> int:
+        """The core clock's cycles (the card top; ``cycles`` otherwise)."""
+        return int(self._lib.sim_core_cycles(self._sim)) if self.card_top else self.cycles
 
     @property
     def dram_reads(self) -> int:

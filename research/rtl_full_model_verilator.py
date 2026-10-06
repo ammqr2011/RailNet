@@ -54,6 +54,9 @@ def main() -> int:
         "--batch", type=int, default=1, help="tokens per weight pass (the prompt's, in prefill)"
     )
     ap.add_argument("--overlap", action="store_true", help="overlapped passes")
+    ap.add_argument(
+        "--rmw-reg", action="store_true", help="registered accumulator writes (the placed card)"
+    )
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_full_model_verilator.json"))
     args = ap.parse_args()
     ids = [int(t) for t in args.ids.split(",")]
@@ -92,6 +95,7 @@ def main() -> int:
         route_code_short=10,
         route_code_groups=args.tiles // 4 if args.tiles % 4 == 0 else 1,
         term_reg=True,
+        rmw_reg=args.rmw_reg,
         fp16_rails=True,
         batch=args.batch,
         overlap=args.overlap,
@@ -127,6 +131,7 @@ def main() -> int:
             )
         },
         "term_reg": True,
+        "rmw_reg": args.rmw_reg,
         "batch": args.batch,
         "overlap": args.overlap,
         "linears_loaded": len(device.names),
