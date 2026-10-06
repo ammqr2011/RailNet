@@ -451,6 +451,9 @@ railnet migrate compiled --source model_data/model.safetensors
 railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] + tokenizer.json
 # sampled instead of greedy: the same tokens on every machine for a seed (CLM-70)
 railnet generate compiled --prompt "Hello" --temperature 0.8 --top-k 40 --top-p 0.95 --seed 1234
+# an OpenAI-style API, several users at once, each request with the tokens it gets alone
+# (docs/SERVING.md)
+railnet serve compiled --port 8000 --max-batch 8
 # the user's cache (~/.cache/railnet, RAILNET_CACHE_DIR): parsed artifacts and the exact
 # kernel's plans (2.76 GB for Gemma3 1B; the first token in ~3.9 s instead of ~14, CLM-71)
 railnet cache            # what it holds;  railnet cache --clear [plans]  empties it
