@@ -268,3 +268,81 @@ def test_speculative_decoding_on_the_batched_card(tmp_path):
     # the prefill (8 tokens: 2 passes per linear) and one pass per linear per chunk
     assert rtl.csr_writes - w0 == 6 * 14 * (2 + spec["steps"])
     assert spec["steps"] < len(spec["tokens"]) - 1  # some guesses were kept
+
+
+def test_the_serving_engine_on_the_batched_card_top(tmp_path):
+    """railnet serve's engine in front of the batched exact card top (clock crossing, DMA
+    byte interface, three tokens per pass): requests greedy and sampled, one arriving while
+    the others run, prompts prefilled two tokens a step -- each gets the tokens the card's
+    software model gives it alone, and the decode steps share the card's passes."""
+    from hardware.rtl.cosim import RtlDmaTransport
+    from railnet.compiler.model import compile_model
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_device import ExactCardDevice
+    from railnet.runtime.card_dma import CardDmaBridge
+    from railnet.runtime.serving import Engine, Request
+    from railnet.runtime.transformer import RailNetModel
+    from tests.exactness.test_end_to_end_runtime import _build_model
+
+    src, _ = _build_model(np.random.default_rng(0), tmp_path)
+    out = tmp_path / "compiled"
+    assert (
+        compile_model(
+            str(src), out_dir=str(out), rails=256, max_terms=3, max_iters=8, verbose=False
+        )["verdict"]
+        == "PASS"
+    )
+    cases = [
+        ([3, 1, 4, 1, 5], dict(max_tokens=3)),
+        ([9, 2], dict(max_tokens=3, temperature=1.2, seed=5)),
+        ([6, 5, 3, 5], dict(max_tokens=2, temperature=0.9, top_k=4, seed=8)),
+    ]
+    alone = []
+    for p, kw in cases:
+        m = RailNetModel.load(str(out))
+        m.attach_card(Bf16wCardEmulator(str(src)))
+        sampling = {k: kw[k] for k in ("temperature", "top_k", "seed") if k in kw}
+        alone.append(
+            m.generate(p, max_new_tokens=kw["max_tokens"], backend="card", **sampling)["tokens"]
+        )
+
+    rtl = RtlSimBridge(
+        card_top=True,
+        core_period=1.3e-8,
+        num_tiles=4,
+        datapath="bf16w",
+        rails=256,
+        lanes=3,
+        codebook_banks=1,
+        codebook_depth=256,
+        route_w=9,
+        codebook_share=2,
+        route_code_short=5,
+        rail_share=True,
+        term_reg=True,
+        rmw_reg=True,
+        batch=3,
+        resident_words=8192,
+        x_depth=64,
+        weight_port="external",
+        prog_port="external",
+        dram_latency=12,
+        fifo_depth=32,
+    )
+    try:
+        driver = RailNetPCIeDriver(bridge=CardDmaBridge(RtlDmaTransport(rtl)))
+        model = RailNetModel.load(str(out))
+        device = ExactCardDevice(driver, model)
+        model.attach_card(device)
+        engine = Engine(model, backend="card", max_batch=3, prefill_chunk=2)
+        try:
+            reqs = [engine.submit(Request(p, **kw)) for p, kw in cases[:2]]
+            reqs.append(engine.submit(Request(cases[2][0], **cases[2][1])))
+            for r in reqs:
+                r.wait(1800)
+        finally:
+            engine.close()
+    finally:
+        rtl.close()
+    assert [r.tokens for r in reqs] == alone
+    assert engine.stats["max_active"] == 3
