@@ -1,4 +1,4 @@
-# Devir notu — RailNet (2026-10-05, bulut oturumu)
+# Devir notu — RailNet (2026-10-06, bulut oturumu)
 
 > İşi devralacak ajan içindir. Bu dosya git'te tutulur (kullanıcı kararı, 2026-09-26). Gizli bilgi
 > (anahtar, token) yazmayın. Kalıcı proje bilgisi `PROGRESS.md`'ye, ölçüm sonuçları `results/`'a
@@ -67,6 +67,15 @@
    bitene dek düzenli yoklayın; tur bitince kaybolurlar.
    **Dikkat:** `scripts/verify_all_claims.py` araştırma betiklerini yeniden koşturup `results/`'u
    (yüklü makinede ölçülmüş sayılarla) üzerine yazıyor — sonra `git status`'a bakıp geri alın.
+
+3e. **2026-10-06:** 40 rastgele abort (hepsi kesin; `research/card_abort_fuzz.py`); tile başına aktivasyon
+   kopyası (`hardware/rtl/synth_attrs.py`: Yosys aynı FF'leri birleştiriyordu — 12 tile'ın aktivasyonu tek
+   kayıttı) ve dışa aktarılan Verilog'da Vivado öznitelikleri; **ECP5-85F'te 14 tile abort motoruyla
+   timing-temiz (63.01 MHz)**; Artix-7 12 tile 55.93 MHz (kopyalarla); flush hub+tile kayıtlı (seed 1'de
+   50.36 — seed 2 karşılaştırması koşuyordu); `AxisSkid` CDC ile çekirdek arasına; Acorn XDC'sinde saat
+   grupları + `ASYNC_REG`; ayrıştırılmış artifact önbelleği (ilk token). Artix-7 P&R'ı yük altında yavaş:
+   12 tile ~15 dk tek başına, 4 iş paralelken router iterasyonu 2–3 dk. 24 tile Artix-7 yönlendirmesi
+   koşuyordu (iter 2: 5,945 aşırı kullanım). Sonuçlar: `results/artix7_card_pnr_t12_*`, `..._t24_*`.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
