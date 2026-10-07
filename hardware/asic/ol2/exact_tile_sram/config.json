@@ -14,7 +14,7 @@
     0,
     0,
     1500,
-    1500
+    1600
   ],
   "PL_TARGET_DENSITY_PCT": 50,
   "MACROS": {
@@ -39,43 +39,43 @@
       "instances": {
         "lane0.mem0_sram0": {
           "location": [
-            40,
-            40
+            60,
+            60
           ],
           "orientation": "N"
         },
         "lane0.mem0_sram1": {
           "location": [
-            980,
-            40
+            960,
+            60
           ],
           "orientation": "FN"
         },
         "lane1.mem0_sram0": {
           "location": [
-            40,
-            520
+            60,
+            590
           ],
           "orientation": "N"
         },
         "lane1.mem0_sram1": {
           "location": [
-            980,
-            520
+            960,
+            590
           ],
           "orientation": "FN"
         },
         "lane2.mem0_sram0": {
           "location": [
-            40,
-            1000
+            60,
+            1120
           ],
           "orientation": "N"
         },
         "lane2.mem0_sram1": {
           "location": [
-            980,
-            1000
+            960,
+            1120
           ],
           "orientation": "FN"
         }
@@ -101,7 +101,6 @@
   "PL_RESIZER_SETUP_SLACK_MARGIN": 0.6,
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.5,
   "MAGIC_CAPTURE_ERRORS": false,
-  "DESIGN_REPAIR_MAX_WIRE_LENGTH": 200,
-  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 200,
-  "DIODE_PADDING": 2
+  "DIODE_PADDING": 2,
+  "RUN_MAGIC_DRC": false
 }

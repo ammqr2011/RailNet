@@ -326,6 +326,17 @@ def _accumulator_memory(m: Module, name: str, width: int, depth: int, sram: str 
     addr_w = max(1, (depth - 1).bit_length())
     rd, wr = _Port(f"{name}_rd", addr_w, width, False), _Port(f"{name}_wr", addr_w, width, True)
     if sram == "sky130":
+        # The macro registers its inputs at its clock's rising edge and drives dout after
+        # the falling edge: on the tile's clock the read data would come half a cycle late
+        # and the read-modify-write's adder (and Stage B behind g_data) get only the other
+        # half (sky130 run s10: -3.07 ns at the slow corner, starting at a macro's dout).
+        # Clocked inverted, the macro takes address and data at the tile's falling edge --
+        # half a cycle after the registers that drive them -- and its read data comes just
+        # after the next rising edge, a whole cycle before it is needed. Cycle for cycle
+        # the same memory: written in a cycle, read the next; a word read in the cycle it
+        # is written undefined (the "model" covers both).
+        clk_n = Signal(name=f"{name}_clk_n")
+        m.d.comb += clk_n.eq(~ClockSignal("sync"))
         for j in range((width + SKY130_SRAM_BITS - 1) // SKY130_SRAM_BITS):
             lo = j * SKY130_SRAM_BITS
             n = min(SKY130_SRAM_BITS, width - lo)
@@ -336,14 +347,14 @@ def _accumulator_memory(m: Module, name: str, width: int, depth: int, sram: str 
                 Instance(
                     SKY130_SRAM,
                     a_keep=1,
-                    i_clk0=ClockSignal("sync"),
+                    i_clk0=clk_n,
                     i_csb0=~wr.en,  # chip select, write enable: active low
                     i_web0=~wr.en,
                     i_wmask0=Const(0b1111, 4),
                     i_addr0=Cat(wr.addr, Const(0, 8 - addr_w)),
                     i_din0=Cat(wr.data[lo : lo + n], Const(0, SKY130_SRAM_BITS - n)),
                     o_dout0=Signal(SKY130_SRAM_BITS, name=f"{name}_dout0_{j}"),
-                    i_clk1=ClockSignal("sync"),
+                    i_clk1=clk_n,
                     i_csb1=Const(0, 1),
                     i_addr1=Cat(rd.addr, Const(0, 8 - addr_w)),
                     o_dout1=dout,

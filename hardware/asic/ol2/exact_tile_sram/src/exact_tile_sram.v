@@ -238,6 +238,7 @@ module \exact_tile_sram.lane0 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   wire [47:0] effective_old;
   reg [8:0] fcnt = 9'h000;
   reg hit_old = 1'h0;
+  wire mem0_clk_n;
   wire [31:0] mem0_dout1;
   wire [7:0] mem0_rd_addr;
   wire [7:0] mem0_wr_addr;
@@ -253,6 +254,7 @@ module \exact_tile_sram.lane0 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   reg [7:0] r2_written_rail = 8'h00;
   reg r2_written_valid = 1'h0;
   reg [47:0] w2_data = 48'h000000000000;
+  assign mem0_clk_n = ~ clk;
   assign _00_ = hit_old ? w2_data : mem0_rd_data;
   assign effective_old = \$signal  ? r2_written_data : _00_;
   assign _07_ = - $signed(r1_x);
@@ -333,8 +335,8 @@ module \exact_tile_sram.lane0 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   sky130_sram_1kbyte_1rw1r_32x256_8 mem0_sram0 (
     .addr0(mem0_wr_addr),
     .addr1(mem0_rd_addr),
-    .clk0(clk),
-    .clk1(clk),
+    .clk0(mem0_clk_n),
+    .clk1(mem0_clk_n),
     .csb0(_14_),
     .csb1(1'h0),
     .din0(mem0_wr_data[31:0]),
@@ -346,8 +348,8 @@ module \exact_tile_sram.lane0 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   sky130_sram_1kbyte_1rw1r_32x256_8 mem0_sram1 (
     .addr0(mem0_wr_addr),
     .addr1(mem0_rd_addr),
-    .clk0(clk),
-    .clk1(clk),
+    .clk0(mem0_clk_n),
+    .clk1(mem0_clk_n),
     .csb0(_14_),
     .csb1(1'h0),
     .din0({ 16'h0000, mem0_wr_data[47:32] }),
@@ -418,6 +420,7 @@ module \exact_tile_sram.lane1 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   wire [47:0] effective_old;
   reg [8:0] fcnt = 9'h000;
   reg hit_old = 1'h0;
+  wire mem0_clk_n;
   wire [31:0] mem0_dout1;
   wire [7:0] mem0_rd_addr;
   wire [7:0] mem0_wr_addr;
@@ -433,6 +436,7 @@ module \exact_tile_sram.lane1 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   reg [7:0] r2_written_rail = 8'h00;
   reg r2_written_valid = 1'h0;
   reg [47:0] w2_data = 48'h000000000000;
+  assign mem0_clk_n = ~ clk;
   assign _00_ = hit_old ? w2_data : mem0_rd_data;
   assign effective_old = \$signal  ? r2_written_data : _00_;
   assign _07_ = - $signed(r1_x);
@@ -513,8 +517,8 @@ module \exact_tile_sram.lane1 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   sky130_sram_1kbyte_1rw1r_32x256_8 mem0_sram0 (
     .addr0(mem0_wr_addr),
     .addr1(mem0_rd_addr),
-    .clk0(clk),
-    .clk1(clk),
+    .clk0(mem0_clk_n),
+    .clk1(mem0_clk_n),
     .csb0(_14_),
     .csb1(1'h0),
     .din0(mem0_wr_data[31:0]),
@@ -526,8 +530,8 @@ module \exact_tile_sram.lane1 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   sky130_sram_1kbyte_1rw1r_32x256_8 mem0_sram1 (
     .addr0(mem0_wr_addr),
     .addr1(mem0_rd_addr),
-    .clk0(clk),
-    .clk1(clk),
+    .clk0(mem0_clk_n),
+    .clk1(mem0_clk_n),
     .csb0(_14_),
     .csb1(1'h0),
     .din0({ 16'h0000, mem0_wr_data[47:32] }),
@@ -598,6 +602,7 @@ module \exact_tile_sram.lane2 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   wire [47:0] effective_old;
   reg [8:0] fcnt = 9'h000;
   reg hit_old = 1'h0;
+  wire mem0_clk_n;
   wire [31:0] mem0_dout1;
   wire [7:0] mem0_rd_addr;
   wire [7:0] mem0_wr_addr;
@@ -613,6 +618,7 @@ module \exact_tile_sram.lane2 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   reg [7:0] r2_written_rail = 8'h00;
   reg r2_written_valid = 1'h0;
   reg [47:0] w2_data = 48'h000000000000;
+  assign mem0_clk_n = ~ clk;
   assign _00_ = hit_old ? w2_data : mem0_rd_data;
   assign effective_old = \$signal  ? r2_written_data : _00_;
   assign _07_ = - $signed(r1_x);
@@ -693,8 +699,8 @@ module \exact_tile_sram.lane2 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   sky130_sram_1kbyte_1rw1r_32x256_8 mem0_sram0 (
     .addr0(mem0_wr_addr),
     .addr1(mem0_rd_addr),
-    .clk0(clk),
-    .clk1(clk),
+    .clk0(mem0_clk_n),
+    .clk1(mem0_clk_n),
     .csb0(_14_),
     .csb1(1'h0),
     .din0(mem0_wr_data[31:0]),
@@ -706,8 +712,8 @@ module \exact_tile_sram.lane2 (clk, rst, clear, x, rail, sign, valid, mem0_rd_da
   sky130_sram_1kbyte_1rw1r_32x256_8 mem0_sram1 (
     .addr0(mem0_wr_addr),
     .addr1(mem0_rd_addr),
-    .clk0(clk),
-    .clk1(clk),
+    .clk0(mem0_clk_n),
+    .clk1(mem0_clk_n),
     .csb0(_14_),
     .csb1(1'h0),
     .din0({ 16'h0000, mem0_wr_data[47:32] }),
