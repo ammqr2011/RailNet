@@ -225,9 +225,13 @@ reads the descriptor table's loop status, whose index restarts at 0 on the first
 descriptor), so `FramePad` follows every frame with a **trailer** buffer of zeros (the host
 reads it as a stale buffer before the next frame); and its `poll()` reports POLLIN only when
 more than two buffers wait, so the transport waits for a result buffer on the driver's
-counters (the DMA writer ioctl) instead. A card-memory load returns only once the loader has
-written its words (`railnet_loader_words`): the next load re-arms the gate, which would drop
-a frame still behind its spacers. Simulated: the gate and pad in Migen with stale, repeated
+counters (the DMA writer ioctl) instead. Each host -> card frame is **written whole, then its
+gate armed**: unarmed, the gate holds the DMA engine at a buffer boundary, where it can have
+read ahead only its FIFO's worth (fewer buffers than the spacers), so a slow host cannot be
+overtaken; armed first, a host delayed between the arm and the write lost the frame. A
+card-memory load goes in frames of at most 64 buffers (the driver writes at most half its
+ring ahead of an engine held at the gate), each finished -- the loader's word count,
+`railnet_loader_words` -- before the next is armed. Simulated: the gate and pad in Migen with stale, repeated
 and multi-buffer frames, a whole layer through the transport onto the card RTL behind a
 model of them (`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`),
 and the whole path below.
@@ -254,15 +258,22 @@ the board top took DMA data from the reader's own `source` and gave results to t
 own `sink`, both already driven by the DMA's buffering/loopback chain (nothing would have
 moved: the user streams are `dma.source` / `dma.sink`); LitePCIe's TLP packetizer (2024.12
 and its master branch) picks the 3- or 4-dword header inserter from the TLP *waiting* at its
-input, so with 64-bit DMA addresses and rings on both sides of 4 GB a 64-bit-address read
-request is sent inside a 32-bit-address write still holding its last beat -- the board top
-now uses **32-bit DMA addresses** (all TLPs 3-dword); the trailer buffer and the counter
-wait above; and the card-memory load's completion wait. A dispatch of a small layer takes
-**14,000 host cycles** (140 us at 100 MHz) end to end, most of it the frames streaming
-through the 32-bit gate and pad a word a cycle: 4 spacers + 1 frame buffer in, a frame +
-its trailer out. Not simulated: the PCIe link and hard IP, and the DDR3 -- whose
-initialization and calibration nothing in the board top performs (it has no CPU; LiteX
-runs `sdram_init` and the read leveling from its BIOS), an open item before a board run.
+input, so with 64-bit DMA addresses, rings on both sides of 4 GB and traffic in both
+directions at once, a 64-bit-address read request is sent inside a 32-bit-address write
+still holding its last beat -- the board top now uses **32-bit DMA addresses** (all TLPs
+3-dword); the trailer buffer and the counter wait above; and the frame order and load
+completion above. Measured in it (`research/board_dma_cosim.py`,
+`results/board_dma_cosim.json`): a dispatch of a small layer takes **14,000 host cycles**
+(140 us at 100 MHz) end to end, most of it the frames crossing the 32-bit gate and pad a word
+a cycle (4 spacers + 1 frame buffer in, a frame + its trailer out); 3 spacers are needed, 4
+are sent; with the host 1,000, 20,000 or 200,000 cycles slow before every DMA call the
+layers stay exact (arming first, 20,000 loses the frame); 64-bit addresses across 4 GB with
+a load streaming during the dispatches corrupt the TLP stream, 32-bit ones do not; without
+the trailer the result never arrives. One Gemma3 1B layer on the 12-tile card through all of
+it (`research/rtl_full_model_verilator.py --board`): logits 262,144 / 262,144 the card
+model's. Not simulated: the PCIe link and hard IP, and the DDR3, which the board top now
+brings up with a VexRiscv running LiteX's BIOS (`sdram_init`, read leveling, a memory test;
+console on the crossover UART) -- the BIOS compiles, no board has run it.
 
 ### Aborting a dispatch
 

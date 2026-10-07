@@ -1,0 +1,499 @@
+{
+  "description": "The Acorn board top's PCIe path with the stock LitePCIe driver, simulated (K4).",
+  "measured": "2026-10-07",
+  "card": {
+    "num_tiles": 4,
+    "rails": 16,
+    "codebook_depth": 64,
+    "weight_words": 1024,
+    "x_depth": 64,
+    "datapath": "bf16w",
+    "lanes": 4,
+    "codebook_banks": 1,
+    "route_w": 13
+  },
+  "host_clock_mhz": 100,
+  "evidence_tier": "SIMULATED (gateware + card RTL in Verilator; TLP-level host)",
+  "rings": [
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 20357.5,
+      "dispatch_cycles": 14000.0,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 226783,
+      "wall_s": 1.0,
+      "driver_lost": {
+        "underflows": 14,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 1346,
+        "dma_writes": 1536,
+        "mmio_writes": 3325,
+        "mmio_reads": 371,
+        "msis": 108
+      }
+    }
+  ],
+  "spacers": [
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 3,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 0,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 15680.0,
+      "dispatch_cycles": 10691.5,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 113577,
+      "wall_s": 0.5,
+      "driver_lost": {
+        "underflows": 7,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 706,
+        "dma_writes": 768,
+        "mmio_writes": 3219,
+        "mmio_reads": 697,
+        "msis": 56
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 2,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 0,
+      "open_cycles": 16581,
+      "exact": [],
+      "all_exact": false,
+      "error": "TimeoutError: card memory load: the loader stopped short of 72 words",
+      "cycles": 518615,
+      "wall_s": 2.5,
+      "driver_lost": {
+        "underflows": 1,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 3973,
+        "dma_writes": 0,
+        "mmio_writes": 3348,
+        "mmio_reads": 8698,
+        "msis": 248
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 1,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 0,
+      "open_cycles": 16581,
+      "exact": [],
+      "all_exact": false,
+      "error": "TimeoutError: card memory load: the loader stopped short of 72 words",
+      "cycles": 518615,
+      "wall_s": 2.4,
+      "driver_lost": {
+        "underflows": 1,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 3973,
+        "dma_writes": 0,
+        "mmio_writes": 3348,
+        "mmio_reads": 8698,
+        "msis": 248
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 0,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 0,
+      "open_cycles": 16581,
+      "exact": [],
+      "all_exact": false,
+      "error": "TimeoutError: card memory load: the loader stopped short of 72 words",
+      "cycles": 518615,
+      "wall_s": 2.2,
+      "driver_lost": {
+        "underflows": 1,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 3973,
+        "dma_writes": 0,
+        "mmio_writes": 3348,
+        "mmio_reads": 8698,
+        "msis": 248
+      }
+    }
+  ],
+  "latency": [
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 20000,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": true,
+      "open_cycles": 16581,
+      "exact": [],
+      "all_exact": false,
+      "error": "TimeoutError: card memory load: the loader stopped short of 72 words",
+      "cycles": 538637,
+      "wall_s": 2.2,
+      "driver_lost": {
+        "underflows": 5,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 4129,
+        "dma_writes": 0,
+        "mmio_writes": 3358,
+        "mmio_reads": 8721,
+        "msis": 258
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 1000,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 22317.0,
+      "dispatch_cycles": 16833.333333333332,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 163702,
+      "wall_s": 0.7,
+      "driver_lost": {
+        "underflows": 10,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 866,
+        "dma_writes": 768,
+        "mmio_writes": 3229,
+        "mmio_reads": 245,
+        "msis": 66
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 20000,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 60317.0,
+      "dispatch_cycles": 70666.66666666667,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 562702,
+      "wall_s": 1.9,
+      "driver_lost": {
+        "underflows": 10,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 866,
+        "dma_writes": 768,
+        "mmio_writes": 3229,
+        "mmio_reads": 245,
+        "msis": 66
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 200000,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 420317.0,
+      "dispatch_cycles": 580666.6666666666,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 4342702,
+      "wall_s": 12.8,
+      "driver_lost": {
+        "underflows": 10,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 866,
+        "dma_writes": 768,
+        "mmio_writes": 3229,
+        "mmio_reads": 245,
+        "msis": 66
+      }
+    }
+  ],
+  "addr64": [
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 0,
+      "address_width": 64,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 16,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 20357.5,
+      "dispatch_cycles": 14016.833333333334,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 142884,
+      "wall_s": 0.7,
+      "driver_lost": {
+        "underflows": 8,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 1518,
+        "dma_writes": 768,
+        "mmio_writes": 3281,
+        "mmio_reads": 365,
+        "msis": 106
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 0,
+      "address_width": 64,
+      "rings_straddle_4GB": true,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 0,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 20357.5,
+      "dispatch_cycles": 14000.0,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 142783,
+      "wall_s": 0.5,
+      "driver_lost": {
+        "underflows": 8,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 866,
+        "dma_writes": 768,
+        "mmio_writes": 3229,
+        "mmio_reads": 245,
+        "msis": 66
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 0,
+      "address_width": 64,
+      "rings_straddle_4GB": true,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 16,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 19775.0,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": false,
+      "error": "RuntimeError: DMA to unmapped host memory 0x0 (+0)",
+      "cycles": 129981,
+      "wall_s": 0.8,
+      "driver_lost": {
+        "underflows": 7,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 1403,
+        "dma_writes": 642,
+        "mmio_writes": 3272,
+        "mmio_reads": 948,
+        "msis": 97
+      }
+    },
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": true,
+      "arm_first": false,
+      "concurrent_load_buffers": 16,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 20357.5,
+      "dispatch_cycles": 14016.833333333334,
+      "exact": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "all_exact": true,
+      "error": null,
+      "cycles": 142884,
+      "wall_s": 0.7,
+      "driver_lost": {
+        "underflows": 8,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 1518,
+        "dma_writes": 768,
+        "mmio_writes": 3281,
+        "mmio_reads": 365,
+        "msis": 106
+      }
+    }
+  ],
+  "no_trailer": [
+    {
+      "buffer_count": 256,
+      "buffer_size": 8192,
+      "spacers": 4,
+      "syscall_cycles": 0,
+      "address_width": 32,
+      "rings_straddle_4GB": false,
+      "frame_trailer": false,
+      "arm_first": false,
+      "open_cycles": 16581,
+      "load_cycles_per_layer": 19775.0,
+      "exact": [],
+      "all_exact": false,
+      "error": "CardTimeoutError: the card did not finish the layer (LitePCIe DMA read timed out): no layer running (its results were not all read?); [core_takes_start, activations: replay]; aborted, 0 results dropped -- the card is idle, its model still loaded",
+      "cycles": 1057789,
+      "wall_s": 3.1,
+      "driver_lost": {
+        "underflows": 2,
+        "overflows": 0
+      },
+      "tlps": {
+        "dma_reads": 466,
+        "dma_writes": 64,
+        "mmio_writes": 3149,
+        "mmio_reads": 755,
+        "msis": 30
+      }
+    }
+  ]
+}

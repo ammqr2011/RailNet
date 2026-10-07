@@ -12,8 +12,9 @@ unchanged over it. This runs:
 * ``latency``: the host slow before each DMA read and write -- with the gate armed before its
   frame is written (the old order) the DMA engine overtakes the write and the frame is lost;
   written first, then armed (the transport now), nothing depends on the host's speed
-* ``addr64``: 64-bit DMA addresses with the rings on both sides of 4 GB -- LitePCIe's TLP
-  packetizer then corrupts its stream (why the board top uses 32-bit addresses)
+* ``addr64``: 64-bit DMA addresses with the rings on both sides of 4 GB and a card-memory
+  load streaming during the dispatches -- LitePCIe's TLP packetizer then corrupts its stream
+  (why the board top uses 32-bit addresses; with 32 the same traffic is exact)
 * ``no_trailer``: FramePad without its trailer buffer -- the stock driver counts a buffer
   only once the next is done, so a one-buffer result frame is never handed over
 
@@ -72,6 +73,7 @@ def run_case(
     cycles_per_ms=100_000,
     load_timeout=60.0,
     arm_first=False,
+    concurrent_load=0,
     seed=11,
 ) -> dict:
     """Two layers loaded, then ``dispatches`` dispatches alternating between them."""
@@ -100,6 +102,7 @@ def run_case(
         "rings_straddle_4GB": high_rings,
         "frame_trailer": frame_trailer,
         "arm_first": arm_first,
+        "concurrent_load_buffers": concurrent_load,
     }
     t0 = time.perf_counter()
     exact, error = [], None
@@ -126,6 +129,10 @@ def run_case(
         for i in range(dispatches):
             ct = layers[i % 2]
             x = rng.standard_normal(ct.in_features) * 2.0 ** rng.integers(-8, 4, ct.in_features)
+            if concurrent_load:  # a card-memory load still streaming in during the dispatch
+                tr._csr("railnet_loader_base", 1 << 16)
+                junk = bytes(concurrent_load * buffer_size - 8)
+                tr._send(tr.dma1, "railnet_load_gate_arm", "load", junk, None)
             exact.append(bool(np.array_equal(driver.dispatch_linear(x, ct), golden(ct, x))))
         out["dispatch_cycles"] = (b.cycles - c0) / dispatches
     except Exception as e:  # what breaks, and how
@@ -174,8 +181,16 @@ def main() -> int:
             ] + [run_case(syscall_cycles=n) for n in (1_000, 20_000, 200_000)]
         elif case == "addr64":
             rows = [
-                run_case(address_width=64, high_rings=False),
-                run_case(address_width=64, high_rings=True, cycles_per_ms=1000, load_timeout=0.5),
+                run_case(address_width=64, high_rings=False, concurrent_load=16),
+                run_case(address_width=64, high_rings=True),
+                run_case(
+                    address_width=64,
+                    high_rings=True,
+                    concurrent_load=16,
+                    cycles_per_ms=1000,
+                    load_timeout=0.5,
+                ),
+                run_case(address_width=32, concurrent_load=16),
             ]
         elif case == "no_trailer":
             rows = [run_case(frame_trailer=False, cycles_per_ms=1000, load_timeout=0.5)]
@@ -184,7 +199,8 @@ def main() -> int:
         report[case] = rows
         for r in rows:
             keep = ("spacers", "syscall_cycles", "address_width", "rings_straddle_4GB")
-            keep += ("frame_trailer", "arm_first", "all_exact", "dispatch_cycles", "error")
+            keep += ("frame_trailer", "arm_first", "concurrent_load_buffers", "all_exact")
+            keep += ("dispatch_cycles", "error")
             print(case, json.dumps({k: r.get(k) for k in keep}), flush=True)
         path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("->", path)
