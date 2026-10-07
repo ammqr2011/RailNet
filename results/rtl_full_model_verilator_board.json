@@ -1,0 +1,81 @@
+{
+  "description": "A whole Gemma3 1B forward pass with every linear on the exact card's RTL.",
+  "measured": "2026-10-07",
+  "artifact": "compiled",
+  "model": "model_data",
+  "prompt_ids": [
+    2,
+    9259
+  ],
+  "card": {
+    "hw_caps": {
+      "num_tiles": 12,
+      "rails": 256,
+      "lanes": 3,
+      "codebook_depth": 8192,
+      "codebook_share": 2,
+      "rail_share": true,
+      "route_code_short": 10,
+      "route_code_groups": 3,
+      "word_w": 156
+    },
+    "term_reg": true,
+    "rmw_reg": true,
+    "card_top": true,
+    "board": true,
+    "core_cycles": 141551466,
+    "batch": 1,
+    "overlap": false,
+    "linears_loaded": 182,
+    "linears_coded": 182,
+    "card_memory_words": 50994388,
+    "linear_calls": 182,
+    "vectors": 364,
+    "card_cycles": 184016905,
+    "card_cycles_per_token": 92008452,
+    "csr_writes": 234152,
+    "dram_reads": 103455986,
+    "verilator_build_s": 14.7,
+    "load_s": 2764.0,
+    "run_s": 842.9,
+    "sim_kcycles_per_s": 218.3
+  },
+  "emulator_s": 99.6,
+  "comparison": {
+    "vocab": 262144,
+    "card_bit_identical_to_emulator": true,
+    "logits_differing_from_emulator": 0,
+    "logits_on_cpu_exact_bf16_bits": "262105/262144",
+    "max_relative_difference_to_cpu_exact": 0.22214861609895264,
+    "greedy_token_card": 607,
+    "greedy_token_cpu_exact": 607,
+    "greedy_token_same": true
+  },
+  "board": {
+    "tlps": {
+      "dma_reads": 3496146,
+      "dma_writes": 66560,
+      "mmio_writes": 234152,
+      "mmio_reads": 1071064,
+      "msis": 219549
+    },
+    "bytes_h2c": 2848768,
+    "bytes_c2h": 3674112,
+    "bytes_card_mem": 1655295776,
+    "driver_lost": {
+      "underflows": 3874,
+      "overflows": 0
+    },
+    "rings": {
+      "dma0": {
+        "reader_sw": 1976,
+        "writer_sw": 1039
+      },
+      "dma1": {
+        "reader_sw": 216529,
+        "writer_sw": 0
+      }
+    }
+  },
+  "evidence_tier": "SIMULATED (the board top compiled by Verilator: LitePCIe's endpoint, DMA engines and MSI, the LiteX bus, the framing and loader, and the card top, host clock 100 MHz, core ~77 MHz; TLP-level host and a model of the stock LitePCIe driver; real checkpoint weights; no PCIe link layer, hard IP or DDR3)"
+}

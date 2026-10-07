@@ -3,6 +3,17 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: K4 tamamlandı — Gemma3 1B'nin tamamı kart üstünün PCIe yolundan bit-bit (2026-10-07, gece)
+
+- `research/rtl_full_model_verilator.py --board --rmw-reg`: 182 doğrusalın hepsi kart belleğine LitePCIe DMA'sıyla
+  yüklendi ve kart üstü gateware'inden (uç nokta, DMA motorları, MSI, LiteX bus, FrameGate/FramePad, yükleyici,
+  kayıtlı terimler + akümülatör yazımlı 12 tile'lı kart) dispatch edildi; railnet'in transport'u ve sürücüsü stok
+  LitePCIe çekirdek sürücüsü modelinin üstünde değiştirilmeden. **Logitler kart modeliyle 262,144 / 262,144 bit-bit**,
+  CPU kesin yolunun BF16 bitleriyle 262,105 / 262,144 (yalnız kart RTL'iyle CLM-61'deki ile aynı), açgözlü token aynı (607).
+  1,655,295,776 bayt kart belleği (216,529 halka tamponu), 3,496,146 DMA okuma TLP'si, 219,549 MSI, sonuç tamponu
+  kaybı yok; 141.6 M çekirdek / 184.0 M host çevrimi; yükleme 2,764 s, koşu 843 s (218 kçevrim/s). SİMÜLASYON: PCIe
+  bağlantı katmanı, hard IP ve DDR3 yok.
+
 ## YENİ: K5'e Llama mimarisi (SmolLM2-360M) kesin; K6 SRAM tile'ının güç hatası (2026-10-07, akşam)
 
 - **SmolLM2-360M-Instruct** (llama: 32 katman, 960 gizli, 15/5 kafa, bağlı gömmeler, 49,152 sözlük;
