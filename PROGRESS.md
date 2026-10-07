@@ -14,6 +14,13 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   KLayout (kurulu değil; GDS'i Magic yazıyor), IR düşümü ve LEF anten-özellik kontrolü (OpenLane
   2.0.8'in bu OpenROAD'da olmayan iki çağrısı). Tam tile için lane akümülatörleri → SRAM makroları
   (efabless/sky130_sram_macros git ile alınabiliyor) sıradaki adım.
+- **Tam tile, sky130 (sürüyor):** kartın tile'ı (paylaşılan kod çözücü/rail'ler, kayıtlı terim ve yazmalar,
+  FP16) iki biçimde: akümülatörler flip-flop (125,499 hücre, 1.73 mm² hücre alanı; P&R sürüyor) ve
+  **OpenRAM SRAM makrolarıyla** (`sram="sky130"`: lane başına 2 × sky130_sram_1kbyte_1rw1r_32x256_8;
+  1.5 × 1.5 mm kalıp; P&R sürüyor). Makronun simülasyon modeli (aynı çevrimde yazılan kelimenin
+  okunması tanımsız) gerçek bir bağımlılık yakaladı: Stage B'nin oku-ve-temizle'si aynı çevrimdeydi;
+  makroyla temizleme bir çevrim sonraya alındı (FPGA yolu değişmedi). 14 tile testi modelle de geçiyor.
+- **Önek önbelleği ölçümü:** 5 turlu Gemma3 sohbeti, 5. turun ilk token'ı 18.88 → 1.51 s, toplam 140.6 → 93.2 s.
 - **Önek (prefix) KV önbelleği:** sohbetin bir sonraki turu yalnız yeni kısmı koşuyor; token'lar tüm
   prompt'unkiyle aynı (testli). `usage.prompt_tokens_details.cached_tokens`.
 - **logprobs / top_logprobs / echo:** kesin logitlerden, `hostmath.log_softmax` ile her makinede aynı;
