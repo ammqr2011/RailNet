@@ -3,6 +3,31 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: K5'e Llama mimarisi (SmolLM2-360M) kesin; K6 SRAM tile'ının güç hatası (2026-10-07, akşam)
+
+- **SmolLM2-360M-Instruct** (llama: 32 katman, 960 gizli, 15/5 kafa, bağlı gömmeler, 49,152 sözlük;
+  Apache-2.0): `railnet compile` 224/224 PASS (1,431 s, 552 MB); 314,572,800 ağırlık 0 BF16 bit farkı;
+  3 prompt'ta logitler ve 32 katmanın gizli durumları yoğun referansla bit-bit; 12 greedy token aynı;
+  6 sohbet (sohbet şablonu, 3 greedy + 3 seed'li örnekleme) birlikte serviste tek başına koşulduğundaki
+  token'lar. **Tüm ileri geçiş 12 tile'lı kart RTL'inde** (Verilator): logitler kart modeliyle 49,152 /
+  49,152 bit-bit, CPU kesin yolunun BF16 bitleriyle 49,141 / 49,152 (kart her doğrusalı bir kez
+  float32'ye yuvarlıyor), açgözlü token aynı (" Paris"); 169.8 M çekirdek çevrimi (CLM-78). Kod
+  değişmedi: Llama bağlamı ilk gerçek checkpoint'ini koşturdu. Model Türkiye'nin başkentine "Bursa"
+  diyor (360M'lik modelin yanıtı; iki yolda da aynı).
+- **K6 — SRAM makrolu tile:** önceki koşuda (s2) altı SRAM makrosu güç ağına bağlanmamıştı:
+  `PDN_MACRO_CONNECTIONS` tasarımda olmayan `vccd1`/`vssd1` ağlarını gösteriyordu (makronun pin adları),
+  PDN yalnız uyarı verdi. `VPWR VGND vccd1 vssd1` ile her makroya ızgara kuruluyor;
+  `tests/unit/test_sky130_configs.py` bunu (ve yerleştirilen örneklerin netlistte olduğunu) denetliyor —
+  eski yapılandırmada başarısız. s3: sezgisel diyot yerleştirme bir diyotun pinini aynı ağın başka bir
+  pinine koydu → OpenROAD anten kontrolü `ODB-0391 order_wires failed` ile durdu (o ana kadar TT köşesinde
+  kurulum +3.78 ns, tutma +0.25 ns; GRT sonrası 153 anten ağı onarım bekliyordu). s4: yalnız router'ın
+  anten onarımı (koşuyor).
+- **K4:** Gemma3 1B'nin bir katmanı kart üstü yolundan (stok sürücü + LitePCIe DMA + çerçeveleme + kart)
+  logitlerde kart modeliyle 262,144 / 262,144 bit-bit (yükleme 106 s, koşu 81 s; 134,722 DMA okuma TLP'si,
+  8,460 MSI); tüm model koşuyor.
+- Konteyner bu akşam yeniden başladı (arka plan işleri öldü, disk duruyor): B=4 Artix P&R (önceki deneme
+  router2'de ~350 aşırı kullanılmış düğümde takılmıştı) beta 0.25 / seed 1 ile yeniden.
+
 ## YENİ: K4 — kart üstünün PCIe yolu stok LitePCIe sürücüsüyle simülasyonda; 4 gerçek hata bulundu (2026-10-07)
 
 - **`hardware/fpga/board_sim.py`:** Acorn kart üstü, kart gerektiren parçalar değiştirilmiş hâliyle (PCIe hard IP →
