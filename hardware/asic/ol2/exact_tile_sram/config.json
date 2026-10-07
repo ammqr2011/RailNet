@@ -16,7 +16,7 @@
     1500,
     1500
   ],
-  "PL_TARGET_DENSITY_PCT": 45,
+  "PL_TARGET_DENSITY_PCT": 50,
   "MACROS": {
     "sky130_sram_1kbyte_1rw1r_32x256_8": {
       "gds": [
