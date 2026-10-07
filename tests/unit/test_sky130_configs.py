@@ -33,9 +33,7 @@ def test_macro_power_hookup_names_the_designs_nets(path):
     cfg = json.loads(path.read_text(encoding="utf-8"))
     vdd_nets = set(cfg.get("VDD_NETS") or ["VPWR"])
     gnd_nets = set(cfg.get("GND_NETS") or ["VGND"])
-    instances = {
-        name: macro for macro, view in cfg["MACROS"].items() for name in view["instances"]
-    }
+    instances = {name: macro for macro, view in cfg["MACROS"].items() for name in view["instances"]}
     covered = set()
     for entry in cfg.get("PDN_MACRO_CONNECTIONS", []):
         pattern, vdd_net, gnd_net, vdd_pin, gnd_pin = entry.split()
