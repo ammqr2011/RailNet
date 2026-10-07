@@ -572,6 +572,18 @@ def build_parser():
         "(a chat's next turn runs only what is new; 0: off)",
     )
     s.add_argument(
+        "--prefix-cache-dir",
+        default=None,
+        help="also keep long prompts' KV caches here (a subdirectory per model and backend), "
+        "for prompts that come back after a restart or after memory let them go",
+    )
+    s.add_argument(
+        "--prefix-cache-disk-mb",
+        type=float,
+        default=8192,
+        help="the most --prefix-cache-dir may hold (the least recently used go first)",
+    )
+    s.add_argument(
         "--kv-cache-mb",
         type=float,
         default=None,
@@ -647,6 +659,8 @@ def cmd_serve(args):
         max_step_tokens=args.max_step_tokens,
         prefix_cache_mb=args.prefix_cache_mb,
         kv_cache_mb=args.kv_cache_mb,
+        prefix_cache_dir=args.prefix_cache_dir,
+        prefix_cache_disk_mb=args.prefix_cache_disk_mb,
     )
     httpd = serve(
         RailNetServer(engine, tokenizer, name, chat_template=template, special_tokens=special),

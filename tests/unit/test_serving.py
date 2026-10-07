@@ -414,6 +414,41 @@ def test_the_prefix_cache_stays_within_its_budget_and_can_be_off(compiled):
         small.close()
 
 
+def test_the_prefix_cache_on_disk_survives_a_restart(compiled, tmp_path):
+    """A long prompt's keys and values go to disk too; a new engine -- a restarted server --
+    with the same directory starts the prompt's next turn from them, with the tokens
+    generate() gives the whole prompt; a short prompt is not written; the directory is per
+    model, backend and host math."""
+    from railnet.runtime.serving import _prefix_namespace
+
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    prompt = [int(t) for t in np.random.default_rng(3).integers(1, 9, 40)]
+    first = Engine(
+        RailNetModel.load(str(compiled), backend="cpp"),
+        prefix_cache_dir=str(tmp_path),
+        prefix_cache_min_tokens=32,
+    )
+    try:
+        r = first.generate(prompt, max_tokens=4)
+        first.generate([3, 1, 4], max_tokens=2)  # short: memory only
+    finally:
+        first.close()
+    assert len(list(tmp_path.glob("*/*.npz"))) == 1
+    second = Engine(
+        RailNetModel.load(str(compiled), backend="cpp"),
+        prefix_cache_dir=str(tmp_path),
+        prefix_cache_min_tokens=32,
+    )
+    try:
+        turn = prompt + r.tokens + [5, 6]
+        again = second.generate(turn, max_tokens=5, temperature=0.9, seed=4)
+        assert again.cached_tokens == len(prompt) + len(r.tokens) - 1
+        assert again.tokens == _alone(model, turn, dict(max_tokens=5, temperature=0.9, seed=4))
+    finally:
+        second.close()
+    assert _prefix_namespace(model, "rail") != _prefix_namespace(model, "card")
+
+
 def test_log_probabilities_of_the_prompt_and_the_generated_tokens(compiled):
     """``logprobs`` / ``prompt_logprobs``: each token's log probability from the exact
     logits and the host's log softmax -- the prompt's computed piece by piece as the

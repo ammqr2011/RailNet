@@ -21,11 +21,15 @@ are exactly what ``RailNetModel.generate`` gives it alone, whatever else is bein
 
 from __future__ import annotations
 
+import hashlib
 import itertools
+import json
+import os
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
@@ -97,6 +101,152 @@ def _usable_from(caches: list) -> int:
     )
 
 
+def _shared(toks: np.ndarray, p: np.ndarray, limit: int) -> int:
+    """How many leading tokens ``toks`` and ``p`` share, at most ``limit``."""
+    n = min(len(toks), limit)
+    same = toks[:n] == p[:n]
+    return n if same.all() else int(np.argmin(same))
+
+
+class _DiskPrefixStore:
+    """Finished prompts' KV caches on disk, for prompts that come back after the server
+    restarted or after the memory budget let them go -- a long document asked about again
+    costs its prefill once. One ``.npz`` per entry (each layer's held keys and values, its
+    start and window) and a ``.json`` beside it (its tokens), within ``budget`` bytes (the
+    least recently used deleted first). ``root`` is one directory per model, backend and
+    host-math version (``Engine`` names it): keys and values computed any other way never
+    load. Entries are written by a thread of their own, off the engine's steps."""
+
+    def __init__(self, root, budget_bytes: int, min_tokens: int = 256):
+        import queue
+
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.budget = int(budget_bytes)
+        self.min_tokens = int(min_tokens)
+        self._lock = threading.Lock()
+        self._index: dict[str, tuple] = {}  # name -> (tokens, usable_from, nbytes)
+        for meta in self.root.glob("*.json"):
+            try:
+                m = json.loads(meta.read_text(encoding="utf-8"))
+                if (self.root / f"{meta.stem}.npz").exists():
+                    toks = np.asarray(m["tokens"], dtype=np.int64)
+                    self._index[meta.stem] = (toks, int(m["usable_from"]), int(m["nbytes"]))
+            except (OSError, ValueError, KeyError):
+                continue
+        self._queue: queue.Queue = queue.Queue()
+        self._writer = threading.Thread(target=self._write_loop, daemon=True)
+        self._writer.start()
+
+    def __len__(self) -> int:
+        return len(self._index)
+
+    def best(self, p: np.ndarray, above: int) -> tuple[int, Optional[str]]:
+        """The longest prefix of ``p`` (all but its last token) longer than ``above``."""
+        best, name = above, None
+        with self._lock:
+            entries = list(self._index.items())
+        for key, (toks, usable, _n) in entries:
+            m = _shared(toks, p, len(p) - 1)
+            if m > best and m >= usable:
+                best, name = m, key
+        return (best, name) if name is not None else (0, None)
+
+    def load(self, name: str) -> tuple[list, list]:
+        """(tokens, caches) of an entry."""
+        with self._lock:
+            toks = list(self._index[name][0])
+        with np.load(self.root / f"{name}.npz", allow_pickle=False) as z:
+            starts, windows = z["starts"], z["windows"]
+            caches = []
+            for i in range(len(starts)):
+                k, v = z[f"k{i}"], z[f"v{i}"]
+                c = KVCache(
+                    k.shape[0],
+                    k.shape[2],
+                    initial_capacity=max(256, 2 * k.shape[1]),
+                    dtype=k.dtype,
+                    window=None if windows[i] < 0 else int(windows[i]),
+                )
+                c.start = int(starts[i])
+                c.update(k, v)
+                caches.append(c)
+        os.utime(self.root / f"{name}.json")  # recently used
+        return toks, caches
+
+    def store(self, tokens: list, caches: list) -> None:
+        if len(tokens) >= self.min_tokens:
+            self._queue.put((np.asarray(tokens, dtype=np.int64), caches))
+
+    def flush(self) -> None:
+        """Wait until every entry handed to ``store`` is on disk."""
+        self._queue.join()
+
+    def _write_loop(self) -> None:
+        while True:
+            toks, caches = self._queue.get()
+            try:
+                self._write(toks, caches)
+            except OSError:
+                pass  # a full disk costs the entry, not the server
+            finally:
+                self._queue.task_done()
+
+    def _write(self, toks: np.ndarray, caches: list) -> None:
+        name = hashlib.sha256(toks.tobytes()).hexdigest()[:32]
+        if name in self._index:
+            return
+        arrays = {"starts": np.array([c.start for c in caches], dtype=np.int64)}
+        arrays["windows"] = np.array([-1 if c.window is None else c.window for c in caches])
+        for i, c in enumerate(caches):
+            arrays[f"k{i}"] = c.k[:, : c.len]
+            arrays[f"v{i}"] = c.v[:, : c.len]
+        nbytes = sum(a.nbytes for a in arrays.values())
+        if nbytes > self.budget:
+            return
+        tmp = self.root / f".{name}.tmp.npz"
+        np.savez(tmp, **arrays)  # type: ignore[arg-type]  # (numpy types allow_pickle)
+        os.replace(tmp, self.root / f"{name}.npz")
+        meta = {"tokens": toks.tolist(), "usable_from": _usable_from(caches), "nbytes": nbytes}
+        (self.root / f"{name}.json").write_text(json.dumps(meta), encoding="utf-8")
+        with self._lock:
+            self._index[name] = (toks, meta["usable_from"], nbytes)
+            total = sum(e[2] for e in self._index.values())
+            if total > self.budget:  # the least recently used go
+                by_age = sorted(
+                    self._index, key=lambda n: (self.root / f"{n}.json").stat().st_mtime
+                )
+                for old in by_age:
+                    if total <= self.budget or old == name:
+                        continue
+                    total -= self._index.pop(old)[2]
+                    for suffix in (".npz", ".json"):
+                        (self.root / f"{old}{suffix}").unlink(missing_ok=True)
+
+
+def _prefix_namespace(model, backend: str) -> str:
+    """A name for the keys and values this model computes this way: its artifact's
+    manifest, configuration and source checkpoint, the backend (the card rounds each linear
+    to float32 once, the CPU path does not), the host math's version and the KV window."""
+    from railnet.hostmath import HOST_MATH_VERSION
+    from railnet.transformer import _KV_WINDOW
+
+    ident = {
+        "manifest": getattr(model, "manifest", None),
+        "config": getattr(model, "config", None),
+        "backend": backend,
+        "host_math": HOST_MATH_VERSION,
+        "kv_window": _KV_WINDOW,
+    }
+    src = getattr(model, "source_model", None)
+    if src is not None and Path(src).exists():
+        from railnet.runtime.plan_cache import file_digest
+
+        ident["source"] = file_digest(src)
+    blob = json.dumps(ident, sort_keys=True, default=str).encode()
+    return hashlib.sha256(blob).hexdigest()[:16]
+
+
 class _PrefixCache:
     """Finished sequences' KV caches, by the tokens they hold, within ``budget`` bytes (the
     least recently used go first). A new prompt starts from the longest cached prefix of it,
@@ -104,29 +254,35 @@ class _PrefixCache:
     depend only on the tokens up to it, and a prompt run in pieces gets a whole run's bits
     (hostmath.softmax), so the request's tokens are the ones it gets computing its whole
     prompt -- a multi-turn chat, which sends its history again each turn, runs only what is
-    new."""
+    new. With ``disk`` (a _DiskPrefixStore) long prompts are kept on disk too, and a prefix
+    found only there is loaded back."""
 
-    def __init__(self, budget_bytes: int):
+    def __init__(self, budget_bytes: int, disk: Optional[_DiskPrefixStore] = None):
         self.budget = int(budget_bytes)
         self.bytes = 0
         self._entries: OrderedDict = OrderedDict()  # key -> (tokens, caches, nbytes)
         self._keys = itertools.count()
+        self.disk = disk
 
     def __len__(self) -> int:
-        return len(self._entries)
+        return len(self._entries) + (len(self.disk) if self.disk is not None else 0)
 
     def lookup(self, prompt: list) -> tuple[int, Optional[list]]:
         """(n, caches): copies of the caches of the longest cached prefix, n tokens long."""
         p = np.asarray(prompt, dtype=np.int64)
         best, best_key = 0, None
         for key, (toks, caches, _) in self._entries.items():
-            n = min(len(toks), len(p) - 1)
-            if n <= best:
+            if min(len(toks), len(p) - 1) <= best:
                 continue
-            same = toks[:n] == p[:n]
-            m = n if same.all() else int(np.argmin(same))
+            m = _shared(toks, p, len(p) - 1)
             if m > best and m >= _usable_from(caches):
                 best, best_key = m, key
+        if self.disk is not None:
+            n, name = self.disk.best(p, best)
+            if name is not None:  # longer on disk: loaded, and kept in memory if it fits
+                toks, caches = self.disk.load(name)
+                self._insert(toks, caches)
+                return n, [c.prefix(n) for c in caches]
         if best_key is None:
             return 0, None
         self._entries.move_to_end(best_key)
@@ -136,6 +292,11 @@ class _PrefixCache:
         """Keep ``caches`` (now the cache's) as holding ``tokens``' keys and values."""
         if not tokens or not all(isinstance(c, KVCache) and c.end == len(tokens) for c in caches):
             return
+        if self.disk is not None:
+            self.disk.store(tokens, caches)
+        self._insert(tokens, caches)
+
+    def _insert(self, tokens: list, caches: list) -> None:
         nbytes = sum(c.k.nbytes + c.v.nbytes for c in caches)
         if nbytes > self.budget:
             return
@@ -170,6 +331,9 @@ class Engine:
         max_step_tokens: int = 32,
         prefix_cache_mb: float = 1024,
         kv_cache_mb: float | None = None,
+        prefix_cache_dir: str | None = None,
+        prefix_cache_disk_mb: float = 8192,
+        prefix_cache_min_tokens: int = 256,
     ):
         if max_batch < 1 or prefill_chunk < 1 or max_step_tokens < 1:
             raise ValueError("max_batch, prefill_chunk and max_step_tokens must be >= 1")
@@ -192,8 +356,19 @@ class Engine:
         self.kv_budget = None if kv_cache_mb is None else int(kv_cache_mb * 2**20)
         self.max_context = int(model.config.get("max_position_embeddings") or 0) or None
         self._kv_reserved = 0
-        # finished sequences' keys and values, for prompts that start with their tokens
-        self._prefix = _PrefixCache(int(prefix_cache_mb * 2**20)) if prefix_cache_mb > 0 else None
+        # finished sequences' keys and values, for prompts that start with their tokens; with
+        # a directory, prompts of prefix_cache_min_tokens or more on disk too, kept across
+        # restarts in a subdirectory for this model, backend and host math
+        disk = None
+        if prefix_cache_dir is not None and prefix_cache_mb > 0:
+            disk = _DiskPrefixStore(
+                Path(prefix_cache_dir) / _prefix_namespace(model, backend),
+                int(prefix_cache_disk_mb * 2**20),
+                prefix_cache_min_tokens,
+            )
+        self._prefix = (
+            _PrefixCache(int(prefix_cache_mb * 2**20), disk) if prefix_cache_mb > 0 else None
+        )
         if backend == "rail":
             if hasattr(model, "build_plans_ahead"):
                 model.build_plans_ahead()  # v3 plans in the background (v2 meanwhile: same bits)
@@ -278,11 +453,13 @@ class Engine:
         return self.submit(Request(list(prompt_ids), **kw)).wait()
 
     def close(self, timeout: float = 30.0) -> None:
-        """Finish the requests in flight, then stop."""
+        """Finish the requests in flight, then stop (the prefix cache's disk writes done)."""
         with self._cv:
             self._closed = True
             self._cv.notify_all()
         self._thread.join(timeout)
+        if self._prefix is not None and self._prefix.disk is not None:
+            self._prefix.disk.flush()
 
     @property
     def load(self) -> dict:
