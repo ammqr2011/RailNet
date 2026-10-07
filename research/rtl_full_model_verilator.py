@@ -43,6 +43,69 @@ def _bf16(a):
     return fp32_array_to_bf16_bits(np.asarray(a, dtype=np.float32))
 
 
+class _BoardBridge:
+    """CardDmaBridge over LitePCIeCardTransport over the simulated board and stock driver,
+    with the counters this report reads from a VerilatorBridge."""
+
+    def __init__(self, card: dict):
+        import logging
+
+        from hardware.fpga.board_sim import BoardSim, SimLitePCIeKernel
+        from railnet.runtime.card_dma import CardDmaBridge
+        from railnet.runtime.litepcie_card import LitePCIeCardTransport
+
+        logging.disable(logging.INFO)
+        try:
+            self.board = BoardSim(dict(card, weight_words=1 << 26))
+        finally:
+            logging.disable(logging.NOTSET)
+        self.kernel = SimLitePCIeKernel(self.board, max_block_cycles=200_000_000)
+        transport = LitePCIeCardTransport.open(
+            "/dev/litepcie0", "/dev/litepcie1", self.board.csr_csv, ops=self.kernel.ops()
+        )
+        self.dma = CardDmaBridge(transport)
+        self.hw_caps = self.dma.hw_caps
+
+    def __getattr__(self, name):  # the driver-facing calls
+        dma = self.__dict__.get("dma")
+        if dma is None or name.startswith("__"):  # being built (Migen's tracer looks)
+            raise AttributeError(name)
+        return getattr(dma, name)
+
+    @property
+    def cycles(self) -> int:
+        return self.board.cycles
+
+    @property
+    def core_cycles(self) -> int:
+        return self.board.core_cycles
+
+    @property
+    def csr_writes(self) -> int:
+        return self.board.stats["mmio_writes"]
+
+    @property
+    def dram_reads(self) -> int:
+        return int(self.board._lib.bs_dram_reads(self.board._sim))
+
+    def stats(self) -> dict:
+        b, k = self.board, self.kernel
+        return {
+            "tlps": dict(b.stats),
+            "bytes_h2c": self.dma.bytes_h2c,
+            "bytes_c2h": self.dma.bytes_c2h,
+            "bytes_card_mem": self.dma.bytes_card_mem,
+            "driver_lost": dict(k.lost),
+            "rings": {
+                f"dma{c}": {key: k.chans[c][key] for key in ("reader_sw", "writer_sw")}
+                for c in range(2)
+            },
+        }
+
+    def close(self) -> None:
+        self.board.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
@@ -62,6 +125,13 @@ def main() -> int:
         action="store_true",
         help="the board's card top: the core behind the PCIe-side clock crossings, the host "
         "clock at 100 MHz and the core at ~77 (VerilatorBridge card_top)",
+    )
+    ap.add_argument(
+        "--board",
+        action="store_true",
+        help="the card inside the board top's simulation (hardware/fpga/board_sim.py): every "
+        "register access and transfer through LitePCIe's endpoint and DMA engines, the "
+        "framing and the loader, from the stock LitePCIe driver's rings (modelled)",
     )
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_full_model_verilator.json"))
     args = ap.parse_args()
@@ -94,7 +164,7 @@ def main() -> int:
 
     # 1. every linear on the card RTL
     t0 = time.perf_counter()
-    bridge = VerilatorBridge(
+    card = dict(
         num_tiles=args.tiles,
         rails=256,
         datapath="bf16w",
@@ -111,10 +181,12 @@ def main() -> int:
         fp16_rails=True,
         batch=args.batch,
         overlap=args.overlap,
-        resident_words=1 << 26,
         x_depth=8192,
-        card_top=args.card_top,
     )
+    if args.board:
+        bridge = _BoardBridge(card)
+    else:
+        bridge = VerilatorBridge(resident_words=1 << 26, card_top=args.card_top, **card)
     t_build = time.perf_counter() - t0
     model = load_model()
     driver = RailNetPCIeDriver(bridge=bridge)
@@ -145,7 +217,8 @@ def main() -> int:
         },
         "term_reg": True,
         "rmw_reg": args.rmw_reg,
-        "card_top": args.card_top,
+        "card_top": args.card_top or args.board,
+        "board": args.board,
         "core_cycles": bridge.core_cycles - core0,
         "batch": args.batch,
         "overlap": args.overlap,
@@ -164,6 +237,7 @@ def main() -> int:
         "sim_kcycles_per_s": round(cycles / t_run / 1e3, 1),
     }
     print(json.dumps(report["card"], indent=2), flush=True)
+    bridge_stats = bridge.stats() if args.board else None
     bridge.close()
     del device, model, driver, bridge
     gc.collect()
@@ -195,8 +269,15 @@ def main() -> int:
         "greedy_token_cpu_exact": int(np.argmax(logits_rail)),
         "greedy_token_same": bool(np.argmax(logits_card) == np.argmax(logits_rail)),
     }
+    if args.board:
+        report["board"] = bridge_stats
     report["evidence_tier"] = (
-        "SIMULATED (the board's card top compiled by Verilator: the core behind the PCIe-side "
+        "SIMULATED (the board top compiled by Verilator: LitePCIe's endpoint, DMA engines and "
+        "MSI, the LiteX bus, the framing and loader, and the card top, host clock 100 MHz, "
+        "core ~77 MHz; TLP-level host and a model of the stock LitePCIe driver; real "
+        "checkpoint weights; no PCIe link layer, hard IP or DDR3)"
+        if args.board
+        else "SIMULATED (the board's card top compiled by Verilator: the core behind the PCIe-side "
         "clock crossings, host clock 100 MHz, core ~77 MHz; real checkpoint weights; no PCIe "
         "link, DMA engine or board)"
         if args.card_top
