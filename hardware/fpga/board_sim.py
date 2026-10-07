@@ -664,7 +664,8 @@ class SimLitePCIeKernel:
 
     ``ops()`` gives the system calls railnet/runtime/litepcie_card.py makes, so its
     ``_LitePCIeChannel`` runs unchanged over this model. Time: a blocking call runs the
-    simulation; ``cycles_per_ms`` sets how long a poll() timeout waits in cycles."""
+    simulation; ``cycles_per_ms`` sets how long a poll() timeout waits in cycles;
+    ``syscall_cycles`` runs before each read() and write() (a slow host)."""
 
     O_NONBLOCK = os.O_NONBLOCK
 
@@ -779,7 +780,6 @@ class SimLitePCIeKernel:
 
         from railnet.runtime import litepcie_card as lc
 
-        self._syscall()
         ch = self.chans[self.fds[fd][0]]
         if code == lc.IOCTL_REG:
             addr, val, is_write = struct.unpack_from("<IIB", buf)
@@ -815,7 +815,6 @@ class SimLitePCIeKernel:
                 m |= pollout
             return m & events
 
-        self._syscall()
         self.b.run(max(1, int(timeout_ms) * self.cycles_per_ms), until=lambda: mask() != 0)
         return mask()
 

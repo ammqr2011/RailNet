@@ -3,6 +3,36 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: K4 — kart üstünün PCIe yolu stok LitePCIe sürücüsüyle simülasyonda; 4 gerçek hata bulundu (2026-10-07)
+
+- **`hardware/fpga/board_sim.py`:** Acorn kart üstü, kart gerektiren parçalar değiştirilmiş hâliyle (PCIe hard IP →
+  TLP portları, DDR3 → kart belleği modeli): LitePCIe uç noktası (128 bit), BAR0 master, iki DMA motoru
+  (tanımlayıcı tabloları, buffering/loopback), MSI, LiteX bus/CSR'lar, FrameGate/FramePad/yükleyici ve kartın
+  kendisi — hepsi birlikte Verilator'da (20 s derleme). Host: TLP seviyesinde bellek + root complex
+  (tamamlamalar bölünüp yeniden sıralanıyor; LitePCIe'nin kendi test modeli, `litepcie_model.py`) ve stok
+  kernel sürücüsünün modeli (`main.c`: halkalar, döngü kipi, kesme işleyicisinin sayaçları,
+  read/write/poll/ioctl koşulları). `LitePCIeCardTransport` + `CardDmaBridge` + `RailNetPCIeDriver`
+  değiştirilmeden üstünde koşuyor (kanalın syscall'ları enjekte edilen bir nesne).
+- **Bulunan ve düzeltilen hatalar (gerçek kartta da olurdu):** (1) kart üstü DMA verisini okuyucunun kendi
+  `source`'undan alıyordu — zincir zaten sürüyordu, hiçbir veri akmazdı → `dma.source/sink`; (2) LitePCIe'nin
+  TLP paketleyicisi (2024.12 ve master) 3/4-DW başlık seçimini bekleyen TLP'den yapıyor: 64-bit adres + 4 GB'ın
+  iki yanında halkalar → TLP'ler karışıyor → kart üstü 32-bit DMA adresi; (3) stok sürücü bir tamponu ancak
+  sonraki bitince sayıyor (loop status'un index'i ilk tanımlayıcıda 0'a dönüyor) ve `poll()` POLLIN için >2
+  tampon istiyor → tek tamponluk sonuç çerçevesi hiç okunmazdı → FramePad her çerçeveden sonra bir boş
+  "kuyruk" tamponu, kanal poll yerine sürücünün sayaçlarını bekliyor; (4) `card_mem_write` çerçeve spacer'ların
+  arkasındayken dönüyordu → sonraki yükleme kapıyı yeniden kuruyor, ilk katman karta hiç ulaşmıyordu →
+  yükleyicinin kelime sayacı beklenir.
+- **Ölçülen (simülasyonda):** gerçek halka (256 × 8 KB), 12 dispatch hepsi kesin, dispatch başına 14,000 host
+  çevrimi (100 MHz'de 140 µs; çoğu çerçevelerin 32-bit kapıdan kelime kelime akışı). Spacer taraması: en az
+  **3** gerekiyor (2 ile yükleme çerçevesi underflow'a gidiyor); 4 = 1 tampon pay. MMIO TLP'lerle: LiteX scratch
+  0x12345678, kartın yetenek registerları BAR0+0x10000'de.
+- **DDR3 başlatması (gerçek donanım açığı, kapatıldı):** kart üstünde CPU yoktu → DDR3'ü hiçbir şey
+  başlatmıyor/kalibre etmiyordu. Artık VexRiscv + LiteX BIOS (64 KB ROM; açılışta `sdram_init` + A7DDRPHY okuma
+  seviyelemesi + bellek testi; konsol crossover UART `/dev/ttyLXU0`). BIOS burada derlendi (28 KB; litex-hub
+  gcc-riscv64-elf-newlib + picolibc 2024.12). CSR tabanı 0xF0000000 → transport kart tabanını csr.csv'den okuyor.
+- **K5 kartta:** Qwen2.5-0.5B'nin tüm ileri geçişi 12 tile'lı kart RTL'inde (Verilator): logitler kart modeliyle
+  151,936/151,936 bit-bit, açgözlü token CPU ile aynı.
+
 ## YENİ: K7 — uzun bağlam: pencereli KV önbelleği bit-bit kesin, 32k'da 6× az bellek (2026-10-07)
 
 - **Pencereli KV önbelleği:** Gemma3 1B'nin 26 katmanının 22'si yalnız son 512 token'a bakıyor; her
@@ -16,8 +46,8 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Uzun prompt'lar** 512'lik parçalarla dolduruluyor (generate, spekülatif; skorlar (başlık, n, n) değil).
 - **KV bütçesi:** `railnet serve --kv-cache-mb`; sığmayan istek bekliyor, hiç sığmayacak veya model
   bağlamını aşan istek 400 alıyor.
-- **Gerçek uzun prompt taraması** (depo belgelerinden 600–3000 token, açgözlü/örneklemeli): ilk 3'te
-  pencereli = tam önbellek, anlamlı özetler; tamamı + birlikte sunum koşuyor.
+- **Gerçek uzun prompt taraması** (depo belgelerinden 611–3,011 token, açgözlü/örneklemeli; CLM-75): 8'in 8'i
+  pencereli = tam önbellek, birlikte sunumda da aynı token'lar.
 - **Ağ açıldı:** huggingface.co erişilebilir; Qwen2.5-0.5B-Instruct indirildi (K5).
 
 ## YENİ: K6 açıldı — kesin Stage B sky130'da DRC/LVS temiz; önek önbelleği; logprobs (2026-10-07)

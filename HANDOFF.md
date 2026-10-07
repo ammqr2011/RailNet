@@ -148,6 +148,19 @@
    Ölçüm betiklerinde P&R'ı duraklatırken `pkill -f`/`pgrep -f` kullanmayın (kendi kabuğunuzu
    eşler ve durdurur): `pgrep -x nextpnr-xilinx`.
 
+3n. **2026-10-07 — K4 kart üstü simülasyonu, K5 bitti, DDR3 açılışı:** `hardware/fpga/board_sim.py`
+   (Verilator: LitePCIe uç noktası/DMA/MSI/LiteX bus/çerçeveleme/kart; TLP host + stok sürücü modeli;
+   transport ve sürücü değiştirilmeden; `tests/hardware/test_board_sim.py`, `research/board_dma_cosim.py`).
+   Bulduğu 4 hata düzeltildi (DMA uçları, 32-bit DMA adresi, FramePad kuyruk tamponu + sayaçla bekleme,
+   yükleme bariyeri; ayrıntı PROGRESS ve docs/CARD_INTERFACE.md). Kart üstünde artık VexRiscv + BIOS (DDR3
+   `sdram_init` + seviyeleme). BIOS derlemesi için: litex-hub `gcc-riscv64-elf-newlib` (+ anaconda main
+   kanalı), `pythondata-software-picolibc@2024.12` (`SETUPTOOLS_USE_DISTUTILS=stdlib --no-build-isolation`),
+   `ninja<1.12`, `pythondata-cpu-vexriscv`, `pythondata-software-compiler_rt`. K5: Qwen2.5-0.5B CPU'da ve
+   kart RTL'inde kesin (CLM-76); `eos_token_id` tek sayı hatası düzeltildi. Disk: `hardware/fpga/build/
+   board_sim/` her yapı 138 MB (önbellek anahtarı artık zaman damgasız; eski yapılar silinebilir).
+   Sıradaki: B=4 Artix P&R sonucu → K2/K3 modeli; çerçeveleme kapısını 128 bit genişliğe almak (dispatch
+   140 µs'nin çoğu 32-bit kapı); K6 tile koşuları (disk!).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
