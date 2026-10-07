@@ -73,6 +73,17 @@ class _Board:
         self.regs = {}
         self.log = []
         self.out = b""  # result bytes the board has sent and the host not yet read
+        self.pending = [b"", b""]  # frames written to each channel, not yet passed
+
+    def _deliver(self, index, seq):
+        payload = self._gate(self.pending[index], seq)
+        self.pending[index] = b""
+        if index == 0:
+            self.card.h2c(0, payload)
+        else:
+            base = self.regs[self.csr["railnet_loader_base"]]
+            self.card.card_mem_write(base * self.stride, payload)
+            self.regs[self.csr["railnet_loader_words"]] = len(payload) // self.stride
 
     def channel(self, index):
         board = self
@@ -89,18 +100,14 @@ class _Board:
                     board.log.append(("csr", addr, value))
                     if addr == board.csr["railnet_loader_base"]:  # the loader's count restarts
                         board.regs[board.csr["railnet_loader_words"]] = 0
+                    for chan, gate in enumerate(("railnet_act_gate_arm", "railnet_load_gate_arm")):
+                        if addr == board.csr[gate]:  # the gate passes the armed frame
+                            board._deliver(chan, value)
                 return board.regs.get(addr, 0)
 
             def write(self, data, timeout=None):
-                gate = "railnet_act_gate_arm" if index == 0 else "railnet_load_gate_arm"
-                payload = board._gate(data, board.regs.get(board.csr[gate]))
-                board.log.append(("dma", index, len(payload)))
-                if index == 0:
-                    board.card.h2c(0, payload)
-                else:
-                    base = board.regs[board.csr["railnet_loader_base"]]
-                    board.card.card_mem_write(base * board.stride, payload)
-                    board.regs[board.csr["railnet_loader_words"]] = len(payload) // board.stride
+                board.log.append(("dma", index, len(data)))
+                board.pending[index] += data  # in the ring, until the gate is armed
 
             def read(self, nbytes, timeout=None):
                 if not board.out:  # FramePad: the armed frame, in whole buffers
@@ -133,7 +140,7 @@ def _transport(card, stride):
     return board, t
 
 
-def test_the_transport_arms_before_it_writes_and_reads():
+def test_the_transport_writes_each_frame_before_it_arms_the_gate():
     class _Recorder:
         def __init__(self):
             self.h2c_data, self.mem = [], []
@@ -161,19 +168,57 @@ def test_the_transport_arms_before_it_writes_and_reads():
     assert t.c2h(0, 12) == bytes(range(12))
     t.card_mem_write(16, bytes(24))
     assert card.mem == [(16, bytes(24))]
-    csr = [e for e in board.log if e[0] == "csr"]
-    # each activation frame: its seq armed first; results: the count, then the seq; the
-    # load: the base (in card words), then the seq
-    assert csr == [
+    log = [e[:2] if e[0] == "dma" else e for e in board.log]
+    # each activation frame written whole, then its seq armed (unarmed, the gate holds the
+    # DMA engine back, so a slow host cannot be overtaken); results: the count, then the seq;
+    # the load: the base (in card words), the frame, then the seq
+    assert log == [
+        ("dma", 0),
         ("csr", 0x1000, 1),
+        ("dma", 0),
         ("csr", 0x1000, 2),
         ("csr", 0x1008, 3),
         ("csr", 0x1004, 1),
         ("csr", 0x1010, 2),
+        ("dma", 1),
         ("csr", 0x100C, 1),
     ]
     with pytest.raises(ValueError, match="whole 8-byte words"):
         t.card_mem_write(4, bytes(8))
+
+
+def test_a_large_card_memory_load_goes_in_frames_that_fit_ahead_of_the_gate():
+    """A frame is written whole before its gate is armed, and the driver takes at most half
+    its ring ahead of a DMA engine waiting at that gate: a load larger than
+    ``max_frame_buffers`` is split, each part at its own base, and each part finished
+    (the loader's word count) before the next is armed."""
+
+    class _Memory:
+        def __init__(self):
+            self.mem = []
+
+        def card_mem_write(self, addr, data):
+            self.mem.append((addr, data))
+
+    card = _Memory()
+    board = _Board(card, 8)
+    t = LitePCIeCardTransport(
+        board.channel(0),
+        board.channel(1),
+        board.csr,
+        buffer_size=BUF,
+        stride=8,
+        spacers=4,
+        max_frame_buffers=6,  # 2 buffers of data a frame: 120 bytes, 15 words
+    )
+    data = bytes(range(256)) + bytes(range(144))  # 400 bytes, 50 words
+    t.card_mem_write(16, data)
+    assert [a for a, _d in card.mem] == [16, 136, 256, 376]
+    assert b"".join(d for _a, d in card.mem) == data
+    frames = [n for e, i, *n in board.log if e == "dma" and i == 1]
+    assert len(frames) == 4 and all(n[0] <= 6 * BUF for n in frames)
+    with pytest.raises(ValueError, match="at most 6 fit ahead of the gate"):
+        t.h2c(0, bytes(4 * 200))  # an activation frame of 4 + 13 buffers
 
 
 def test_a_layer_through_the_framed_transport_is_exact():

@@ -9,8 +9,9 @@ unchanged over it. This runs:
   again and again -- exact? and the cycles a load and a dispatch take (100 MHz host clock)
 * ``spacers``: how many spacer buffers a host -> card frame needs (the DMA engine reads
   ahead of the gate; the transport sends 4)
-* ``latency``: the host slow between its system calls (the gate armed long before the frame
-  is written, results read late)
+* ``latency``: the host slow before each DMA read and write -- with the gate armed before its
+  frame is written (the old order) the DMA engine overtakes the write and the frame is lost;
+  written first, then armed (the transport now), nothing depends on the host's speed
 * ``addr64``: 64-bit DMA addresses with the rings on both sides of 4 GB -- LitePCIe's TLP
   packetizer then corrupts its stream (why the board top uses 32-bit addresses)
 * ``no_trailer``: FramePad without its trailer buffer -- the stock driver counts a buffer
@@ -70,6 +71,7 @@ def run_case(
     frame_trailer=True,
     cycles_per_ms=100_000,
     load_timeout=60.0,
+    arm_first=False,
     seed=11,
 ) -> dict:
     """Two layers loaded, then ``dispatches`` dispatches alternating between them."""
@@ -97,6 +99,7 @@ def run_case(
         "address_width": address_width,
         "rings_straddle_4GB": high_rings,
         "frame_trailer": frame_trailer,
+        "arm_first": arm_first,
     }
     t0 = time.perf_counter()
     exact, error = [], None
@@ -109,6 +112,7 @@ def run_case(
             buffer_size=buffer_size,
             spacers=spacers,
             load_timeout=load_timeout,
+            arm_first=arm_first,
         )
         out["open_cycles"] = b.cycles
         driver = RailNetPCIeDriver(bridge=CardDmaBridge(tr))
@@ -163,7 +167,11 @@ def main() -> int:
         elif case == "spacers":
             rows = [run_case(spacers=n, cycles_per_ms=1000, load_timeout=0.5) for n in (3, 2, 1, 0)]
         elif case == "latency":
-            rows = [run_case(syscall_cycles=n) for n in (1_000, 20_000, 200_000)]
+            rows = [
+                run_case(
+                    syscall_cycles=20_000, arm_first=True, cycles_per_ms=1000, load_timeout=0.5
+                )
+            ] + [run_case(syscall_cycles=n) for n in (1_000, 20_000, 200_000)]
         elif case == "addr64":
             rows = [
                 run_case(address_width=64, high_rings=False),
@@ -176,7 +184,7 @@ def main() -> int:
         report[case] = rows
         for r in rows:
             keep = ("spacers", "syscall_cycles", "address_width", "rings_straddle_4GB")
-            keep += ("frame_trailer", "all_exact", "dispatch_cycles", "error")
+            keep += ("frame_trailer", "arm_first", "all_exact", "dispatch_cycles", "error")
             print(case, json.dumps({k: r.get(k) for k in keep}), flush=True)
         path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("->", path)

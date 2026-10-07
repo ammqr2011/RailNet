@@ -260,6 +260,8 @@ class LitePCIeCardTransport:
         stride: Optional[int] = None,
         load_timeout: Optional[float] = 60.0,
         spacers: int = SPACER_BUFFERS,
+        max_frame_buffers: int = 64,
+        arm_first: bool = False,
     ):
         missing = [k for k in self.CSRS if k not in csr]
         if missing:
@@ -271,6 +273,10 @@ class LitePCIeCardTransport:
         self._stride = stride  # card-memory word stride in bytes; from the card if None
         self.load_timeout = load_timeout  # seconds a card-memory load may stall
         self.spacers = int(spacers)  # empty buffers ahead of each host -> card frame
+        # a host -> card frame is written whole, then its gate armed (_send); a card-memory
+        # load larger than this goes in several frames
+        self.max_frame_buffers = int(max_frame_buffers)
+        self.arm_first = bool(arm_first)  # the old order, which a slow host breaks
 
     @classmethod
     def open(
@@ -299,12 +305,33 @@ class LitePCIeCardTransport:
     def mmio_read(self, offset: int) -> int:
         return int(self.dma0.reg(self.card_offset + offset))
 
+    def _send(self, dma: Any, gate: str, key: str, data: bytes, timeout) -> None:
+        """One host -> card frame: written whole, then its gate armed. Unarmed, the gate holds
+        the DMA engine at a buffer boundary, where it can have read ahead only its FIFO's
+        worth -- fewer buffers than the spacers -- so none of the frame's buffers is read
+        before it is written, however long the host takes between the write and the arm.
+        Armed first, a host delayed between the two lets the engine run on through buffers
+        not written yet (hardware/fpga/board_sim.py: the frame was lost)."""
+        seq = self._next(key)
+        data = frame(seq, data, self.buffer_size, self.spacers)
+        if self.arm_first:
+            self._csr(gate, seq)
+            dma.write(data, timeout=timeout)
+            return
+        if len(data) > self.max_frame_buffers * self.buffer_size:
+            # the driver takes at most half its ring ahead of the engine, and the engine
+            # waits at the unarmed gate: a larger frame would never finish its write
+            raise ValueError(
+                f"a {len(data) // self.buffer_size}-buffer frame: at most "
+                f"{self.max_frame_buffers} fit ahead of the gate"
+            )
+        dma.write(data, timeout=timeout)
+        self._csr(gate, seq)
+
     def h2c(self, channel: int, data: bytes, timeout: Optional[float] = None) -> None:
         if channel != 0:
             raise ValueError("this board streams only activations on H2C channel 0")
-        seq = self._next("act")
-        self._csr("railnet_act_gate_arm", seq)
-        self.dma0.write(frame(seq, data, self.buffer_size, self.spacers), timeout=timeout)
+        self._send(self.dma0, "railnet_act_gate_arm", "act", data, timeout)
 
     def c2h(self, channel: int, nbytes: int, timeout: Optional[float] = None) -> bytes:
         """The result frame's ``nbytes``. Buffers ahead of it -- the padded-out rest of a
@@ -336,18 +363,23 @@ class LitePCIeCardTransport:
         stride = self._stride or self._card_stride()
         if byte_addr % stride or len(data) % stride:
             raise ValueError(f"card memory is written in whole {stride}-byte words")
-        self._csr("railnet_loader_base", byte_addr // stride)
-        seq = self._next("load")
-        self._csr("railnet_load_gate_arm", seq)
-        self.dma1.write(frame(seq, data, self.buffer_size, self.spacers), timeout=self.load_timeout)
-        words = len(data) // stride
         now = getattr(getattr(self.dma1, "ops", None), "monotonic", time.monotonic)
         sleep = getattr(getattr(self.dma1, "ops", None), "sleep", time.sleep)
-        deadline = None if self.load_timeout is None else now() + self.load_timeout
-        while self.dma0.reg(self.csr["railnet_loader_words"]) < words:
-            if deadline is not None and now() > deadline:
-                raise TimeoutError(f"card memory load: the loader stopped short of {words} words")
-            sleep(5e-5)
+        # frames of at most max_frame_buffers buffers (header and count included)
+        room = (self.max_frame_buffers - self.spacers) * self.buffer_size - 8
+        chunk = len(data) if self.arm_first else max(stride, room // stride * stride)
+        for off in range(0, len(data), chunk):
+            part = data[off : off + chunk]
+            self._csr("railnet_loader_base", (byte_addr + off) // stride)
+            self._send(self.dma1, "railnet_load_gate_arm", "load", part, self.load_timeout)
+            words = len(part) // stride
+            deadline = None if self.load_timeout is None else now() + self.load_timeout
+            while self.dma0.reg(self.csr["railnet_loader_words"]) < words:
+                if deadline is not None and now() > deadline:
+                    raise TimeoutError(
+                        f"card memory load: the loader stopped short of {words} words"
+                    )
+                sleep(5e-5)
 
     def _card_stride(self) -> int:
         from railnet.runtime.card_caps import decode_caps
