@@ -28,6 +28,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -412,7 +413,9 @@ def build(
         .replace("__CORE_P__", str(int(clocks[1])))
     )
     card_src = card_v.read_text(encoding="utf-8")
-    key = hashlib.sha1((verilog + card_src + harness).encode()).hexdigest()[:16]
+    # LiteX stamps its Verilog with the time it was written: not part of the key
+    stable = re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", "", verilog)
+    key = hashlib.sha1((stable + card_src + harness).encode()).hexdigest()[:16]
     out = BUILD / key
     lib = out / "librailnet_board_sim.so"
     if not lib.exists():
