@@ -1,0 +1,64 @@
+# Long context: a bounded KV cache, with every bit of the whole one
+
+Gemma3 1B reads up to 32,768 tokens, and 22 of its 26 layers attend only to the last 512
+(a sliding window; every sixth layer is global). Keeping every key of every layer costs
+106 KB a token in the host's float64 -- 3.3 GB for one 32k-token conversation -- and every
+decode step scores all of them. RailNet's KV cache keeps about a window of keys in the
+local layers, and the attention still gives exactly the whole cache's bits.
+
+## Why dropping keys does not change a bit
+
+The host's attention is defined step by step (`railnet/hostmath.py`): a query's scores
+against the keys, masked (`-inf` for a future key or one out of the window), a softmax whose
+sum runs in eight lanes (key `j` in lane `j mod 8`, each lane in increasing `j`, then the
+lanes combined in a fixed tree), and the weighted sum of the values in increasing key
+order from `+0.0`. A key out of the window is masked in every row that would hold it: its
+`exp` is `+0.0`, which leaves its lane's running sum as it was, and its weight times its
+value is `±0.0`, which leaves the weighted sum's running total as it was. So the keys a
+row cannot see can be left out -- provided the keys it can see stay in their lanes, which
+they do when what is dropped is a multiple of eight positions. `KVCache.trim`
+(`railnet/transformer.py`) drops the keys before `first_query - window + 1`, rounded down to
+a multiple of 8, a block at a time (when a quarter window or more can go); the cache keeps
+`start` (the absolute position of its first key) and the mask works in absolute positions.
+
+Tested on a tiny Gemma3 with a window of 12 run far past it (`tests/unit/test_long_context.py`):
+the rows bit-identical to the whole cache's whole, in pieces and token by token, the held
+keys the whole cache's at the same positions; `generate()` greedy and sampled; speculative
+decoding (which truncates the cache); a multi-turn chat through the engine's prefix cache
+(which reuses a finished request's cache only where its window still holds what the next
+queries see); long and short requests served together. `RAILNET_KV_WINDOW=0` keeps every
+key (the reference those tests compare against).
+
+## Measured: Gemma3 1B, one decode step at a context of N tokens
+
+`research/long_context.py scaling` -> `results/long_context_scaling.json` (4-vCPU Xeon at
+2.1 GHz, 2 MB L2 per core; the 26 layers' caches filled with N positions of random keys and
+values -- prefilling 32k real tokens would take the CPU path hours, and the attention's cost
+does not depend on the values):
+
+| context | KV cache, windowed | KV cache, whole | step, windowed | step, whole | attention, windowed | attention, whole | same hidden state |
+|---:|---:|---:|---:|---:|---:|---:|:-:|
+| 1,024 | 67 MB | 111 MB | 389 ms | 367 ms | 19 ms | 31 ms | yes |
+| 4,096 | 115 MB | 423 MB | 423 ms | 440 ms | 30 ms | 98 ms | yes |
+| 8,192 | 179 MB | 839 MB | 376 ms | 527 ms | 45 ms | 174 ms | yes |
+| 16,384 | 307 MB | 1,671 MB | 421 ms | 870 ms | 67 ms | 406 ms | yes |
+| 32,768 | **563 MB** | 3,335 MB | **495 ms** | 1,146 ms | **123 ms** | 721 ms | **yes** |
+
+At 32k the cache is 5.9x smaller and a token 2.3x faster; with the window a 32k-token context
+costs a decode step a quarter more than a 1k one. What still grows is the 4 global layers'
+16 KB a token.
+
+## Long prompts
+
+A prompt longer than 512 tokens is prefilled a piece at a time (`generate()`,
+`PREFILL_CHUNK`; the engine: `prefill_chunk` and `max_step_tokens`): the attention's
+scores for a piece are (heads, 512, keys) -- a whole 32k-token prompt's would be 32 GB --
+with the bits of the whole prompt at once (the masked keys at the end of a row add
+nothing either).
+
+## Serving long contexts
+
+`railnet serve --kv-cache-mb N` bounds the memory the running requests' caches may reach: a
+request is admitted when its cache at prompt + `max_tokens` (`Engine.kv_bytes`: a local
+layer's about a window) fits beside the others' reservations, and otherwise waits its turn;
+one longer than the model's context or than the budget alone is refused with a 400.

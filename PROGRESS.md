@@ -3,6 +3,23 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: K7 — uzun bağlam: pencereli KV önbelleği bit-bit kesin, 32k'da 6× az bellek (2026-10-07)
+
+- **Pencereli KV önbelleği:** Gemma3 1B'nin 26 katmanının 22'si yalnız son 512 token'a bakıyor; her
+  katman her anahtarı tutuyordu (float64'te token başına 106 KB; 32k'lık tek sohbet 3.3 GB). Artık yerel
+  katmanın önbelleği hiçbir sorgunun göremeyeceği anahtarları 8'in katları hâlinde düşürüyor
+  (`KVCache.trim`, `start`/`window`). Düşen anahtar her satırda maskeli olduğundan softmax şeridine +0.0,
+  ağırlıklı toplama ±0.0 ekliyordu; başlangıç 8'in katı olunca diğer anahtarlar şeritlerinde kalıyor →
+  **bitler tam önbelleğinkiyle aynı** (testli; 1k–32k'da gerçek modelde de ölçüldü).
+- **Ölçüm (`results/long_context_scaling.json`):** 32k'da KV 3,335 → 563 MB, adım 1,146 → 495 ms, dikkat
+  721 → 123 ms; 32k bağlam bir token'a 1k'ya göre yalnız ~%25 ek maliyet.
+- **Uzun prompt'lar** 512'lik parçalarla dolduruluyor (generate, spekülatif; skorlar (başlık, n, n) değil).
+- **KV bütçesi:** `railnet serve --kv-cache-mb`; sığmayan istek bekliyor, hiç sığmayacak veya model
+  bağlamını aşan istek 400 alıyor.
+- **Gerçek uzun prompt taraması** (depo belgelerinden 600–3000 token, açgözlü/örneklemeli): ilk 3'te
+  pencereli = tam önbellek, anlamlı özetler; tamamı + birlikte sunum koşuyor.
+- **Ağ açıldı:** huggingface.co erişilebilir; Qwen2.5-0.5B-Instruct indirildi (K5).
+
 ## YENİ: K6 açıldı — kesin Stage B sky130'da DRC/LVS temiz; önek önbelleği; logprobs (2026-10-07)
 
 - **K6 (CLM-74, YERLEŞTİRİLDİ/YÖNLENDİRİLDİ):** Docker olmadan sky130 akışı: OpenROAD/Magic/Netgen/Yosys

@@ -29,6 +29,8 @@ hardware/rtl/build/
 
 # Model weights (pulled via git-lfs / downloaded separately)
 model_data/*.safetensors
+model_data_*/
+compiled_*/
 
 # Logs / scratch
 *.log

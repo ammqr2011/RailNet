@@ -137,6 +137,16 @@
    sky130 makroları (`git clone https://github.com/efabless/sky130_sram_macros`; git erişimi var,
    GitHub release indirmeleri yok), kod çözücü dışarıda (paylaşılan) tutulabilir. Ayrıca önek önbelleği
    ölçümü (`research/serving_prefix_cache.py`) boş makinede koşulmalı.
+3m. **2026-10-07 — K7 uzun bağlam:** `KVCache` artık `start`/`window` taşıyor; yerel (kayan pencereli)
+   katman önbelleği görünmeyen anahtarları 8'in katları hâlinde düşürüyor → bitler tam önbellekle aynı
+   (`tests/unit/test_long_context.py`, `docs/LONG_CONTEXT.md`); 32k'da KV 3,335 → 563 MB. Uzun
+   prompt'lar 512'lik parçalarla (`generation.PREFILL_CHUNK`). Sunucuda `--kv-cache-mb`. Dikkat: disk
+   dolunca (OpenLane koşuları) her şey ölüyor — OpenLane koşularından sonra ara adımları silin, yalnız
+   `final/` tutun. Ağ açıldı: `model_data_qwen/` (Qwen2.5-0.5B-Instruct) indirildi;
+   `research/second_model_family.py` derlemeden sonra K5 doğrulamasını yapıyor
+   (`railnet compile model_data_qwen/model.safetensors --out compiled_qwen --jobs 4`).
+   Ölçüm betiklerinde P&R'ı duraklatırken `pkill -f`/`pgrep -f` kullanmayın (kendi kabuğunuzu
+   eşler ve durdurur): `pgrep -x nextpnr-xilinx`.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
