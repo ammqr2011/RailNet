@@ -83,12 +83,12 @@
     }
   },
   "PDN_MACRO_CONNECTIONS": [
-    "lane0.mem0_sram0 vccd1 vssd1 vccd1 vssd1",
-    "lane0.mem0_sram1 vccd1 vssd1 vccd1 vssd1",
-    "lane1.mem0_sram0 vccd1 vssd1 vccd1 vssd1",
-    "lane1.mem0_sram1 vccd1 vssd1 vccd1 vssd1",
-    "lane2.mem0_sram0 vccd1 vssd1 vccd1 vssd1",
-    "lane2.mem0_sram1 vccd1 vssd1 vccd1 vssd1"
+    "lane0.mem0_sram0 VPWR VGND vccd1 vssd1",
+    "lane0.mem0_sram1 VPWR VGND vccd1 vssd1",
+    "lane1.mem0_sram0 VPWR VGND vccd1 vssd1",
+    "lane1.mem0_sram1 VPWR VGND vccd1 vssd1",
+    "lane2.mem0_sram0 VPWR VGND vccd1 vssd1",
+    "lane2.mem0_sram1 VPWR VGND vccd1 vssd1"
   ],
   "PL_MACRO_HALO": "10 10",
   "MAGIC_DRC_USE_GDS": false,
