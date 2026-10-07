@@ -79,10 +79,16 @@ def main() -> int:
             m.n_layers = args.layers
         return m
 
+    description = __doc__.split("\n\n")[0]
+    cfg = Path(args.model).parent / "config.json"
+    if Path(args.artifact).resolve() != (ROOT / "compiled").resolve() and cfg.exists():
+        name = json.loads(cfg.read_text(encoding="utf-8")).get("_name_or_path")
+        description = description.replace("Gemma3 1B", name or Path(args.model).parent.name)
     report: dict = {
-        "description": __doc__.split("\n\n")[0],
+        "description": description,
         "measured": time.strftime("%Y-%m-%d"),
         "artifact": Path(args.artifact).name,
+        "model": str(Path(args.model).parent.name),
         "prompt_ids": ids,
     }
 

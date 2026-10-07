@@ -1,0 +1,57 @@
+{
+  "description": "A whole model_data_qwen (Qwen2.5-0.5B-Instruct) forward pass with every linear on the exact card's RTL.",
+  "measured": "2026-10-07",
+  "artifact": "compiled_qwen",
+  "model": "model_data_qwen",
+  "prompt_ids": [
+    785,
+    6722,
+    315,
+    9625,
+    374
+  ],
+  "card": {
+    "hw_caps": {
+      "num_tiles": 12,
+      "rails": 256,
+      "lanes": 3,
+      "codebook_depth": 8192,
+      "codebook_share": 2,
+      "rail_share": true,
+      "route_code_short": 10,
+      "route_code_groups": 3,
+      "word_w": 156
+    },
+    "term_reg": true,
+    "rmw_reg": true,
+    "card_top": false,
+    "core_cycles": 190232761,
+    "batch": 1,
+    "overlap": false,
+    "linears_loaded": 168,
+    "linears_coded": 168,
+    "card_memory_words": 26388402,
+    "linear_calls": 168,
+    "vectors": 840,
+    "card_cycles": 190232761,
+    "card_cycles_per_token": 38046552,
+    "csr_writes": 7057,
+    "dram_reads": 135420425,
+    "verilator_build_s": 40.3,
+    "load_s": 151.9,
+    "run_s": 748.6,
+    "sim_kcycles_per_s": 254.1
+  },
+  "emulator_s": 4.5,
+  "comparison": {
+    "vocab": 151936,
+    "card_bit_identical_to_emulator": true,
+    "logits_differing_from_emulator": 0,
+    "logits_on_cpu_exact_bf16_bits": "151926/151936",
+    "max_relative_difference_to_cpu_exact": 0.001783637823835021,
+    "greedy_token_card": 12095,
+    "greedy_token_cpu_exact": 12095,
+    "greedy_token_same": true
+  },
+  "evidence_tier": "SIMULATED (the card RTL compiled by Verilator, cycle-identical to the Amaranth simulation; real checkpoint weights; no PCIe link, DMA engine, clock crossing or board)"
+}

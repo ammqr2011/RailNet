@@ -1113,7 +1113,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED on CPU (real checkpoint)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "The checkpoint's config.json gives eos_token_id as one id, which generation iterated as a list; fixed (railnet.runtime.generation.eos_token_ids). The checkpoint is Apache-2.0 (model_data_qwen/LICENSE), downloaded from Hugging Face; it is not in the repository.",
+        "notes": "On the card (SIMULATED): every linear of a 5-token prompt on the 12-tile exact card's RTL in Verilator (research/rtl_full_model_verilator.py --artifact compiled_qwen --model model_data_qwen/model.safetensors --rmw-reg -> results/rtl_full_model_verilator_qwen.json): logits 151,936 / 151,936 bit-identical to Bf16wCardEmulator, 151,926 / 151,936 on the CPU exact path's BF16 bits (the card rounds each linear to float32 once), greedy token 12095 on both; 190,232,761 core cycles. The checkpoint's config.json gives eos_token_id as one id, which generation iterated as a list; fixed (railnet.runtime.generation.eos_token_ids). The checkpoint is Apache-2.0 (model_data_qwen/LICENSE), downloaded from Hugging Face; it is not in the repository.",
     },
 ]
 
