@@ -1143,7 +1143,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED on CPU (real checkpoint)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "No code changed for it: the Llama context (railnet/transformer.py) already served Llama 3 shapes in tests; this is the first real Llama-architecture checkpoint run end to end. The model answers the capital of Turkey with 'Bursa' (a 360M model's answer, the same on both paths). The checkpoint is Apache-2.0 (its model card), downloaded from Hugging Face; it is not in the repository.",
+        "notes": "On the card (SIMULATED): every linear (224) of a 5-token prompt on the 12-tile exact card's RTL in Verilator (research/rtl_full_model_verilator.py --artifact compiled_smollm2 --model model_data_smollm2/model.safetensors --ids 504,3575,282,4649,314 --rmw-reg -> results/rtl_full_model_verilator_smollm2.json): logits 49,152 / 49,152 bit-identical to Bf16wCardEmulator, 49,141 / 49,152 on the CPU exact path's BF16 bits (the card rounds each linear to float32 once), greedy token 7042 (' Paris') on both; 169,776,016 core cycles, 23.1 M card-memory words. No code changed for it: the Llama context (railnet/transformer.py) already served Llama 3 shapes in tests; this is the first real Llama-architecture checkpoint run end to end. The model answers the capital of Turkey with 'Bursa' (a 360M model's answer, the same on both paths). The checkpoint is Apache-2.0 (its model card), downloaded from Hugging Face; it is not in the repository.",
     },
 ]
 

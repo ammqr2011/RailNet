@@ -1,0 +1,58 @@
+{
+  "description": "A whole model_data_smollm2 forward pass with every linear on the exact card's RTL.",
+  "measured": "2026-10-07",
+  "artifact": "compiled_smollm2",
+  "model": "model_data_smollm2",
+  "prompt_ids": [
+    504,
+    3575,
+    282,
+    4649,
+    314
+  ],
+  "card": {
+    "hw_caps": {
+      "num_tiles": 12,
+      "rails": 256,
+      "lanes": 3,
+      "codebook_depth": 8192,
+      "codebook_share": 2,
+      "rail_share": true,
+      "route_code_short": 10,
+      "route_code_groups": 3,
+      "word_w": 156
+    },
+    "term_reg": true,
+    "rmw_reg": true,
+    "card_top": false,
+    "board": false,
+    "core_cycles": 169776016,
+    "batch": 1,
+    "overlap": false,
+    "linears_loaded": 224,
+    "linears_coded": 224,
+    "card_memory_words": 23134519,
+    "linear_calls": 224,
+    "vectors": 1120,
+    "card_cycles": 169776016,
+    "card_cycles_per_token": 33955203,
+    "csr_writes": 9409,
+    "dram_reads": 120241395,
+    "verilator_build_s": 13.5,
+    "load_s": 116.5,
+    "run_s": 636.6,
+    "sim_kcycles_per_s": 266.7
+  },
+  "emulator_s": 4.2,
+  "comparison": {
+    "vocab": 49152,
+    "card_bit_identical_to_emulator": true,
+    "logits_differing_from_emulator": 0,
+    "logits_on_cpu_exact_bf16_bits": "49141/49152",
+    "max_relative_difference_to_cpu_exact": 0.020490575307502555,
+    "greedy_token_card": 7042,
+    "greedy_token_cpu_exact": 7042,
+    "greedy_token_same": true
+  },
+  "evidence_tier": "SIMULATED (the card RTL compiled by Verilator, cycle-identical to the Amaranth simulation; real checkpoint weights; no PCIe link, DMA engine, clock crossing or board)"
+}
