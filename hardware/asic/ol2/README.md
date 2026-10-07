@@ -49,3 +49,49 @@ python research/sky130_ol2.py collect stage_b_exact --run r5   # results/sky130_
 r5: 17,986 cells (321 hold buffers), 98,710 um^2 of cells, a 476.96 x 487.68 um die
 (0.233 mm^2, 45.6 % utilization), 262 mm of wire, 9.4 mW; hold slack +0.11 ns; the typical
 corner has +10.1 ns (about 100 MHz). A block, not a chip; nothing fabricated.
+
+* **`exact_tile_sram`** -- a whole exact tile as the card places it (three lanes, registered
+  route terms and accumulator writes, FP16 rails, the decoder and rails outside), its lane
+  accumulators (3 x 256 x 48 bits) in six of OpenRAM's `sky130_sram_1kbyte_1rw1r_32x256_8`
+  macros (two a lane: port 1 reads, port 0 writes). The macros are not in the repository:
+  `scripts/setup_sky130_tools.sh` fetches them; copy their GDS, LEF, LVS netlist and TT
+  liberty into `exact_tile_sram/macros/`.
+
+### SRAM tile runs (`results/sky130_exact_tile_sram.json`: s11)
+
+| run | change | outcome |
+|---|---|---|
+| s2 | first try | the macros on no power net (`PDN_MACRO_CONNECTIONS` named `vccd1`, the macro's pin, not a net of the design); ran out of disk |
+| s3 | power on `VPWR`/`VGND` | OpenROAD's antenna check failed (`ODB-0391 order_wires`) after heuristic diode insertion |
+| s4 | heuristic diodes off | through: route DRC 0, LVS clean, 77 antenna nets; slow corner -2.36 ns |
+| s5-s9 | long wires buffered (400 / 200 um), density, halo | the same OpenROAD failure each time, deterministic: diodes clustered beside the driving buffer |
+| s10 | diode padding 2 sites | through: LVS clean, 98 antenna nets, slow corner -3.07 ns -- the worst path starts at a macro's `dout1` at the clock's **falling** edge |
+| **s11** | **the macros on the inverted clock**, 60-um margins and 132-um channels (1500 x 1600 um), no wire buffering | **setup and hold met at all nine corners** (worst +0.012 ns slow, +6.43 ns typical), LVS clean, route DRC 0, Magic DRC 0 (below); 116 antenna nets and 1,597 max-slew pins left |
+
+What each fix was:
+
+* **The macros' power.** `PDN_MACRO_CONNECTIONS` is `<instance> <vdd net> <gnd net> <vdd pin>
+  <gnd pin>`; the nets must be the design's (`VPWR`/`VGND`), the pins the macro's
+  (`vccd1`/`vssd1`). The PDN only warns otherwise. `tests/unit/test_sky130_configs.py` checks it.
+* **OpenROAD 2024-02's `order_wires` failure** after antenna diode insertion: the diodes went
+  next to the driving buffer; `DIODE_PADDING: 2` spreads them and the check runs.
+* **Magic DRC with OpenRAM macros.** On the GDS, Magic's full deck flags every bit cell (their
+  SRAM-rule marker layers, 33/42, 33/43, 22/21, 22/22, 235/0, are unknown to it: 725 MB of
+  report, and OpenLane ran out of memory parsing it); on the DEF it flags nwell.4 in every row
+  (the standard cells as LEF abstracts). So `RUN_MAGIC_DRC: false`, and
+  `drc_macro_abstract.tcl` runs the full deck on the GDS with the macros as their LEF
+  abstracts: every placed cell and wire, against the macros' pins and obstructions too. A
+  positive control (a 0.05-um met1 square painted in the core) gives 12 errors.
+  `MAGIC_CAPTURE_ERRORS: false`: OpenLane counted Magic's unknown-layer notes while it only
+  read the macro's bounding box.
+* **The macro's read timing.** It registers its inputs at its clock's rising edge and drives
+  `dout` after the falling edge, so on the tile's clock the read-modify-write's adder had half
+  a cycle. `bf16w_tile.py` now clocks the macros inverted: address and data are taken half a
+  cycle after the registers that drive them, the read data arrives just after the next rising
+  edge -- the same memory cycle for cycle (the `sram="model"` tests pass unchanged).
+* **Channels.** The macro has pins on all four sides (port 0 bottom and left, port 1 top and
+  right): every edge needs room for wires.
+
+Left: the antenna nets and max-slew pins are on long nets around the macros (met1-met3
+partial ratios up to 9x). The liberty for the macro is its TT one at every corner.
+
