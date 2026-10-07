@@ -53,10 +53,11 @@ def _steps(run: Path) -> list[Path]:
     """The run's step directories (and their sub-steps), oldest first."""
     found = []
     for d in run.rglob("*"):
-        if d.is_dir() and STEP.match(d.name) and "tmp" not in d.parts:
+        if d.is_dir() and STEP.match(d.name) and "tmp" not in d.relative_to(run).parts:
             found.append(d)
     return sorted(
-        found, key=lambda d: [int(STEP.match(p).group(1)) for p in d.parts if STEP.match(p)]
+        found,
+        key=lambda d: [int(STEP.match(p).group(1)) for p in d.relative_to(run).parts],
     )
 
 
