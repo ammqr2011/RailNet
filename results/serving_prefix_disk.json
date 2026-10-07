@@ -1,0 +1,34 @@
+{
+  "description": "A long document asked about twice, with a server restart between: the prefix cache on disk.",
+  "measured": "2026-10-07",
+  "document": "docs/RAILS.md",
+  "method": "1500 tokens of the document, two questions in one chat (the model's chat template), at most 32 new tokens each, greedy; a new engine for each on the same --prefix-cache-dir; plans and the int8 LM head built before",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "question": 1,
+      "prompt_tokens": 1524,
+      "cached_tokens": 0,
+      "ttft_s": 106.79,
+      "total_s": 123.03,
+      "reply": "A rail is a fundamental design parameter in the Gemma3 1B model, representing a free space within the system, and it\u2019s crucial for the model"
+    },
+    {
+      "question": 2,
+      "prompt_tokens": 1578,
+      "cached_tokens": 1555,
+      "ttft_s": 1.98,
+      "total_s": 11.53,
+      "reply": "The document states that every configuration here is lossless, meaning each weight reconstructs its exact bits."
+    }
+  ],
+  "disk_entries_mb": 144.2,
+  "second_reply_same_as_generate": true,
+  "evidence_tier": "MEASURED on CPU"
+}

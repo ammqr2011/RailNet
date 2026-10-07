@@ -130,7 +130,13 @@ manifest and configuration, its source checkpoint's digest), backend (the card r
 linear to float32 once, the CPU path does not), host-math version and KV window: keys and
 values computed any other way are never loaded. Tested: a new engine on the same directory
 starts the next turn from the disk entry with the tokens `generate()` gives the whole prompt
-(`tests/unit/test_serving.py`). `research/serving_prefix_disk.py` measures it on Gemma3 1B.
+(`tests/unit/test_serving.py`). Measured on Gemma3 1B (`research/serving_prefix_disk.py`,
+`results/serving_prefix_disk.json`; 1,500 tokens of `docs/RAILS.md` and a question, then -- a new
+engine on the same directory -- the same chat with a second question): the first question's
+1,524 prompt tokens took 106.8 s to the first token; after the restart the second question's
+1,578 found 1,555 on disk (the document, the first question and its reply) and its first token
+came in **1.98 s**, with the tokens `generate()` gives the whole prompt. The disk entries: 144 MB.
+(A 4-vCPU Xeon with 2 MB of L2 per core, one core busy with another job at low priority.)
 
 ## How fast (measured, CPU)
 
