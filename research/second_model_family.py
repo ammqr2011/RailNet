@@ -1,13 +1,16 @@
-"""A second real model family end to end (K5): a compiled Qwen2.5 checkpoint, exact.
+"""A second real model family end to end (K5): a compiled checkpoint, exact.
 
-After ``railnet compile <checkpoint> --out <compiled>``: every compiled weight decoded
-against the checkpoint's own bits; the rail path's logits and every layer's hidden state
+Qwen2.5-0.5B-Instruct (qwen2) and SmolLM2-360M-Instruct (llama) so far. After
+``railnet compile <checkpoint> --out <compiled>``: every compiled weight decoded against
+the checkpoint's own bits; the rail path's logits and every layer's hidden state
 against the dense reference's (BF16 bits); greedy generation on both; a few chat prompts
 through the model's chat template; and the same prompts served together through the
 engine, each request's tokens against generate()'s alone.
 
     python research/second_model_family.py --compiled compiled_qwen \
         --source model_data_qwen/model.safetensors -> results/qwen2_5_0_5b_end_to_end.json
+    python research/second_model_family.py --compiled compiled_smollm2 \
+        --source model_data_smollm2/model.safetensors --out results/smollm2_360m_end_to_end.json
 
 MEASURED on CPU.
 """
@@ -119,7 +122,10 @@ def main() -> int:
         print("chat:", json.dumps(c), flush=True)
 
     report = {
-        "description": __doc__.split("\n\n")[0],
+        "description": __doc__.split("\n\n")[0].replace(
+            "a compiled checkpoint",
+            f"{Path(args.source).parent.name} ({model.config.get('model_type')})",
+        ),
         "measured": time.strftime("%Y-%m-%d"),
         "model": model.config.get("_name_or_path") or Path(args.source).parent.name,
         "model_type": model.config.get("model_type"),

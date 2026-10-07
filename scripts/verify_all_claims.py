@@ -1130,6 +1130,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Bugs found by it, all fixed: (1) the board top took DMA data from the reader's own source and gave results to the writer's own sink, both already driven by the DMA's buffering/loopback chain -- nothing would have moved; (2) LitePCIe's TLP packetizer (2024.12 and master) picks its 3- or 4-dword header inserter from the TLP waiting at its input, so a 64-bit-address request lands inside a 32-bit-address write -- the board uses 32-bit DMA addresses; (3) the stock driver counts a buffer only when the next is done, and its poll() says POLLIN only past two waiting buffers -- FramePad sends a trailer buffer, the channel waits on the driver's counters; (4) card_mem_write returned while its frame was behind its spacers (the next arm dropped it), and arming before writing lets a slow host be overtaken -- frames are written whole, then armed, loads chunked to 64 buffers and finished before the next. Also found: nothing initialized the board's DDR3 (no CPU) -- a VexRiscv with LiteX's BIOS now does (sdram_init, read leveling), its BIOS compiled here. The vendored LitePCIe test model decoded 32 of a request's 64 address bits (fixed). The gates and the pad work on the DMA's 128-bit words (WideFrameGate / WideFramePad, tested word for word against the 32-bit ones): 14,000 -> 6,085 cycles a dispatch.",
     },
+    {
+        "claim_id": "CLM-78",
+        "category": "K5: a third model, Llama architecture (SmolLM2-360M-Instruct), exact",
+        "claim": "A Llama-architecture checkpoint compiles losslessly and runs bit-exactly through the same path: every compiled weight decodes to the checkpoint's bits, the rail path's logits and every layer's hidden state are the dense reference's BF16 bits, greedy generation gives the dense path's tokens, and chat prompts served together give each request's tokens alone.",
+        "claimed_value": "SmolLM2-360M-Instruct (llama: 32 layers, 960 hidden, 15 / 5 heads, tied embeddings, vocab 49,152): 224 / 224 tensors PASS (1,431 s, 4 vCPUs, 552 MB); 314,572,800 weights, 0 BF16 mismatches; 3 prompts, logits 0 BF16 mismatches, all layers exact; 12 greedy tokens the dense path's; 6 chat prompts (chat template, 3 greedy and 3 sampled) served together as alone.",
+        "source": "research/second_model_family.py -> results/smollm2_360m_end_to_end.json; railnet/verification/{source,model}.py",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/smollm2_360m_end_to_end.json')); print(d['all_exact'], d['source_check']['bf16_bit_mismatches'], [f['logit_bf16_mismatch'] for f in d['forward_vs_dense']])\"",
+        "reproduction_timeout_s": 60,
+        "expected_result": "True 0 [0, 0, 0]",
+        "actual_result": "CONFIRMED 2026-10-07 (the run itself: railnet compile model_data_smollm2/model.safetensors --out compiled_smollm2 --jobs 4, then python research/second_model_family.py --compiled compiled_smollm2 --source model_data_smollm2/model.safetensors --out results/smollm2_360m_end_to_end.json).",
+        "evidence_tier": "MEASURED on CPU (real checkpoint)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "No code changed for it: the Llama context (railnet/transformer.py) already served Llama 3 shapes in tests; this is the first real Llama-architecture checkpoint run end to end. The model answers the capital of Turkey with 'Bursa' (a 360M model's answer, the same on both paths). The checkpoint is Apache-2.0 (its model card), downloaded from Hugging Face; it is not in the repository.",
+    },
 ]
 
 
