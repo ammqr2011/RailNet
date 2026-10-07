@@ -1,0 +1,5 @@
+read_rtlil stage_b_exact.il
+hierarchy -top stage_b_exact
+proc
+opt -purge
+write_verilog -noattr stage_b_exact.v

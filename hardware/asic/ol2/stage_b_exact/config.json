@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "version": 2,
+    "flow": "Classic"
+  },
+  "DESIGN_NAME": "stage_b_exact",
+  "VERILOG_FILES": [
+    "dir::src/stage_b_exact.v"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20,
+  "FP_CORE_UTIL": 40,
+  "PL_TARGET_DENSITY_PCT": 55,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_KLAYOUT_DRC": false,
+  "RUN_HEURISTIC_DIODE_INSERTION": true,
+  "DIODE_ON_PORTS": "in",
+  "GRT_ANTENNA_ITERS": 6,
+  "GRT_ANTENNA_MARGIN": 20,
+  "HEURISTIC_ANTENNA_THRESHOLD": 70,
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 0.6,
+  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.5
+}

@@ -1070,6 +1070,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "The board's card top too (research/rtl_full_model_verilator.py --card-top -> results/rtl_full_model_verilator_card_top.json: the core behind the PCIe-side clock crossings, host clock 100 MHz, core ~77 MHz; VerilatorBridge card_top, tested against the Amaranth card top on small layers): 262,144 / 262,144 logits as the emulator, greedy token 607, 70,155,352 core cycles per token (+0.01 % over the core alone).",
     },
+    {
+        "claim_id": "CLM-74",
+        "category": "ASIC: the card's exact Stage B in sky130, sign-off clean",
+        "claim": "The card's exact Stage B -- the rails decoded per layer (BF16 or FP16), the multiply, the wide shift, the integer accumulator and the four-stage float conversion -- places and routes in sky130A (sky130_fd_sc_hd) at 50 MHz with no DRC, LVS or antenna error and no setup or hold violation at any of the nine corners, with open-source tools and no Docker.",
+        "claimed_value": "hardware/rtl/bf16w_tile.py StageBExact(fp16_rails=True, external_rails=True), OpenLane 2.0.8 Classic flow, run r5: 17,986 standard cells (321 hold buffers), 98,710 um^2 of cells in a 476.96 x 487.68 um die (0.233 mm^2, 45.6 % utilization), 262 mm of wire; Magic DRC 0, route DRC 0, illegal overlaps 0, Netgen LVS 0 errors (0 device, net and pin differences), antenna 0 nets / 0 pins; worst setup slack +0.150 ns (max_ss_100C_1v60), hold +0.106 ns, 0 violations; typical corner +10.09 ns (about 100 MHz possible at nominal), 9.4 mW. Runs r2-r4 on the way: r2 (defaults) DRC/LVS clean, 6 antenna nets, -0.32 ns at the slow corner; r3 (heuristic diodes) 1 antenna net; r4 (antenna margin 20 %) 0, -0.08 ns; r5 (resizer setup margins 0.6 / 0.5 ns) clean.",
+        "source": "research/sky130_ol2.py (export, collect), hardware/asic/ol2/stage_b_exact/config.json, scripts/setup_sky130_tools.sh -> results/sky130_stage_b_exact.json",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/sky130_stage_b_exact.json')); m=d['metrics']; print(d['signoff_clean'], m['magic__drc_error__count'], m['design__lvs_error__count'], m['antenna__violating__nets'], m['timing__setup_vio__count'], m['timing__hold_vio__count'])\"",
+        "reproduction_timeout_s": 60,
+        "expected_result": "True 0 0 0 0 0",
+        "actual_result": "CONFIRMED 2026-10-07: True 0 0 0 0 0 (the flow itself: scripts/setup_sky130_tools.sh, then the command in hardware/asic/ol2/README.md; about 13 minutes on 4 vCPUs).",
+        "evidence_tier": "PLACED AND ROUTED (open-source tools on the sky130A PDK; a block, not a chip; not fabricated)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Tools from conda (litex-hub builds of 2024-02: OpenROAD 2.0-12381-g01bba3695, Magic 8.3.465, Netgen 1.5.272, Yosys 0.38) and sky130A from litex-hub's open_pdks 1.0.471, OpenLane 2.0.8 from PyPI. Skipped: KLayout stream-out and XOR (KLayout not installed; Magic writes the GDS), the IR-drop report and the generated LEF's antenna-property check (two OpenLane 2.0.8 calls this OpenROAD build does not have). The block has no memory (the rails come from the grid's shared memory); a whole tile also needs its lane accumulators and, without the shared decoder, a codebook -- memories that want SRAM macros (OpenRAM's sky130 macros), the next step toward K6's tile. CLM-17's earlier 1-tile run (OpenLane classic in Docker, an older design with an SRAM route table) did not reach a clean LVS.",
+    },
 ]
 
 

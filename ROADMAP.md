@@ -22,7 +22,7 @@ okumasını **birden çok token'a/kullanıcıya bölmekten** ve bant genişliği
 | K3 | **Kart CPU'yu geçsin** (toplam throughput) | Acorn/ECP5'te B kullanıcıyla modellenmiş toplam tok/s > CPU kesin yolu (2.8 tok/s); büyük kart satırı tek dizide de | ⏳ |
 | K4 | **Kartı donanımsız tam sistem doğrulama** | Sürücü ↔ DMA/çerçeveleme ↔ kart ↔ DRAM gecikmesi uçtan uca simülasyonda, Gemma3 1B'nin tamamı (CLM-61'in kart üstü sürümü güncel RTL ile) | 🔨 güncel RTL'de tam token ✅ (CLM-73); iki saatli kart üstü Verilator'da ✅ (küçük katmanlar), tam token koşuyor; DMA/LitePCIe kalıyor |
 | K5 | **İkinci gerçek model ailesi** (Qwen2.5 / Llama 3.2) uçtan uca kesin | Derleme 100% PASS, logitler yoğun referansla bit-bit, kartta katman | ⛔ ağ: huggingface.co bu ortamda 403 |
-| K6 | **ASIC yolu** — sky130 tile signoff (DRC/LVS temiz), sonra resident-weight die modeli | DRC 0, LVS 0 | ⛔ Docker/OpenLane gerekiyor |
+| K6 | **ASIC yolu** — sky130 tile signoff (DRC/LVS temiz), sonra resident-weight die modeli | DRC 0, LVS 0 | 🔨 Docker'sız akış kuruldu (conda + OpenLane 2); **kesin Stage B sky130'da temiz** (CLM-74: DRC 0, LVS 0, anten 0, 9 köşede 50 MHz, 0.233 mm²); tam tile için SRAM makroları (lane akümülatörleri) kalıyor |
 
 Her döngüde: tamamlanan, doğrulanan, kalan ve sıradaki adım PROGRESS/HANDOFF'a yazılır; ölçülen ve
 modellenmiş sonuçlar ayrı tutulur.

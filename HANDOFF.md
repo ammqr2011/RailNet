@@ -131,6 +131,13 @@
    sürücüsünün halka tampon mantığının (DMA_BUFFER_COUNT × 8 KB, DMA_BUFFER_PER_IRQ 1, yazıcı/okuyucu
    sayaçları) Python modeli, `LitePCIeCardTransport`'un dosya arayüzünün yerine. Tahmini iş: 1 gün.
 
+3l. **2026-10-07 — K6 açıldı:** `scripts/setup_sky130_tools.sh` (conda + PyPI, Docker yok) ve
+   `research/sky130_ol2.py export|collect`; `hardware/asic/ol2/stage_b_exact` r5 temiz (CLM-74).
+   Sıradaki K6 adımı: tam bir kesin tile — lane akümülatörleri (256 × ~48 bit × 3 lane) için OpenRAM
+   sky130 makroları (`git clone https://github.com/efabless/sky130_sram_macros`; git erişimi var,
+   GitHub release indirmeleri yok), kod çözücü dışarıda (paylaşılan) tutulabilir. Ayrıca önek önbelleği
+   ölçümü (`research/serving_prefix_cache.py`) boş makinede koşulmalı.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

@@ -3,6 +3,26 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: K6 açıldı — kesin Stage B sky130'da DRC/LVS temiz; önek önbelleği; logprobs (2026-10-07)
+
+- **K6 (CLM-74, YERLEŞTİRİLDİ/YÖNLENDİRİLDİ):** Docker olmadan sky130 akışı: OpenROAD/Magic/Netgen/Yosys
+  litex-hub conda kanalından (2024-02 derlemeleri; libboost 1.73 Anaconda defaults'tan, fmt 8),
+  sky130A PDK'nın gereken kısmı litex-hub open_pdks paketinden, OpenLane 2.0.8 PyPI'dan
+  (`scripts/setup_sky130_tools.sh`). Kartın **kesin Stage B'si** (`StageBExact`, FP16'lı, paylaşılan
+  rail belleği): 17,986 hücre, 0.233 mm², **Magic DRC 0, yönlendirme DRC 0, Netgen LVS 0, anten 0,
+  9 köşenin hepsinde 50 MHz** (en kötü kurulum +0.15 ns, tipik köşe ~100 MHz), 9.4 mW. Atlanan:
+  KLayout (kurulu değil; GDS'i Magic yazıyor), IR düşümü ve LEF anten-özellik kontrolü (OpenLane
+  2.0.8'in bu OpenROAD'da olmayan iki çağrısı). Tam tile için lane akümülatörleri → SRAM makroları
+  (efabless/sky130_sram_macros git ile alınabiliyor) sıradaki adım.
+- **Önek (prefix) KV önbelleği:** sohbetin bir sonraki turu yalnız yeni kısmı koşuyor; token'lar tüm
+  prompt'unkiyle aynı (testli). `usage.prompt_tokens_details.cached_tokens`.
+- **logprobs / top_logprobs / echo:** kesin logitlerden, `hostmath.log_softmax` ile her makinede aynı;
+  parça parça puanlanan prompt bütününkiyle bit-bit aynı; lm-evaluation-harness'ın `local-completions`
+  isteği biçiminde testli (veri setleri huggingface.co'dan geldiği için burada koşulamadı).
+- **Tam yerel test takımı:** ~1,310 test; yalnız koşu sırasında `serve.py`'yi değiştirdiğim için iki
+  HTTP testi karışık sürümle düştü (güncel kodla 13/13 geçiyor). GitHub CI hâlâ faturalandırma
+  yüzünden başlamıyor.
+
 ## YENİ: Adım bütçesi — uzun prompt gelince üretenler donmuyor; iki makinede ölçüm (2026-10-07)
 
 - **`max_step_tokens` (varsayılan 32, `railnet serve --max-step-tokens`):** adım başına en çok 32 satır —
