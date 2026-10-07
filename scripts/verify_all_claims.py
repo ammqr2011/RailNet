@@ -1100,6 +1100,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Exact because the host's softmax sums in eight lanes by key position and the weighted sum runs from +0.0 in key order: a masked key adds +0.0 to its lane and +-0.0 to the running total, so leaving it out changes nothing as long as the keys kept stay in their lanes. RAILNET_KV_WINDOW=0 keeps every key. The 4 global layers of Gemma3 1B still hold every key (16 KB a token in float64). railnet serve --kv-cache-mb bounds the running requests' caches (a request waits until it fits; one larger than the budget or the model's context gets a 400).",
     },
+    {
+        "claim_id": "CLM-76",
+        "category": "K5: a second real model family (Qwen2.5-0.5B-Instruct), exact",
+        "claim": "A Qwen2.5 checkpoint compiles losslessly and runs bit-exactly: every compiled weight decodes to the checkpoint's bits, the rail path's logits and every layer's hidden state are the dense reference's BF16 bits, greedy generation gives the dense path's tokens, and chat prompts served together give each request's tokens alone.",
+        "claimed_value": "Qwen2.5-0.5B-Instruct (qwen2: 24 layers, 896 hidden, 14 / 2 heads, qkv biases, tied embeddings, vocab 151,936): 168 / 168 tensors PASS (802 s, 4 vCPUs); 357,826,560 weights, 0 BF16 mismatches; 3 prompts, logits 0 BF16 mismatches, all layers exact; 12 greedy tokens the dense path's; 6 chat prompts (chat template, greedy and sampled) served together as alone.",
+        "source": "research/second_model_family.py -> results/qwen2_5_0_5b_end_to_end.json; railnet/verification/{source,model}.py",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/qwen2_5_0_5b_end_to_end.json')); print(d['all_exact'], d['source_check']['bf16_bit_mismatches'], [f['logit_bf16_mismatch'] for f in d['forward_vs_dense']])\"",
+        "reproduction_timeout_s": 60,
+        "expected_result": "True 0 [0, 0, 0]",
+        "actual_result": "CONFIRMED 2026-10-07 (the run itself: railnet compile model_data_qwen/model.safetensors --out compiled_qwen --jobs 4, then python research/second_model_family.py; about 25 minutes).",
+        "evidence_tier": "MEASURED on CPU (real checkpoint)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "The checkpoint's config.json gives eos_token_id as one id, which generation iterated as a list; fixed (railnet.runtime.generation.eos_token_ids). The checkpoint is Apache-2.0 (model_data_qwen/LICENSE), downloaded from Hugging Face; it is not in the repository.",
+    },
 ]
 
 

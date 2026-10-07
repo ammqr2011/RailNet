@@ -98,6 +98,24 @@ def test_a_sequence_that_stops_early_does_not_hold_the_others(compiled):
     assert [r["tokens"] for r in res["results"]] == expected
 
 
+def test_an_eos_token_id_given_as_one_id_ends_generation_as_a_list_does(compiled):
+    """Qwen2.5's config.json names one id (``"eos_token_id": 151645``), Gemma3's a list."""
+    from railnet.runtime.generation import eos_token_ids
+
+    assert eos_token_ids({"eos_token_id": 7}) == {7}
+    assert eos_token_ids({"eos_token_id": [7, 9]}) == {7, 9}
+    assert eos_token_ids({"eos_token_id": None}) == eos_token_ids({}) == frozenset()
+    src, out = compiled
+    full = _model(src, out).generate([3, 1, 4], max_new_tokens=5, backend="card")["tokens"]
+    eos = full[2]
+    ends = []
+    for value in (eos, [eos]):
+        m = _model(src, out)
+        m.config = dict(m.config, eos_token_id=value)
+        ends.append(m.generate([3, 1, 4], max_new_tokens=5, backend="card")["tokens"])
+    assert ends[0] == ends[1] == full[: full.index(eos) + 1]
+
+
 def test_an_error_on_the_card_reaches_every_sequence(compiled):
     src, out = compiled
     model = _model(src, out)

@@ -30,6 +30,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from railnet.runtime.generation import eos_token_ids
 from railnet.runtime.sampling import Sampler, make_sampler, next_tokens
 from railnet.transformer import KVCache
 
@@ -202,7 +203,7 @@ class Engine:
         else:
             raise ValueError(f"backend must be 'rail' or 'card', not {backend!r}")
         model.preload()  # every layer loaded now, not in a request's first step
-        self._eos = frozenset(int(x) for x in (model.config.get("eos_token_id") or []))
+        self._eos = eos_token_ids(model.config)
         self._cv = threading.Condition()
         self._pending: list[_Seq] = []
         self._active: list[_Seq] = []

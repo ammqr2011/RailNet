@@ -8,6 +8,17 @@ import contextlib
 import numpy as np
 
 
+def eos_token_ids(config) -> frozenset:
+    """The end-of-sequence ids a model's config names: ``eos_token_id`` is one id in some
+    checkpoints (Qwen2.5's config.json), a list in others (Gemma3's), or absent."""
+    eos = config.get("eos_token_id")
+    if eos is None:
+        return frozenset()
+    if isinstance(eos, (int, np.integer)):
+        return frozenset({int(eos)})
+    return frozenset(int(x) for x in eos)
+
+
 def _encode(model, prompt, tokenizer):
     if isinstance(prompt, str):
         tok = tokenizer or model.get_tokenizer()
@@ -110,7 +121,7 @@ def generate(
     _warmup_kernel(model, backend)
 
     ids, tok = _encode(model, prompt, tokenizer)
-    eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
+    eos_ids = eos_token_ids(model.config)
 
     caches: list = [None] * model.n_layers
     start = prefill_head(model, ids, caches, backend)

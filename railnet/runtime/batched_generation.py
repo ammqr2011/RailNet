@@ -127,7 +127,7 @@ def generate_batch(
     card_calls is the number of card linear calls (one per linear per step, shared by the
     sequences), rows the activation vectors they carried.
     """
-    from railnet.runtime.generation import _encode
+    from railnet.runtime.generation import _encode, eos_token_ids
 
     card = getattr(model, "_card", None)
     if backend == "rail":
@@ -142,7 +142,7 @@ def generate_batch(
         raise ValueError(f"generate_batch runs on backend 'card' or 'rail', not {backend!r}")
     model.preload()  # lazily loaded layers must not load in several threads at once
     encoded = [_encode(model, p, tokenizer) for p in prompts]
-    eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
+    eos_ids = eos_token_ids(model.config)
     tokens_of = getattr(model, "argmax_rows", None) or (
         lambda hs: np.argmax(model.logits_rows(hs), axis=1)
     )
