@@ -447,6 +447,19 @@ def test_the_prefix_cache_on_disk_survives_a_restart(compiled, tmp_path):
     finally:
         second.close()
     assert _prefix_namespace(model, "rail") != _prefix_namespace(model, "card")
+    # an entry gone from the disk under a running engine: the prompt runs whole, as before
+    third = Engine(
+        RailNetModel.load(str(compiled), backend="cpp"),
+        prefix_cache_dir=str(tmp_path),
+        prefix_cache_min_tokens=32,
+    )
+    try:
+        for f in tmp_path.glob("*/*.npz"):
+            f.unlink()
+        lost = third.generate(turn, max_tokens=5, temperature=0.9, seed=4)
+        assert lost.cached_tokens == 0 and lost.tokens == again.tokens
+    finally:
+        third.close()
 
 
 def test_log_probabilities_of_the_prompt_and_the_generated_tokens(compiled):

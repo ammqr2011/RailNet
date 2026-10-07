@@ -174,6 +174,10 @@ class _DiskPrefixStore:
         os.utime(self.root / f"{name}.json")  # recently used
         return toks, caches
 
+    def forget(self, name: str) -> None:
+        with self._lock:
+            self._index.pop(name, None)
+
     def store(self, tokens: list, caches: list) -> None:
         if len(tokens) >= self.min_tokens:
             self._queue.put((np.asarray(tokens, dtype=np.int64), caches))
@@ -280,9 +284,13 @@ class _PrefixCache:
         if self.disk is not None:
             n, name = self.disk.best(p, best)
             if name is not None:  # longer on disk: loaded, and kept in memory if it fits
-                toks, caches = self.disk.load(name)
-                self._insert(toks, caches)
-                return n, [c.prefix(n) for c in caches]
+                try:
+                    toks, caches = self.disk.load(name)
+                except (OSError, ValueError, KeyError):  # deleted or damaged meanwhile
+                    self.disk.forget(name)
+                else:
+                    self._insert(toks, caches)
+                    return n, [c.prefix(n) for c in caches]
         if best_key is None:
             return 0, None
         self._entries.move_to_end(best_key)
