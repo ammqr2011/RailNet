@@ -1,0 +1,5 @@
+read_rtlil exact_tile.il
+hierarchy -top exact_tile
+proc
+opt -purge
+write_verilog -noattr exact_tile.v

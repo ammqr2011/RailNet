@@ -29,13 +29,24 @@ OL2 = ROOT / "hardware" / "asic" / "ol2"
 
 
 def _blocks() -> dict:
-    from hardware.rtl.bf16w_tile import StageBExact
+    from hardware.rtl.bf16w_tile import RailNetBf16wTile, StageBExact
 
     return {
         # the card's exact Stage B: rails decoded per layer (BF16 or FP16), the multiply,
         # the wide shift and the integer accumulator, the four-stage float conversion; the
         # rails read from the grid's shared memory (no memory in the block)
         "stage_b_exact": lambda: StageBExact(fp16_rails=True, external_rails=True),
+        # a whole exact tile as the card places it: three lanes, the route terms from the
+        # pair's shared decoder and the rails from the grid's memory, registered terms and
+        # accumulator writes, FP16 rails; its lane accumulators (3 x 256 x 48 bits) mapped
+        # to flip-flops by Yosys -- the same behavior, without SRAM macros
+        "exact_tile": lambda: RailNetBf16wTile(
+            fp16_rails=True,
+            external_decoder=True,
+            external_rails=True,
+            term_reg=True,
+            rmw_reg=True,
+        ),
     }
 
 
