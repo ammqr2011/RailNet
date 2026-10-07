@@ -22,10 +22,17 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   "kuyruk" tamponu, kanal poll yerine sürücünün sayaçlarını bekliyor; (4) `card_mem_write` çerçeve spacer'ların
   arkasındayken dönüyordu → sonraki yükleme kapıyı yeniden kuruyor, ilk katman karta hiç ulaşmıyordu →
   yükleyicinin kelime sayacı beklenir.
-- **Ölçülen (simülasyonda):** gerçek halka (256 × 8 KB), 12 dispatch hepsi kesin, dispatch başına 14,000 host
-  çevrimi (100 MHz'de 140 µs; çoğu çerçevelerin 32-bit kapıdan kelime kelime akışı). Spacer taraması: en az
+- **Ölçülen (simülasyonda):** gerçek halka (256 × 8 KB), 12 dispatch hepsi kesin. Spacer taraması: en az
   **3** gerekiyor (2 ile yükleme çerçevesi underflow'a gidiyor); 4 = 1 tampon pay. MMIO TLP'lerle: LiteX scratch
   0x12345678, kartın yetenek registerları BAR0+0x10000'de.
+- **5. hata — yavaş host yarışı:** kapı çerçeve yazılmadan kurulunca (eski sıra) host 20,000 çevrim (200 µs)
+  gecikirse DMA motoru yazılmamış tamponlara geçiyor, çerçeve kayboluyor. Artık çerçeve önce bütünüyle yazılıyor,
+  sonra kapı kuruluyor (kurulmamış kapı motoru tampon sınırında tutuyor; önden okuma FIFO kadar < spacer);
+  yüklemeler ≤64 tamponluk parçalarda. 1k/20k/200k çevrim gecikmede hepsi kesin.
+- **Çerçeveleme 128 bit:** `WideFrameGate`/`WideFramePad` (32-bit sürümlerle kelime kelime aynı, aynı testler):
+  dispatch **14,000 → 6,085 çevrim** (140 → 61 µs; 3 spacer ile 3,171).
+- **64-bit adres hatası yalnız eşzamanlı trafikte:** halkalar 4 GB'ın iki yanında + dispatch sırasında yükleme →
+  bozuk TLP; 32-bit ile aynı trafik kesin (`results/board_dma_cosim.json`, CLM-77).
 - **DDR3 başlatması (gerçek donanım açığı, kapatıldı):** kart üstünde CPU yoktu → DDR3'ü hiçbir şey
   başlatmıyor/kalibre etmiyordu. Artık VexRiscv + LiteX BIOS (64 KB ROM; açılışta `sdram_init` + A7DDRPHY okuma
   seviyelemesi + bellek testi; konsol crossover UART `/dev/ttyLXU0`). BIOS burada derlendi (28 KB; litex-hub

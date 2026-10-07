@@ -158,8 +158,14 @@
    `ninja<1.12`, `pythondata-cpu-vexriscv`, `pythondata-software-compiler_rt`. K5: Qwen2.5-0.5B CPU'da ve
    kart RTL'inde kesin (CLM-76); `eos_token_id` tek sayı hatası düzeltildi. Disk: `hardware/fpga/build/
    board_sim/` her yapı 138 MB (önbellek anahtarı artık zaman damgasız; eski yapılar silinebilir).
-   Sıradaki: B=4 Artix P&R sonucu → K2/K3 modeli; çerçeveleme kapısını 128 bit genişliğe almak (dispatch
-   140 µs'nin çoğu 32-bit kapı); K6 tile koşuları (disk!).
+   Sonra (aynı gün): transport çerçeveyi önce yazıp sonra kapıyı kuruyor (yavaş host yarışı, simülasyonda
+   gösterildi), yüklemeler ≤64 tampon; çerçeveleme 128 bit (`WideFrameGate`/`WideFramePad`): dispatch
+   14,000 → 6,085 çevrim. CLM-77. `research/rtl_full_model_verilator.py --board`: tüm Gemma token'ı kart
+   üstü simülasyonundan (1 katman ✅; tamamı koşuyor, ~1-2 saat). SmolLM2-360M (Llama mimarisi, Apache-2.0)
+   indirildi, `compiled_smollm2` derleniyor → `research/second_model_family.py --compiled compiled_smollm2
+   --source model_data_smollm2/model.safetensors --out results/smollm2_360m_end_to_end.json`.
+   GitHub push bir süre 500 verdi (GitHub tarafı; birkaç dakika sonra geçti). CI hâlâ faturalandırma
+   yüzünden başlamıyor. Sıradaki: B=4 Artix P&R sonucu → K2/K3 modeli; K6 tile koşuları (disk!).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
