@@ -104,6 +104,22 @@ above). Responses say how many prompt tokens came from the cache
 (`tests/unit/test_serving.py`): a next turn greedy and sampled, the same prompt again, a
 prompt sharing only a part, eviction within the budget, the cache off, the HTTP field.
 
+Measured (`research/serving_prefix_cache.py`, `results/serving_prefix_cache.json`, host 2):
+a five-turn chat on Gemma3 1B through the model's chat template, 48 new tokens a turn.
+
+| turn | prompt tokens | from the cache | first token, cache off | cache on |
+|---:|---:|---:|---:|---:|
+| 1 | 27 | 0 | 1.94 s | 1.66 s |
+| 2 | 95 | 74 | 6.48 s | 1.46 s |
+| 3 | 161 | 142 | 9.87 s | 1.51 s |
+| 4 | 227 | 208 | 13.76 s | 1.34 s |
+| 5 | 298 | 274 | 18.88 s | 1.51 s |
+
+The five turns took 140.6 s without the cache and 93.2 s with it; every reply was the same
+both ways, and the last turn's the same as `generate()` on its whole prompt. (The second
+turn's 74 cached tokens are the first prompt and 47 of its 48 generated tokens: the
+template's re-encoding of the reply gave back the generated ids.)
+
 ## How fast (measured, CPU)
 
 Gemma3 1B on the exact CPU path, 32 new tokens per request, greedy and sampled requests

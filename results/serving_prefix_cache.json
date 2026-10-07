@@ -1,0 +1,64 @@
+{
+  "description": "A multi-turn chat with and without the prefix cache: Gemma3 1B, the exact CPU path.",
+  "measured": "2026-10-07",
+  "method": "five turns of one conversation, at most 48 new tokens a turn, greedy, the model's chat template; the cache off, then on; the plans and the int8 LM head built before",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "turn": 1,
+      "prompt_tokens": 27,
+      "cached_tokens": 0,
+      "ttft_off_s": 1.94,
+      "ttft_on_s": 1.66,
+      "turn_off_s": 21.33,
+      "turn_on_s": 18.22
+    },
+    {
+      "turn": 2,
+      "prompt_tokens": 95,
+      "cached_tokens": 74,
+      "ttft_off_s": 6.48,
+      "ttft_on_s": 1.46,
+      "turn_off_s": 24.72,
+      "turn_on_s": 18.14
+    },
+    {
+      "turn": 3,
+      "prompt_tokens": 161,
+      "cached_tokens": 142,
+      "ttft_off_s": 9.87,
+      "ttft_on_s": 1.51,
+      "turn_off_s": 27.62,
+      "turn_on_s": 18.92
+    },
+    {
+      "turn": 4,
+      "prompt_tokens": 227,
+      "cached_tokens": 208,
+      "ttft_off_s": 13.76,
+      "ttft_on_s": 1.34,
+      "turn_off_s": 30.82,
+      "turn_on_s": 18.75
+    },
+    {
+      "turn": 5,
+      "prompt_tokens": 298,
+      "cached_tokens": 274,
+      "ttft_off_s": 18.88,
+      "ttft_on_s": 1.51,
+      "turn_off_s": 36.15,
+      "turn_on_s": 19.21
+    }
+  ],
+  "total_off_s": 140.6,
+  "total_on_s": 93.2,
+  "same_tokens_on_and_off": true,
+  "last_turn_same_as_generate": true,
+  "evidence_tier": "MEASURED on CPU"
+}
