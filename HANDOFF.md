@@ -182,6 +182,21 @@
    sonra `python research/sky130_ol2.py collect exact_tile_sram --run s3`). Plan önbelleği
    `~/.cache/railnet/plans` 5.4 GB (Gemma+Qwen+SmolLM2; `railnet cache --clear plans`).
 
+3p. **2026-10-07 (gece) — K4 ✅, K6 SRAM tile'ı:** tüm Gemma3 1B kart üstü yolundan bit-bit (CLM-77,
+   `results/rtl_full_model_verilator_board.json`, ~1 saat). SmolLM2 kart RTL'inde de bit-bit (CLM-78).
+   **K6c SRAM tile'ı (`hardware/asic/ol2/exact_tile_sram`):** s2–s11 denemeleri commit mesajlarında. Öğrenilenler:
+   (1) `PDN_MACRO_CONNECTIONS` tasarımın ağlarını (VPWR/VGND) ister — testi var; (2) OpenROAD 2024-02'nin
+   GRT anten kontrolü diyotlar sürücünün yanına yığılınca `ODB-0390/0391 order_wires failed` ile düşüyor →
+   `DIODE_PADDING: 2` çözdü, sezgisel diyot kapalı; (3) Magic'in DEF kipindeki DRC'si LEF özetleriyle her
+   satırda sahte nwell.4 verir, GDS kipindeki DRC OpenRAM bit hücrelerinde patlar (725 MB rapor, OOM) →
+   `RUN_MAGIC_DRC: false` + `hardware/asic/ol2/drc_macro_abstract.tcl` (makrolar LEF özeti; pozitif kontrolle
+   doğrulandı: 0.05 µm met1 karesi 12 hata); (4) OpenRAM makrosu dout'u düşen kenardan sonra veriyor →
+   yarım çevrimlik yol (yavaş köşe −2.4/−3.1 ns) → makrolar ters saatle (`bf16w_tile.py`); (5) makro pinleri
+   dört kenarda → kanallar genişletildi (s11, 1500×1600 µm). s4: LVS temiz, DRC 0 (özet yöntemi), anten 77;
+   s10: LVS temiz, anten 98. **OOM dikkat:** GDS DRC + nextpnr birlikte 15 GB'ı aştı; uzun işlerin
+   `oom_score_adj`'ini yükseltin (kendi süreçlerinizi düşüremezsiniz). B=4 Artix P&R: router2 iki kez
+   takıldı (~350 / ~1,100 aşırı kullanım); `--router router1` ile koşuyor (`scratchpad/a7b4r1.sh`).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
