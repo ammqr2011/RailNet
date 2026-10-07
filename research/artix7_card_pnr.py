@@ -91,6 +91,12 @@ def main() -> int:
     ap.add_argument("--freq", type=float, default=75.0, help="target clock of both domains, MHz")
     ap.add_argument("--route-code-groups", type=int, default=1)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument(
+        "--router",
+        choices=["router1", "router2"],
+        default="router2",
+        help="nextpnr's router (router2, its default, stalled on the 4-token-per-pass card)",
+    )
     ap.add_argument("--batch", type=int, default=1, help="tokens per weight pass")
     ap.add_argument(
         "--rmw-reg", action="store_true", help="lanes write their accumulators a cycle later"
@@ -174,6 +180,8 @@ def main() -> int:
         str(args.freq),
         "--seed",
         str(args.seed),
+        "--router",
+        args.router,
         "--log",
         str(pnr_log),
     ]
@@ -199,6 +207,7 @@ def main() -> int:
         ),
         "target_mhz": args.freq,
         "seed": args.seed,
+        "router": args.router,
         # nextpnr-xilinx's HeAP density target (NEXTPNR_PLACER_BETA, default 0.4): lower
         # spreads the cells, for designs whose default placement leaves local hotspots
         "placer_beta": float(os.environ.get("NEXTPNR_PLACER_BETA", "0.4")),
