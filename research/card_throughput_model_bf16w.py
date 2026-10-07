@@ -230,6 +230,22 @@ CONFIGS[
     "pnr_artix7_card": "artix7_card_pnr_t12_cg3_rmwreg_abort_startreg_b4.json",
     "only_scenarios": ["SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools"],
 }
+# that card did not route with open tools (results/artix7_card_pnr_t12_b4_attempts.json): with
+# eight tiles (two decoder groups) four tokens a pass, on the Acorn
+CONFIGS[
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms "
+    "and accumulator writes, a decoder per 4 tiles, abort engine, 4 tokens per pass, 8 tiles"
+] = {
+    "artifact": ["compiled", "compiled_r256"],
+    "rails": 256,
+    "pnr": None,
+    "cycles": "rails=256, overlap=False",
+    "batch": 4,
+    "route_code_short": 10,
+    "extra_cycles_per_group": 2,
+    "pnr_artix7_card": "artix7_card_pnr_t8_cg2_rmwreg_abort_startreg_b4.json",
+    "only_scenarios": ["SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools"],
+}
 # the same card with 24 tiles (six decoder groups) on the Acorn: its XC7A200T has the logic and
 # block RAM for twice the ECP5-85F's tiles; at 24 the board's DDR3 sets the pace
 CONFIGS[
