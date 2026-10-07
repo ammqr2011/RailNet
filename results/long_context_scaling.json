@@ -1,0 +1,76 @@
+{
+  "description": "Long context on Gemma3 1B: the sliding-window KV cache against the whole cache. -- scaling",
+  "measured": "2026-10-07",
+  "method": "one decode step at position N after N positions of random keys/values in every layer; medians of 3 steps; attention timed by wrapping the context's self_attention; held bytes = 16 B x positions held x head_dim x kv heads",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "context": 1024,
+      "windowed_kv_mb": 66.5,
+      "windowed_kv_held_mb": 60.0,
+      "windowed_step_ms": 389.3,
+      "windowed_attention_ms": 19.4,
+      "whole_kv_mb": 110.5,
+      "whole_kv_held_mb": 104.0,
+      "whole_step_ms": 366.5,
+      "whole_attention_ms": 30.8,
+      "same_hidden_state": true
+    },
+    {
+      "context": 4096,
+      "windowed_kv_mb": 114.5,
+      "windowed_kv_held_mb": 108.0,
+      "windowed_step_ms": 422.9,
+      "windowed_attention_ms": 30.3,
+      "whole_kv_mb": 422.5,
+      "whole_kv_held_mb": 416.0,
+      "whole_step_ms": 439.7,
+      "whole_attention_ms": 97.5,
+      "same_hidden_state": true
+    },
+    {
+      "context": 8192,
+      "windowed_kv_mb": 178.5,
+      "windowed_kv_held_mb": 172.0,
+      "windowed_step_ms": 375.9,
+      "windowed_attention_ms": 44.6,
+      "whole_kv_mb": 838.5,
+      "whole_kv_held_mb": 832.0,
+      "whole_step_ms": 527.4,
+      "whole_attention_ms": 173.9,
+      "same_hidden_state": true
+    },
+    {
+      "context": 16384,
+      "windowed_kv_mb": 306.5,
+      "windowed_kv_held_mb": 300.0,
+      "windowed_step_ms": 421.4,
+      "windowed_attention_ms": 67.4,
+      "whole_kv_mb": 1670.5,
+      "whole_kv_held_mb": 1664.0,
+      "whole_step_ms": 869.6,
+      "whole_attention_ms": 406.2,
+      "same_hidden_state": true
+    },
+    {
+      "context": 32768,
+      "windowed_kv_mb": 562.5,
+      "windowed_kv_held_mb": 556.0,
+      "windowed_step_ms": 495.0,
+      "windowed_attention_ms": 122.9,
+      "whole_kv_mb": 3334.5,
+      "whole_kv_held_mb": 3328.0,
+      "whole_step_ms": 1145.8,
+      "whole_attention_ms": 720.9,
+      "same_hidden_state": true
+    }
+  ],
+  "all_same_hidden_state": true,
+  "evidence_tier": "MEASURED on CPU"
+}

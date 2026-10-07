@@ -56,6 +56,30 @@ scores for a piece are (heads, 512, keys) -- a whole 32k-token prompt's would be
 with the bits of the whole prompt at once (the masked keys at the end of a row add
 nothing either).
 
+## Measured: real long prompts
+
+`research/long_context.py prompts` -> `results/long_context_prompts.json` (the same host):
+eight prompts cut from this repository's documents, 611 to 3,011 tokens, then an instruction
+to summarize; 24 new tokens each, greedy and sampled (with a seed) alternating. Each was
+generated twice -- with the windowed cache and with every key kept -- and then all eight were
+served together through the engine:
+
+| document | prompt | decoding | windowed | whole cache | same tokens |
+|---|---:|:-:|---:|---:|:-:|
+| `README.md` | 611 | greedy | 50.9 s | 46.8 s | yes |
+| `docs/SERVING.md` | 1,211 | sampled | 89.8 s | 91.7 s | yes |
+| `docs/HARDWARE.md` | 811 | greedy | 60.5 s | 61.8 s | yes |
+| `docs/RAILS.md` | 2,011 | sampled | 144.7 s | 148.8 s | yes |
+| `ARCHITECTURE.md` | 1,052 | greedy | 74.0 s | 77.8 s | yes |
+| `CHANGELOG.md` | 3,011 | sampled | 213.4 s | 248.7 s | yes |
+| `ROADMAP.md` | 1,011 | greedy | 76.4 s | 76.4 s | yes |
+| `docs/CARD_INTERFACE.md` | 2,511 | sampled | 179.1 s | 201.8 s | yes |
+
+Every prompt's 24 tokens were the same with both caches, and the same again when the eight
+were served together (773.8 s for all eight, against 888.8 s one after another). At these
+lengths the time is mostly the prefill's linears, which the window does not touch; what it
+saves grows with the context (14 % at 3k tokens; the scaling table above for 32k).
+
 ## Serving long contexts
 
 `railnet serve --kv-cache-mb N` bounds the memory the running requests' caches may reach: a

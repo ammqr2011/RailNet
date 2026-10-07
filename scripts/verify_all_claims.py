@@ -1085,6 +1085,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "Tools from conda (litex-hub builds of 2024-02: OpenROAD 2.0-12381-g01bba3695, Magic 8.3.465, Netgen 1.5.272, Yosys 0.38) and sky130A from litex-hub's open_pdks 1.0.471, OpenLane 2.0.8 from PyPI. Skipped: KLayout stream-out and XOR (KLayout not installed; Magic writes the GDS), the IR-drop report and the generated LEF's antenna-property check (two OpenLane 2.0.8 calls this OpenROAD build does not have). The block has no memory (the rails come from the grid's shared memory); a whole tile also needs its lane accumulators and, without the shared decoder, a codebook -- memories that want SRAM macros (OpenRAM's sky130 macros), the next step toward K6's tile. CLM-17's earlier 1-tile run (OpenLane classic in Docker, an older design with an SRAM route table) did not reach a clean LVS.",
     },
+    {
+        "claim_id": "CLM-75",
+        "category": "Long context: a bounded KV cache with the whole cache's bits",
+        "claim": "A sliding-window layer's KV cache keeps only about a window of keys (dropped a multiple of 8 positions at a time), and the attention -- hence every hidden state, logit and token -- is bit-identical to keeping every key: in one piece, in prefill chunks and token by token, in generate() greedy and sampled, speculative decoding, the prefix cache and requests served together.",
+        "claimed_value": "Tiny Gemma3, window 12, run to 90+ tokens: 13 tests, rows and held keys bit-identical to the whole cache's. Gemma3 1B, one decode step after N positions (research/long_context.py scaling -> results/long_context_scaling.json, 2.1 GHz Xeon, 2 MB L2): at 32,768 the KV cache 3,335 -> 563 MB, the step 1,146 -> 495 ms, the attention 721 -> 123 ms, the hidden state bit-identical (also at 1k, 4k, 8k, 16k). Eight real prompts of 611-3,011 tokens (research/long_context.py prompts -> results/long_context_prompts.json): every one's 24 greedy or sampled tokens the same with both caches and served together.",
+        "source": "railnet/transformer.py (KVCache.trim, causal_mask, attend), railnet/runtime/generation.py (prefill_head), railnet/runtime/serving.py (kv_bytes, the KV budget), docs/LONG_CONTEXT.md, tests/unit/test_long_context.py",
+        "reproduction_command": "pytest tests/unit/test_long_context.py -q",
+        "reproduction_timeout_s": 600,
+        "expected_result": "13 passed",
+        "actual_result": "CONFIRMED 2026-10-07: 13 passed; the Gemma3 1B measurements as stated.",
+        "evidence_tier": "TESTED (+ MEASURED on CPU with the real checkpoint)",
+        "hardware_verified": False,
+        "status": "VERIFIED",
+        "notes": "Exact because the host's softmax sums in eight lanes by key position and the weighted sum runs from +0.0 in key order: a masked key adds +0.0 to its lane and +-0.0 to the running total, so leaving it out changes nothing as long as the keys kept stay in their lanes. RAILNET_KV_WINDOW=0 keeps every key. The 4 global layers of Gemma3 1B still hold every key (16 KB a token in float64). railnet serve --kv-cache-mb bounds the running requests' caches (a request waits until it fits; one larger than the budget or the model's context gets a 400).",
+    },
 ]
 
 

@@ -1,0 +1,99 @@
+{
+  "description": "Long context on Gemma3 1B: the sliding-window KV cache against the whole cache. -- prompts",
+  "measured": "2026-10-07",
+  "method": "prompts cut from the repository's documents (then an instruction), 24 new tokens each, greedy and sampled alternating; each generated with the windowed cache and with every key kept; then all served together",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "document": "README.md",
+      "prompt_tokens": 611,
+      "sampled": false,
+      "same_tokens": true,
+      "windowed_s": 50.9,
+      "whole_s": 46.8,
+      "text": " a new neural network execution architecture that replaces dense weights with shared rails, topology, and routing.\n\n## Key Features\n\n"
+    },
+    {
+      "document": "docs/SERVING.md",
+      "prompt_tokens": 1211,
+      "sampled": true,
+      "same_tokens": true,
+      "windowed_s": 89.8,
+      "whole_s": 91.7,
+      "text": "\n\n**A conversation about how a model processes a conversation and how the model\nkeeps track of the recent conversation history in"
+    },
+    {
+      "document": "docs/HARDWARE.md",
+      "prompt_tokens": 811,
+      "sampled": false,
+      "same_tokens": true,
+      "windowed_s": 60.5,
+      "whole_s": 61.8,
+      "text": " a new architecture\nthat uses a card-based approach to accelerate deep learning.\n\n**Key improvements:**\n\n*   "
+    },
+    {
+      "document": "docs/RAILS.md",
+      "prompt_tokens": 2011,
+      "sampled": true,
+      "same_tokens": true,
+      "windowed_s": 144.7,
+      "whole_s": 148.8,
+      "text": " the architecture and optimizations for a large language model (Gemma3), highlighting its use of 256-rail"
+    },
+    {
+      "document": "ARCHITECTURE.md",
+      "prompt_tokens": 1052,
+      "sampled": false,
+      "same_tokens": true,
+      "windowed_s": 74.0,
+      "whole_s": 77.8,
+      "text": " the RailNet architecture, a distributed, highly optimized neural network framework for large language models. It emphasizes a combination of shared"
+    },
+    {
+      "document": "CHANGELOG.md",
+      "prompt_tokens": 3011,
+      "sampled": true,
+      "same_tokens": true,
+      "windowed_s": 213.4,
+      "whole_s": 248.7,
+      "text": " the operations and characteristics of a specific GPU architecture, likely an XC7A200T based device, revealing a"
+    },
+    {
+      "document": "ROADMAP.md",
+      "prompt_tokens": 1011,
+      "sampled": false,
+      "same_tokens": true,
+      "windowed_s": 76.4,
+      "whole_s": 76.4,
+      "text": " the development of Gemma, a large language model, and its hardware implementation. It details the design and testing of the model"
+    },
+    {
+      "document": "docs/CARD_INTERFACE.md",
+      "prompt_tokens": 2511,
+      "sampled": true,
+      "same_tokens": true,
+      "windowed_s": 179.1,
+      "whole_s": 201.8,
+      "text": " a PCIe card in a board, \nusing a PCIe core, and multiple layers of memory (DRAM, weights"
+    }
+  ],
+  "all_same_tokens": true,
+  "served_together_s": 773.8,
+  "served_same_as_generate": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "evidence_tier": "MEASURED on CPU"
+}
