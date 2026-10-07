@@ -322,6 +322,13 @@ def make_handler(server: RailNetServer):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+        @staticmethod
+        def _submit(req: Request) -> None:
+            try:  # a prompt past the model's context or the KV budget: the client's to fix
+                server.engine.submit(req)
+            except ValueError as exc:
+                raise BadRequest(str(exc)) from exc
+
         def _generate(self, body: dict, ids: list, chat: bool) -> None:
             if not ids:
                 raise BadRequest("the prompt is empty")
@@ -339,7 +346,7 @@ def make_handler(server: RailNetServer):
                             r.cancel()
 
                     req.on_token = stop_early
-                server.engine.submit(req)
+                self._submit(req)
                 req.wait()
                 text.update(req.tokens)
                 if req.finish_reason == "error":
@@ -364,7 +371,7 @@ def make_handler(server: RailNetServer):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            server.engine.submit(req)
+            self._submit(req)
             if chat:
                 self._event(self._chunk(rid, created, chat, {"role": "assistant"}, None))
             try:

@@ -204,3 +204,29 @@ def test_generate_runs_a_long_prompt_in_pieces_with_the_same_tokens(compiled, mo
     got = model.generate(PROMPT, max_new_tokens=12, temperature=0.7, seed=3)["tokens"]
     assert got == want
     assert max(calls) <= 16 and calls[:5] == [16] * 5  # 90 tokens: five pieces of 16, then 10
+
+
+def test_the_kv_budget_queues_what_does_not_fit_and_refuses_what_never_will(compiled):
+    """kv_cache_mb: a request is admitted when its KV cache at prompt + max_tokens fits
+    beside the running ones' (else it waits its turn); one that could never fit, or that
+    runs past the model's context, is refused at once."""
+    model = _model(compiled)
+    engine = Engine(_model(compiled), max_batch=4, kv_cache_mb=1.0)
+    try:
+        one = engine.kv_bytes(60 + 40)
+        assert engine.kv_bytes(10_000) < 10_000 * 2 * 8 * 4 * 2  # the local layer: a window
+        engine.kv_budget = int(1.5 * one)  # room for one such request, not two
+        reqs = [engine.submit(Request(PROMPT[i : i + 60], max_tokens=40)) for i in (0, 20)]
+        got = [r.wait(120).tokens for r in reqs]
+        assert engine.stats["max_active"] == 1 and engine.stats["kv_waits"] > 0
+        assert got == [
+            model.generate(PROMPT[i : i + 60], max_new_tokens=40)["tokens"] for i in (0, 20)
+        ]
+        assert engine.stats["kv_reserved_mb"] >= 0 and engine._kv_reserved == 0
+        with pytest.raises(ValueError, match="KV cache"):
+            engine.submit(Request(PROMPT, max_tokens=5000))
+        engine.max_context = 100
+        with pytest.raises(ValueError, match="context"):
+            engine.submit(Request(PROMPT, max_tokens=20))
+    finally:
+        engine.close()

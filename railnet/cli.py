@@ -571,6 +571,13 @@ def build_parser():
         help="finished requests' KV caches kept for prompts that start with their tokens "
         "(a chat's next turn runs only what is new; 0: off)",
     )
+    s.add_argument(
+        "--kv-cache-mb",
+        type=float,
+        default=None,
+        help="the memory running requests' KV caches may reach; a request waits until its "
+        "cache at prompt + max_tokens fits (default: no bound)",
+    )
     s.add_argument("--model-name", default=None, help="the name /v1/models reports")
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument("--no-verify", action="store_true", help=".rnmodel: open without hashing")
@@ -639,6 +646,7 @@ def cmd_serve(args):
         max_batch=args.max_batch,
         max_step_tokens=args.max_step_tokens,
         prefix_cache_mb=args.prefix_cache_mb,
+        kv_cache_mb=args.kv_cache_mb,
     )
     httpd = serve(
         RailNetServer(engine, tokenizer, name, chat_template=template, special_tokens=special),

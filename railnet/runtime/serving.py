@@ -83,6 +83,7 @@ class _Seq:
         self.prompt = list(req.prompt_ids)  # what is left of the prompt to run
         self.feed: list = []  # this step's input: a chunk of the prompt, then a token
         self.sampler = sampler
+        self.kv_need = 0  # the KV cache bytes reserved for it at admission
 
 
 def _usable_from(caches: list) -> int:
@@ -167,6 +168,7 @@ class Engine:
         prefill_chunk: int = 256,
         max_step_tokens: int = 32,
         prefix_cache_mb: float = 1024,
+        kv_cache_mb: float | None = None,
     ):
         if max_batch < 1 or prefill_chunk < 1 or max_step_tokens < 1:
             raise ValueError("max_batch, prefill_chunk and max_step_tokens must be >= 1")
@@ -183,6 +185,12 @@ class Engine:
         # how long the sequences already generating wait for their next token while prompts
         # come in -- without changing anyone's tokens.
         self.max_step_tokens = int(max_step_tokens)
+        # The memory the active sequences' KV caches may reach (None: no bound): a request is
+        # admitted when its cache at its longest -- prompt and max_tokens, a sliding window
+        # layer's about a window -- fits beside the others'; else it waits its turn.
+        self.kv_budget = None if kv_cache_mb is None else int(kv_cache_mb * 2**20)
+        self.max_context = int(model.config.get("max_position_embeddings") or 0) or None
+        self._kv_reserved = 0
         # finished sequences' keys and values, for prompts that start with their tokens
         self._prefix = _PrefixCache(int(prefix_cache_mb * 2**20)) if prefix_cache_mb > 0 else None
         if backend == "rail":
@@ -208,6 +216,8 @@ class Engine:
             "max_active": 0,
             "max_step_rows": 0,
             "prefix_hit_tokens": 0,
+            "kv_reserved_mb": 0.0,
+            "kv_waits": 0,
             "busy_s": 0.0,
         }
         self._thread = threading.Thread(target=self._loop, name="railnet-serve", daemon=True)
@@ -223,6 +233,17 @@ class Engine:
             raise ValueError("max_tokens must be >= 1 (>= 0 when scoring the prompt)")
         if req.logprobs is not None and req.logprobs < 0:
             raise ValueError("logprobs must be >= 0")
+        longest = len(req.prompt_ids) + req.max_tokens
+        if self.max_context is not None and longest > self.max_context:
+            raise ValueError(
+                f"{len(req.prompt_ids)} prompt tokens and max_tokens {req.max_tokens} exceed "
+                f"the model's context of {self.max_context} tokens"
+            )
+        if self.kv_budget is not None and self.kv_bytes(longest) > self.kv_budget:
+            raise ValueError(
+                f"{longest} tokens need {self.kv_bytes(longest) / 2**20:.0f} MB of KV cache; "
+                f"the budget is {self.kv_budget / 2**20:.0f} MB"
+            )
         sampler = make_sampler(req.temperature, req.top_k, req.top_p, req.seed)
         req.id = next(self._ids)
         req.submitted = time.perf_counter()
@@ -235,6 +256,21 @@ class Engine:
             self.stats["requests"] += 1
             self._cv.notify_all()
         return req
+
+    def kv_bytes(self, positions: int) -> int:
+        """The KV cache of a sequence ``positions`` long, at most: every layer's keys and
+        values (float64), a sliding window layer's about a window (KVCache.trim keeps
+        under window + a quarter + a step's rows)."""
+        from railnet import transformer
+
+        ctx = self.model.ctx
+        per = 2 * ctx.kv_heads * ctx.head_dim * 8
+        total = 0
+        for b in range(self.model.n_layers):
+            w = ctx.attn_window(b) if transformer._KV_WINDOW else None
+            held = positions if w is None else min(positions, w + w // 4 + self.prefill_chunk + 8)
+            total += per * held
+        return total
 
     def generate(self, prompt_ids, **kw) -> Request:
         """Submit a request and wait for it."""
@@ -263,7 +299,19 @@ class Engine:
                     self._cv.wait()
                 fresh: list[_Seq] = []
                 while self._pending and len(self._active) + len(fresh) < self.max_batch:
+                    s = self._pending[0]
+                    need = self.kv_bytes(len(s.req.prompt_ids) + s.req.max_tokens)
+                    if (
+                        self.kv_budget is not None
+                        and (self._active or fresh)
+                        and self._kv_reserved + need > self.kv_budget
+                    ):
+                        self.stats["kv_waits"] += 1
+                        break  # waits until a running request's cache is freed
+                    s.kv_need = need
+                    self._kv_reserved += need
                     fresh.append(self._pending.pop(0))
+                self.stats["kv_reserved_mb"] = round(self._kv_reserved / 2**20, 1)
                 self._active.extend(fresh)
                 batch = list(self._active)
                 self.stats["max_active"] = max(self.stats["max_active"], len(batch))
@@ -449,6 +497,9 @@ class Engine:
     def _finish(self, s: _Seq, reason: str) -> None:
         s.req.finish_reason = reason
         s.req.finished_at = time.perf_counter()
+        with self._cv:
+            self._kv_reserved -= s.kv_need
+            s.kv_need = 0
         if self._prefix is not None and reason != "error":
             # the tokens fed so far: the prompt and every generated token but the last
             fed = list(s.req.prompt_ids) + s.req.tokens[:-1]
