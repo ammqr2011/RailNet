@@ -263,10 +263,12 @@ directions at once, a 64-bit-address read request is sent inside a 32-bit-addres
 still holding its last beat -- the board top now uses **32-bit DMA addresses** (all TLPs
 3-dword); the trailer buffer and the counter wait above; and the frame order and load
 completion above. Measured in it (`research/board_dma_cosim.py`,
-`results/board_dma_cosim.json`): a dispatch of a small layer takes **14,000 host cycles**
+`results/board_dma_cosim.json`): a dispatch of a small layer took **14,000 host cycles**
 (140 us at 100 MHz) end to end, most of it the frames crossing the 32-bit gate and pad a word
-a cycle (4 spacers + 1 frame buffer in, a frame + its trailer out); 3 spacers are needed, 4
-are sent; with the host 1,000, 20,000 or 200,000 cycles slow before every DMA call the
+a cycle (4 spacers + 1 frame buffer in, a frame + its trailer out); with the gates and the pad
+on the DMA's own 128-bit words (`WideFrameGate` / `WideFramePad`, word for word what the
+32-bit ones pass and send) it takes **6,085** (61 us), 3,171 with 3 spacers. 3 spacers are
+needed (the DMA engine's read-ahead, fixed by its FIFOs), 4 are sent; with the host 1,000, 20,000 or 200,000 cycles slow before every DMA call the
 layers stay exact (arming first, 20,000 loses the frame); 64-bit addresses across 4 GB with
 a load streaming during the dispatches corrupt the TLP stream, 32-bit ones do not; without
 the trailer the result never arrives. One Gemma3 1B layer on the 12-tile card through all of

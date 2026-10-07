@@ -42,7 +42,7 @@ import argparse
 import json
 from pathlib import Path
 
-from migen import ClockDomain, ClockSignal, If, Instance, Mux, ResetSignal, Signal
+from migen import Array, Cat, ClockDomain, ClockSignal, If, Instance, Mux, ResetSignal, Signal
 
 from litex.gen import LiteXModule
 from litex.soc.integration.builder import Builder
@@ -216,6 +216,196 @@ class FramePad(LiteXModule):
         ]
 
 
+class WideFrameGate(LiteXModule):
+    """FrameGate on the DMA's own words: ``dw`` bits (the first 32-bit word in the low bits)
+    in, the frame's 32-bit words out. What it passes and drops is FrameGate's, word for word
+    (tests/hardware/test_railnet_acorn.py compares them), but spacers, padding and stale
+    buffers go by a DMA word a cycle -- four 32-bit words at 128 bits -- where FrameGate,
+    behind a converter, took one: most of a dispatch's time on the board's PCIe path
+    (hardware/fpga/board_sim.py) was that."""
+
+    def __init__(self, dw: int = 128, buf_words: int = DMA_BUFFER_WORDS):
+        n = dw // 32
+        if dw % 32 or buf_words % n:
+            raise ValueError("a buffer must be whole DMA words of whole 32-bit words")
+        buf_beats = buf_words // n
+        self.sink = stream.Endpoint([("data", dw)])
+        self.source = stream.Endpoint([("data", 32)])
+        self.arm = CSRStorage(16, description="sequence number of the next frame to pass")
+        self.passed = CSRStatus(32, description="frames passed")
+        self.dropped = CSRStatus(32, description="words dropped")
+
+        pos = Signal(max=max(buf_beats, 2))  # DMA word within the current buffer
+        armed = Signal()
+        remaining = Signal(32)  # frame words after the ones already handed out
+        state = Signal(2)  # 0 look for a header at a buffer's start, 2 pass, 3 drop to its end
+        passed, dropped = Signal(32), Signal(32)
+
+        # out: one DMA word's 32-bit words [idx, end), a word a cycle
+        cur = Signal(dw)
+        idx, end = Signal(max=n + 1), Signal(max=n + 1)
+        busy, cur_last = Signal(), Signal()
+        out_done = Signal()  # the last of them leaves this cycle
+        can_load = Signal()  # out takes a new DMA word this cycle
+        self.comb += [
+            self.source.valid.eq(busy),
+            self.source.data.eq(Array(cur[32 * i : 32 * (i + 1)] for i in range(n))[idx]),
+            self.source.last.eq(cur_last & (idx == end - 1)),
+            out_done.eq(busy & self.source.ready & (idx == end - 1)),
+            can_load.eq(~busy | out_done),
+        ]
+
+        # in: the DMA word at the gate
+        take = Signal()
+        header = Signal()
+        first = Signal(max=n + 1)  # its first frame word
+        words = Signal(max=n + 1)  # how many of its words are the frame's
+        rem_after = Signal(32)
+        count = self.sink.data[32:64]
+        avail = n - 2
+        self.comb += [
+            header.eq(
+                (state == 0) & armed & (self.sink.data[0:32] == (FRAME_MAGIC_IN | self.arm.storage))
+            ),
+            If(
+                header,
+                first.eq(2),
+                words.eq(Mux(count < avail, count, avail)),
+                rem_after.eq(count - Mux(count < avail, count, avail)),
+            ).Else(
+                first.eq(0),
+                words.eq(Mux(remaining < n, remaining, n)),
+                rem_after.eq(remaining - Mux(remaining < n, remaining, n)),
+            ),
+            # look: only when armed; a frame word: when out can take it; drop: always
+            If(state == 0, self.sink.ready.eq(armed & (~header | (words == 0) | can_load)))
+            .Elif(state == 2, self.sink.ready.eq(can_load))
+            .Else(self.sink.ready.eq(1)),
+            take.eq(self.sink.valid & self.sink.ready),
+            self.passed.status.eq(passed),
+            self.dropped.status.eq(dropped),
+        ]
+        load = Signal()
+        self.comb += load.eq(take & (header | (state == 2)) & (words != 0))
+        self.sync += [
+            If(out_done, busy.eq(0)).Elif(busy & self.source.ready, idx.eq(idx + 1)),
+            If(
+                load,
+                cur.eq(self.sink.data),
+                idx.eq(first),
+                end.eq(first + words),
+                busy.eq(1),
+                cur_last.eq(rem_after == 0),
+            ),
+            If(self.arm.re, armed.eq(1)),
+            If(
+                take,
+                pos.eq(Mux(pos == buf_beats - 1, 0, pos + 1)),
+                If(
+                    header | (state == 2),
+                    remaining.eq(rem_after),
+                    armed.eq(armed & ~header),  # this frame, once
+                    If(rem_after == 0, state.eq(3), passed.eq(passed + 1)).Else(state.eq(2)),
+                ).Else(state.eq(3), dropped.eq(dropped + n)),
+                # the end of a buffer: look for a header in the next one
+                If(
+                    (pos == buf_beats - 1) & (~(header | (state == 2)) | (rem_after == 0)),
+                    state.eq(0),
+                ),
+            ),
+            # armed mid-frame (after an abort): drop the rest of the frame, and what is out
+            If(
+                self.arm.re & (state == 2),
+                busy.eq(0),
+                If(take & (pos == buf_beats - 1), state.eq(0)).Else(state.eq(3)),
+            ),
+        ]
+
+
+class WideFramePad(LiteXModule):
+    """FramePad on the DMA's own words: the card's 32-bit results in, ``dw``-bit DMA words
+    out (the first 32-bit word in the low bits). It sends what FramePad sends, word for word
+    (header, count, results, zeros to the buffer's end, the trailer buffer; the same abort
+    handling), but the padding and the trailer go a DMA word a cycle."""
+
+    def __init__(self, dw: int = 128, buf_words: int = DMA_BUFFER_WORDS, trailer: bool = True):
+        n = dw // 32
+        if dw % 32 or buf_words % n:
+            raise ValueError("a buffer must be whole DMA words of whole 32-bit words")
+        buf_beats = buf_words // n
+        self.sink = stream.Endpoint([("data", 32)])
+        self.source = stream.Endpoint([("data", dw)])
+        self.arm = CSRStorage(16, description="sequence number of the next result frame")
+        self.count = CSRStorage(32, description="results in the next frame")
+
+        pos = Signal(max=max(buf_beats, 2))
+        remaining = Signal(32)  # results still to take from the card
+        state = Signal(3)  # 0 idle, 1 frame, 4 pad, 5 trailer
+        pending = Signal()  # armed while a frame was cut short: start it after the pad
+        hdr = Signal(2)  # header words in the frame so far (header, count)
+        acc = [Signal(32) for _ in range(n)]
+        fill = Signal(max=n + 1)
+        sent = Signal()
+        end_buf = Signal()
+        word = Signal(32)
+        word_ok = Signal()
+        put = Signal()
+        emit = Signal()  # the collected DMA word is offered
+        done = Signal()  # the frame's words are all out
+        after = 5 if trailer else 0
+        self.comb += [
+            word.eq(
+                Mux(
+                    hdr == 0,
+                    FRAME_MAGIC_OUT | self.arm.storage,
+                    Mux(hdr == 1, self.count.storage, self.sink.data),
+                )
+            ),
+            word_ok.eq((hdr != 2) | (self.sink.valid & (remaining != 0))),
+            emit.eq((state == 1) & (fill != 0) & ((fill == n) | ((hdr == 2) & (remaining == 0)))),
+            put.eq((state == 1) & ~emit & (fill != n) & word_ok),
+            self.sink.ready.eq(put & (hdr == 2)),
+            done.eq((state == 1) & (hdr == 2) & (remaining == 0) & (fill == 0)),
+            self.source.valid.eq(emit | (state == 4) | (state == 5)),
+            # zeros, but for the words collected when an abort cut the frame: FramePad sent them
+            self.source.data.eq(Cat(*acc)),
+            self.source.last.eq(pos == buf_beats - 1),
+            sent.eq(self.source.valid & self.source.ready),
+            end_buf.eq(sent & (pos == buf_beats - 1)),
+        ]
+        start = [state.eq(1), hdr.eq(0), fill.eq(0), *[a.eq(0) for a in acc]]
+        idle_or_next = [If(pending, *start).Else(state.eq(0)), pending.eq(0)]
+        self.sync += [
+            # collect: the header, the count, then the card's results
+            If(
+                put,
+                *[If(fill == i, acc[i].eq(word)) for i in range(n)],
+                fill.eq(fill + 1),
+                If(hdr != 2, hdr.eq(hdr + 1)).Else(remaining.eq(remaining - 1)),
+            ),
+            If(
+                sent,
+                pos.eq(Mux(pos == buf_beats - 1, 0, pos + 1)),
+                fill.eq(0),
+                *[a.eq(0) for a in acc],
+            ),
+            # the frame's words are out: pad its buffer out (the trailer if it just ended)
+            If(
+                done,
+                If(pos == 0, *([state.eq(after)] if trailer else idle_or_next)).Else(state.eq(4)),
+            ),
+            If(end_buf & (state == 4), *([state.eq(after)] if trailer else idle_or_next)),
+            If(end_buf & (state == 5), *idle_or_next),
+            If(
+                self.arm.re,
+                remaining.eq(self.count.storage),
+                If(state == 0, *start)
+                .Elif(state == 5, If(end_buf, *start, pending.eq(0)).Else(pending.eq(1)))
+                .Else(state.eq(4), pending.eq(1)),
+            ),
+        ]
+
+
 class CardMemoryLoader(LiteXModule):
     """Host DMA words into card memory: the DMA stream, converted to card-memory words of
     ``port.data_width`` bits, written to DDR3 from word ``base`` upward."""
@@ -362,20 +552,18 @@ def add_railnet_card(
     ]
 
     # DMA0: activations in, results out: 32-bit words (the first word of a DMA word in
-    # its low bits), framed (FrameGate / FramePad) for the stock driver's whole buffers.
+    # its low bits), framed for the stock driver's whole buffers.
     # The DMA's user streams are its ``source`` / ``sink``, after its buffering and loopback
     # (add_pcie builds both): the reader's own ``source`` and the writer's ``sink`` are
     # already driven by that chain (hardware/fpga/board_sim.py found the board top tapping
     # them: two drivers on the reader's ready, one 128-bit word repeated forever).
+    # The gates and the pad work on the DMA's own words (WideFrameGate / WideFramePad):
+    # spacers, padding and trailers go by a DMA word a cycle, the card's words 32 bits wide.
     dma_w = len(soc.pcie_dma0.source.data)
-    act = stream.Converter(dma_w, 32)
-    res = stream.Converter(32, dma_w)
-    soc.submodules += act, res
-    soc.railnet_act_gate = FrameGate()
-    soc.railnet_res_pad = FramePad(trailer=frame_trailer)
+    soc.railnet_act_gate = WideFrameGate(dma_w)
+    soc.railnet_res_pad = WideFramePad(dma_w, trailer=frame_trailer)
     soc.comb += [
-        soc.pcie_dma0.source.connect(act.sink),
-        act.source.connect(soc.railnet_act_gate.sink),
+        soc.pcie_dma0.source.connect(soc.railnet_act_gate.sink),
         card["s_axis_tdata"].eq(soc.railnet_act_gate.source.data),
         card["s_axis_tvalid"].eq(soc.railnet_act_gate.source.valid),
         card["s_axis_tlast"].eq(soc.railnet_act_gate.source.last),
@@ -383,21 +571,17 @@ def add_railnet_card(
         soc.railnet_res_pad.sink.data.eq(card["m_axis_tdata"][:32]),
         soc.railnet_res_pad.sink.valid.eq(card["m_axis_tvalid"]),
         card["m_axis_tready"].eq(soc.railnet_res_pad.sink.ready),
-        soc.railnet_res_pad.source.connect(res.sink),
-        res.source.connect(soc.pcie_dma0.sink),
+        soc.railnet_res_pad.source.connect(soc.pcie_dma0.sink),
         # programs live in card memory (prog_port="external"): no load stream
         card["s_axis_load_tvalid"].eq(0),
         card["s_axis_load_tdata"].eq(0),
     ]
 
     # DMA1: the host's card-memory load, framed, into card memory.
-    load_in = stream.Converter(dma_w, 32)
-    soc.submodules += load_in
-    soc.railnet_load_gate = FrameGate()
+    soc.railnet_load_gate = WideFrameGate(dma_w)
     soc.railnet_loader = CardMemoryLoader(load_port, 32)
     soc.comb += [
-        soc.pcie_dma1.source.connect(load_in.sink),
-        load_in.source.connect(soc.railnet_load_gate.sink),
+        soc.pcie_dma1.source.connect(soc.railnet_load_gate.sink),
         soc.railnet_load_gate.source.connect(soc.railnet_loader.sink),
     ]
     word_w = int(card_params["WORD_W"])
