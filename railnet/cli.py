@@ -564,6 +564,13 @@ def build_parser():
         help="rows a step runs at most: decoding sequences first, prompts in what is left "
         "(bounds the wait for the next token while prompts come in)",
     )
+    s.add_argument(
+        "--prefix-cache-mb",
+        type=float,
+        default=1024,
+        help="finished requests' KV caches kept for prompts that start with their tokens "
+        "(a chat's next turn runs only what is new; 0: off)",
+    )
     s.add_argument("--model-name", default=None, help="the name /v1/models reports")
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument("--no-verify", action="store_true", help=".rnmodel: open without hashing")
@@ -627,7 +634,11 @@ def cmd_serve(args):
         model.attach_card(ExactCardDevice(driver, model))
         backend = "card"
     engine = Engine(
-        model, backend=backend, max_batch=args.max_batch, max_step_tokens=args.max_step_tokens
+        model,
+        backend=backend,
+        max_batch=args.max_batch,
+        max_step_tokens=args.max_step_tokens,
+        prefix_cache_mb=args.prefix_cache_mb,
     )
     httpd = serve(
         RailNetServer(engine, tokenizer, name, chat_template=template, special_tokens=special),

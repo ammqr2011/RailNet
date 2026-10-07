@@ -152,6 +152,11 @@ def test_the_http_api(http):
     assert out["railnet"]["tokens"] == greedy
     assert out["choices"][0]["text"] == tok.decode(greedy)
     assert out["usage"]["completion_tokens"] == len(greedy)
+    assert out["usage"]["prompt_tokens_details"]["cached_tokens"] == 0
+    # the same prompt again: all but its last token's keys and values from the prefix cache
+    rep = _post(base + "/v1/completions", {"prompt": "cab", "max_tokens": 6, "temperature": 0})
+    assert rep["railnet"]["tokens"] == greedy
+    assert rep["usage"]["prompt_tokens_details"]["cached_tokens"] == len(ids) - 1
     # sampled: the seed comes back, and sending it again gives the same tokens
     a = _post(base + "/v1/completions", {"prompt": [0, 3, 1, 2], "max_tokens": 8})
     seed = a["railnet"]["seed"]
@@ -353,3 +358,57 @@ def test_a_step_budget_keeps_tokens_coming_while_a_long_prompt_fills(compiled):
     assert engine.stats["max_step_rows"] <= 3
     # a's tokens came one a step, through b's prefill (18 rows, two a step)
     assert steps_a == list(range(steps_a[0], steps_a[0] + len(steps_a)))
+
+
+def test_the_prefix_cache_reuses_a_finished_requests_keys_and_values(compiled):
+    """A prompt that starts with a finished request's tokens -- a chat's next turn, which
+    sends the history again -- starts from that request's KV cache: only what is new runs,
+    and the tokens are generate()'s for the whole prompt, greedy and sampled."""
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    engine = Engine(RailNetModel.load(str(compiled), backend="cpp"), max_batch=2)
+    try:
+        first = engine.generate([3, 1, 4, 1, 5, 9, 2], max_tokens=6)
+        assert first.cached_tokens == 0
+        # the next turn: the history (prompt and reply) and something new
+        turn = [3, 1, 4, 1, 5, 9, 2] + first.tokens + [8, 4]
+        second = engine.generate(turn, max_tokens=5, temperature=0.9, seed=4)
+        assert second.cached_tokens == 7 + len(first.tokens) - 1  # the reply's last never ran
+        assert second.tokens == _alone(model, turn, dict(max_tokens=5, temperature=0.9, seed=4))
+        # the very same prompt again: all but its last token from the cache
+        again = engine.generate(turn, max_tokens=5, temperature=0.9, seed=4)
+        assert again.cached_tokens == len(turn) - 1 and again.tokens == second.tokens
+        # a prompt sharing only a part
+        other = [3, 1, 4, 7, 7]
+        third = engine.generate(other, max_tokens=4)
+        assert third.cached_tokens == 3 and third.tokens == _alone(model, other, dict(max_tokens=4))
+        assert engine.stats["prefix_hit_tokens"] == (
+            second.cached_tokens + again.cached_tokens + third.cached_tokens
+        )
+    finally:
+        engine.close()
+
+
+def test_the_prefix_cache_stays_within_its_budget_and_can_be_off(compiled):
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    off = Engine(RailNetModel.load(str(compiled), backend="cpp"), prefix_cache_mb=0)
+    try:
+        off.generate([3, 1, 4, 1, 5], max_tokens=3)
+        r = off.generate([3, 1, 4, 1, 5, 6], max_tokens=3)
+        assert r.cached_tokens == 0 and off.stats["prefix_hit_tokens"] == 0
+    finally:
+        off.close()
+    # room for one finished request's caches: the older one goes
+    small = Engine(RailNetModel.load(str(compiled), backend="cpp"))
+    try:
+        small.generate([3, 1, 4, 1, 5], max_tokens=3)
+        assert small._prefix is not None and len(small._prefix) == 1
+        small._prefix.budget = small._prefix.bytes * 3 // 2
+        small.generate([9, 2, 6, 5, 3], max_tokens=3)
+        assert len(small._prefix) == 1 and small._prefix.bytes <= small._prefix.budget
+        b = small.generate([9, 2, 6, 5, 3, 8], max_tokens=3)
+        a = small.generate([3, 1, 4, 1, 5, 8], max_tokens=3)
+        assert (a.cached_tokens, b.cached_tokens) == (0, 5)
+        assert a.tokens == _alone(model, [3, 1, 4, 1, 5, 8], dict(max_tokens=3))
+        assert b.tokens == _alone(model, [9, 2, 6, 5, 3, 8], dict(max_tokens=3))
+    finally:
+        small.close()

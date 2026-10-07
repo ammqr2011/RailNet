@@ -77,6 +77,20 @@ host's softmax adds nothing for the keys a row does not see (`hostmath.softmax`,
 token every step while an 18-token prompt fills two rows a step). `max_batch` bounds
 the sequences per step, not the queue.
 
+## The prefix cache: a chat's next turn runs only what is new
+
+OpenAI's API is stateless: every turn of a chat sends the whole conversation again. The
+engine keeps finished requests' KV caches (`--prefix-cache-mb`, 1024 by default; 0 turns
+it off; least recently used out first) by the tokens they hold -- the prompt and every
+generated token but the last -- and starts a new request from the longest cached prefix
+of its prompt, all of it but the last token, whose row gives the first logits. The tokens
+are the ones the whole prompt would give: a token's keys and values depend only on the
+tokens up to it, and a prompt run in pieces gets a whole run's bits (the host's softmax,
+above). Responses say how many prompt tokens came from the cache
+(`usage.prompt_tokens_details.cached_tokens`, as OpenAI's do). Tested
+(`tests/unit/test_serving.py`): a next turn greedy and sampled, the same prompt again, a
+prompt sharing only a part, eviction within the budget, the cache off, the HTTP field.
+
 ## How fast (measured, CPU)
 
 Gemma3 1B on the exact CPU path, 32 new tokens per request, greedy and sampled requests

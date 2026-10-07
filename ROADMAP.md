@@ -10,14 +10,14 @@
 
 **Kızılelma:** gerçek bir LLM'i (Gemma3 1B ve ötesi) özel RailNet donanımında **bit-bit kesin** ve
 **CPU'dan hızlı** çalıştırmak; sonunda ağırlıkları çipin içinde tutan (resident-weight) bir ASIC.
-Ölçülen gerçek: CPU kesin yolu ~2.8 tok/s, ECP5/Acorn kartları ~0.9–1.0 tok/s (modellenmiş, açık araç
+Ölçülen gerçek: CPU kesin yolu tek dizide ~2.2–2.8 tok/s (8 kullanıcıda toplam 6.6–11.6), ECP5/Acorn kartları ~0.9–1.0 tok/s (modellenmiş, açık araç
 P&R saatleriyle). Küçük kartlar ağırlık bant genişliğiyle sınırlı (Acorn DDR3 1.3 GB/s → tek dizi için
 ~1.3 tok/s tavanı; ağırlık akışı 11.39 bit/ağırlık, entropi sınırı 10.44). Bu yüzden ilerleme ağırlık
 okumasını **birden çok token'a/kullanıcıya bölmekten** ve bant genişliğinden geçiyor.
 
 | # | Hedef | Ölçüt (bitti sayılması için) | Durum |
 |:-:|:--|:--|:-:|
-| K1 | **RailNet Serve** — OpenAI uyumlu sunucu, sürekli toplu işleme (continuous batching), akış, istek başına seed | Eşzamanlı N istek; her isteğin token'ları tek başına çalıştırılmasıyla **aynı** (batch-invariance); toplam tok/s eşzamanlılıkla ölçeklenir (CPU yolu ölçülü) | ✅ işlevsel (CLM-72: batch-invariance + parçalı prefill testli, Gemma3 1B API'den çalışıyor); toplam tok/s ölçümü boş makinede bekliyor |
+| K1 | **RailNet Serve** — OpenAI uyumlu sunucu, sürekli toplu işleme (continuous batching), akış, istek başına seed | Eşzamanlı N istek; her isteğin token'ları tek başına çalıştırılmasıyla **aynı** (batch-invariance); toplam tok/s eşzamanlılıkla ölçeklenir (CPU yolu ölçülü) | ✅ (CLM-72): batch-invariance testli (Gemma/Llama/Qwen, CPU, emülatör, kart RTL); Gemma3 1B 8 kullanıcı **6.6 tok/s** (1 MB L2'li makine) / **11.6 tok/s** (2 MB L2'li makine), tek kullanıcı 2.2–2.8; adım bütçesiyle uzun prompt gelince üretenlerin beklemesi 15.5 → 1.9 s |
 | K2 | **Kartta çok kullanıcı** — B token/ağırlık geçişi kartları sunucunun arkasında | Kart (emülatör + RTL co-sim) arkasında sunucu; B=4/8 için toplam tok/s modeli + P&R (Artix-7 B=4) | ⏳ |
 | K3 | **Kart CPU'yu geçsin** (toplam throughput) | Acorn/ECP5'te B kullanıcıyla modellenmiş toplam tok/s > CPU kesin yolu (2.8 tok/s); büyük kart satırı tek dizide de | ⏳ |
 | K4 | **Kartı donanımsız tam sistem doğrulama** | Sürücü ↔ DMA/çerçeveleme ↔ kart ↔ DRAM gecikmesi uçtan uca simülasyonda, Gemma3 1B'nin tamamı (CLM-61'in kart üstü sürümü güncel RTL ile) | 🔨 güncel RTL'de tam token ✅ (CLM-73); iki saatli kart üstü Verilator'da ✅ (küçük katmanlar), tam token koşuyor; DMA/LitePCIe kalıyor |

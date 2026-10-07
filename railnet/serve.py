@@ -355,7 +355,13 @@ def make_handler(server: RailNetServer):
         @staticmethod
         def _usage(req: Request) -> dict:
             p, c = len(req.prompt_ids), len(req.tokens)
-            return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": p + c}
+            return {
+                "prompt_tokens": p,
+                "completion_tokens": c,
+                "total_tokens": p + c,
+                # the prompt tokens whose keys and values came from the prefix cache
+                "prompt_tokens_details": {"cached_tokens": req.cached_tokens},
+            }
 
         def _final(self, req, text, meta, rid, created, chat) -> dict:
             finish = _finish(req, text)

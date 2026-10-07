@@ -24,12 +24,14 @@ from __future__ import annotations
 import itertools
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import numpy as np
 
 from railnet.runtime.sampling import Sampler, make_sampler, next_tokens
+from railnet.transformer import KVCache
 
 
 @dataclass
@@ -49,6 +51,7 @@ class Request:
     tokens: list = field(default_factory=list)
     finish_reason: Optional[str] = None  # "stop", "length", "cancelled", "error"
     error: Optional[BaseException] = None
+    cached_tokens: int = 0  # prompt tokens whose keys and values came from the prefix cache
     submitted: float = 0.0
     first_token_at: Optional[float] = None
     finished_at: Optional[float] = None
@@ -74,6 +77,68 @@ class _Seq:
         self.sampler = sampler
 
 
+def _copy_prefix(c: KVCache, n: int) -> KVCache:
+    out = KVCache(c.kv_heads, c.head_dim, initial_capacity=max(256, 2 * n), dtype=c.dtype)
+    out.update(c.k[:, :n], c.v[:, :n])
+    return out
+
+
+class _PrefixCache:
+    """Finished sequences' KV caches, by the tokens they hold, within ``budget`` bytes (the
+    least recently used go first). A new prompt starts from the longest cached prefix of it,
+    all but its last token (whose row gives the first logits): a token's keys and values
+    depend only on the tokens up to it, and a prompt run in pieces gets a whole run's bits
+    (hostmath.softmax), so the request's tokens are the ones it gets computing its whole
+    prompt -- a multi-turn chat, which sends its history again each turn, runs only what is
+    new."""
+
+    def __init__(self, budget_bytes: int):
+        self.budget = int(budget_bytes)
+        self.bytes = 0
+        self._entries: OrderedDict = OrderedDict()  # key -> (tokens, caches, nbytes)
+        self._keys = itertools.count()
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def lookup(self, prompt: list) -> tuple[int, Optional[list]]:
+        """(n, caches): copies of the caches of the longest cached prefix, n tokens long."""
+        p = np.asarray(prompt, dtype=np.int64)
+        best, best_key = 0, None
+        for key, (toks, _, _) in self._entries.items():
+            n = min(len(toks), len(p) - 1)
+            if n <= best:
+                continue
+            same = toks[:n] == p[:n]
+            m = n if same.all() else int(np.argmin(same))
+            if m > best:
+                best, best_key = m, key
+        if best_key is None:
+            return 0, None
+        self._entries.move_to_end(best_key)
+        return best, [_copy_prefix(c, best) for c in self._entries[best_key][1]]
+
+    def store(self, tokens: list, caches: list) -> None:
+        """Keep ``caches`` (now the cache's) as holding ``tokens``' keys and values."""
+        if not tokens or not all(isinstance(c, KVCache) and c.len == len(tokens) for c in caches):
+            return
+        nbytes = sum(c.k.nbytes + c.v.nbytes for c in caches)
+        if nbytes > self.budget:
+            return
+        t = np.asarray(tokens, dtype=np.int64)
+        for key in list(self._entries):  # an entry this one extends holds nothing more
+            toks = self._entries[key][0]
+            if len(toks) <= len(t) and np.array_equal(toks, t[: len(toks)]):
+                self._drop(key)
+        self._entries[next(self._keys)] = (t, caches, nbytes)
+        self.bytes += nbytes
+        while self.bytes > self.budget:
+            self._drop(next(iter(self._entries)))
+
+    def _drop(self, key) -> None:
+        self.bytes -= self._entries.pop(key)[2]
+
+
 class Engine:
     """Step-synchronous continuous batching over ``model`` (a RailNetModel).
 
@@ -89,6 +154,7 @@ class Engine:
         max_batch: int = 8,
         prefill_chunk: int = 256,
         max_step_tokens: int = 32,
+        prefix_cache_mb: float = 1024,
     ):
         if max_batch < 1 or prefill_chunk < 1 or max_step_tokens < 1:
             raise ValueError("max_batch, prefill_chunk and max_step_tokens must be >= 1")
@@ -105,6 +171,8 @@ class Engine:
         # how long the sequences already generating wait for their next token while prompts
         # come in -- without changing anyone's tokens.
         self.max_step_tokens = int(max_step_tokens)
+        # finished sequences' keys and values, for prompts that start with their tokens
+        self._prefix = _PrefixCache(int(prefix_cache_mb * 2**20)) if prefix_cache_mb > 0 else None
         if backend == "rail":
             if hasattr(model, "build_plans_ahead"):
                 model.build_plans_ahead()  # v3 plans in the background (v2 meanwhile: same bits)
@@ -127,6 +195,7 @@ class Engine:
             "requests": 0,
             "max_active": 0,
             "max_step_rows": 0,
+            "prefix_hit_tokens": 0,
             "busy_s": 0.0,
         }
         self._thread = threading.Thread(target=self._loop, name="railnet-serve", daemon=True)
@@ -178,10 +247,14 @@ class Engine:
                     if self._closed:
                         return
                     self._cv.wait()
-                while self._pending and len(self._active) < self.max_batch:
-                    self._active.append(self._pending.pop(0))
+                fresh: list[_Seq] = []
+                while self._pending and len(self._active) + len(fresh) < self.max_batch:
+                    fresh.append(self._pending.pop(0))
+                self._active.extend(fresh)
                 batch = list(self._active)
                 self.stats["max_active"] = max(self.stats["max_active"], len(batch))
+            for s in fresh:  # outside the lock: a cached prefix's keys and values are copied
+                self._admit(s)
             t0 = time.perf_counter()
             self._step(batch)
             self.stats["busy_s"] += time.perf_counter() - t0
@@ -296,11 +369,25 @@ class Engine:
             elif req._cancel:
                 self._finish(s, "cancelled")
 
-    @staticmethod
-    def _finish(s: _Seq, reason: str) -> None:
+    def _admit(self, s: _Seq) -> _Seq:
+        """Start ``s`` from the longest cached prefix of its prompt, if any."""
+        if self._prefix is not None and len(self._prefix):
+            n, caches = self._prefix.lookup(s.prompt)
+            if n and caches is not None:
+                s.caches, s.pos, s.prompt = caches, n, s.prompt[n:]
+                s.req.cached_tokens = n
+                self.stats["prefix_hit_tokens"] += n
+        return s
+
+    def _finish(self, s: _Seq, reason: str) -> None:
         s.req.finish_reason = reason
         s.req.finished_at = time.perf_counter()
-        s.caches = []  # the KV cache goes now, not when the request object does
+        if self._prefix is not None and reason != "error":
+            # the tokens fed so far: the prompt and every generated token but the last
+            fed = list(s.req.prompt_ids) + s.req.tokens[:-1]
+            if s.pos == len(fed) and not s.prompt:
+                self._prefix.store(fed, s.caches)
+        s.caches = []  # the KV cache goes now (or to the prefix cache), not with the request
         s.req.done.set()
 
 
