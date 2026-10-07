@@ -8,6 +8,7 @@ timing at every corner, routing, Magic DRC, Netgen LVS, antenna and IR results.
 
     python research/sky130_ol2.py export stage_b_exact
     python research/sky130_ol2.py collect stage_b_exact --run r2
+    python research/sky130_ol2.py collect exact_tile_sram --run s11 --magic-drc <drc.rpt>
 
 Evidence tier: SYNTHESIZED / PLACED AND ROUTED (open-source tools on the sky130A PDK; not
 fabricated, no silicon).
@@ -98,17 +99,37 @@ KEYS = [
     "design__lvs_unmatched_pin__count",
     "antenna__violating__nets",
     "antenna__violating__pins",
+    "design__max_slew_violation__count",
+    "design__max_cap_violation__count",
+    "design__max_fanout_violation__count",
     "power__total",
     "ir__drop__worst",
     "clock__skew__worst_setup",
 ]
 
 
-def collect(block: str, run: str, out: str | None) -> dict:
+def _drc_total(report: Path) -> int:
+    """The error count of hardware/asic/ol2/drc_macro_abstract.tcl's report."""
+    for line in report.read_text(encoding="utf-8").splitlines():
+        if line.startswith("TOTAL\t"):
+            return int(line.split("\t")[1])
+    raise ValueError(f"{report}: no TOTAL line")
+
+
+def collect(block: str, run: str, out: str | None, magic_drc: str | None = None) -> dict:
     final = OL2 / block / "runs" / run / "final"
     metrics = json.loads((final / "metrics.json").read_text())
     config = json.loads((OL2 / block / "config.json").read_text())
     picked = {k: metrics[k] for k in KEYS if k in metrics}
+    drc_method = "Magic.DRC (OpenLane: the streamed GDS, full deck)"
+    if magic_drc is not None:
+        # a block with hard macros: Magic's full deck on the GDS with the macros as their
+        # LEF abstracts (drc_macro_abstract.tcl; RUN_MAGIC_DRC off in its config)
+        picked["magic__drc_error__count"] = _drc_total(Path(magic_drc))
+        drc_method = (
+            "hardware/asic/ol2/drc_macro_abstract.tcl: Magic's full deck on the streamed GDS, "
+            "the hard macros as their LEF abstracts (their vendor-verified insides not checked)"
+        )
     corners = {
         k: v for k, v in metrics.items() if re.match(r"timing__(setup|hold)__ws__corner:", k)
     }
@@ -122,10 +143,16 @@ def collect(block: str, run: str, out: str | None) -> dict:
         "open_pdks 1.0.471 (litex-hub); KLayout stream-out and XOR skipped (not installed)",
         "metrics": picked,
         "timing_by_corner": corners,
+        "magic_drc": drc_method,
         "signoff_clean": (
             picked.get("magic__drc_error__count") == 0
             and picked.get("design__lvs_error__count") == 0
             and picked.get("route__drc_errors") == 0
+        ),
+        "antenna_clean": picked.get("antenna__violating__nets") == 0,
+        "timing_clean": (
+            picked.get("timing__setup_vio__count") == 0
+            and picked.get("timing__hold_vio__count") == 0
         ),
         "evidence_tier": "PLACED AND ROUTED (open-source tools, sky130A PDK; not fabricated)",
     }
@@ -144,11 +171,15 @@ def main() -> int:
     c.add_argument("block")
     c.add_argument("--run", required=True)
     c.add_argument("--out")
+    c.add_argument(
+        "--magic-drc",
+        help="drc_macro_abstract.tcl's report, for a block whose config turns Magic.DRC off",
+    )
     args = ap.parse_args()
     if args.cmd == "export":
         print(export(args.block))
     else:
-        collect(args.block, args.run, args.out)
+        collect(args.block, args.run, args.out, args.magic_drc)
     return 0
 
 
