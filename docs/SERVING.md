@@ -120,6 +120,18 @@ both ways, and the last turn's the same as `generate()` on its whole prompt. (Th
 turn's 74 cached tokens are the first prompt and 47 of its 48 generated tokens: the
 template's re-encoding of the reply gave back the generated ids.)
 
+**On disk, across restarts** (`--prefix-cache-dir DIR`, `--prefix-cache-disk-mb`, 8192 by
+default): prompts of 256 tokens or more are also written to `DIR` -- each layer's held keys
+and values (a sliding-window layer's about a window, `docs/LONG_CONTEXT.md`), by a thread of
+their own, the least recently used deleted past the budget -- and a prefix found only there
+is loaded back. A long document asked about again costs its prefill once, even after the
+server restarts or memory let it go. `DIR` holds one subdirectory per model (its artifact's
+manifest and configuration, its source checkpoint's digest), backend (the card rounds each
+linear to float32 once, the CPU path does not), host-math version and KV window: keys and
+values computed any other way are never loaded. Tested: a new engine on the same directory
+starts the next turn from the disk entry with the tokens `generate()` gives the whole prompt
+(`tests/unit/test_serving.py`). `research/serving_prefix_disk.py` measures it on Gemma3 1B.
+
 ## How fast (measured, CPU)
 
 Gemma3 1B on the exact CPU path, 32 new tokens per request, greedy and sampled requests
