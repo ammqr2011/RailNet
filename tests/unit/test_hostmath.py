@@ -229,3 +229,28 @@ def test_the_scalar_code_gives_the_same_bits(tmp_path, monkeypatch):
     for q, k, p, v in _attn_cases():
         assert np.array_equal(hm.attn_scores(q, k), hm.attn_scores_reference(q, k))
         assert np.array_equal(hm.attn_mix(p, v), hm.attn_mix_reference(p, v))
+
+
+def test_log_softmax_is_its_definition_and_close_to_numpys():
+    """(x - max) - log(sum exp(x - max)), the sum in the eight-lane order: the defined
+    loop's bits, within 1e-12 of numpy's float64 log softmax, finite where the probability
+    itself would round to zero."""
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((20, 1003)) * 12
+    x[0, 5] = 800.0  # one token far above the rest: the others' probabilities underflow
+    got = hm.log_softmax(x)
+    for row, g in zip(x, got):
+        z = row - row.max()
+        e = hm.exp_reference(z)
+        lanes = np.zeros(8)
+        for blk in np.pad(e, (0, -len(e) % 8)).reshape(-1, 8):
+            lanes += blk
+        total = ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3])) + (
+            (lanes[4] + lanes[5]) + (lanes[6] + lanes[7])
+        )
+        np.testing.assert_array_equal(g, z - hm.log(np.array([total]))[0])
+    z = x - x.max(axis=-1, keepdims=True)
+    np.testing.assert_allclose(got, z - np.log(np.exp(z).sum(-1, keepdims=True)), atol=1e-12)
+    assert np.all(np.isfinite(got[0])) and got[0, 5] == 0.0
+    with pytest.raises(ValueError):
+        hm.log_softmax(np.array([0.0, np.inf]))

@@ -425,6 +425,26 @@ def attn_mix(p, v) -> np.ndarray:
     return out
 
 
+def log_softmax(x) -> np.ndarray:
+    """log softmax over the last axis of finite x: (x - max) - log(sum exp(x - max)), the
+    sum in softmax's eight-lane order (each lane's terms in increasing index, then the lanes
+    combined as ``_combine``), exp and log the host's -- the same bits on every machine.
+    Taken from x - max rather than from the rounded probabilities, a token far below the
+    largest keeps its log probability where its probability would round to zero."""
+    x = _f64(x)
+    shape = x.shape
+    rows = x.reshape(-1, shape[-1])
+    if not np.all(np.isfinite(rows)):
+        raise ValueError("log_softmax takes finite values")
+    out = np.empty_like(rows)
+    for r0 in range(0, len(rows), 16):  # a few rows at a time: the lanes' running sums
+        z = rows[r0 : r0 + 16] - rows[r0 : r0 + 16].max(axis=-1, keepdims=True)
+        e = _pad_lanes(exp(z), 1).reshape(len(z), -1, LANES)
+        lanes = np.add.accumulate(e, axis=1)[:, -1]  # each lane's terms in order
+        out[r0 : r0 + 16] = z - log(_combine(lanes))[:, None]
+    return out.reshape(shape)
+
+
 __all__ = [
     "HOST_MATH_VERSION",
     "attn_mix",
@@ -436,6 +456,7 @@ __all__ = [
     "gelu_tanh",
     "gelu_tanh_reference",
     "log",
+    "log_softmax",
     "power",
     "sincos",
     "softmax",

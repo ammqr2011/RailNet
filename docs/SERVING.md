@@ -41,15 +41,28 @@ Any OpenAI client works (`base_url="http://localhost:8000/v1"`).
 
 | Endpoint | |
 |---|---|
-| `POST /v1/completions` | `prompt` (text or token ids), `max_tokens` (16), `temperature` (1.0; 0 = greedy), `top_p` (1.0), `top_k` (0 = all; an extension), `seed`, `stop` (string or list), `stream` |
-| `POST /v1/chat/completions` | `messages`, rendered with the model's chat template (sandboxed jinja2; without one, Gemma's turn markers); the same sampling fields |
+| `POST /v1/completions` | `prompt` (text or token ids), `max_tokens` (16), `temperature` (1.0; 0 = greedy), `top_p` (1.0), `top_k` (0 = all; an extension), `seed`, `stop` (string or list), `stream`, `logprobs` (0-20: each token's log probability and that many top tokens), `echo` (the prompt too; with `logprobs`, the prompt's tokens scored, and `max_tokens` may be 0) |
+| `POST /v1/chat/completions` | `messages`, rendered with the model's chat template (sandboxed jinja2; without one, Gemma's turn markers); the same sampling fields; `logprobs` (true) and `top_logprobs` (0-20) |
 | `GET /v1/models`, `GET /health` | the model's name; the engine's load and counters |
 
 Responses carry `usage` and a `railnet` object: the `seed` used, the generated token ids,
 time to first token and total time. `"stream": true` answers with server-sent events
 (`data: {...}` chunks, then `data: [DONE]`); text is released only where no stop string
 and no half character can still be. A stop string ends the request -- no tokens are
-generated past it. `n` > 1 is not supported.
+generated past it. `n` > 1, and `logprobs` or `echo` with `stream`, are not
+supported.
+
+**Log probabilities** come from the exact logits (the full LM head, not its int8 copy) and
+the host's log softmax (`hostmath.log_softmax`: `(z - max) - log(sum exp(z - max))`, the sum
+in the eight-lane order): the same values on every machine, and a prompt's -- scored piece
+by piece as the engine runs it -- the whole prompt's, bit for bit. The top tokens are by
+logit descending, id ascending on a tie. This is the request lm-evaluation-harness's
+`local-completions` model sends to score a continuation (token ids, `echo`, `logprobs: 1`),
+so its likelihood tasks can run against the exact model (`--model local-completions
+--model_args base_url=http://localhost:8000/v1/completions,tokenized_requests=True,...`;
+not run here: the harness's datasets come from huggingface.co, which this environment
+cannot reach). A scored prompt does not use the prefix cache (every row's logits are
+needed). Tested: `tests/unit/test_serving.py`.
 
 ## How it works
 

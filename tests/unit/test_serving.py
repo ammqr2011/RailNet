@@ -412,3 +412,112 @@ def test_the_prefix_cache_stays_within_its_budget_and_can_be_off(compiled):
         assert b.tokens == _alone(model, [9, 2, 6, 5, 3, 8], dict(max_tokens=3))
     finally:
         small.close()
+
+
+def test_log_probabilities_of_the_prompt_and_the_generated_tokens(compiled):
+    """``logprobs`` / ``prompt_logprobs``: each token's log probability from the exact
+    logits and the host's log softmax -- the prompt's computed piece by piece as the
+    engine runs it are the whole prompt's, bit for bit, and a request's do not depend on
+    what else is served."""
+    from railnet import hostmath
+
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    prompt = [3, 1, 4, 1, 5, 9, 2, 6, 5]
+    h, _ = model.run_layers(model.embed(prompt), [None] * model.n_layers, 0)
+    z = model.logits_rows(h)
+    want = hostmath.log_softmax(z)
+    want_prompt = [None] + [float(want[j, prompt[j + 1]]) for j in range(len(prompt) - 1)]
+
+    engine = Engine(
+        RailNetModel.load(str(compiled), backend="cpp"), max_step_tokens=3, prefill_chunk=2
+    )
+    try:
+        other = engine.submit(Request([7, 7, 2], max_tokens=6, temperature=1.1, seed=2))
+        r = engine.submit(Request(prompt, max_tokens=4, logprobs=3, prompt_logprobs=True))
+        s = engine.submit(Request(prompt, max_tokens=4, temperature=0.8, seed=9, logprobs=0))
+        score = engine.submit(Request(prompt, max_tokens=0, prompt_logprobs=True))
+        for q in (other, r, s, score):
+            q.wait(120)
+        alone = Engine(RailNetModel.load(str(compiled), backend="cpp"))
+        try:
+            r_alone = alone.generate(prompt, max_tokens=4, logprobs=3, prompt_logprobs=True)
+        finally:
+            alone.close()
+    finally:
+        engine.close()
+    assert r.prompt_token_logprobs == want_prompt  # bit for bit, though run two rows a step
+    assert score.prompt_token_logprobs == want_prompt and score.tokens == []
+    assert score.finish_reason == "length"
+    assert r.prompt_top_logprobs[0] is None and all(len(t) == 3 for t in r.prompt_top_logprobs[1:])
+    # greedy: the token is the most likely one, its log probability the top one's
+    assert r.tokens == _alone(model, prompt, dict(max_tokens=4))
+    assert len(r.token_logprobs) == len(r.tokens)
+    for tok, lp, top in zip(r.tokens, r.token_logprobs, r.top_logprobs):
+        assert top[0] == (tok, lp) and lp <= 0.0
+        assert [t[1] for t in top] == sorted((t[1] for t in top), reverse=True)
+    assert r.token_logprobs[0] == float(want[-1].max())
+    # sampled: the drawn token's own log probability, and no top list asked for
+    assert s.tokens == _alone(model, prompt, dict(max_tokens=4, temperature=0.8, seed=9))
+    assert len(s.token_logprobs) == len(s.tokens) and all(t == [] for t in s.top_logprobs)
+    # served alone: the same values
+    assert (r_alone.token_logprobs, r_alone.top_logprobs) == (r.token_logprobs, r.top_logprobs)
+    assert r_alone.prompt_token_logprobs == r.prompt_token_logprobs
+
+
+def test_log_probabilities_through_the_http_api(http):
+    """The request lm-evaluation-harness's ``local-completions`` sends to score a
+    continuation (token ids, ``echo``, ``logprobs: 1``, ``max_tokens: 1``), the same with
+    ``max_tokens: 0``, and chat's ``logprobs`` / ``top_logprobs``."""
+    import urllib.error
+
+    from railnet import hostmath
+
+    base, compiled = http
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    prompt = [0, 3, 1, 4, 1, 5]
+    h, _ = model.run_layers(model.embed(prompt), [None] * model.n_layers, 0)
+    lp = hostmath.log_softmax(model.logits_rows(h))
+    want = [None] + [float(lp[j, prompt[j + 1]]) for j in range(len(prompt) - 1)]
+    out = _post(
+        base + "/v1/completions",
+        {"prompt": prompt, "echo": True, "logprobs": 1, "max_tokens": 1, "temperature": 0},
+    )
+    got = out["choices"][0]["logprobs"]
+    assert got["token_logprobs"][: len(prompt)] == want
+    assert len(got["tokens"]) == len(got["token_logprobs"]) == len(prompt) + 1
+    assert got["top_logprobs"][0] is None
+    # lm-eval's is_greedy: a token is greedy when its log probability is its position's top
+    greedy = [
+        tok == max(top.values())
+        for tok, top in zip(got["token_logprobs"][1:], got["top_logprobs"][1:])
+    ]
+    assert greedy == [int(np.argmax(lp[j])) == prompt[j + 1] for j in range(len(prompt) - 1)] + [
+        True
+    ]
+    assert got["text_offset"][0] == 0
+    scored = _post(
+        base + "/v1/completions", {"prompt": prompt, "echo": True, "logprobs": 0, "max_tokens": 0}
+    )
+    assert scored["choices"][0]["logprobs"]["token_logprobs"] == want
+    assert scored["usage"]["completion_tokens"] == 0
+    # chat: the generated tokens with their top alternatives
+    c = _post(
+        base + "/v1/chat/completions",
+        {
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_tokens": 3,
+            "temperature": 0,
+            "logprobs": True,
+            "top_logprobs": 2,
+        },
+    )
+    content = c["choices"][0]["logprobs"]["content"]
+    assert len(content) == c["usage"]["completion_tokens"]
+    for e in content:
+        assert len(e["top_logprobs"]) == 2 and e["top_logprobs"][0]["logprob"] == e["logprob"]
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base + "/v1/completions", {"prompt": "x", "logprobs": 1, "stream": True})
+    assert err.value.code == 400
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base + "/v1/completions", {"prompt": "x", "logprobs": 21})
+    assert err.value.code == 400

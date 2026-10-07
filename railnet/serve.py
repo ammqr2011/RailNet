@@ -29,6 +29,7 @@ from typing import Any, Optional
 from railnet.runtime.serving import Engine, Request
 
 DEFAULT_MAX_TOKENS = 16
+MAX_TOP_LOGPROBS = 20  # as OpenAI's
 MAX_BODY = 8 << 20
 
 
@@ -144,7 +145,7 @@ class RailNetServer:
             out += f"<start_of_turn>{role}\n{m['content']}<end_of_turn>\n"
         return out + "<start_of_turn>model\n"
 
-    def make_request(self, body: dict, ids: list) -> tuple[Request, dict]:
+    def make_request(self, body: dict, ids: list, chat: bool = False) -> tuple[Request, dict]:
         def num(key, default, cast, lo=None):
             v = body.get(key, default)
             if v is None:
@@ -159,7 +160,20 @@ class RailNetServer:
 
         if int(body.get("n", 1) or 1) != 1:
             raise BadRequest("n must be 1")
-        max_tokens = num("max_tokens", DEFAULT_MAX_TOKENS, int, 1)
+        # log probabilities: chat's logprobs (bool) and top_logprobs; completions' logprobs
+        # (the top count) and echo (the prompt's tokens too)
+        if chat:
+            top = num("top_logprobs", 0, int, 0) if body.get("logprobs") else None
+            echo = False
+        else:
+            top = None if body.get("logprobs") is None else num("logprobs", 0, int, 0)
+            echo = bool(body.get("echo"))
+        if top is not None and top > MAX_TOP_LOGPROBS:
+            raise BadRequest(f"at most {MAX_TOP_LOGPROBS} top log probabilities")
+        if (top is not None or echo) and body.get("stream"):
+            raise BadRequest("logprobs and echo are not supported with stream")
+        scored = echo and top is not None  # the prompt's log probabilities: may generate none
+        max_tokens = num("max_tokens", DEFAULT_MAX_TOKENS, int, 0 if scored else 1)
         if "max_completion_tokens" in body:
             max_tokens = num("max_completion_tokens", max_tokens, int, 1)
         temperature = num("temperature", 1.0, float, 0.0)
@@ -177,9 +191,54 @@ class RailNetServer:
             if temperature > 0
             else {}
         )
-        req = Request(ids, max_tokens=max_tokens, **sampling)
-        meta = {"seed": seed if temperature > 0 else None, "temperature": temperature}
+        req = Request(ids, max_tokens=max_tokens, logprobs=top, prompt_logprobs=scored, **sampling)
+        meta = {
+            "seed": seed if temperature > 0 else None,
+            "temperature": temperature,
+            "echo": echo,
+        }
         return req, meta
+
+    def token_text(self, tok: int) -> str:
+        return self.tokenizer.decode([tok]) if self.tokenizer is not None else str(tok)
+
+    def completion_logprobs(self, req: Request, echo: bool) -> Optional[dict]:
+        """The legacy completions' ``logprobs``: tokens, their log probabilities, each
+        position's top tokens and the tokens' offsets in the text."""
+        if req.logprobs is None:
+            return None
+        ids = (list(req.prompt_ids) if echo else []) + list(req.tokens)
+        lps = (list(req.prompt_token_logprobs) if echo else []) + list(req.token_logprobs)
+        tops = (list(req.prompt_top_logprobs) if echo else []) + list(req.top_logprobs)
+        texts = [self.token_text(t) for t in ids]
+        offsets, at = [], 0
+        for t in texts:
+            offsets.append(at)
+            at += len(t)
+        return {
+            "tokens": texts,
+            "token_logprobs": lps,
+            "top_logprobs": [
+                None if top is None else {self.token_text(t): lp for t, lp in top} for top in tops
+            ],
+            "text_offset": offsets,
+        }
+
+    def chat_logprobs(self, req: Request) -> Optional[dict]:
+        """Chat's ``logprobs``: each generated token with its log probability and top tokens."""
+        if req.logprobs is None:
+            return None
+
+        def entry(t: int, lp: float) -> dict:
+            text = self.token_text(t)
+            return {"token": text, "logprob": lp, "bytes": list(text.encode("utf-8"))}
+
+        return {
+            "content": [
+                {**entry(t, lp), "top_logprobs": [entry(u, ulp) for u, ulp in top]}
+                for t, lp, top in zip(req.tokens, req.token_logprobs, req.top_logprobs)
+            ]
+        }
 
     def health(self) -> dict:
         return {
@@ -266,7 +325,7 @@ def make_handler(server: RailNetServer):
         def _generate(self, body: dict, ids: list, chat: bool) -> None:
             if not ids:
                 raise BadRequest("the prompt is empty")
-            req, meta = server.make_request(body, ids)
+            req, meta = server.make_request(body, ids, chat=chat)
             text = _Text(server.tokenizer, _stops(body.get("stop")))
             stream = bool(body.get("stream"))
             rid = ("chatcmpl-" if chat else "cmpl-") + uuid.uuid4().hex[:24]
@@ -370,10 +429,22 @@ def make_handler(server: RailNetServer):
                     "index": 0,
                     "message": {"role": "assistant", "content": text.text},
                     "finish_reason": finish,
+                    "logprobs": server.chat_logprobs(req),
                 }
                 obj = "chat.completion"
             else:
-                choice = {"index": 0, "text": text.text, "finish_reason": finish, "logprobs": None}
+                echo = bool(meta.get("echo"))
+                prompt_text = (
+                    server.tokenizer.decode(list(req.prompt_ids))
+                    if echo and server.tokenizer is not None
+                    else ""
+                )
+                choice = {
+                    "index": 0,
+                    "text": prompt_text + text.text,
+                    "finish_reason": finish,
+                    "logprobs": server.completion_logprobs(req, echo),
+                }
                 obj = "text_completion"
             timing = {}
             if req.first_token_at is not None and req.finished_at is not None:

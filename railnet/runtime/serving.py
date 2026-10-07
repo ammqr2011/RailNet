@@ -46,12 +46,20 @@ class Request:
     seed: Optional[int] = None
     stop_ids: Optional[frozenset] = None  # None: the model's end-of-sequence ids
     on_token: Optional[Callable[["Request", int], None]] = None  # streaming
+    # log probabilities (exact logits, hostmath.log_softmax): None: none; n: each generated
+    # token's and the n most likely tokens' after each position
+    logprobs: Optional[int] = None
+    prompt_logprobs: bool = False  # the prompt's tokens' too (max_tokens may then be 0)
     # filled in by the engine
     id: int = 0
     tokens: list = field(default_factory=list)
     finish_reason: Optional[str] = None  # "stop", "length", "cancelled", "error"
     error: Optional[BaseException] = None
     cached_tokens: int = 0  # prompt tokens whose keys and values came from the prefix cache
+    token_logprobs: list = field(default_factory=list)  # one per generated token
+    top_logprobs: list = field(default_factory=list)  # [(id, logprob), ...] per token
+    prompt_token_logprobs: list = field(default_factory=list)  # None, then one per token
+    prompt_top_logprobs: list = field(default_factory=list)
     submitted: float = 0.0
     first_token_at: Optional[float] = None
     finished_at: Optional[float] = None
@@ -207,8 +215,10 @@ class Engine:
         """Queue ``req``; returns it (``req.wait()`` for the result)."""
         if not req.prompt_ids:
             raise ValueError("a request needs at least one prompt token")
-        if req.max_tokens < 1:
-            raise ValueError("max_tokens must be >= 1")
+        if req.max_tokens < (0 if req.prompt_logprobs else 1):
+            raise ValueError("max_tokens must be >= 1 (>= 0 when scoring the prompt)")
+        if req.logprobs is not None and req.logprobs < 0:
+            raise ValueError("logprobs must be >= 0")
         sampler = make_sampler(req.temperature, req.top_k, req.top_p, req.seed)
         req.id = next(self._ids)
         req.submitted = time.perf_counter()
@@ -281,6 +291,7 @@ class Engine:
                 budget -= n
         live = [s for s in live if s.feed]  # a prompt left no room waits for the next step
         last: list = [None] * len(live)
+        full: list = [None] * len(live)  # every row, where the prompt's logprobs are wanted
         errors: list = [None] * len(live)
         rows, run = [], []
         for i, s in enumerate(live):
@@ -299,6 +310,8 @@ class Engine:
                 )
                 for i, h in zip(run, outs):
                     last[i] = h[-1:]
+                    if live[i].req.prompt_logprobs:
+                        full[i] = h
             except BaseException as exc:  # noqa: BLE001 - these requests fail, not the engine
                 for i in run:
                     errors[i] = exc
@@ -307,16 +320,22 @@ class Engine:
         self.stats["rows"] += step_rows
         self.stats["max_step_rows"] = max(self.stats["max_step_rows"], step_rows)
 
+        for i, s in enumerate(live):  # row j of a prompt's piece gives its next token's
+            if full[i] is not None and errors[i] is None:
+                errors[i] = self._prompt_logprobs(s, full[i])
+
         # the next tokens: the greedy ones' LM head in one call (the table read once); a
-        # sequence with more prompt to run has no token yet
+        # sequence with more prompt to run has no token yet, a prompt scored with
+        # max_tokens 0 none at all
         for i, s in enumerate(live):
             if errors[i] is None and s.prompt:
                 s.pos += len(s.feed)
         nxt: list = [None] * len(live)
         ready = [errors[i] is not None or not s.prompt for i, s in enumerate(live)]
-        greedy = [
-            i for i, s in enumerate(live) if ready[i] and s.sampler is None and errors[i] is None
+        wants = [
+            ready[i] and errors[i] is None and s.req.max_tokens > 0 for i, s in enumerate(live)
         ]
+        greedy = [i for i, s in enumerate(live) if wants[i] and s.sampler is None]
         if greedy:
             try:
                 toks = model.argmax_rows(np.vstack([last[i] for i in greedy]))
@@ -325,11 +344,7 @@ class Engine:
             except BaseException as exc:  # noqa: BLE001
                 for i in greedy:
                     errors[i] = exc
-        sampled = [
-            i
-            for i, s in enumerate(live)
-            if ready[i] and s.sampler is not None and errors[i] is None
-        ]
+        sampled = [i for i, s in enumerate(live) if wants[i] and s.sampler is not None]
         if sampled:  # every sampled sequence's LM head in one call too
             try:
                 toks = next_tokens(
@@ -340,6 +355,26 @@ class Engine:
             except BaseException as exc:  # noqa: BLE001
                 for i in sampled:
                     errors[i] = exc
+        scored = [
+            i
+            for i, s in enumerate(live)
+            if wants[i] and errors[i] is None and s.req.logprobs is not None
+        ]
+        if scored:  # the chosen tokens' log probabilities, in one LM head call
+            try:
+                top = max(live[i].req.logprobs for i in scored)
+                lps, tids, tlps = model.logprob_rows(
+                    np.vstack([last[i] for i in scored]), [nxt[i] for i in scored], top
+                )
+                for j, i in enumerate(scored):
+                    k = live[i].req.logprobs
+                    live[i].req.token_logprobs.append(float(lps[j]))
+                    live[i].req.top_logprobs.append(
+                        list(zip(tids[j, :k].tolist(), tlps[j, :k].tolist()))
+                    )
+            except BaseException as exc:  # noqa: BLE001
+                for i in scored:
+                    errors[i] = exc
 
         now = time.perf_counter()
         for i, s in enumerate(live):
@@ -349,6 +384,10 @@ class Engine:
             if errors[i] is not None:
                 req.error = errors[i]
                 self._finish(s, "error")
+                continue
+            if req.max_tokens == 0:  # the prompt scored, nothing generated
+                s.pos += len(s.feed)
+                self._finish(s, "length")
                 continue
             tok = nxt[i]
             s.pos += len(s.feed)
@@ -369,8 +408,32 @@ class Engine:
             elif req._cancel:
                 self._finish(s, "cancelled")
 
+    def _prompt_logprobs(self, s: _Seq, h) -> Optional[BaseException]:
+        """The log probabilities of the prompt tokens this piece's rows predict."""
+        req = s.req
+        start, n = s.pos, len(req.prompt_ids)
+        k = min(len(h), n - 1 - start)  # rows followed by a prompt token
+        if start >= n or k <= 0:
+            return None
+        try:
+            lps, tids, tlps = self.model.logprob_rows(
+                h[:k], req.prompt_ids[start + 1 : start + 1 + k], req.logprobs or 0
+            )
+        except BaseException as exc:  # noqa: BLE001
+            return exc
+        req.prompt_token_logprobs.extend(float(x) for x in lps)
+        req.prompt_top_logprobs.extend(
+            list(zip(tids[j].tolist(), tlps[j].tolist())) for j in range(k)
+        )
+        return None
+
     def _admit(self, s: _Seq) -> _Seq:
-        """Start ``s`` from the longest cached prefix of its prompt, if any."""
+        """Start ``s`` from the longest cached prefix of its prompt, if any (not when its
+        prompt is scored: every prompt row is needed then)."""
+        if s.req.prompt_logprobs:
+            s.req.prompt_token_logprobs = [None]  # the first token has no context
+            s.req.prompt_top_logprobs = [None]
+            return s
         if self._prefix is not None and len(self._prefix):
             n, caches = self._prefix.lookup(s.prompt)
             if n and caches is not None:

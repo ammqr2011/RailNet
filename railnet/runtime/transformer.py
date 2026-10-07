@@ -664,6 +664,32 @@ class RailNetModel:
         ids, vals = rows(hn, k)
         return np.asarray(ids, dtype=np.int64), np.asarray(vals, dtype=np.float64)
 
+    def logprob_rows(self, h, ids=None, top: int = 0):
+        """Log probabilities after every row of ``h``: of token ``ids[j]`` after row j (if
+        ``ids``), and the ``top`` most likely tokens with theirs -- ``(lps (n,), top_ids
+        (n, top), top_lps (n, top))``. From the full logits (``logits_rows``) and the
+        host's log softmax (hostmath.log_softmax: the same bits on every machine); the top
+        tokens by logit descending, id ascending on a tie, as ``topk_rows``."""
+        from railnet import hostmath
+        from railnet.embedding import topk_exact
+
+        h = np.atleast_2d(h)
+        n = len(h)
+        lps = np.full(n, np.nan)
+        top_ids = np.zeros((n, top), dtype=np.int64)
+        top_lps = np.zeros((n, top))
+        for r0 in range(0, n, 16):  # a few rows' full logits at a time
+            z = self.logits_rows(h[r0 : r0 + 16])
+            lp = hostmath.log_softmax(z)
+            for j in range(len(z)):
+                if ids is not None:
+                    lps[r0 + j] = lp[j, int(ids[r0 + j])]
+                if top:
+                    t, _ = topk_exact(z[j], top)
+                    top_ids[r0 + j] = t
+                    top_lps[r0 + j] = lp[j, t]
+        return lps, top_ids, top_lps
+
     def forward_dense(self, input_ids, **kw):
         """Verification reference: same ops, weights streamed dense from the safetensors."""
         return self.forward(input_ids, backend="dense", **kw)

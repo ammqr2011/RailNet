@@ -121,6 +121,16 @@
    ECP5 14 tile + startreg yönlenmedi (durduruldu). Sıradaki: Artix-7 B=4 P&R (yeniden), tam yerel test
    koşusu (GitHub CI faturalandırma yüzünden kapalı), down_proj tablosunu yarıya indirmek (işaretli giriş).
 
+3k. **K4'ün kalanı — LitePCIe DMA'lı tam yol (plan, 2026-10-07):** LitePCIe 2024.12'nin depo içi test
+   modelleri (`test/model/{host,chipset,phy,tlp}.py`: TLP seviyesinde host belleği, MWr/MRd/CplD) GitHub'dan
+   alınabiliyor (PyPI paketinde yok). Gerçek DMA motorları (`LitePCIeDMA` okuyucu/yazıcı, döngü kipi,
+   MSI) + `FrameGate`/`FramePad` + dönüştürücüler migen simülasyonunda koşar; eksik olan kartın kendisi:
+   Verilator köprüsü yüksek seviyeli çağrılar sunuyor (write_csr / stream_activations / read_results),
+   migen ile çevrim çevrim eşleme için C++ harness'a port-seviyesinde `set/get + tick` API'si
+   eklenmeli (AXI-Stream s_axis/m_axis, AXI-Lite, iki saat). Sürücü tarafı: litepcie çekirdek
+   sürücüsünün halka tampon mantığının (DMA_BUFFER_COUNT × 8 KB, DMA_BUFFER_PER_IRQ 1, yazıcı/okuyucu
+   sayaçları) Python modeli, `LitePCIeCardTransport`'un dosya arayüzünün yerine. Tahmini iş: 1 gün.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
