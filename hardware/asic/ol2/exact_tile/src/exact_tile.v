@@ -125,7 +125,7 @@ module exact_tile(rail_rd_data, t0_rail, t0_sign, t0_valid, t1_rail, t1_sign, t1
     .flush(flush),
     .flushing(\flushing$55 ),
     .g_addr(rail_addr),
-    .g_data(g0_data),
+    .mem0_rd_data(g0_data),
     .rail(\$like ),
     .rst(rst),
     .sign(\$signal ),
@@ -138,7 +138,7 @@ module exact_tile(rail_rd_data, t0_rail, t0_sign, t0_valid, t1_rail, t1_sign, t1
     .flush(flush),
     .flushing(\flushing$56 ),
     .g_addr(rail_addr),
-    .g_data(g1_data),
+    .mem0_rd_data(g1_data),
     .rail(\$like$34 ),
     .rst(rst),
     .sign(\$signal$35 ),
@@ -151,7 +151,7 @@ module exact_tile(rail_rd_data, t0_rail, t0_sign, t0_valid, t1_rail, t1_sign, t1
     .flush(flush),
     .flushing(\flushing$57 ),
     .g_addr(rail_addr),
-    .g_data(g2_data),
+    .mem0_rd_data(g2_data),
     .rail(\$like$37 ),
     .rst(rst),
     .sign(\$signal$38 ),
@@ -180,15 +180,15 @@ module exact_tile(rail_rd_data, t0_rail, t0_sign, t0_valid, t1_rail, t1_sign, t1
   assign x_dd = \x$40 ;
 endmodule
 
-module \exact_tile.lane0 (clk, rst, clear, g_data, x, rail, sign, valid, flushing, g_addr, flush);
+module \exact_tile.lane0 (clk, rst, clear, mem0_rd_data, x, rail, sign, valid, flushing, g_addr, flush);
   input clk;
   wire clk;
   input rst;
   wire rst;
   input clear;
   wire clear;
-  output [47:0] g_data;
-  wire [47:0] g_data;
+  output [47:0] mem0_rd_data;
+  wire [47:0] mem0_rd_data;
   input [31:0] x;
   wire [31:0] x;
   input [7:0] rail;
@@ -231,12 +231,12 @@ module \exact_tile.lane0 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
   wire _25_;
   reg \$signal  = 1'h0;
   wire [7:0] \$signature__addr ;
-  wire [7:0] \$signature__addr$21 ;
-  wire [47:0] \$signature__data$23 ;
-  wire \$signature__en ;
   wire [47:0] effective_old;
   reg [8:0] fcnt = 9'h000;
   reg hit_old = 1'h0;
+  wire [7:0] mem0_wr_addr;
+  wire [47:0] mem0_wr_data;
+  wire mem0_wr_en;
   wire signed [47:0] new0;
   reg [7:0] r1_rail = 8'h00;
   reg r1_sign = 1'h0;
@@ -507,15 +507,15 @@ module \exact_tile.lane0 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
     mem0[255] = 48'h000000000000;
   end
   always @(posedge clk) begin
-    if (\$signature__en )
-      mem0[\$signature__addr$21 ] <= \$signature__data$23 ;
+    if (mem0_wr_en)
+      mem0[mem0_wr_addr] <= mem0_wr_data;
   end
   reg [47:0] _73_;
   always @(posedge clk) begin
     _73_ <= mem0[\$signature__addr ];
   end
-  assign g_data = _73_;
-  assign _00_ = hit_old ? w2_data : g_data;
+  assign mem0_rd_data = _73_;
+  assign _00_ = hit_old ? w2_data : mem0_rd_data;
   assign effective_old = \$signal  ? r2_written_data : _00_;
   assign _05_ = - $signed(r1_x);
   assign _14_ = r1_sign ? _05_ : { r1_x[31], r1_x };
@@ -578,25 +578,25 @@ module \exact_tile.lane0 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
   assign _19_ = flushing ? _18_ : 1'h0;
   assign _20_ = flush ? 1'h1 : _19_;
   assign _21_ = r2_written_valid ? r2_written_data : 48'h000000000000;
-  assign \$signature__data$23  = flushing ? 48'h000000000000 : _21_;
+  assign mem0_wr_data = flushing ? 48'h000000000000 : _21_;
   assign _22_ = clear ? g_addr : 8'h00;
   assign _23_ = r2_written_valid ? r2_written_rail : _22_;
-  assign \$signature__addr$21  = flushing ? fcnt[7:0] : _23_;
+  assign mem0_wr_addr = flushing ? fcnt[7:0] : _23_;
   assign _24_ = clear ? 1'h1 : 1'h0;
   assign _25_ = r2_written_valid ? 1'h1 : _24_;
-  assign \$signature__en  = flushing ? 1'h1 : _25_;
+  assign mem0_wr_en = flushing ? 1'h1 : _25_;
   assign _15_[47:0] = new0;
 endmodule
 
-module \exact_tile.lane1 (clk, rst, clear, g_data, x, rail, sign, valid, flushing, g_addr, flush);
+module \exact_tile.lane1 (clk, rst, clear, mem0_rd_data, x, rail, sign, valid, flushing, g_addr, flush);
   input clk;
   wire clk;
   input rst;
   wire rst;
   input clear;
   wire clear;
-  output [47:0] g_data;
-  wire [47:0] g_data;
+  output [47:0] mem0_rd_data;
+  wire [47:0] mem0_rd_data;
   input [31:0] x;
   wire [31:0] x;
   input [7:0] rail;
@@ -639,12 +639,12 @@ module \exact_tile.lane1 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
   wire _25_;
   reg \$signal  = 1'h0;
   wire [7:0] \$signature__addr ;
-  wire [7:0] \$signature__addr$21 ;
-  wire [47:0] \$signature__data$23 ;
-  wire \$signature__en ;
   wire [47:0] effective_old;
   reg [8:0] fcnt = 9'h000;
   reg hit_old = 1'h0;
+  wire [7:0] mem0_wr_addr;
+  wire [47:0] mem0_wr_data;
+  wire mem0_wr_en;
   wire signed [47:0] new0;
   reg [7:0] r1_rail = 8'h00;
   reg r1_sign = 1'h0;
@@ -915,15 +915,15 @@ module \exact_tile.lane1 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
     mem0[255] = 48'h000000000000;
   end
   always @(posedge clk) begin
-    if (\$signature__en )
-      mem0[\$signature__addr$21 ] <= \$signature__data$23 ;
+    if (mem0_wr_en)
+      mem0[mem0_wr_addr] <= mem0_wr_data;
   end
   reg [47:0] _73_;
   always @(posedge clk) begin
     _73_ <= mem0[\$signature__addr ];
   end
-  assign g_data = _73_;
-  assign _00_ = hit_old ? w2_data : g_data;
+  assign mem0_rd_data = _73_;
+  assign _00_ = hit_old ? w2_data : mem0_rd_data;
   assign effective_old = \$signal  ? r2_written_data : _00_;
   assign _05_ = - $signed(r1_x);
   assign _14_ = r1_sign ? _05_ : { r1_x[31], r1_x };
@@ -986,25 +986,25 @@ module \exact_tile.lane1 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
   assign _19_ = flushing ? _18_ : 1'h0;
   assign _20_ = flush ? 1'h1 : _19_;
   assign _21_ = r2_written_valid ? r2_written_data : 48'h000000000000;
-  assign \$signature__data$23  = flushing ? 48'h000000000000 : _21_;
+  assign mem0_wr_data = flushing ? 48'h000000000000 : _21_;
   assign _22_ = clear ? g_addr : 8'h00;
   assign _23_ = r2_written_valid ? r2_written_rail : _22_;
-  assign \$signature__addr$21  = flushing ? fcnt[7:0] : _23_;
+  assign mem0_wr_addr = flushing ? fcnt[7:0] : _23_;
   assign _24_ = clear ? 1'h1 : 1'h0;
   assign _25_ = r2_written_valid ? 1'h1 : _24_;
-  assign \$signature__en  = flushing ? 1'h1 : _25_;
+  assign mem0_wr_en = flushing ? 1'h1 : _25_;
   assign _15_[47:0] = new0;
 endmodule
 
-module \exact_tile.lane2 (clk, rst, clear, g_data, x, rail, sign, valid, flushing, g_addr, flush);
+module \exact_tile.lane2 (clk, rst, clear, mem0_rd_data, x, rail, sign, valid, flushing, g_addr, flush);
   input clk;
   wire clk;
   input rst;
   wire rst;
   input clear;
   wire clear;
-  output [47:0] g_data;
-  wire [47:0] g_data;
+  output [47:0] mem0_rd_data;
+  wire [47:0] mem0_rd_data;
   input [31:0] x;
   wire [31:0] x;
   input [7:0] rail;
@@ -1047,12 +1047,12 @@ module \exact_tile.lane2 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
   wire _25_;
   reg \$signal  = 1'h0;
   wire [7:0] \$signature__addr ;
-  wire [7:0] \$signature__addr$21 ;
-  wire [47:0] \$signature__data$23 ;
-  wire \$signature__en ;
   wire [47:0] effective_old;
   reg [8:0] fcnt = 9'h000;
   reg hit_old = 1'h0;
+  wire [7:0] mem0_wr_addr;
+  wire [47:0] mem0_wr_data;
+  wire mem0_wr_en;
   wire signed [47:0] new0;
   reg [7:0] r1_rail = 8'h00;
   reg r1_sign = 1'h0;
@@ -1323,15 +1323,15 @@ module \exact_tile.lane2 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
     mem0[255] = 48'h000000000000;
   end
   always @(posedge clk) begin
-    if (\$signature__en )
-      mem0[\$signature__addr$21 ] <= \$signature__data$23 ;
+    if (mem0_wr_en)
+      mem0[mem0_wr_addr] <= mem0_wr_data;
   end
   reg [47:0] _73_;
   always @(posedge clk) begin
     _73_ <= mem0[\$signature__addr ];
   end
-  assign g_data = _73_;
-  assign _00_ = hit_old ? w2_data : g_data;
+  assign mem0_rd_data = _73_;
+  assign _00_ = hit_old ? w2_data : mem0_rd_data;
   assign effective_old = \$signal  ? r2_written_data : _00_;
   assign _05_ = - $signed(r1_x);
   assign _14_ = r1_sign ? _05_ : { r1_x[31], r1_x };
@@ -1394,13 +1394,13 @@ module \exact_tile.lane2 (clk, rst, clear, g_data, x, rail, sign, valid, flushin
   assign _19_ = flushing ? _18_ : 1'h0;
   assign _20_ = flush ? 1'h1 : _19_;
   assign _21_ = r2_written_valid ? r2_written_data : 48'h000000000000;
-  assign \$signature__data$23  = flushing ? 48'h000000000000 : _21_;
+  assign mem0_wr_data = flushing ? 48'h000000000000 : _21_;
   assign _22_ = clear ? g_addr : 8'h00;
   assign _23_ = r2_written_valid ? r2_written_rail : _22_;
-  assign \$signature__addr$21  = flushing ? fcnt[7:0] : _23_;
+  assign mem0_wr_addr = flushing ? fcnt[7:0] : _23_;
   assign _24_ = clear ? 1'h1 : 1'h0;
   assign _25_ = r2_written_valid ? 1'h1 : _24_;
-  assign \$signature__en  = flushing ? 1'h1 : _25_;
+  assign mem0_wr_en = flushing ? 1'h1 : _25_;
   assign _15_[47:0] = new0;
 endmodule
 

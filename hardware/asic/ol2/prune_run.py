@@ -1,0 +1,96 @@
+"""Keep an OpenLane 2 run's disk use down while it runs: delete superseded design files.
+
+Every step of a run writes its own copy of the design (ODB, DEF, netlists, SPEF, SDF...);
+a large block's run fills a small disk long before it ends (the exact tile's first run
+did). A step reads only the views its input state names, and the state passed on names
+each view's latest file, so a file in an earlier step's directory that the newest state
+(and the input state of a step still running) no longer names is never read again. This
+deletes those, above a size, and keeps every report, log and metric.
+
+    python hardware/asic/ol2/prune_run.py hardware/asic/ol2/<block>/runs/<tag> [--watch PID]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+DESIGN_SUFFIXES = (".odb", ".def", ".v", ".spef", ".sdf", ".gds", ".mag", ".lib", ".nl.v")
+STEP = re.compile(r"^(\d+)-")
+
+
+def _paths(obj) -> set[str]:
+    """Every string in a state that names a file."""
+    out: set[str] = set()
+    if isinstance(obj, str):
+        if "/" in obj:
+            out.add(os.path.realpath(obj))
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            out |= _paths(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            out |= _paths(v)
+    return out
+
+
+def _steps(run: Path) -> list[Path]:
+    """The run's step directories (and their sub-steps), oldest first."""
+    found = []
+    for d in run.rglob("*"):
+        if d.is_dir() and STEP.match(d.name) and "tmp" not in d.parts:
+            found.append(d)
+    return sorted(
+        found, key=lambda d: [int(STEP.match(p).group(1)) for p in d.parts if STEP.match(p)]
+    )
+
+
+def prune(run: Path, min_bytes: int = 1 << 20) -> int:
+    """Delete the design files no state still names; returns the bytes freed."""
+    steps = _steps(run)
+    keep: set[str] = set()
+    done = [d for d in steps if (d / "state_out.json").exists()]
+    for d in done[-2:]:  # the newest finished states
+        keep |= _paths(json.loads((d / "state_out.json").read_text()))
+    for d in steps:  # steps still running read their input state
+        if (d / "state_in.json").exists() and not (d / "state_out.json").exists():
+            keep |= _paths(json.loads((d / "state_in.json").read_text()))
+    newest = done[-1] if done else None
+    freed = 0
+    for d in steps:
+        if d == newest or not (d / "state_out.json").exists():
+            continue
+        for f in d.iterdir():
+            if not f.is_file() or not f.name.endswith(DESIGN_SUFFIXES):
+                continue
+            if os.path.realpath(f) in keep or f.stat().st_size < min_bytes:
+                continue
+            freed += f.stat().st_size
+            f.unlink()
+    return freed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("run", type=Path)
+    ap.add_argument("--watch", type=int, help="prune every --every s until this PID exits")
+    ap.add_argument("--every", type=float, default=30.0)
+    args = ap.parse_args()
+    total = prune(args.run)
+    while args.watch:
+        try:
+            os.kill(args.watch, 0)
+        except OSError:
+            break
+        time.sleep(args.every)
+        total += prune(args.run)
+    print(f"freed {total / 2**20:.0f} MB in {args.run}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
