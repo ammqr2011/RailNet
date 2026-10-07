@@ -305,14 +305,17 @@ CARD_OUTPUTS = {
 }
 
 
-def add_railnet_card(soc, card_verilog: str, card_params: dict, load_port) -> dict:
+def add_railnet_card(
+    soc, card_verilog: str, card_params: dict, load_port, frame_trailer: bool = True
+) -> dict:
     """The card in a LiteX SoC with LitePCIe and two DMA channels (``pcie_dma0``,
     ``pcie_dma1``): its registers on the bus at the CSR base + CARD_BAR0_OFFSET, activations
     and results framed on DMA0, the card-memory load framed on DMA1 into ``load_port`` (a
     LiteDRAM native write port, ``stride`` bits wide). The host side runs on ``sys``, the core
     on ``railnet``. Returns the card's port signals; the caller connects its card-memory read
     port (``w_req`` / ``w_resp``). The board top and its simulation (hardware/fpga/
-    board_sim.py) both build the card with this."""
+    board_sim.py) both build the card with this. ``frame_trailer``: FramePad's trailer
+    buffer (off only to show what it is for)."""
     card = {
         name: Signal(int(card_params[w]) if isinstance(w, str) else w, name=f"card_{name}")
         for name, w in CARD_PORTS
@@ -369,7 +372,7 @@ def add_railnet_card(soc, card_verilog: str, card_params: dict, load_port) -> di
     res = stream.Converter(32, dma_w)
     soc.submodules += act, res
     soc.railnet_act_gate = FrameGate()
-    soc.railnet_res_pad = FramePad()
+    soc.railnet_res_pad = FramePad(trailer=frame_trailer)
     soc.comb += [
         soc.pcie_dma0.source.connect(act.sink),
         act.source.connect(soc.railnet_act_gate.sink),

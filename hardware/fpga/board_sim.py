@@ -41,7 +41,13 @@ ROOT_ID = 0x100
 ENDPOINT_ID = 0x400
 
 
-def _gateware(card_verilog: str, card_params: dict, data_width: int = 128, address_width=32):
+def _gateware(
+    card_verilog: str,
+    card_params: dict,
+    data_width: int = 128,
+    address_width: int = 32,
+    frame_trailer: bool = True,
+):
     """The simulation SoC (LiteX), elaborated: ``(soc, ios)``."""
     from litedram.common import LiteDRAMNativePort
     from litepcie.common import get_bar_mask, msi_layout, phy_layout
@@ -97,7 +103,9 @@ def _gateware(card_verilog: str, card_params: dict, data_width: int = 128, addre
             )
             stride = stride_bits(int(card_params["WORD_W"]))
             self.load_port = LiteDRAMNativePort("write", address_width=32, data_width=stride)
-            self.card = add_railnet_card(self, card_verilog, card_params, self.load_port)
+            self.card = add_railnet_card(
+                self, card_verilog, card_params, self.load_port, frame_trailer
+            )
             self.comb += card_irq.eq(self.card["irq"])
 
     soc = RailNetBoardSim()
@@ -369,6 +377,7 @@ def build(
     data_width: int = 128,
     clocks=(10, 13),
     address_width: int = 32,
+    frame_trailer: bool = True,
     jobs: int | None = None,
 ):
     """Export the card, build the simulation SoC around it and compile both with Verilator;
@@ -385,7 +394,7 @@ def build(
     tmp.mkdir(parents=True, exist_ok=True)
     card_v = tmp / "railnet_card_top.v"
     params = export_card_verilog(out_path=str(card_v), **card_kwargs)
-    soc, ios = _gateware(str(card_v), params, data_width, address_width)
+    soc, ios = _gateware(str(card_v), params, data_width, address_width, frame_trailer)
     from litex.gen.fhdl.verilog import convert
 
     with contextlib.redirect_stdout(open(os.devnull, "w")):
@@ -493,13 +502,18 @@ class BoardSim:
         clocks=(10, 13),
         data_width: int = 128,
         address_width: int = 32,
+        frame_trailer: bool = True,
     ):
         import random
 
         from hardware.fpga.litepcie_model import Chipset
 
         lib, csr_csv, self.params = build(
-            card_kwargs, data_width=data_width, clocks=clocks, address_width=address_width
+            card_kwargs,
+            data_width=data_width,
+            clocks=clocks,
+            address_width=address_width,
+            frame_trailer=frame_trailer,
         )
         self.address_width = address_width
         self.csr_csv = str(csr_csv)

@@ -225,6 +225,18 @@ def read_csr_map(csr_csv: str) -> Dict[str, int]:
     return regs
 
 
+def read_card_base(csr_csv: str) -> Optional[int]:
+    """The card's registers' bus address (the ``railnet`` memory region in csr.csv): the
+    address the driver's register ioctl takes for them -- CARD_BAR0_OFFSET above the CSR
+    base, which is 0 on a SoC without a CPU and not on one with."""
+    with open(csr_csv, encoding="utf-8") as f:
+        for line in f:
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 3 and parts[:2] == ["memory_region", "railnet"]:
+                return int(parts[2], 0)
+    return None
+
+
 class LitePCIeCardTransport:
     """``DmaTransport`` (railnet/runtime/card_dma.py) for the Acorn board top: framed DMA on
     channel 0 (activations, results) and channel 1 (card-memory load)."""
@@ -247,6 +259,7 @@ class LitePCIeCardTransport:
         buffer_size: int = DMA_BUFFER_SIZE,
         stride: Optional[int] = None,
         load_timeout: Optional[float] = 60.0,
+        spacers: int = SPACER_BUFFERS,
     ):
         missing = [k for k in self.CSRS if k not in csr]
         if missing:
@@ -257,6 +270,7 @@ class LitePCIeCardTransport:
         self.stale_buffers = 0  # result buffers skipped: the tails of aborted frames
         self._stride = stride  # card-memory word stride in bytes; from the card if None
         self.load_timeout = load_timeout  # seconds a card-memory load may stall
+        self.spacers = int(spacers)  # empty buffers ahead of each host -> card frame
 
     @classmethod
     def open(
@@ -266,6 +280,9 @@ class LitePCIeCardTransport:
         dma0, dma1 = _LitePCIeChannel(dma0_path, ops), _LitePCIeChannel(dma1_path, ops)
         dma0.enable()
         dma1.enable()
+        base = read_card_base(csr_csv)
+        if base is not None:
+            kw.setdefault("card_offset", base)
         return cls(dma0, dma1, read_csr_map(csr_csv), **kw)
 
     def _next(self, key: str) -> int:
@@ -287,7 +304,7 @@ class LitePCIeCardTransport:
             raise ValueError("this board streams only activations on H2C channel 0")
         seq = self._next("act")
         self._csr("railnet_act_gate_arm", seq)
-        self.dma0.write(frame(seq, data, self.buffer_size), timeout=timeout)
+        self.dma0.write(frame(seq, data, self.buffer_size, self.spacers), timeout=timeout)
 
     def c2h(self, channel: int, nbytes: int, timeout: Optional[float] = None) -> bytes:
         """The result frame's ``nbytes``. Buffers ahead of it -- the padded-out rest of a
@@ -322,7 +339,7 @@ class LitePCIeCardTransport:
         self._csr("railnet_loader_base", byte_addr // stride)
         seq = self._next("load")
         self._csr("railnet_load_gate_arm", seq)
-        self.dma1.write(frame(seq, data, self.buffer_size), timeout=self.load_timeout)
+        self.dma1.write(frame(seq, data, self.buffer_size, self.spacers), timeout=self.load_timeout)
         words = len(data) // stride
         now = getattr(getattr(self.dma1, "ops", None), "monotonic", time.monotonic)
         sleep = getattr(getattr(self.dma1, "ops", None), "sleep", time.sleep)
@@ -351,6 +368,7 @@ __all__ = [
     "LitePCIeCardTransport",
     "frame",
     "frame_buffers",
+    "read_card_base",
     "read_csr_map",
     "unframe",
 ]

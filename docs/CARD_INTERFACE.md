@@ -201,8 +201,8 @@ the SoC's Verilog, XDC and Vivado script and has Yosys elaborate it with the car
 module resolves (7-series primitives, the PCIe IP as a black box) and every card port is
 connected at its own width (`tests/hardware/test_railnet_acorn.py`, which also simulates the
 loader's address counter and word conversion). **Generated, not built**: no Vivado here, so
-no timing, no bitstream, no board; LitePCIe's DMA word order above is its documented
-convention, to be checked with its DMA loopback on the board.
+no timing, no bitstream, no board; LitePCIe's DMA word order above is checked in
+simulation with its endpoint and DMA gateware (below), on the board still to be seen.
 
 **Framing, for the stock LitePCIe driver.** The driver moves whole `DMA_BUFFER_SIZE` (8 KB)
 buffers round a ring -- `write()` takes whole buffers only -- and its DMA engine reads ahead
@@ -220,9 +220,49 @@ the same way: the host arms `railnet_res_pad_count` and `railnet_res_pad_arm`, a
 access by `LITEPCIE_IOCTL_REG`; the ioctl codes are the driver header's, compiled with gcc).
 The kernel module must be built with `DMA_BUFFER_PER_IRQ 1`: with the default 32 the driver
 learns of a finished buffer only every 32 buffers, and a one-buffer result frame would wait
-for 31 more. Simulated: the gate and pad in Migen with stale, repeated and multi-buffer
-frames, and a whole layer through the transport onto the card RTL behind a model of them
-(`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`).
+for 31 more. Even then the driver counts a buffer only once the *next* one is done (it
+reads the descriptor table's loop status, whose index restarts at 0 on the first
+descriptor), so `FramePad` follows every frame with a **trailer** buffer of zeros (the host
+reads it as a stale buffer before the next frame); and its `poll()` reports POLLIN only when
+more than two buffers wait, so the transport waits for a result buffer on the driver's
+counters (the DMA writer ioctl) instead. A card-memory load returns only once the loader has
+written its words (`railnet_loader_words`): the next load re-arms the gate, which would drop
+a frame still behind its spacers. Simulated: the gate and pad in Migen with stale, repeated
+and multi-buffer frames, a whole layer through the transport onto the card RTL behind a
+model of them (`tests/hardware/test_railnet_acorn.py`, `tests/unit/test_litepcie_card.py`),
+and the whole path below.
+
+**Simulated whole: the board top with the stock driver** (`hardware/fpga/board_sim.py`,
+`tests/hardware/test_board_sim.py`, `research/board_dma_cosim.py`). The board top with the
+parts that need a board replaced -- the PCIe hard IP by TLP-level ports, the DDR3 by the
+card-memory model -- and the rest the same gateware: LitePCIe's endpoint (128-bit, as the
+Acorn's x4 PHY), its BAR0 master, the two DMA engines with their descriptor tables,
+buffering and loopback, the MSI block, the LiteX bus and CSR banks, `FrameGate` /
+`FramePad` / the loader and the card (`add_railnet_card`, which the board top uses too),
+compiled together with Verilator. On the host side: memory and a root complex at the TLP
+level (completions split in 64-256-byte pieces and reordered across requests; LitePCIe's own
+test model, `hardware/fpga/litepcie_model.py`) and a model of the stock kernel driver
+(`main.c`: rings of `DMA_BUFFER_COUNT` buffers, the descriptor tables programmed in loop
+mode, the interrupt handler's counters from the loop status, `read` / `write` / `poll` /
+`ioctl` with their underflow, overflow and poll conditions). `LitePCIeCardTransport`,
+`CardDmaBridge` and `RailNetPCIeDriver` run over it unchanged (the channel's system calls
+are an object the simulation provides). Register access goes as TLPs through BAR0 (LiteX's
+scratch register reads its reset value `0x12345678`; the card's capability registers decode
+at BAR0 + 0x10000), and layers loaded into card memory and dispatched again and again round
+the driver's real ring (256 buffers of 8 KB) come out exact. It found four bugs, all fixed:
+the board top took DMA data from the reader's own `source` and gave results to the writer's
+own `sink`, both already driven by the DMA's buffering/loopback chain (nothing would have
+moved: the user streams are `dma.source` / `dma.sink`); LitePCIe's TLP packetizer (2024.12
+and its master branch) picks the 3- or 4-dword header inserter from the TLP *waiting* at its
+input, so with 64-bit DMA addresses and rings on both sides of 4 GB a 64-bit-address read
+request is sent inside a 32-bit-address write still holding its last beat -- the board top
+now uses **32-bit DMA addresses** (all TLPs 3-dword); the trailer buffer and the counter
+wait above; and the card-memory load's completion wait. A dispatch of a small layer takes
+**14,000 host cycles** (140 us at 100 MHz) end to end, most of it the frames streaming
+through the 32-bit gate and pad a word a cycle: 4 spacers + 1 frame buffer in, a frame +
+its trailer out. Not simulated: the PCIe link and hard IP, and the DDR3 -- whose
+initialization and calibration nothing in the board top performs (it has no CPU; LiteX
+runs `sdram_init` and the read leveling from its BIOS), an open item before a board run.
 
 ### Aborting a dispatch
 
@@ -301,3 +341,4 @@ not an exact card.
 | Exact card fits 18 / 46 tiles on XC7A100T / XC7A200T (technology mapping only) | `results/artix7_card_fit.json` |
 | The 4-tile exact card routes on the XC7A200T-3 (open-source timing: 71.41 MHz core) | `results/artix7_card_pnr_t4.json` |
 | The 12-tile exact card routes on the XC7A200T-3 (58.98 MHz core; placement-bound) | `results/artix7_card_pnr_t12_cg3.json`, `..._t12_attempts.json` |
+| The board top's PCIe path (LitePCIe endpoint, DMA, MSI, LiteX bus, framing, loader, card) with the stock driver's rings: registers through BAR0, layers exact round the ring | `tests/hardware/test_board_sim.py`, `results/board_dma_cosim.json` |
