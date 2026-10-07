@@ -3,6 +3,12 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## Yerel doğrulama (2026-10-07, 7fbfbb0) — GitHub CI faturalandırma yüzünden başlamıyor
+
+- `pytest tests`: **1,331 geçti, 10 atlandı, 0 hata** (22 dk, 4 vCPU); `pytest hardware/rtl`: **87 geçti**.
+- B=4: 12 tile'lı, geçiş başına 4 token'lı kart XC7A200T'de açık araçlarla üç denemede yönlenmedi (router2 ×2,
+  router1 ×1; `results/artix7_card_pnr_t12_b4_attempts.json`); 8 tile × B=4 yerleştiriliyor.
+
 ## YENİ: K6c — SRAM makrolu tam tile sky130'da DRC/LVS temiz, 9 köşede 50 MHz (2026-10-07, gece)
 
 - `exact_tile_sram` s12 (CLM-79): Magic DRC 0 (GDS, makrolar LEF özeti; pozitif kontrolle doğrulanmış yöntem),
