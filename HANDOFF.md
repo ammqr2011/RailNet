@@ -167,6 +167,21 @@
    GitHub push bir süre 500 verdi (GitHub tarafı; birkaç dakika sonra geçti). CI hâlâ faturalandırma
    yüzünden başlamıyor. Sıradaki: B=4 Artix P&R sonucu → K2/K3 modeli; K6 tile koşuları (disk!).
 
+3o. **2026-10-07 (akşam) — konteyner yeniden başladı (arka plan işleri öldü):** `ps` boşsa önce bunu
+   düşünün; diskteki her şey (scratchpad dahil) duruyor. Disk önbelleği (prefix cache) tamamlandı
+   (`e63072c`: silinen/bozuk girdi unutuluyor). **SmolLM2-360M-Instruct kesin** (CLM-78, `b8888d8`):
+   224/224 PASS, 314.6M ağırlık 0 bit, 3 prompt logit + 32 katman bit-bit, 6 sohbet serviste aynı; kart
+   RTL koşusu (`results/rtl_full_model_verilator_smollm2.json`) sürüyor. **K4:** `--board --layers 1`
+   Gemma katmanı kart üstü yolundan bit-bit (yükleme 106 s, koşu 81 s) → tam model koşuyor
+   (`results/rtl_full_model_verilator_board.json`, ~1.5 saat). **B=4 Artix P&R:** önceki deneme (beta
+   0.3, seed 3) router2'de ~350 aşırı kullanılmış düğümde takıldı (7 iterasyon, saatler) → beta 0.25 /
+   seed 1 ile yeniden (`scratchpad/a7b4.sh`, worktree `scratchpad/wt_b4`). **K6:** sky130 araçları
+   `scratchpad/ext/mamba/ol2/bin` (PDK `scratchpad/ext/pdk/share/pdk`); SRAM'li tile'ın eski koşusu
+   (s2) disk dolunca öldü ve SRAM makroları güç ağına bağlanmamıştı (`PDN_MACRO_CONNECTIONS` yok olan
+   `vccd1` ağına bakıyordu → `VPWR VGND vccd1 vssd1`); s3 koşuyor (`scratchpad/ext/run_tile_sram3.sh`,
+   sonra `python research/sky130_ol2.py collect exact_tile_sram --run s3`). Plan önbelleği
+   `~/.cache/railnet/plans` 5.4 GB (Gemma+Qwen+SmolLM2; `railnet cache --clear plans`).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
