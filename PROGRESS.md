@@ -3,6 +3,15 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: K6c — SRAM makrolu tam tile sky130'da DRC/LVS temiz, 9 köşede 50 MHz (2026-10-07, gece)
+
+- `exact_tile_sram` s12 (CLM-79): Magic DRC 0 (GDS, makrolar LEF özeti; pozitif kontrolle doğrulanmış yöntem),
+  LVS 0, rota DRC 0, kurulum ve tutma 9 köşede (en kötü +0.032 ns yavaş köşe, +6.49 ns tipik); 14 anten ağı kaldı;
+  37,366 hücre, 2.4 mm² kalıp, 20.5 mW. Yol boyunca bulunanlar: makrolar güç ağına bağlı değildi; OpenROAD anten
+  kontrolü diyot yığılmasında çöküyordu (diyot dolgusu); Magic DRC OpenRAM GDS'inde ve DEF'te kullanılamıyor (makro
+  özeti yöntemi); **makro okuma verisini düşen kenarda veriyor → makrolar artık ters saatle** (RTL'de, döngü döngü
+  aynı bellek). OpenRAM'in 1 KB makrosu 0.19 mm²: bu tile flip-flop tahmininden (≈1.73 mm²) küçük değil.
+
 ## YENİ: K4 tamamlandı — Gemma3 1B'nin tamamı kart üstünün PCIe yolundan bit-bit (2026-10-07, gece)
 
 - `research/rtl_full_model_verilator.py --board --rmw-reg`: 182 doğrusalın hepsi kart belleğine LitePCIe DMA'sıyla

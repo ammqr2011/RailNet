@@ -1145,6 +1145,21 @@ CLAIMS_DATABASE = [
         "status": "VERIFIED",
         "notes": "On the card (SIMULATED): every linear (224) of a 5-token prompt on the 12-tile exact card's RTL in Verilator (research/rtl_full_model_verilator.py --artifact compiled_smollm2 --model model_data_smollm2/model.safetensors --ids 504,3575,282,4649,314 --rmw-reg -> results/rtl_full_model_verilator_smollm2.json): logits 49,152 / 49,152 bit-identical to Bf16wCardEmulator, 49,141 / 49,152 on the CPU exact path's BF16 bits (the card rounds each linear to float32 once), greedy token 7042 (' Paris') on both; 169,776,016 core cycles, 23.1 M card-memory words. No code changed for it: the Llama context (railnet/transformer.py) already served Llama 3 shapes in tests; this is the first real Llama-architecture checkpoint run end to end. The model answers the capital of Turkey with 'Bursa' (a 360M model's answer, the same on both paths). The checkpoint is Apache-2.0 (its model card), downloaded from Hugging Face; it is not in the repository.",
     },
+    {
+        "claim_id": "CLM-79",
+        "category": "K6c: a whole exact tile with SRAM-macro accumulators in sky130, placed and routed",
+        "claim": "The card's exact tile (three lanes, registered route terms and accumulator writes, FP16 rails) with its lane accumulators in six OpenRAM sky130 SRAM macros places and routes in sky130A with open tools, DRC- and LVS-clean and meeting 50 MHz at every corner; 14 antenna nets remain.",
+        "claimed_value": "Run s12 (hardware/asic/ol2/exact_tile_sram/config.json): Magic DRC 0 (full deck on the GDS, macros as LEF abstracts), Netgen LVS 0 errors, route DRC 0; setup and hold met at all nine corners (worst setup +0.032 ns slow corner, +6.49 ns typical; hold +0.061 ns); 14 antenna nets; 37,366 cells, 1.304 mm^2 of instances (macros 1.144) on a 2.4 mm^2 die; 20.5 mW.",
+        "source": "hardware/rtl/bf16w_tile.py (sram='sky130', macros on the inverted clock), research/sky130_ol2.py, hardware/asic/ol2/drc_macro_abstract.tcl -> results/sky130_exact_tile_sram.json; hardware/asic/ol2/README.md (runs s2-s14)",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/sky130_exact_tile_sram.json')); m=d['metrics']; print(d['signoff_clean'], d['timing_clean'], m['antenna__violating__nets'])\"",
+        "reproduction_timeout_s": 60,
+        "expected_result": "True True 14",
+        "actual_result": "CONFIRMED 2026-10-07 (the runs themselves: OpenLane 2.0.8 from scripts/setup_sky130_tools.sh, about 20 minutes a run on 4 vCPUs).",
+        "evidence_tier": "PLACED AND ROUTED (open-source tools, sky130A PDK; not fabricated)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "Found on the way, all fixed: the macros' PDN hookup named their pins instead of the design's nets (unpowered; tests/unit/test_sky130_configs.py now checks it); OpenROAD 2024-02's antenna check fails (order_wires) when diodes crowd the driving buffer (DIODE_PADDING); Magic's full deck on the GDS flags every OpenRAM bit cell (marker layers it does not know) and on the DEF every row (cells as abstracts) -- hence the macro-abstract DRC, validated by a positive control; and the macro drives its read data after the falling edge, which left the read-modify-write half a cycle (-3.07 ns at the slow corner) until the macros were clocked inverted (cycle for cycle the same memory; the sram='model' tile tests pass unchanged). The macro's liberty is its TT one at every corner. Not smaller than the flip-flop tile's estimate (~1.73 mm^2): the OpenRAM 1 KB macro is 0.19 mm^2.",
+    },
 ]
 
 

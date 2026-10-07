@@ -57,7 +57,7 @@ corner has +10.1 ns (about 100 MHz). A block, not a chip; nothing fabricated.
   `scripts/setup_sky130_tools.sh` fetches them; copy their GDS, LEF, LVS netlist and TT
   liberty into `exact_tile_sram/macros/`.
 
-### SRAM tile runs (`results/sky130_exact_tile_sram.json`: s11)
+### SRAM tile runs (`results/sky130_exact_tile_sram.json`: s12)
 
 | run | change | outcome |
 |---|---|---|
@@ -66,7 +66,10 @@ corner has +10.1 ns (about 100 MHz). A block, not a chip; nothing fabricated.
 | s4 | heuristic diodes off | through: route DRC 0, LVS clean, 77 antenna nets; slow corner -2.36 ns |
 | s5-s9 | long wires buffered (400 / 200 um), density, halo | the same OpenROAD failure each time, deterministic: diodes clustered beside the driving buffer |
 | s10 | diode padding 2 sites | through: LVS clean, 98 antenna nets, slow corner -3.07 ns -- the worst path starts at a macro's `dout1` at the clock's **falling** edge |
-| **s11** | **the macros on the inverted clock**, 60-um margins and 132-um channels (1500 x 1600 um), no wire buffering | **setup and hold met at all nine corners** (worst +0.012 ns slow, +6.43 ns typical), LVS clean, route DRC 0, Magic DRC 0 (below); 116 antenna nets and 1,597 max-slew pins left |
+| s11 | **the macros on the inverted clock**, 60-um margins and 132-um channels (1500 x 1600 um), no wire buffering | **setup and hold met at all nine corners** (worst +0.012 ns slow, +6.43 ns typical), LVS clean, route DRC 0, Magic DRC 0 (below); 116 antenna nets |
+| **s12** | heuristic diodes back on (with the padding), 10 antenna repair iterations | **Magic DRC 0, LVS 0, route DRC 0, setup and hold met at all nine corners** (worst +0.032 ns slow, +6.49 typical); **14 antenna nets** |
+| s13 | diodes from 50-um nets, 30 % margin | the order_wires failure again |
+| s14 | the same, diode padding 4 | through, but worse: 19 antenna nets, -0.148 ns at the slow corner |
 
 What each fix was:
 
@@ -92,6 +95,11 @@ What each fix was:
 * **Channels.** The macro has pins on all four sides (port 0 bottom and left, port 1 top and
   right): every edge needs room for wires.
 
-Left: the antenna nets and max-slew pins are on long nets around the macros (met1-met3
-partial ratios up to 9x). The liberty for the macro is its TT one at every corner.
+s12: 37,366 cells (of which six macros: 1.144 mm^2), 1.304 mm^2 of instances on a 1.5 x
+1.6 mm die (2.4 mm^2), 759 mm of wire, 20.5 mW at the typical corner. Left: 14 antenna nets
+and 1,305 max-slew pins on long nets around the macros (each macro has pins on all four
+sides; a lane's read-modify-write runs from port 1 at its top to port 0 at its bottom); the
+macro's liberty is its TT one at every corner. Area: the OpenRAM macro is large for its 1 KB
+(0.19 mm^2), so this tile is not smaller than the flip-flop estimate of the same tile (about
+1.73 mm^2): the gain of macros needs a denser memory than this compiler's.
 
