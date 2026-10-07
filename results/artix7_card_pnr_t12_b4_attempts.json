@@ -1,0 +1,62 @@
+{
+  "description": "Every place-and-route attempt of the 12-tile exact card with 4 tokens per weight pass (batch=4) on the XC7A200T-3 FBG484 with open tools (research/artix7_card_pnr.py --tiles 12 --route-code-groups 3 --rmw-reg --batch 4)",
+  "measured": "2026-10-07",
+  "flow": "Yosys synth_xilinx -abc9 (yowasp) + nextpnr-xilinx (openXC7, Project X-Ray db)",
+  "routed": false,
+  "utilisation_after_placement": {
+    "SLICE_LUTX": [
+      75992,
+      269200
+    ],
+    "SLICE_FFX": [
+      35739,
+      269200
+    ],
+    "CARRY4": [
+      3537,
+      33650
+    ],
+    "RAMB36E1": [
+      108,
+      365
+    ],
+    "RAMB18E1": [
+      106,
+      730
+    ],
+    "DSP48E1": [
+      37,
+      740
+    ]
+  },
+  "core_clk_post_placement_estimate_mhz": [
+    37.92,
+    37.78
+  ],
+  "compared_with_batch_1": "the same card with one token a pass (artix7_card_pnr_t12_cg3_rmwreg_abort_startreg.json) routes in 22 minutes at 63.08 MHz with 45,686 LUTX and 38 RAMB36: batch=4 widens every lane's accumulator word to 4 x 48 bits (3 RAMB36 a lane, 108 in all) and its adders and forwarding four times",
+  "attempts": [
+    {
+      "attempt": 1,
+      "router": "router2",
+      "seed": 3,
+      "placer_beta": 0.3,
+      "outcome": "overused wires 92,892 / 2,465 / 432 / 365 / 361 / 349 / 352 over seven iterations (about 4.7 hours), then the container restarted"
+    },
+    {
+      "attempt": 2,
+      "router": "router2",
+      "seed": 1,
+      "placer_beta": 0.25,
+      "outcome": "overused wires 99,426 / 3,794 / 1,317 / 1,176 / 1,141 over five iterations, then killed by the out-of-memory killer (another job), not a routing verdict"
+    },
+    {
+      "attempt": 3,
+      "router": "router1",
+      "seed": 3,
+      "placer_beta": 0.3,
+      "outcome": "189,270 arcs still unrouted after 204,000 iterations (87 minutes), the rate falling to about 700 arcs per 1,000 iterations and 390 s per 1,000; stopped"
+    }
+  ],
+  "next": "8 tiles with 4 tokens a pass (72 RAMB36), research/artix7_card_pnr.py --tiles 8 --route-code-groups 2 --batch 4",
+  "evidence_tier": "PLACED, NOT ROUTED (nextpnr-xilinx on the Project X-Ray database)"
+}
