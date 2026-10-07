@@ -65,4 +65,5 @@ SuperRail/*_out.txt
 hardware/asic/openlane/*/runs/
 hardware/asic/ol2/*/runs/
 hardware/asic/ol2/*/src/*.il
+hardware/asic/ol2/*/macros/
 *.srchash

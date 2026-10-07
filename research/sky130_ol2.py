@@ -47,6 +47,17 @@ def _blocks() -> dict:
             term_reg=True,
             rmw_reg=True,
         ),
+        # the same tile with its accumulators in OpenRAM's sky130 SRAM macros (two
+        # sky130_sram_1kbyte_1rw1r_32x256_8 a lane); tested against the golden model with
+        # the macro's simulation model (hardware/rtl/test_bf16w_tile.py)
+        "exact_tile_sram": lambda: RailNetBf16wTile(
+            fp16_rails=True,
+            external_decoder=True,
+            external_rails=True,
+            term_reg=True,
+            rmw_reg=True,
+            sram="sky130",
+        ),
     }
 
 

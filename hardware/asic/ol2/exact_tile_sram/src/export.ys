@@ -1,0 +1,5 @@
+read_rtlil exact_tile_sram.il
+hierarchy -top exact_tile_sram
+proc
+opt -purge
+write_verilog -noattr exact_tile_sram.v

@@ -52,4 +52,12 @@ if [ ! -d pdk/share/pdk/sky130A/libs.ref/sky130_fd_sc_hd ]; then
         'share/pdk/sky130A/libs.ref/sky130_fd_io/spice/*'
     rm pdk/open_pdks.sky130a.tar.bz2
 fi
+# OpenRAM's sky130 SRAM macros (the exact tile's accumulators): the 32 x 256 one, by git
+if [ ! -d sky130_sram_macros/sky130_sram_1kbyte_1rw1r_32x256_8 ]; then
+    git clone -q --depth 1 --filter=blob:none --no-checkout \
+        https://github.com/efabless/sky130_sram_macros sky130_sram_macros
+    git -C sky130_sram_macros sparse-checkout set sky130_sram_1kbyte_1rw1r_32x256_8
+    git -C sky130_sram_macros checkout -q
+fi
 echo "sky130 tools in $DEST: export PATH=$DEST/env/bin:\$PATH; PDK root $DEST/pdk/share/pdk"
+echo "SRAM macro views: $DEST/sky130_sram_macros/sky130_sram_1kbyte_1rw1r_32x256_8"

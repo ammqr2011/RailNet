@@ -31,7 +31,7 @@ result: BF16 activations 39% (any BF16-input accelerator, dense ones included),
 24-bit block-fixed activations 0.11%, 32-bit 0.018% with a float32 Stage B.
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -305,6 +305,66 @@ class RouteDecoderPair(wiring.Component):
         return m
 
 
+SKY130_SRAM = "sky130_sram_1kbyte_1rw1r_32x256_8"
+SKY130_SRAM_WORDS, SKY130_SRAM_BITS = 256, 32
+
+
+class _Port:
+    """The signals of a memory port: ``addr``, ``data`` and (a write port) ``en``."""
+
+    def __init__(self, name: str, addr_w: int, data_w: int, write: bool):
+        self.addr = Signal(addr_w, name=f"{name}_addr")
+        self.data = Signal(data_w, name=f"{name}_data")
+        if write:
+            self.en = Signal(name=f"{name}_en")
+
+
+def _accumulator_memory(m: Module, name: str, width: int, depth: int, sram: str | None):
+    """A memory of ``depth`` words of ``width`` bits with one sync read port and one write
+    port, as ``(read, write)`` port signals: inferred (``sram=None``), OpenRAM sky130
+    macros (``"sky130"``) or their simulation model (``"model"``; see StageALaneBatched)."""
+    addr_w = max(1, (depth - 1).bit_length())
+    rd, wr = _Port(f"{name}_rd", addr_w, width, False), _Port(f"{name}_wr", addr_w, width, True)
+    if sram == "sky130":
+        for j in range((width + SKY130_SRAM_BITS - 1) // SKY130_SRAM_BITS):
+            lo = j * SKY130_SRAM_BITS
+            n = min(SKY130_SRAM_BITS, width - lo)
+            dout = Signal(SKY130_SRAM_BITS, name=f"{name}_dout{j}")
+            setattr(
+                m.submodules,
+                f"{name}_sram{j}",
+                Instance(
+                    SKY130_SRAM,
+                    a_keep=1,
+                    i_clk0=ClockSignal("sync"),
+                    i_csb0=~wr.en,  # chip select, write enable: active low
+                    i_web0=~wr.en,
+                    i_wmask0=Const(0b1111, 4),
+                    i_addr0=Cat(wr.addr, Const(0, 8 - addr_w)),
+                    i_din0=Cat(wr.data[lo : lo + n], Const(0, SKY130_SRAM_BITS - n)),
+                    o_dout0=Signal(SKY130_SRAM_BITS, name=f"{name}_dout0_{j}"),
+                    i_clk1=ClockSignal("sync"),
+                    i_csb1=Const(0, 1),
+                    i_addr1=Cat(rd.addr, Const(0, 8 - addr_w)),
+                    o_dout1=dout,
+                ),
+            )
+            m.d.comb += rd.data[lo : lo + n].eq(dout[:n])
+        return rd, wr
+    mem = Memory(shape=unsigned(width), depth=depth, init=[0] * depth)
+    setattr(m.submodules, name, mem)
+    mrd, mwr = mem.read_port(domain="sync"), mem.write_port()
+    m.d.comb += [mrd.addr.eq(rd.addr), mwr.addr.eq(wr.addr), mwr.data.eq(wr.data)]
+    m.d.comb += mwr.en.eq(wr.en)
+    if sram == "model":  # the macro: a word read while it is written comes back undefined
+        clash = Signal(name=f"{name}_clash")
+        m.d.sync += clash.eq(wr.en & (wr.addr == rd.addr))
+        m.d.comb += rd.data.eq(Mux(clash, ~mrd.data, mrd.data))
+    else:
+        m.d.comb += rd.data.eq(mrd.data)
+    return rd, wr
+
+
 class StageALaneBatched(wiring.Component):
     """Stage A lane of a batched tile: ``batch`` activation vectors against one route.
 
@@ -324,11 +384,26 @@ class StageALaneBatched(wiring.Component):
         batch: int,
         banks: int = 1,
         write_reg: bool = False,
+        sram: str | None = None,
     ):
         if batch < 1:
             raise ValueError("a lane holds at least one token")
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
+        # sram: what holds the accumulators. None: an inferred memory (block RAM on an FPGA;
+        # flip-flops in standard cells). "sky130": OpenRAM's sky130_sram_1kbyte_1rw1r_32x256_8
+        # macros side by side, port 1 reading, port 0 writing -- every input registered, so
+        # the read lands a cycle after its address, as the inferred memory's sync read port.
+        # "model": that macro's behavior for simulation, with its one difference from the
+        # inferred memory: a word read in the cycle it is written comes back undefined
+        # (here: its old value inverted). The lane never uses such a read -- its forwarding
+        # covers every term that follows a write to its rail -- and the tile's tests run
+        # with the model to show it.
+        if sram not in (None, "sky130", "model"):
+            raise ValueError(f"sram must be None, 'sky130' or 'model', not {sram!r}")
+        if sram is not None and rails > SKY130_SRAM_WORDS:
+            raise ValueError(f"the sky130 macro holds {SKY130_SRAM_WORDS} rails")
+        self.sram = sram
         self.rails, self.act_w, self.acc_w, self.batch, self.banks = (
             rails,
             act_w,
@@ -361,15 +436,11 @@ class StageALaneBatched(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         B, AW, CW = self.batch, self.act_w, self.acc_w  # noqa: N806
-        mems = [
-            Memory(shape=unsigned(B * CW), depth=self.rails, init=[0] * self.rails)
-            for _ in range(self.banks)
-        ]
         rds, wrs = [], []
-        for k, mem in enumerate(mems):
-            setattr(m.submodules, f"mem{k}", mem)
-            rds.append(mem.read_port(domain="sync"))
-            wrs.append(mem.write_port())
+        for k in range(self.banks):
+            rd, wr = _accumulator_memory(m, f"mem{k}", B * CW, self.rails, self.sram)
+            rds.append(rd)
+            wrs.append(wr)
         if self.banks == 2:
             a_bank, b_bank = self.a_bank, self.b_bank
         else:
@@ -450,12 +521,20 @@ class StageALaneBatched(wiring.Component):
             m.d.comb += rds[k].addr.eq(
                 Mux(a_owns & (~b_owns | self.valid | r1_valid_any), self.rail, self.g_addr)
             )
+            # Stage B's read-and-clear: an inferred memory returns a word's old value while
+            # it is cleared in the same cycle; a macro's read of it is undefined, so with a
+            # macro the clear is written a cycle later, to the word read the cycle before
+            if self.sram is None:
+                clear_k, clear_addr = b_owns & self.clear, self.g_addr
+            else:
+                clear_k, clear_addr = Signal(name=f"clear{k}_d"), Signal(self.ridx_w)
+                m.d.sync += [clear_k.eq(b_owns & self.clear), clear_addr.eq(self.g_addr)]
             with m.If(a_owns & flushing_sig):
                 m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(fcnt), wrs[k].data.eq(0)]
             with m.Elif(a_owns & wr_valid):
                 m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(wr_rail), wrs[k].data.eq(wr_data)]
-            with m.Elif(b_owns & self.clear):
-                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(self.g_addr), wrs[k].data.eq(0)]
+            with m.Elif(clear_k):
+                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(clear_addr), wrs[k].data.eq(0)]
         return m
 
 
@@ -792,6 +871,7 @@ class RailNetBf16wTile(wiring.Component):
         term_reg: bool = False,
         batch: int = 1,
         rmw_reg: bool = False,
+        sram: str | None = None,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -830,6 +910,11 @@ class RailNetBf16wTile(wiring.Component):
         # cycle later (StageALaneBatched write_reg): the adder and the accumulator memory's
         # write port are not one path. Stage A is one cycle deeper.
         self.rmw_reg = rmw_reg
+        # sram: the lanes' accumulators in OpenRAM sky130 macros ("sky130") or that macro's
+        # simulation model ("model"); StageALaneBatched. None: inferred memories.
+        if sram is not None and stage_b != "exact":
+            raise ValueError("the accumulator macros are for the exact tile")
+        self.sram = sram
         ridx_w = max(1, (rails - 1).bit_length())
         if external_decoder:
             decoder_ports = {}
@@ -907,7 +992,7 @@ class RailNetBf16wTile(wiring.Component):
                 shared_read_port=True,
                 banks=2 if self.overlap else 1,
             )
-            if self.batch == 1 and not self.rmw_reg
+            if self.batch == 1 and not self.rmw_reg and self.sram is None
             else StageALaneBatched(
                 rails=self.rails,
                 act_w=self.act_w,
@@ -915,6 +1000,7 @@ class RailNetBf16wTile(wiring.Component):
                 batch=self.batch,
                 banks=2 if self.overlap else 1,
                 write_reg=self.rmw_reg,
+                sram=self.sram,
             )
             for _ in range(self.lanes)
         ]

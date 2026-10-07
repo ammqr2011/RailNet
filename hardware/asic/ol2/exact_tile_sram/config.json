@@ -1,0 +1,104 @@
+{
+  "meta": {
+    "version": 2,
+    "flow": "Classic"
+  },
+  "DESIGN_NAME": "exact_tile_sram",
+  "VERILOG_FILES": [
+    "dir::src/exact_tile_sram.v"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20,
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [
+    0,
+    0,
+    1500,
+    1500
+  ],
+  "PL_TARGET_DENSITY_PCT": 50,
+  "MACROS": {
+    "sky130_sram_1kbyte_1rw1r_32x256_8": {
+      "gds": [
+        "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8.gds"
+      ],
+      "lef": [
+        "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8.lef"
+      ],
+      "vh": [
+        "dir::src/sky130_sram_1kbyte_1rw1r_32x256_8_bb.v"
+      ],
+      "lib": {
+        "*": [
+          "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"
+        ]
+      },
+      "spice": [
+        "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8.lvs.sp"
+      ],
+      "instances": {
+        "lane0.mem0_sram0": {
+          "location": [
+            40,
+            40
+          ],
+          "orientation": "N"
+        },
+        "lane0.mem0_sram1": {
+          "location": [
+            980,
+            40
+          ],
+          "orientation": "FN"
+        },
+        "lane1.mem0_sram0": {
+          "location": [
+            40,
+            520
+          ],
+          "orientation": "N"
+        },
+        "lane1.mem0_sram1": {
+          "location": [
+            980,
+            520
+          ],
+          "orientation": "FN"
+        },
+        "lane2.mem0_sram0": {
+          "location": [
+            40,
+            1000
+          ],
+          "orientation": "N"
+        },
+        "lane2.mem0_sram1": {
+          "location": [
+            980,
+            1000
+          ],
+          "orientation": "FN"
+        }
+      }
+    }
+  },
+  "PDN_MACRO_CONNECTIONS": [
+    "lane0.mem0_sram0 vccd1 vssd1 vccd1 vssd1",
+    "lane0.mem0_sram1 vccd1 vssd1 vccd1 vssd1",
+    "lane1.mem0_sram0 vccd1 vssd1 vccd1 vssd1",
+    "lane1.mem0_sram1 vccd1 vssd1 vccd1 vssd1",
+    "lane2.mem0_sram0 vccd1 vssd1 vccd1 vssd1",
+    "lane2.mem0_sram1 vccd1 vssd1 vccd1 vssd1"
+  ],
+  "PL_MACRO_HALO": "10 10",
+  "MAGIC_DRC_USE_GDS": false,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_KLAYOUT_DRC": false,
+  "RUN_HEURISTIC_DIODE_INSERTION": true,
+  "DIODE_ON_PORTS": "in",
+  "GRT_ANTENNA_ITERS": 6,
+  "GRT_ANTENNA_MARGIN": 20,
+  "HEURISTIC_ANTENNA_THRESHOLD": 70,
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 0.6,
+  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.5
+}

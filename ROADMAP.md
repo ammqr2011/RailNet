@@ -24,6 +24,12 @@ okumasını **birden çok token'a/kullanıcıya bölmekten** ve bant genişliği
 | K5 | **İkinci gerçek model ailesi** (Qwen2.5 / Llama 3.2) uçtan uca kesin | Derleme 100% PASS, logitler yoğun referansla bit-bit, kartta katman | ⛔ ağ: huggingface.co bu ortamda 403 |
 | K6 | **ASIC yolu** — sky130 tile signoff (DRC/LVS temiz), sonra resident-weight die modeli | DRC 0, LVS 0 | 🔨 Docker'sız akış kuruldu (conda + OpenLane 2); **kesin Stage B sky130'da temiz** (CLM-74: DRC 0, LVS 0, anten 0, 9 köşede 50 MHz, 0.233 mm²); tam tile için SRAM makroları (lane akümülatörleri) kalıyor |
 
+**K6 basamakları (2026-10-07):** K6a kesin Stage B sky130'da temiz ✅ (CLM-74) → K6b kartın tile'ı
+(akümülatörler flip-flop; 125k hücre, P&R sürüyor) → K6c aynı tile OpenRAM sky130 SRAM makrolarıyla
+(lane başına 2 × 32×256; alan 1.73 mm² → tahminen < 1.3 mm²) → K6d iki tile + paylaşılan kod çözücü
++ rail belleği (kartın bir "pair"i) → K6e resident-weight kalıp modeli (alan, güç, tok/s; ölçülen
+blok sayılarından).
+
 Her döngüde: tamamlanan, doğrulanan, kalan ve sıradaki adım PROGRESS/HANDOFF'a yazılır; ölçülen ve
 modellenmiş sonuçlar ayrı tutulur.
 

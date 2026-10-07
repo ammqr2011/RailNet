@@ -636,7 +636,16 @@ def test_fp16_rails_need_the_exact_stage_b():
 
 
 def _run_batched(
-    rails_bf16, codebook, xs, rows, batch, lanes=3, exp_base=0, clear=False, rmw_reg=False
+    rails_bf16,
+    codebook,
+    xs,
+    rows,
+    batch,
+    lanes=3,
+    exp_base=0,
+    clear=False,
+    rmw_reg=False,
+    sram=None,
 ):
     """The batched tile: ``xs`` (batch, n_in) activations streamed together against each row
     of route ids; returns per row the batch results. ``clear``: flush once, then every pass
@@ -651,6 +660,7 @@ def _run_batched(
         lanes=lanes,
         batch=batch,
         rmw_reg=rmw_reg,
+        sram=sram,
     )
     mask = (1 << act_w) - 1
     if batch == 1:  # x is a signed activation
@@ -713,8 +723,9 @@ def _run_batched(
     return out
 
 
+@pytest.mark.parametrize("sram", [None, "model"])
 @pytest.mark.parametrize("batch,clear", [(2, False), (3, True), (4, True)])
-def test_bf16w_tile_batched_passes_equal_the_golden_model_per_token(batch, clear):
+def test_bf16w_tile_batched_passes_equal_the_golden_model_per_token(batch, clear, sram):
     """B activation vectors per beat against one set of routes: every token's result is the
     single-token golden model's, and with read-and-clear the accumulators are cleared only
     once every token has been read (the next row starts from zero)."""
@@ -735,15 +746,16 @@ def test_bf16w_tile_batched_passes_equal_the_golden_model_per_token(batch, clear
     xs[0, 0], xs[-1, 1] = top - 1, -top + 1
     rows = [rng.integers(0, n_routes, n_in) for _ in range(3)]
     base = rail_exp_base(rails_bf16)
-    got = _run_batched(rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear)
+    got = _run_batched(rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear, sram=sram)
     for i, (route_ids, ys) in enumerate(zip(rows, got)):
         for b in range(batch):
             want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
             assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
 
 
+@pytest.mark.parametrize("sram", [None, "model"])
 @pytest.mark.parametrize("batch,clear", [(1, False), (1, True), (2, True), (3, False)])
-def test_bf16w_tile_registered_accumulator_writes_equal_the_golden_model(batch, clear):
+def test_bf16w_tile_registered_accumulator_writes_equal_the_golden_model(batch, clear, sram):
     """rmw_reg: each lane writes its accumulator a cycle after computing it, so a term's read
     misses the two writes before it and both are forwarded. Runs of one route, of two
     alternating routes and of routes sharing rails put the same rail in consecutive terms
@@ -767,9 +779,48 @@ def test_bf16w_tile_registered_accumulator_writes_equal_the_golden_model(batch, 
     rows = [same, alternating, rng.integers(0, n_routes, n_in)]
     base = rail_exp_base(rails_bf16)
     got = _run_batched(
-        rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear, rmw_reg=True
+        rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=clear, rmw_reg=True, sram=sram
     )
     for i, (route_ids, ys) in enumerate(zip(rows, got)):
         for b in range(batch):
             want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
             assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
+
+
+def test_the_sram_model_garbles_a_word_read_while_written():
+    """The macro model is what makes the tests above mean something: the inferred memory
+    returns a word's old value when it is read in the cycle it is written, the model an
+    undefined one (the old value inverted) -- so a lane that relied on the old value would
+    fail with the model, as Stage B's same-cycle read-and-clear did before its clear moved
+    a cycle later."""
+    from amaranth import Module, Signal
+    from amaranth.sim import Simulator
+
+    from hardware.rtl.bf16w_tile import _accumulator_memory
+
+    got = {}
+    for sram in (None, "model"):
+        m = Module()
+        rd, wr = _accumulator_memory(m, "mem", 16, 8, sram)
+        out = Signal(16)
+        m.d.comb += out.eq(rd.data)
+
+        async def tb(ctx, rd=rd, wr=wr, out=out, sram=sram):
+            ctx.set(wr.en, 1)
+            ctx.set(wr.addr, 3)
+            ctx.set(wr.data, 0x1234)
+            await ctx.tick()
+            ctx.set(wr.data, 0x5678)  # written while read
+            ctx.set(rd.addr, 3)
+            await ctx.tick()
+            ctx.set(wr.en, 0)
+            got[sram] = [ctx.get(out)]
+            await ctx.tick()
+            got[sram].append(ctx.get(out))  # read again: the written word
+
+        sim = Simulator(m)
+        sim.add_clock(1e-6)
+        sim.add_testbench(tb)
+        sim.run()
+    assert got[None] == [0x1234, 0x5678]
+    assert got["model"] == [0x1234 ^ 0xFFFF, 0x5678]
