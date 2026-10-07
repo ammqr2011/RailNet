@@ -39,6 +39,24 @@ def _warmup_kernel(model, backend: str) -> None:
             return
 
 
+# A prompt longer than this runs in pieces of it: the attention's scores for a piece are
+# (heads, piece, keys) -- a whole 32k-token prompt's would be 32 GB -- and a sliding window
+# layer's cache drops what the next piece cannot see. The same bits as whole: the host's
+# softmax adds nothing for the keys a row does not see (hostmath.softmax).
+PREFILL_CHUNK = 512
+
+
+def prefill_head(model, ids, caches, backend, chunk: int | None = None) -> int:
+    """Run all of ``ids`` but its last piece (at most ``chunk`` tokens, PREFILL_CHUNK by
+    default) into ``caches``; return where the last piece starts."""
+    chunk = PREFILL_CHUNK if chunk is None else chunk
+    pos = 0
+    while len(ids) - pos > chunk:
+        model.run_layers(model.embed(ids[pos : pos + chunk]), caches, pos, backend=backend)
+        pos += chunk
+    return pos
+
+
 def _step_logits(model, h, caches, pos_offset, backend):
     h, _ = model.run_layers(h, caches, pos_offset, backend=backend)
     return model.logits(h)
@@ -95,7 +113,8 @@ def generate(
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
 
     caches: list = [None] * model.n_layers
-    next_tok = _step_token(model, model.embed(ids), caches, 0, backend, sampler)
+    start = prefill_head(model, ids, caches, backend)
+    next_tok = _step_token(model, model.embed(ids[start:]), caches, start, backend, sampler)
 
     out_tokens = [next_tok]
     pos = len(ids)

@@ -85,10 +85,14 @@ class _Seq:
         self.sampler = sampler
 
 
-def _copy_prefix(c: KVCache, n: int) -> KVCache:
-    out = KVCache(c.kv_heads, c.head_dim, initial_capacity=max(256, 2 * n), dtype=c.dtype)
-    out.update(c.k[:, :n], c.v[:, :n])
-    return out
+def _usable_from(caches: list) -> int:
+    """The shortest prefix whose continuation these caches can serve: a windowed cache
+    (KVCache.trim) has dropped its first keys, which a query at n < start + window - 1
+    would still see."""
+    return max(
+        (c.start + c.window - 1 for c in caches if c.window is not None and c.start > 0),
+        default=0,
+    )
 
 
 class _PrefixCache:
@@ -113,22 +117,22 @@ class _PrefixCache:
         """(n, caches): copies of the caches of the longest cached prefix, n tokens long."""
         p = np.asarray(prompt, dtype=np.int64)
         best, best_key = 0, None
-        for key, (toks, _, _) in self._entries.items():
+        for key, (toks, caches, _) in self._entries.items():
             n = min(len(toks), len(p) - 1)
             if n <= best:
                 continue
             same = toks[:n] == p[:n]
             m = n if same.all() else int(np.argmin(same))
-            if m > best:
+            if m > best and m >= _usable_from(caches):
                 best, best_key = m, key
         if best_key is None:
             return 0, None
         self._entries.move_to_end(best_key)
-        return best, [_copy_prefix(c, best) for c in self._entries[best_key][1]]
+        return best, [c.prefix(best) for c in self._entries[best_key][1]]
 
     def store(self, tokens: list, caches: list) -> None:
         """Keep ``caches`` (now the cache's) as holding ``tokens``' keys and values."""
-        if not tokens or not all(isinstance(c, KVCache) and c.len == len(tokens) for c in caches):
+        if not tokens or not all(isinstance(c, KVCache) and c.end == len(tokens) for c in caches):
             return
         nbytes = sum(c.k.nbytes + c.v.nbytes for c in caches)
         if nbytes > self.budget:

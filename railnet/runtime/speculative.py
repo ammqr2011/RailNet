@@ -69,7 +69,7 @@ def generate_speculative(
     Returns ``generate``'s dict plus ``steps`` (forward passes after the prefill: one per
     chunk), ``drafted`` and ``accepted`` (guessed tokens, and those kept).
     """
-    from railnet.runtime.generation import _encode
+    from railnet.runtime.generation import _encode, prefill_head
     from railnet.transformer import truncate_cache
 
     if backend == "dense":
@@ -80,7 +80,8 @@ def generate_speculative(
     eos_ids = {int(x) for x in (model.config.get("eos_token_id") or [])}
 
     caches: list = [None] * model.n_layers
-    h, _ = model.run_layers(model.embed(ids), caches, 0, backend=backend)
+    start = prefill_head(model, ids, caches, backend)  # a long prompt in pieces: same bits
+    h, _ = model.run_layers(model.embed(ids[start:]), caches, start, backend=backend)
     out = [_next_token(model, h)]
     pos = len(ids)  # positions in the cache
     steps = drafted = accepted = 0

@@ -14,6 +14,8 @@ sin and cos and OpenBLAS's products depend on the CPU and the C library).
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from railnet import hostmath
@@ -24,9 +26,17 @@ from railnet.dtypes.bf16 import bf16_array_to_float32, fp32_array_to_bf16_bits
 
 
 class KVCache:
-    """Preallocated O(1) slice-updating KV cache buffer.
+    """A layer's keys and values, preallocated, grown in place.
 
-    Avoids repeated memory reallocations (np.concatenate) across autoregressive steps.
+    ``start`` is the absolute position of the first key held (0 unless keys were
+    dropped), ``end`` the position after the last. A cache with a ``window`` (a sliding
+    window layer: its queries see only the last ``window`` keys) drops the keys no query
+    can see any more (``trim``), always a multiple of LANES (8) positions at a time: a
+    dropped key is masked in every row that would have held it, adding +0.0 to its lane of
+    the softmax's sum and to the weighted sum's running total, and keeping the start a
+    multiple of 8 keeps every other key in the lane it had -- the attention's bits are
+    those of the whole cache (tests/unit/test_long_context.py). A Gemma3 1B token then
+    costs 22 local layers a bounded window and only its 4 global layers grow.
     """
 
     def __init__(
@@ -35,43 +45,95 @@ class KVCache:
         head_dim: int,
         initial_capacity: int = 256,
         dtype=np.float64,
+        window: int | None = None,
     ):
         self.kv_heads = kv_heads
         self.head_dim = head_dim
         self.capacity = max(initial_capacity, 16)
         self.len = 0
+        self.start = 0
+        self.window = window
         self.dtype = dtype
         self.k = np.empty((kv_heads, self.capacity, head_dim), dtype=dtype)
         self.v = np.empty((kv_heads, self.capacity, head_dim), dtype=dtype)
+
+    @property
+    def end(self) -> int:
+        return self.start + self.len
+
+    @property
+    def nbytes(self) -> int:
+        return self.k.nbytes + self.v.nbytes
 
     def update(self, new_k: np.ndarray, new_v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Insert new_k, new_v of shape (kv_heads, seq, head_dim) and return active views."""
         seq = new_k.shape[1]
         req = self.len + seq
         if req > self.capacity:
-            new_cap = max(self.capacity * 2, req + 256)
-            new_k_buf = np.empty((self.kv_heads, new_cap, self.head_dim), dtype=self.dtype)
-            new_v_buf = np.empty((self.kv_heads, new_cap, self.head_dim), dtype=self.dtype)
-            if self.len > 0:
-                new_k_buf[:, : self.len, :] = self.k[:, : self.len, :]
-                new_v_buf[:, : self.len, :] = self.v[:, : self.len, :]
-            self.k = new_k_buf
-            self.v = new_v_buf
-            self.capacity = new_cap
+            # a quarter more, not double: a long context's cache is most of the memory
+            self._resize(max(req + max(256, req // 4), self.capacity))
 
         self.k[:, self.len : req, :] = new_k
         self.v[:, self.len : req, :] = new_v
         self.len = req
         return self.k[:, :req, :], self.v[:, :req, :]
 
+    def _resize(self, new_cap: int) -> None:
+        new_k_buf = np.empty((self.kv_heads, new_cap, self.head_dim), dtype=self.dtype)
+        new_v_buf = np.empty((self.kv_heads, new_cap, self.head_dim), dtype=self.dtype)
+        if self.len > 0:
+            new_k_buf[:, : self.len, :] = self.k[:, : self.len, :]
+            new_v_buf[:, : self.len, :] = self.v[:, : self.len, :]
+        self.k = new_k_buf
+        self.v = new_v_buf
+        self.capacity = new_cap
+
+    def trim(self, first_query: int) -> None:
+        """Drop the keys no query at ``first_query`` or later can see (a windowed cache):
+        those before ``first_query - window + 1``, rounded down to a multiple of 8. They go
+        a block at a time (when a quarter window or more can go), so the move is paid
+        once per many tokens, and the buffer stays about a window long."""
+        if self.window is None:
+            return
+        keep = max(0, first_query - self.window + 1) // LANES * LANES
+        drop = keep - self.start
+        if drop < max(LANES, self.window // 4):
+            return
+        n = self.len - drop
+        self.k[:, :n] = self.k[:, drop : drop + n].copy()
+        self.v[:, :n] = self.v[:, drop : drop + n].copy()
+        self.start, self.len = keep, n
+        if self.capacity > 2 * max(n, 256) + self.window:  # a long prompt's buffer, given back
+            self._resize(max(n, 256) + self.window)
+
+    def prefix(self, n: int) -> "KVCache":
+        """A copy holding the positions before ``n`` (``start <= n <= end``)."""
+        if not self.start <= n <= self.end:
+            raise ValueError(f"positions {self.start}..{self.end} do not hold a prefix of {n}")
+        out = KVCache(
+            self.kv_heads,
+            self.head_dim,
+            initial_capacity=max(256, 2 * (n - self.start)),
+            dtype=self.dtype,
+            window=self.window,
+        )
+        out.start = self.start
+        out.update(self.k[:, : n - self.start], self.v[:, : n - self.start])
+        return out
+
+
+LANES = 8  # hostmath's lane count: a windowed cache drops keys in multiples of it
+
 
 def truncate_cache(cache, length: int):
     """The cache holding only its first ``length`` positions (speculative decoding drops the
     keys and values of draft tokens that were not accepted)."""
     if isinstance(cache, KVCache):
-        if not 0 <= length <= cache.len:
-            raise ValueError(f"cannot truncate a {cache.len}-position cache to {length}")
-        cache.len = length
+        if not cache.start <= length <= cache.end:
+            raise ValueError(
+                f"cannot truncate a cache of positions {cache.start}..{cache.end} to {length}"
+            )
+        cache.len = length - cache.start
         return cache
     if isinstance(cache, dict):
         return {"K": cache["K"][:, :length], "V": cache["V"][:, :length]}
@@ -81,10 +143,13 @@ def truncate_cache(cache, length: int):
 
 
 def _ensure_kv_cache(
-    cache, kh: np.ndarray, vh: np.ndarray
+    cache, kh: np.ndarray, vh: np.ndarray, window: int | None = None, pos_offset: int = 0
 ) -> tuple[np.ndarray, np.ndarray, object]:
-    """Helper to support either a KVCache instance, a dict {'K': ..., 'V': ...}, or None."""
+    """Helper to support either a KVCache instance, a dict {'K': ..., 'V': ...}, or None.
+    A new cache gets ``window`` (a sliding window layer's: it drops the keys its queries
+    can no longer see, KVCache.trim, before the queries at ``pos_offset`` run)."""
     if isinstance(cache, KVCache):
+        cache.trim(pos_offset)
         k_active, v_active = cache.update(kh, vh)
         return k_active, v_active, cache
 
@@ -94,9 +159,18 @@ def _ensure_kv_cache(
         return kh_full, vh_full, {"K": kh_full, "V": vh_full}
 
     # Initial token prefill when cache is requested
-    c = KVCache(kh.shape[0], kh.shape[2], initial_capacity=max(256, kh.shape[1] * 2))
+    c = KVCache(
+        kh.shape[0],
+        kh.shape[2],
+        initial_capacity=max(256, kh.shape[1] * 2),
+        window=window if _KV_WINDOW else None,
+    )
     k_active, v_active = c.update(kh, vh)
     return k_active, v_active, c
+
+
+# RAILNET_KV_WINDOW=0 keeps every key of every layer (the same bits, more memory and work)
+_KV_WINDOW = os.environ.get("RAILNET_KV_WINDOW", "1") != "0"
 
 
 # ── Mathematical Primitives ──────────────────────────────────────────────────
@@ -151,15 +225,24 @@ def softcap(x: np.ndarray, cap: float | None) -> np.ndarray:
     return cap * tanh(x / cap)
 
 
-def causal_mask(scores, seq: int, kv_len: int, pos_offset: int, sliding_window: int | None = None):
+def causal_mask(
+    scores,
+    seq: int,
+    kv_len: int,
+    pos_offset: int,
+    sliding_window: int | None = None,
+    kv_start: int = 0,
+):
+    """Block each query's future keys and, with a window, the keys before it; the keys are
+    positions ``kv_start`` .. ``kv_start + kv_len - 1`` (a windowed cache's held keys)."""
     # nothing to block -- every key at or before the first query, none out of the window
     # (a one-token decode step): the scores as they are, as np.where would give them
-    if kv_len - 1 <= pos_offset and (
-        not sliding_window or pos_offset + seq - 1 - sliding_window < 0
+    if kv_start + kv_len - 1 <= pos_offset and (
+        not sliding_window or pos_offset + seq - 1 - sliding_window < kv_start
     ):
         return scores
     qi = pos_offset + np.arange(seq)[:, None]
-    kj = np.arange(kv_len)[None, :]
+    kj = kv_start + np.arange(kv_len)[None, :]
     blocked = kj > qi
     if sliding_window:
         blocked |= kj <= qi - sliding_window
@@ -280,6 +363,7 @@ class TransformerContext:
         pos_offset: int,
         cap: float | None = None,
         sliding_window: int | None = None,
+        kv_start: int = 0,
     ) -> np.ndarray:
         """Causal scaled dot-product attention of ``seq`` new queries (heads, seq, head_dim)
         over ``kv_len`` keys and values (kv_heads, kv_len, head_dim), the last ``seq`` of
@@ -298,6 +382,7 @@ class TransformerContext:
                     pos_offset + i,
                     cap=cap,
                     sliding_window=sliding_window,
+                    kv_start=kv_start,
                 )
             return out
         heads, kvh = qh.shape[0], kh.shape[0]
@@ -309,7 +394,9 @@ class TransformerContext:
             scores = np.matmul(qg, kh.transpose(0, 2, 1))
         scores = scores.reshape(heads, seq, kv_len) * self.q_scale
         scores = softcap(scores, cap)
-        scores = causal_mask(scores, seq, kv_len, pos_offset, sliding_window=sliding_window)
+        scores = causal_mask(
+            scores, seq, kv_len, pos_offset, sliding_window=sliding_window, kv_start=kv_start
+        )
         probs = softmax_last(scores).reshape(kvh, (heads // kvh) * seq, kv_len)
         mixed = hostmath.attn_mix(probs, vh) if exact else np.matmul(probs, vh)
         return mixed.reshape(heads, seq, vh.shape[2])
@@ -364,7 +451,8 @@ class TransformerContext:
         # Always go through the cache: a None cache starts one here, so the
         # prefill's keys/values reach the decode steps. Guarding this with
         # `cache is not None` left every decode step attending to itself only.
-        kh, vh, cache = _ensure_kv_cache(cache, kh, vh)
+        window = self.attn_window(layer_idx)
+        kh, vh, cache = _ensure_kv_cache(cache, kh, vh, window=window, pos_offset=pos_offset)
 
         ctx_out = self.attend(
             qh,
@@ -372,7 +460,8 @@ class TransformerContext:
             vh,
             pos_offset,
             cap=self.attn_cap(layer_idx),
-            sliding_window=self.attn_window(layer_idx),
+            sliding_window=window,
+            kv_start=getattr(cache, "start", 0),
         )
         return ctx_out.transpose(1, 0, 2).reshape(seq, self.heads * self.head_dim), cache
 
