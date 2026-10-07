@@ -322,3 +322,34 @@ def test_the_engine_prefills_long_prompts_in_chunks_with_the_same_tokens(compile
     assert [r.tokens for r in reqs] == want
     # the ten-token prompt took five steps before its first token
     assert engine.stats["steps"] >= 5 + len(reqs[2].tokens) - 1
+
+
+def test_a_step_budget_keeps_tokens_coming_while_a_long_prompt_fills(compiled):
+    """``max_step_tokens``: the decoding sequences' tokens first, the prompts' pieces in
+    what is left. A request already generating gets a token every step while a long prompt
+    is filled a few rows a step, and every request's tokens stay generate()'s."""
+    model = RailNetModel.load(str(compiled), backend="cpp")
+    long_prompt = [5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3]
+    want_a = _alone(model, [3, 1, 4], dict(max_tokens=12))
+    want_b = _alone(model, long_prompt, dict(max_tokens=4, temperature=0.7, seed=5))
+    engine = Engine(RailNetModel.load(str(compiled), backend="cpp"), max_step_tokens=3)
+    steps_a: list = []
+    try:
+        started = threading.Event()
+
+        def on_a(q, t):
+            steps_a.append(engine.stats["steps"])
+            if len(q.tokens) == 2:
+                started.set()
+
+        a = engine.submit(Request([3, 1, 4], max_tokens=12, on_token=on_a))
+        assert started.wait(120)
+        b = engine.submit(Request(long_prompt, max_tokens=4, temperature=0.7, seed=5))
+        a.wait(120)
+        b.wait(120)
+    finally:
+        engine.close()
+    assert a.tokens == want_a and b.tokens == want_b
+    assert engine.stats["max_step_rows"] <= 3
+    # a's tokens came one a step, through b's prefill (18 rows, two a step)
+    assert steps_a == list(range(steps_a[0], steps_a[0] + len(steps_a)))

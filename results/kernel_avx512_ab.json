@@ -3,7 +3,11 @@
   "measured": "2026-10-06",
   "method": "all 182 linears per timing, the medians of 3 reps, the two instruction sets alternated; random rows; every output compared bit for bit",
   "cpu": {
-    "logical_cpus": 4
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+    "L1d": "32K",
+    "L2": "1024K",
+    "L3": "33792K"
   },
   "rows": [
     {

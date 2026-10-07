@@ -116,6 +116,11 @@
    increased") — kullanıcı GitHub Billing'i düzeltmeli; o zamana kadar main yalnız yeşil commit'e
    (bd744c8) ilerletildi, yerel ruff/mypy/pytest koşuluyor.
 
+3j. **2026-10-07:** sunucuda adım bütçesi (`max_step_tokens` 32): uzun prompt gelince üretenlerin en uzun
+   beklemesi 15.5 → 1.9 s, token'lar aynı. Konteyner yeni makinede (2 MB L2): 8 kullanıcı 11.6 tok/s.
+   ECP5 14 tile + startreg yönlenmedi (durduruldu). Sıradaki: Artix-7 B=4 P&R (yeniden), tam yerel test
+   koşusu (GitHub CI faturalandırma yüzünden kapalı), down_proj tablosunu yarıya indirmek (işaretli giriş).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

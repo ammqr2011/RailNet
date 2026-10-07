@@ -82,9 +82,16 @@ class Engine:
     sequences run together; the rest wait their turn in arrival order.
     """
 
-    def __init__(self, model, backend: str = "rail", max_batch: int = 8, prefill_chunk: int = 256):
-        if max_batch < 1 or prefill_chunk < 1:
-            raise ValueError("max_batch and prefill_chunk must be >= 1")
+    def __init__(
+        self,
+        model,
+        backend: str = "rail",
+        max_batch: int = 8,
+        prefill_chunk: int = 256,
+        max_step_tokens: int = 32,
+    ):
+        if max_batch < 1 or prefill_chunk < 1 or max_step_tokens < 1:
+            raise ValueError("max_batch, prefill_chunk and max_step_tokens must be >= 1")
         self.model = model
         self.backend = backend
         self.max_batch = int(max_batch)
@@ -92,6 +99,12 @@ class Engine:
         # other sequences' steps. Its rows get the bits a whole-prompt run gives them: the
         # host's softmax adds nothing for the keys a row does not see (hostmath.softmax).
         self.prefill_chunk = int(prefill_chunk)
+        # Rows a step runs at most: every decoding sequence's token first, then the prompts'
+        # pieces in arrival order with what is left (at least one row). A step's cost grows
+        # with its rows past a few (the kernel's token blocks; the card's B), so this bounds
+        # how long the sequences already generating wait for their next token while prompts
+        # come in -- without changing anyone's tokens.
+        self.max_step_tokens = int(max_step_tokens)
         if backend == "rail":
             if hasattr(model, "build_plans_ahead"):
                 model.build_plans_ahead()  # v3 plans in the background (v2 meanwhile: same bits)
@@ -113,6 +126,7 @@ class Engine:
             "tokens": 0,
             "requests": 0,
             "max_active": 0,
+            "max_step_rows": 0,
             "busy_s": 0.0,
         }
         self._thread = threading.Thread(target=self._loop, name="railnet-serve", daemon=True)
@@ -185,9 +199,14 @@ class Engine:
                 live.append(s)
         if not live:
             return
+        # the decoding sequences' tokens first, then the prompts' next pieces in the budget
+        budget = max(self.max_step_tokens - sum(1 for s in live if not s.prompt), 1)
         for s in live:
-            if s.prompt:  # the next piece of the prompt
-                s.feed, s.prompt = s.prompt[: self.prefill_chunk], s.prompt[self.prefill_chunk :]
+            if s.prompt:
+                n = min(self.prefill_chunk, len(s.prompt), budget)
+                s.feed, s.prompt = s.prompt[:n], s.prompt[n:]
+                budget -= n
+        live = [s for s in live if s.feed]  # a prompt left no room waits for the next step
         last: list = [None] * len(live)
         errors: list = [None] * len(live)
         rows, run = [], []
@@ -211,7 +230,9 @@ class Engine:
                 for i in run:
                     errors[i] = exc
         self.stats["steps"] += 1
-        self.stats["rows"] += sum(len(s.feed) for s in live)
+        step_rows = sum(len(s.feed) for s in live)
+        self.stats["rows"] += step_rows
+        self.stats["max_step_rows"] = max(self.stats["max_step_rows"], step_rows)
 
         # the next tokens: the greedy ones' LM head in one call (the table read once); a
         # sequence with more prompt to run has no token yet

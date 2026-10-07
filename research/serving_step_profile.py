@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import sys
 import time
@@ -45,6 +44,7 @@ def main() -> int:
     args = ap.parse_args()
 
     import numpy as np
+    from _host import cpu_info
 
     from railnet.embedding import q8_argmax_rows
     from railnet.runtime.transformer import RailNetModel
@@ -129,7 +129,7 @@ def main() -> int:
         "method": f"medians of {args.steps} decode steps after each sequence's prompt; "
         "greedy; the plans and the int8 LM head built before timing; linears and attention "
         "timed by wrapping the model's rail backend and the context's self_attention",
-        "cpu": {"logical_cpus": os.cpu_count()},
+        "cpu": cpu_info(),
         "rows": rows,
         "evidence_tier": "MEASURED on CPU (this container)",
     }

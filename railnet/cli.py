@@ -557,6 +557,13 @@ def build_parser():
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--max-batch", type=int, default=8, help="sequences run together")
+    s.add_argument(
+        "--max-step-tokens",
+        type=int,
+        default=32,
+        help="rows a step runs at most: decoding sequences first, prompts in what is left "
+        "(bounds the wait for the next token while prompts come in)",
+    )
     s.add_argument("--model-name", default=None, help="the name /v1/models reports")
     s.add_argument("--backend", default="auto", help="rail linear kernel: auto, cpp, numba, numpy")
     s.add_argument("--no-verify", action="store_true", help=".rnmodel: open without hashing")
@@ -619,7 +626,9 @@ def cmd_serve(args):
         )
         model.attach_card(ExactCardDevice(driver, model))
         backend = "card"
-    engine = Engine(model, backend=backend, max_batch=args.max_batch)
+    engine = Engine(
+        model, backend=backend, max_batch=args.max_batch, max_step_tokens=args.max_step_tokens
+    )
     httpd = serve(
         RailNetServer(engine, tokenizer, name, chat_template=template, special_tokens=special),
         args.host,

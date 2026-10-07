@@ -1,0 +1,53 @@
+{
+  "description": "Gemma3 1B served to several users at once on the exact CPU path (railnet/runtime/serving.py).",
+  "measured": "2026-10-07",
+  "max_step_tokens": "unbounded",
+  "method": "32 new tokens per request, greedy and sampled (temperature 0.8, top-k 40, top-p 0.95, a seed each) alternating, all submitted at once; the plans and the int8 LM head built before timing; tokens compared with generate() alone",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "concurrent_requests": 1,
+      "tokens": 32,
+      "wall_s": 11.89,
+      "aggregate_tok_s": 2.69,
+      "per_request_tok_s": 2.69,
+      "median_ttft_s": 0.52,
+      "speedup_vs_one": 1.0
+    },
+    {
+      "concurrent_requests": 2,
+      "tokens": 64,
+      "wall_s": 14.08,
+      "aggregate_tok_s": 4.55,
+      "per_request_tok_s": 2.3,
+      "median_ttft_s": 0.98,
+      "speedup_vs_one": 1.69
+    },
+    {
+      "concurrent_requests": 4,
+      "tokens": 128,
+      "wall_s": 15.21,
+      "aggregate_tok_s": 8.42,
+      "per_request_tok_s": 2.11,
+      "median_ttft_s": 1.83,
+      "speedup_vs_one": 3.13
+    },
+    {
+      "concurrent_requests": 8,
+      "tokens": 246,
+      "wall_s": 20.72,
+      "aggregate_tok_s": 11.87,
+      "per_request_tok_s": 1.54,
+      "median_ttft_s": 4.17,
+      "speedup_vs_one": 4.41
+    }
+  ],
+  "same_tokens_as_alone": true,
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

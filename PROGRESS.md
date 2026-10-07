@@ -3,6 +3,22 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Adım bütçesi — uzun prompt gelince üretenler donmuyor; iki makinede ölçüm (2026-10-07)
+
+- **`max_step_tokens` (varsayılan 32, `railnet serve --max-step-tokens`):** adım başına en çok 32 satır —
+  önce üreten dizilerin token'ları, kalan bütçe prompt parçalarına. Ölçüm (makine 2): 4 kullanıcı üretirken
+  256 token'lık prompt gelince en uzun token aralığı **15.52 s → 1.88 s** (16'da 1.07 s), uzun isteğin ilk
+  token'ı 16.0 → 17.1 s; token'lar her bütçede tek başınakiyle aynı (`results/serving_latency.json`).
+  Toplam veriyi değiştirmiyor (8 kullanıcı 11.87 bütçesiz / 11.56 bütçeli).
+- **Konteyner yeniden başladı, yeni makine:** Xeon 2.1 GHz, çekirdek başına **2 MB L2** (öncekinde 1 MB).
+  Çekirdeğin token tabloları L2'ye sığınca toplu doğrusallar çok daha ucuz: 8 kullanıcı **11.56 tok/s**
+  (makine 1'de 6.62), 8 dizilik adım 566 ms (997), AVX-512 kazancı 8/16 satırda 1.25×/1.37×. Sonuç
+  dosyalarında artık CPU modeli ve önbellekleri var (`research/_host.py`); makine 1 sayıları
+  `*_host1.json`/eski dosyalar, makine 2 `*_host2.json`/yeni dosyalar.
+- **ECP5 14 tile (Stage B start kayıtlı) P&R durduruldu:** router2 18 iterasyonda taşma 6142 → 6571
+  artıyordu (62,111 LUT4, 194/208 EBR; CLM-64'te 61,874). Hedef kart Artix-7; 14 tile ECP5 bu RTL ile
+  doğrulanmadı. Artix-7 B=4 P&R'ı yeniden başlatılıyor (konteyner yeniden başlayınca öldü).
+
 ## YENİ: Sunucu 8 kullanıcıda 6.6 tok/s — yığılmış ileri geçiş + AVX-512 (2026-10-06, gece geç)
 
 - **Yığılmış çoklu-dizi ileri geçiş:** motor her diziyi ayrı thread'de koşup her doğrusalda bariyerde

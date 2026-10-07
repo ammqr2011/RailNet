@@ -1,0 +1,43 @@
+{
+  "description": "How long users already generating wait for their next token when a long prompt arrives.",
+  "measured": "2026-10-07",
+  "method": "four greedy requests of 32 new tokens; when each has two, a request with a 256-token prompt (4 new tokens) arrives; gaps between consecutive tokens of the four after it arrived; the plans and the int8 LM head built before",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "max_step_tokens": "unbounded",
+      "long_prompt_tokens": 256,
+      "max_gap_s": 15.52,
+      "median_gap_s": 0.41,
+      "long_request_ttft_s": 16.01,
+      "max_step_rows": 260,
+      "same_tokens_as_alone": true
+    },
+    {
+      "max_step_tokens": 32,
+      "long_prompt_tokens": 256,
+      "max_gap_s": 1.88,
+      "median_gap_s": 0.45,
+      "long_request_ttft_s": 17.1,
+      "max_step_rows": 32,
+      "same_tokens_as_alone": true
+    },
+    {
+      "max_step_tokens": 16,
+      "long_prompt_tokens": 256,
+      "max_gap_s": 1.07,
+      "median_gap_s": 0.91,
+      "long_request_ttft_s": 20.74,
+      "max_step_rows": 16,
+      "same_tokens_as_alone": true
+    }
+  ],
+  "same_tokens_as_alone": true,
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

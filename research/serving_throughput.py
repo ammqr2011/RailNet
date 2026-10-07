@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import sys
 import time
@@ -40,6 +39,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tokens", type=int, default=32)
     ap.add_argument("--concurrency", default="1,2,4,8")
+    ap.add_argument("--max-step-tokens", type=int, default=32, help="0: unbounded")
     ap.add_argument("--out", default=str(ROOT / "results" / "serving_throughput.json"))
     args = ap.parse_args()
 
@@ -57,13 +57,18 @@ def main() -> int:
             {} if i % 2 == 0 else {"temperature": 0.8, "top_k": 40, "top_p": 0.95, "seed": 1000 + i}
         )
 
-    engine = Engine(model, max_batch=max(int(c) for c in args.concurrency.split(",")))
+    engine = Engine(
+        model,
+        max_batch=max(int(c) for c in args.concurrency.split(",")),
+        max_step_tokens=args.max_step_tokens or 10**9,
+    )
     # warm up: plans built (or mapped from the plan cache), the int8 LM head copy built
     if model._plan_thread is not None:
         model._plan_thread.join()
     from railnet.embedding import q8_argmax_rows
 
     import numpy as np
+    from _host import cpu_info
 
     q8_argmax_rows(model._lm_head, np.zeros((1, model._lm_head.hidden)), wait=True)
     engine.generate(ids[0], max_tokens=2)
@@ -110,10 +115,11 @@ def main() -> int:
     report = {
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
+        "max_step_tokens": args.max_step_tokens or "unbounded",
         "method": f"{args.tokens} new tokens per request, greedy and sampled (temperature 0.8, "
         "top-k 40, top-p 0.95, a seed each) alternating, all submitted at once; the plans and "
         "the int8 LM head built before timing; tokens compared with generate() alone",
-        "cpu": {"logical_cpus": os.cpu_count()},
+        "cpu": cpu_info(),
         "rows": rows,
         "same_tokens_as_alone": invariant,
         "evidence_tier": "MEASURED on CPU (this container)",

@@ -3,7 +3,11 @@
   "measured": "2026-10-06",
   "method": "medians of 8 decode steps after each sequence's prompt; greedy; the plans and the int8 LM head built before timing; linears and attention timed by wrapping the model's rail backend and the context's self_attention",
   "cpu": {
-    "logical_cpus": 4
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+    "L1d": "32K",
+    "L2": "1024K",
+    "L3": "33792K"
   },
   "rows": [
     {

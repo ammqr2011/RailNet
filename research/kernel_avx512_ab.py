@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import sys
 import time
@@ -31,6 +30,7 @@ def main() -> int:
     args = ap.parse_args()
 
     import numpy as np
+    from _host import cpu_info
 
     from railnet.runtime.linear import _load_cpp_module
     from railnet.runtime.transformer import RailNetModel
@@ -78,7 +78,7 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "method": f"all {len(lins)} linears per timing, the medians of {args.reps} reps, the "
         "two instruction sets alternated; random rows; every output compared bit for bit",
-        "cpu": {"logical_cpus": os.cpu_count()},
+        "cpu": cpu_info(),
         "rows": rows_out,
         "bit_identical": same,
         "evidence_tier": "MEASURED on CPU (this container)",

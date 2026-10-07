@@ -1,0 +1,51 @@
+{
+  "description": "Where a serving step's time goes: Gemma3 1B, N sequences decoding together on the CPU path.",
+  "measured": "2026-10-07",
+  "method": "medians of 8 decode steps after each sequence's prompt; greedy; the plans and the int8 LM head built before timing; linears and attention timed by wrapping the model's rail backend and the context's self_attention",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "rows": [
+    {
+      "sequences": 1,
+      "step_ms": 345.3,
+      "tokens_per_s": 2.9,
+      "linear_ms": 304.7,
+      "attention_ms": 12.2,
+      "other_layer_host_ms": 6.5,
+      "lm_head_ms": 22.1
+    },
+    {
+      "sequences": 2,
+      "step_ms": 352.1,
+      "tokens_per_s": 5.68,
+      "linear_ms": 297.9,
+      "attention_ms": 19.5,
+      "other_layer_host_ms": 7.6,
+      "lm_head_ms": 27.1
+    },
+    {
+      "sequences": 4,
+      "step_ms": 427.2,
+      "tokens_per_s": 9.36,
+      "linear_ms": 344.5,
+      "attention_ms": 33.3,
+      "other_layer_host_ms": 14.8,
+      "lm_head_ms": 36.9
+    },
+    {
+      "sequences": 8,
+      "step_ms": 565.7,
+      "tokens_per_s": 14.14,
+      "linear_ms": 441.5,
+      "attention_ms": 51.3,
+      "other_layer_host_ms": 19.4,
+      "lm_head_ms": 53.6
+    }
+  ],
+  "evidence_tier": "MEASURED on CPU (this container)"
+}

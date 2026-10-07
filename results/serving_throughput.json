@@ -1,46 +1,50 @@
 {
   "description": "Gemma3 1B served to several users at once on the exact CPU path (railnet/runtime/serving.py).",
-  "measured": "2026-10-06",
+  "measured": "2026-10-07",
   "method": "32 new tokens per request, greedy and sampled (temperature 0.8, top-k 40, top-p 0.95, a seed each) alternating, all submitted at once; the plans and the int8 LM head built before timing; tokens compared with generate() alone",
   "cpu": {
-    "logical_cpus": 4
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
   },
   "rows": [
     {
       "concurrent_requests": 1,
       "tokens": 32,
-      "wall_s": 14.31,
-      "aggregate_tok_s": 2.24,
-      "per_request_tok_s": 2.24,
-      "median_ttft_s": 0.91,
+      "wall_s": 11.64,
+      "aggregate_tok_s": 2.75,
+      "per_request_tok_s": 2.75,
+      "median_ttft_s": 0.5,
       "speedup_vs_one": 1.0
     },
     {
       "concurrent_requests": 2,
       "tokens": 64,
-      "wall_s": 20.4,
-      "aggregate_tok_s": 3.14,
-      "per_request_tok_s": 1.59,
-      "median_ttft_s": 1.51,
-      "speedup_vs_one": 1.4
+      "wall_s": 13.73,
+      "aggregate_tok_s": 4.66,
+      "per_request_tok_s": 2.37,
+      "median_ttft_s": 0.98,
+      "speedup_vs_one": 1.69
     },
     {
       "concurrent_requests": 4,
       "tokens": 128,
-      "wall_s": 21.66,
-      "aggregate_tok_s": 5.91,
-      "per_request_tok_s": 1.48,
-      "median_ttft_s": 3.33,
-      "speedup_vs_one": 2.64
+      "wall_s": 14.64,
+      "aggregate_tok_s": 8.74,
+      "per_request_tok_s": 2.19,
+      "median_ttft_s": 1.74,
+      "speedup_vs_one": 3.18
     },
     {
       "concurrent_requests": 8,
       "tokens": 246,
-      "wall_s": 37.17,
-      "aggregate_tok_s": 6.62,
-      "per_request_tok_s": 0.86,
-      "median_ttft_s": 6.33,
-      "speedup_vs_one": 2.96
+      "wall_s": 21.27,
+      "aggregate_tok_s": 11.56,
+      "per_request_tok_s": 1.54,
+      "median_ttft_s": 2.77,
+      "speedup_vs_one": 4.2
     }
   ],
   "same_tokens_as_alone": true,

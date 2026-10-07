@@ -7,7 +7,7 @@ batch=B)`) one read of a weight word serves B of them -- the card's way past its
 weight-bandwidth limit (ROADMAP.md, "Kızılelma", K1-K3).
 
 ```
-railnet serve compiled --port 8000 --max-batch 8           # the exact CPU path
+railnet serve compiled --port 8000 --max-batch 8 --max-step-tokens 32   # the exact CPU path
 railnet serve compiled --litepcie /dev/litepcie0 /dev/litepcie1 csr.csv   # the exact card
 
 curl -s localhost:8000/v1/completions -d '{"prompt": "The capital of Turkey is",
@@ -66,30 +66,50 @@ finishes with an error and the others go on; an error inside the stacked forward
 every request of that step. `railnet/serve.py` is the HTTP layer (the standard library's
 threading HTTP server).
 
-A prompt runs at most `prefill_chunk` (256) of its tokens a step, so a long one does not
-hold up the others' steps; its rows still get the bits of a whole-prompt run, because the
+A step runs at most `--max-step-tokens` (32) rows: every decoding sequence's next token
+first, then the prompts' next pieces in arrival order with what is left (at least one
+row; at most `prefill_chunk`, 256, per prompt). A step's cost grows with its rows past
+a few, so the budget bounds how long the users already generating wait for their next
+token while a long prompt comes in; the prompt still takes about as long, its rows
+spread over several steps. Its rows get the bits of a whole-prompt run, because the
 host's softmax adds nothing for the keys a row does not see (`hostmath.softmax`, tested:
-`tests/unit/test_serving.py`, chunks of 1, 2, 4 and 7 tokens). `max_batch` bounds the
-sequences per step, not the queue.
+`tests/unit/test_serving.py`, chunks of 1, 2, 4 and 7 tokens, and a request that gets a
+token every step while an 18-token prompt fills two rows a step). `max_batch` bounds
+the sequences per step, not the queue.
 
 ## How fast (measured, CPU)
 
-Gemma3 1B on the exact CPU path, the idle 4-vCPU container, 32 new tokens per request,
-greedy and sampled requests alternating, all submitted at once
-(`research/serving_throughput.py`, `results/serving_throughput.json`):
+Gemma3 1B on the exact CPU path, 32 new tokens per request, greedy and sampled requests
+alternating, all submitted at once (`research/serving_throughput.py`). Two 4-vCPU cloud
+containers, which differ most in their per-core L2 -- the exact kernel reads its token
+tables at random, and they fit a 2 MB L2 but not a 1 MB one:
 
-| users | aggregate tok/s | per user | median time to first token |
+| users | host 1 (Xeon 2.8 GHz, 1 MB L2): tok/s | host 2 (Xeon 2.1 GHz, 2 MB L2): tok/s | host 2: per user | host 2: median first token |
+|---:|---:|---:|---:|---:|
+| 1 | 2.24 | 2.75 | 2.75 | 0.50 s |
+| 2 | 3.14 | 4.66 | 2.37 | 0.98 s |
+| 4 | 5.91 | 8.74 | 2.19 | 1.74 s |
+| 8 | 6.62 | **11.56** | 1.54 | 2.77 s |
+
+(`results/serving_throughput_host1.json`, without the step budget, which does not change
+the aggregate: on host 2, 11.87 tok/s without it, `results/serving_throughput_unbounded_host2.json`;
+`results/serving_throughput.json`.) Every request's tokens were the ones `generate()`
+gives it alone. Before the stacked forward (a thread per sequence) eight users got 4.1
+tok/s on host 1. A decode step of eight sequences (`research/serving_step_profile.py`):
+997 ms on host 1 -- linears 777, attention 101, LM head 86, the rest of the layers' host
+work 39 -- and **566 ms on host 2** (linears 442, attention 51, LM head 54, rest 19), 14.1
+tok/s in steady state. The linears are the limit: the exact kernel's cost per row falls
+with the rows of a call while its token tables stay in the core's L2 (eight rows: 55 ms
+a row on host 2 against 305 ms for one row alone). On a batched card the linears' cost
+is one weight read per B tokens (docs/HARDWARE.md).
+
+**While a long prompt comes in** (`research/serving_latency.py`, `results/serving_latency.json`, host 2):
+four greedy requests generating, then a request with a 256-token prompt arrives.
+
+| `--max-step-tokens` | longest gap between two tokens of the four | median gap | the long request's first token |
 |---:|---:|---:|---:|
-| 1 | 2.24 | 2.24 | 0.91 s |
-| 2 | 3.14 | 1.59 | 1.51 s |
-| 4 | 5.91 | 1.48 | 3.33 s |
-| 8 | **6.62** | 0.86 | 6.33 s |
+| unbounded (the whole prompt in one step) | 15.52 s | 0.41 s | 16.0 s |
+| **32** (default) | **1.88 s** | 0.45 s | 17.1 s |
+| 16 | 1.07 s | 0.91 s | 20.7 s |
 
-Every request's tokens were the ones `generate()` gives it alone. Before the stacked
-forward (a thread per sequence) eight users got 4.1 tok/s. A decode step of eight
-sequences takes 997 ms (`research/serving_step_profile.py`): the linears 777 (one call
-each for all eight rows; one row alone costs 366), attention 101, the LM head 86, the
-rest of the layers' host work 39 -- 8.0 tok/s in steady state. The linears are the
-limit: the exact kernel's per-row cost falls until about eight rows and then stays (its
-token tables are read at random and outgrow the core's caches). On a batched card the
-linears' cost is one weight read per B tokens (docs/HARDWARE.md).
+Every request's tokens were the same at every budget and as alone.
