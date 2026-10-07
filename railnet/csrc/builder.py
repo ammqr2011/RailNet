@@ -275,6 +275,9 @@ def get_native_kernel(force_rebuild: bool = False):
         if hasattr(dll, "railnet_v3_avx512"):
             dll.railnet_v3_avx512.argtypes = [ctypes.c_int]
             dll.railnet_v3_avx512.restype = ctypes.c_int
+        if hasattr(dll, "railnet_v3_table_budget"):
+            dll.railnet_v3_table_budget.argtypes = [ctypes.c_int64]
+            dll.railnet_v3_table_budget.restype = ctypes.c_int64
 
         dll.railnet_get_num_threads.argtypes = []
         dll.railnet_get_num_threads.restype = ctypes.c_int

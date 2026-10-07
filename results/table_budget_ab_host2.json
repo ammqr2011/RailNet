@@ -1,0 +1,44 @@
+{
+  "description": "The v3 batch kernel's token-table budget: a 512-token prefill of Gemma3 1B at several\nbudgets -- the same bits at each (only the order of the token blocks changes), and the time.",
+  "measured": "2026-10-07",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "266240K"
+  },
+  "prompt_tokens": 512,
+  "rows": [
+    {
+      "budget_kb": 512,
+      "default": false,
+      "prefill_s": 29.17208022599999,
+      "tokens_per_s": 17.55,
+      "hidden_sha256": "effb04ee0c1112f4379d015f3578a23878ec3db10ba5f3632fcf16564bb196fb"
+    },
+    {
+      "budget_kb": 1024,
+      "default": true,
+      "prefill_s": 27.950030749000007,
+      "tokens_per_s": 18.32,
+      "hidden_sha256": "effb04ee0c1112f4379d015f3578a23878ec3db10ba5f3632fcf16564bb196fb"
+    },
+    {
+      "budget_kb": 1536,
+      "default": false,
+      "prefill_s": 29.128190142999983,
+      "tokens_per_s": 17.58,
+      "hidden_sha256": "effb04ee0c1112f4379d015f3578a23878ec3db10ba5f3632fcf16564bb196fb"
+    },
+    {
+      "budget_kb": 2048,
+      "default": false,
+      "prefill_s": 30.640625319000037,
+      "tokens_per_s": 16.71,
+      "hidden_sha256": "effb04ee0c1112f4379d015f3578a23878ec3db10ba5f3632fcf16564bb196fb"
+    }
+  ],
+  "same_bits": true,
+  "evidence_tier": "MEASURED on CPU"
+}

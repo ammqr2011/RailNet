@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#if !defined(_MSC_VER)
+  #include <unistd.h>
+#endif
 
 #if defined(_OPENMP)
   #include <omp.h>
@@ -1365,7 +1368,42 @@ RAILNET_API int railnet_linear_fp64_v3(
 // result is bit-identical to a railnet_linear_fp64_v3 call. A block's plan is read
 // once per token block while it is still in cache.
 #define RN3_TB 4
-#define RN3_TABLE_BUDGET (512 * 1024)  // bytes of token tables per pass over the rows
+#define RN3_TABLE_BUDGET (512 * 1024)  // bytes of token tables per pass, without an L2 size
+
+// Bytes of token tables a pass over the rows may hold: half the core's L2 (the entries hit
+// them at random; the plan streams past them), 512 KB where the L2's size is unknown.
+// RAILNET_TABLE_BUDGET_KB overrides it. Only the order of the token blocks changes with
+// it -- each token's adds are the same -- so the bits do not.
+static int64_t rn3_budget = 0;
+
+static int64_t rn3_table_budget(void) {
+    if (rn3_budget > 0) {
+        return rn3_budget;
+    }
+    int64_t b = RN3_TABLE_BUDGET;
+    const char* env = getenv("RAILNET_TABLE_BUDGET_KB");
+    if (env && atol(env) > 0) {
+        b = (int64_t)atol(env) * 1024;
+    } else {
+#if defined(_SC_LEVEL2_CACHE_SIZE)
+        const long l2 = sysconf(_SC_LEVEL2_CACHE_SIZE);
+        if (l2 >= 256 * 1024) {
+            b = l2 / 2;
+        }
+#endif
+    }
+    rn3_budget = b;
+    return b;
+}
+
+RAILNET_API int64_t railnet_v3_table_budget(int64_t bytes) {
+    if (bytes > 0) {
+        rn3_budget = bytes;
+    } else if (bytes == 0) {
+        rn3_budget = 0;  // back to the default (the L2's half, or the environment's)
+    }
+    return rn3_table_budget();
+}
 
 // xxb[e * RN3_TB + b] = entry e of token b's signed table; acc[slot * RN3_TB + b].
 static void rn3_block_tb(const uint16_t* p, const double* xxb, double* acc) {
@@ -1676,7 +1714,7 @@ RAILNET_API int railnet_linear_fp64_batch_v3(
     // entries hit them at random): within a group every row block runs all its
     // token blocks while its plan is in L1, and the plan is streamed once per group.
     const int64_t tblock_bytes = table * TB * (int64_t)sizeof(double);
-    int64_t group = RN3_TABLE_BUDGET / tblock_bytes;
+    int64_t group = rn3_table_budget() / tblock_bytes;
     if (group < 1) {
         group = 1;
     }

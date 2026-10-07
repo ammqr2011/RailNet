@@ -32,6 +32,10 @@ RAILNET_API int railnet_has_avx512(void);
  * mode 0 off, 1 on if the CPU and the OS have it, -1 query; returns whether it is used.
  * By default on where supported, unless the environment sets RAILNET_AVX512=0. */
 RAILNET_API int railnet_v3_avx512(int mode);
+/* Bytes of token tables the batched v3 kernel holds per pass over a tensor's rows: bytes > 0
+ * sets it, 0 restores the default (half the core's L2, 512 KB if unknown, or
+ * RAILNET_TABLE_BUDGET_KB), < 0 queries. The bits do not depend on it. */
+RAILNET_API int64_t railnet_v3_table_budget(int64_t bytes);
 
 /**
  * Thread management.
