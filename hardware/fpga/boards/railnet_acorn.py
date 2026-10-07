@@ -149,9 +149,16 @@ class FramePad(LiteXModule):
     only whole buffers. Until armed, results wait (the card holds them back). Armed again
     before a frame is complete -- an aborted dispatch, whose results will not come -- it
     first pads that frame's buffer out with zeros, so the new frame starts at a buffer
-    boundary, where the host looks for it (the host skips the cut-off frame's buffer)."""
+    boundary, where the host looks for it (the host skips the cut-off frame's buffer).
 
-    def __init__(self, buf_words: int = DMA_BUFFER_WORDS):
+    ``trailer``: after each frame one more buffer of zeros. The stock driver learns that a
+    buffer was written from the descriptor table's loop status, which counts a buffer once
+    the next one is done (its index restarts at 0 on the first descriptor), so the last
+    buffer of a frame would reach the host only with the next frame's
+    (hardware/fpga/board_sim.py found every one-buffer result frame waiting there). The host
+    reads the trailer as a stale buffer before the next frame."""
+
+    def __init__(self, buf_words: int = DMA_BUFFER_WORDS, trailer: bool = True):
         self.sink = stream.Endpoint([("data", 32)])
         self.source = stream.Endpoint([("data", 32)])
         self.arm = CSRStorage(16, description="sequence number of the next result frame")
@@ -159,11 +166,16 @@ class FramePad(LiteXModule):
 
         pos = Signal(max=buf_words)
         remaining = Signal(32)
-        state = Signal(3)  # 0 idle, 1 header, 2 count, 3 results, 4 pad
+        state = Signal(3)  # 0 idle, 1 header, 2 count, 3 results, 4 pad, 5 trailer
         pending = Signal()  # armed while a frame was cut short: start it after the pad
         sent = Signal()
+        end_buf = Signal()  # this cycle sends a buffer's last word
+        frame_done = Signal()  # ... and that buffer is the frame's last
+        after = 5 if trailer else 0  # where a finished frame goes
         self.comb += [
             sent.eq(self.source.valid & self.source.ready),
+            end_buf.eq(sent & (pos == buf_words - 1)),
+            frame_done.eq(end_buf & ((state == 4) | ((state == 3) & (remaining == 1)))),
             self.source.valid.eq((state != 0) & ((state != 3) | self.sink.valid)),
             self.sink.ready.eq((state == 3) & self.source.ready),
             If(state == 1, self.source.data.eq(FRAME_MAGIC_OUT | self.arm.storage))
@@ -184,16 +196,21 @@ class FramePad(LiteXModule):
                     If(remaining == 1, state.eq(4)),
                 ),
                 If(
-                    (pos == buf_words - 1) & ((state == 4) | ((state == 3) & (remaining == 1))),
-                    state.eq(Mux(pending, 1, 0)),
-                    pending.eq(0),
+                    frame_done,
+                    state.eq(after) if trailer else state.eq(Mux(pending, 1, 0)),
+                    *([] if trailer else [pending.eq(0)]),
                 ),
+                If(end_buf & (state == 5), state.eq(Mux(pending, 1, 0)), pending.eq(0)),
             ),
             If(
                 self.arm.re,
                 remaining.eq(self.count.storage),
                 If(state == 0, state.eq(1))
-                .Elif(sent & (pos == buf_words - 1), state.eq(1), pending.eq(0))
+                .Elif(state == 5, If(end_buf, state.eq(1), pending.eq(0)).Else(pending.eq(1)))
+                .Elif(
+                    frame_done,
+                    *([state.eq(5), pending.eq(1)] if trailer else [state.eq(1), pending.eq(0)]),
+                )
                 .Else(state.eq(4), pending.eq(1)),
             ),
         ]
@@ -232,6 +249,161 @@ class CardMemoryLoader(LiteXModule):
         ]
 
 
+CARD_PORTS = (
+    ("s_axi_awaddr", 12),
+    ("s_axi_awvalid", 1),
+    ("s_axi_awready", 1),
+    ("s_axi_wdata", 32),
+    ("s_axi_wstrb", 4),
+    ("s_axi_wvalid", 1),
+    ("s_axi_wready", 1),
+    ("s_axi_bresp", 2),
+    ("s_axi_bvalid", 1),
+    ("s_axi_bready", 1),
+    ("s_axi_araddr", 12),
+    ("s_axi_arvalid", 1),
+    ("s_axi_arready", 1),
+    ("s_axi_rdata", 32),
+    ("s_axi_rresp", 2),
+    ("s_axi_rvalid", 1),
+    ("s_axi_rready", 1),
+    ("irq", 1),
+    ("s_axis_tdata", 32),
+    ("s_axis_tvalid", 1),
+    ("s_axis_tready", 1),
+    ("s_axis_tlast", 1),
+    ("m_axis_tdata", "RESULT_W"),
+    ("m_axis_tvalid", 1),
+    ("m_axis_tready", 1),
+    ("m_axis_tlast", 1),
+    ("s_axis_load_tdata", "LOAD_W"),
+    ("s_axis_load_tvalid", 1),
+    ("s_axis_load_tready", 1),
+    ("w_req_addr", 32),
+    ("w_req_valid", 1),
+    ("w_req_ready", 1),
+    ("w_resp_data", "WORD_W"),
+    ("w_resp_valid", 1),
+)
+CARD_OUTPUTS = {
+    "s_axi_awready",
+    "s_axi_wready",
+    "s_axi_bresp",
+    "s_axi_bvalid",
+    "s_axi_arready",
+    "s_axi_rdata",
+    "s_axi_rresp",
+    "s_axi_rvalid",
+    "irq",
+    "s_axis_tready",
+    "m_axis_tdata",
+    "m_axis_tvalid",
+    "m_axis_tlast",
+    "s_axis_load_tready",
+    "w_req_addr",
+    "w_req_valid",
+}
+
+
+def add_railnet_card(soc, card_verilog: str, card_params: dict, load_port) -> dict:
+    """The card in a LiteX SoC with LitePCIe and two DMA channels (``pcie_dma0``,
+    ``pcie_dma1``): its registers on the bus at the CSR base + CARD_BAR0_OFFSET, activations
+    and results framed on DMA0, the card-memory load framed on DMA1 into ``load_port`` (a
+    LiteDRAM native write port, ``stride`` bits wide). The host side runs on ``sys``, the core
+    on ``railnet``. Returns the card's port signals; the caller connects its card-memory read
+    port (``w_req`` / ``w_resp``). The board top and its simulation (hardware/fpga/
+    board_sim.py) both build the card with this."""
+    card = {
+        name: Signal(int(card_params[w]) if isinstance(w, str) else w, name=f"card_{name}")
+        for name, w in CARD_PORTS
+    }
+    soc.specials += Instance(
+        "railnet_card_top",
+        i_host_clk=ClockSignal("sys"),
+        i_host_rst=ResetSignal("sys"),
+        i_core_clk=ClockSignal("railnet"),
+        i_core_rst=ResetSignal("railnet"),
+        **{("o_" if n in CARD_OUTPUTS else "i_") + n: s for n, s in card.items()},
+    )
+    soc.platform.add_source(card_verilog)
+
+    # The card's registers: an AXI-Lite slave at BAR0 + CARD_BAR0_OFFSET.
+    axil = axi.AXILiteInterface(data_width=32, address_width=32)
+    soc.bus.add_slave(
+        name="railnet",
+        slave=axil,
+        region=SoCRegion(
+            origin=soc.mem_map["csr"] + CARD_BAR0_OFFSET,
+            size=CARD_REGION_SIZE,
+            cached=False,
+        ),
+    )
+    soc.comb += [
+        card["s_axi_awaddr"].eq(axil.aw.addr[:12]),
+        card["s_axi_awvalid"].eq(axil.aw.valid),
+        axil.aw.ready.eq(card["s_axi_awready"]),
+        card["s_axi_wdata"].eq(axil.w.data),
+        card["s_axi_wstrb"].eq(axil.w.strb),
+        card["s_axi_wvalid"].eq(axil.w.valid),
+        axil.w.ready.eq(card["s_axi_wready"]),
+        axil.b.resp.eq(card["s_axi_bresp"]),
+        axil.b.valid.eq(card["s_axi_bvalid"]),
+        card["s_axi_bready"].eq(axil.b.ready),
+        card["s_axi_araddr"].eq(axil.ar.addr[:12]),
+        card["s_axi_arvalid"].eq(axil.ar.valid),
+        axil.ar.ready.eq(card["s_axi_arready"]),
+        axil.r.data.eq(card["s_axi_rdata"]),
+        axil.r.resp.eq(card["s_axi_rresp"]),
+        axil.r.valid.eq(card["s_axi_rvalid"]),
+        card["s_axi_rready"].eq(axil.r.ready),
+    ]
+
+    # DMA0: activations in, results out: 32-bit words (the first word of a DMA word in
+    # its low bits), framed (FrameGate / FramePad) for the stock driver's whole buffers.
+    # The DMA's user streams are its ``source`` / ``sink``, after its buffering and loopback
+    # (add_pcie builds both): the reader's own ``source`` and the writer's ``sink`` are
+    # already driven by that chain (hardware/fpga/board_sim.py found the board top tapping
+    # them: two drivers on the reader's ready, one 128-bit word repeated forever).
+    dma_w = len(soc.pcie_dma0.source.data)
+    act = stream.Converter(dma_w, 32)
+    res = stream.Converter(32, dma_w)
+    soc.submodules += act, res
+    soc.railnet_act_gate = FrameGate()
+    soc.railnet_res_pad = FramePad()
+    soc.comb += [
+        soc.pcie_dma0.source.connect(act.sink),
+        act.source.connect(soc.railnet_act_gate.sink),
+        card["s_axis_tdata"].eq(soc.railnet_act_gate.source.data),
+        card["s_axis_tvalid"].eq(soc.railnet_act_gate.source.valid),
+        card["s_axis_tlast"].eq(soc.railnet_act_gate.source.last),
+        soc.railnet_act_gate.source.ready.eq(card["s_axis_tready"]),
+        soc.railnet_res_pad.sink.data.eq(card["m_axis_tdata"][:32]),
+        soc.railnet_res_pad.sink.valid.eq(card["m_axis_tvalid"]),
+        card["m_axis_tready"].eq(soc.railnet_res_pad.sink.ready),
+        soc.railnet_res_pad.source.connect(res.sink),
+        res.source.connect(soc.pcie_dma0.sink),
+        # programs live in card memory (prog_port="external"): no load stream
+        card["s_axis_load_tvalid"].eq(0),
+        card["s_axis_load_tdata"].eq(0),
+    ]
+
+    # DMA1: the host's card-memory load, framed, into card memory.
+    load_in = stream.Converter(dma_w, 32)
+    soc.submodules += load_in
+    soc.railnet_load_gate = FrameGate()
+    soc.railnet_loader = CardMemoryLoader(load_port, 32)
+    soc.comb += [
+        soc.pcie_dma1.source.connect(load_in.sink),
+        load_in.source.connect(soc.railnet_load_gate.sink),
+        soc.railnet_load_gate.source.connect(soc.railnet_loader.sink),
+    ]
+    word_w = int(card_params["WORD_W"])
+    soc.add_constant("RAILNET_CARD_BAR0_OFFSET", CARD_BAR0_OFFSET)
+    soc.add_constant("RAILNET_CARD_WORD_W", word_w)
+    soc.add_constant("RAILNET_CARD_STRIDE_BITS", stride_bits(word_w))
+    return card
+
+
 class RailNetAcornSoC(BaseSoC):
     """sqrl_acorn's BaseSoC (DDR3, clocks) with PCIe, two DMA channels and the card."""
 
@@ -242,81 +414,32 @@ class RailNetAcornSoC(BaseSoC):
         kwargs.setdefault("with_uart", False)
         super().__init__(with_pcie=False, with_led_chaser=False, **kwargs)
         platform = self.platform
-        word_w, load_w = int(card_params["WORD_W"]), int(card_params["LOAD_W"])
-        result_w = int(card_params["RESULT_W"])
+        word_w = int(card_params["WORD_W"])
         stride = stride_bits(word_w)
 
         # The card's core clock.
         self.cd_railnet = ClockDomain()
         self.crg.pll.create_clkout(self.cd_railnet, railnet_clk_freq)
 
-        # The card: host side on sys (the DMA streams), core on railnet.
-        card = {
-            name: Signal(width, name=f"card_{name}")
-            for name, width in (
-                ("s_axi_awaddr", 12),
-                ("s_axi_awvalid", 1),
-                ("s_axi_awready", 1),
-                ("s_axi_wdata", 32),
-                ("s_axi_wstrb", 4),
-                ("s_axi_wvalid", 1),
-                ("s_axi_wready", 1),
-                ("s_axi_bresp", 2),
-                ("s_axi_bvalid", 1),
-                ("s_axi_bready", 1),
-                ("s_axi_araddr", 12),
-                ("s_axi_arvalid", 1),
-                ("s_axi_arready", 1),
-                ("s_axi_rdata", 32),
-                ("s_axi_rresp", 2),
-                ("s_axi_rvalid", 1),
-                ("s_axi_rready", 1),
-                ("irq", 1),
-                ("s_axis_tdata", 32),
-                ("s_axis_tvalid", 1),
-                ("s_axis_tready", 1),
-                ("s_axis_tlast", 1),
-                ("m_axis_tdata", result_w),
-                ("m_axis_tvalid", 1),
-                ("m_axis_tready", 1),
-                ("m_axis_tlast", 1),
-                ("s_axis_load_tdata", load_w),
-                ("s_axis_load_tvalid", 1),
-                ("s_axis_load_tready", 1),
-                ("w_req_addr", 32),
-                ("w_req_valid", 1),
-                ("w_req_ready", 1),
-                ("w_resp_data", word_w),
-                ("w_resp_valid", 1),
-            )
-        }
-        outputs = {
-            "s_axi_awready",
-            "s_axi_wready",
-            "s_axi_bresp",
-            "s_axi_bvalid",
-            "s_axi_arready",
-            "s_axi_rdata",
-            "s_axi_rresp",
-            "s_axi_rvalid",
-            "irq",
-            "s_axis_tready",
-            "m_axis_tdata",
-            "m_axis_tvalid",
-            "m_axis_tlast",
-            "s_axis_load_tready",
-            "w_req_addr",
-            "w_req_valid",
-        }
-        self.specials += Instance(
-            "railnet_card_top",
-            i_host_clk=ClockSignal("sys"),
-            i_host_rst=ResetSignal("sys"),
-            i_core_clk=ClockSignal("railnet"),
-            i_core_rst=ResetSignal("railnet"),
-            **{("o_" if n in outputs else "i_") + n: s for n, s in card.items()},
+        # PCIe: BAR0 onto the CSR region (and the card's registers after it), two DMAs.
+        # 32-bit DMA addresses (the driver's DMA mask; its rings below 4 GB): with 64-bit
+        # ones and rings on both sides of 4 GB, LitePCIe's TLP packetizer (2024.12, and its
+        # master) sends a 64-bit-address request in the middle of a 32-bit-address write
+        # whose last beat it still holds -- it picks the 3- or 4-dword header inserter from
+        # the waiting TLP's format, not the one being sent -- and the TLPs are corrupted
+        # (hardware/fpga/board_sim.py; tests/hardware/test_board_sim.py).
+        card_irq = Signal()
+        self.comb += platform.request("pcie_clkreq_n").eq(0)
+        self.pcie_phy = S7PCIEPHY(
+            platform, platform.request("pcie_x4"), data_width=128, bar0_size=0x20000
         )
-        platform.add_source(card_verilog)
+        self.add_pcie(phy=self.pcie_phy, ndmas=2, address_width=32, msis={"RAILNET_CARD": card_irq})
+        platform.add_period_constraint(self.crg.cd_sys.clk, 1e9 / self.sys_clk_freq)
+
+        # The card, its load into DDR3 (a native write port, stride bits wide).
+        load_port = self.sdram.crossbar.get_port(mode="write", data_width=stride)
+        card = add_railnet_card(self, card_verilog, card_params, load_port)
+        self.comb += card_irq.eq(card["irq"])
         # The card's two clocks are outputs of one PLL, so Vivado would take them for
         # related and time the card's crossings between them at their nearest edges; the
         # card crosses only through its own synchronizers (Gray-coded FIFO pointers, two-flop
@@ -327,84 +450,6 @@ class RailNetAcornSoC(BaseSoC):
             "set_property ASYNC_REG TRUE [get_cells -quiet -hierarchical -filter "
             "{{NAME =~ railnet_card_top/*stage0* || NAME =~ railnet_card_top/*stage1*}}]"
         )
-
-        # PCIe: BAR0 onto the CSR region (and the card's registers after it), two DMAs.
-        self.comb += platform.request("pcie_clkreq_n").eq(0)
-        self.pcie_phy = S7PCIEPHY(
-            platform, platform.request("pcie_x4"), data_width=128, bar0_size=0x20000
-        )
-        self.add_pcie(
-            phy=self.pcie_phy, ndmas=2, address_width=64, msis={"RAILNET_CARD": card["irq"]}
-        )
-        platform.add_period_constraint(self.crg.cd_sys.clk, 1e9 / self.sys_clk_freq)
-
-        # The card's registers: an AXI-Lite slave at BAR0 + CARD_BAR0_OFFSET.
-        axil = axi.AXILiteInterface(data_width=32, address_width=32)
-        self.bus.add_slave(
-            name="railnet",
-            slave=axil,
-            region=SoCRegion(
-                origin=self.mem_map["csr"] + CARD_BAR0_OFFSET,
-                size=CARD_REGION_SIZE,
-                cached=False,
-            ),
-        )
-        self.comb += [
-            card["s_axi_awaddr"].eq(axil.aw.addr[:12]),
-            card["s_axi_awvalid"].eq(axil.aw.valid),
-            axil.aw.ready.eq(card["s_axi_awready"]),
-            card["s_axi_wdata"].eq(axil.w.data),
-            card["s_axi_wstrb"].eq(axil.w.strb),
-            card["s_axi_wvalid"].eq(axil.w.valid),
-            axil.w.ready.eq(card["s_axi_wready"]),
-            axil.b.resp.eq(card["s_axi_bresp"]),
-            axil.b.valid.eq(card["s_axi_bvalid"]),
-            card["s_axi_bready"].eq(axil.b.ready),
-            card["s_axi_araddr"].eq(axil.ar.addr[:12]),
-            card["s_axi_arvalid"].eq(axil.ar.valid),
-            axil.ar.ready.eq(card["s_axi_arready"]),
-            axil.r.data.eq(card["s_axi_rdata"]),
-            axil.r.resp.eq(card["s_axi_rresp"]),
-            axil.r.valid.eq(card["s_axi_rvalid"]),
-            card["s_axi_rready"].eq(axil.r.ready),
-        ]
-
-        # DMA0: activations in, results out: 32-bit words (the first word of a DMA word in
-        # its low bits), framed (FrameGate / FramePad) for the stock driver's whole buffers.
-        dma_w = len(self.pcie_dma0.reader.source.data)
-        act = stream.Converter(dma_w, 32)
-        res = stream.Converter(32, dma_w)
-        self.submodules += act, res
-        self.railnet_act_gate = FrameGate()
-        self.railnet_res_pad = FramePad()
-        self.comb += [
-            self.pcie_dma0.reader.source.connect(act.sink),
-            act.source.connect(self.railnet_act_gate.sink),
-            card["s_axis_tdata"].eq(self.railnet_act_gate.source.data),
-            card["s_axis_tvalid"].eq(self.railnet_act_gate.source.valid),
-            card["s_axis_tlast"].eq(self.railnet_act_gate.source.last),
-            self.railnet_act_gate.source.ready.eq(card["s_axis_tready"]),
-            self.railnet_res_pad.sink.data.eq(card["m_axis_tdata"][:32]),
-            self.railnet_res_pad.sink.valid.eq(card["m_axis_tvalid"]),
-            card["m_axis_tready"].eq(self.railnet_res_pad.sink.ready),
-            self.railnet_res_pad.source.connect(res.sink),
-            res.source.connect(self.pcie_dma0.writer.sink),
-            # programs live in card memory (prog_port="external"): no load stream
-            card["s_axis_load_tvalid"].eq(0),
-            card["s_axis_load_tdata"].eq(0),
-        ]
-
-        # DMA1: the host's card-memory load, framed, into DDR3.
-        load_in = stream.Converter(dma_w, 32)
-        self.submodules += load_in
-        self.railnet_load_gate = FrameGate()
-        load_port = self.sdram.crossbar.get_port(mode="write", data_width=stride)
-        self.railnet_loader = CardMemoryLoader(load_port, 32)
-        self.comb += [
-            self.pcie_dma1.reader.source.connect(load_in.sink),
-            load_in.source.connect(self.railnet_load_gate.sink),
-            self.railnet_load_gate.source.connect(self.railnet_loader.sink),
-        ]
 
         # The card's weight/program reads: a native read port, stride bits wide, in the card's
         # clock domain; responses come back in order, as the card requires.
@@ -421,9 +466,6 @@ class RailNetAcornSoC(BaseSoC):
             card["w_resp_valid"].eq(read_port.rdata.valid),
             read_port.rdata.ready.eq(1),  # the card never holds a response off
         ]
-        self.add_constant("RAILNET_CARD_BAR0_OFFSET", CARD_BAR0_OFFSET)
-        self.add_constant("RAILNET_CARD_WORD_W", word_w)
-        self.add_constant("RAILNET_CARD_STRIDE_BITS", stride)
 
 
 def _ip_stub(soc, module: str) -> str:

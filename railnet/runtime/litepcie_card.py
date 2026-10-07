@@ -101,23 +101,51 @@ IOCTL_DMA_WRITER = _ioc(3, 21, _DMA_RW.size)
 IOCTL_DMA_READER = _ioc(3, 22, _DMA_RW.size)
 
 
+class _LinuxOps:
+    """The system calls a channel makes (hardware/fpga/board_sim.py serves the same ones
+    from a model of the LitePCIe kernel driver)."""
+
+    def open(self, path: str, flags: int = 0) -> int:
+        return os.open(path, os.O_RDWR | flags)
+
+    def close(self, fd: int) -> None:
+        os.close(fd)
+
+    def ioctl(self, fd: int, code: int, buf: bytearray) -> None:
+        import fcntl
+
+        fcntl.ioctl(fd, code, buf)
+
+    def poll(self, fd: int, events: int, timeout_ms: int) -> int:
+        poller = select.poll()
+        poller.register(fd, events)
+        return sum(ev for _fd, ev in poller.poll(timeout_ms))
+
+    def read(self, fd: int, n: int) -> bytes:
+        return os.read(fd, n)
+
+    def write(self, fd: int, data) -> int:
+        return os.write(fd, data)
+
+    monotonic = staticmethod(time.monotonic)
+    sleep = staticmethod(time.sleep)
+
+
 class _LitePCIeChannel:
     """One DMA channel device of the LitePCIe driver (/dev/litepcieN)."""
 
-    def __init__(self, path: str):
-        import fcntl
-
-        self._fcntl = fcntl
-        self.fd = os.open(path, os.O_RDWR)
+    def __init__(self, path: str, ops: Any = None):
+        self.ops = ops if ops is not None else _LinuxOps()
+        self.fd = self.ops.open(path)
 
     def reg(self, addr: int, value: int = 0, write: bool = False) -> int:
         buf = bytearray(_REG.pack(addr, value & 0xFFFFFFFF, int(write)))
-        self._fcntl.ioctl(self.fd, IOCTL_REG, buf)
+        self.ops.ioctl(self.fd, IOCTL_REG, buf)
         return _REG.unpack(bytes(buf))[1]
 
     def enable(self) -> None:
         for code in (IOCTL_DMA_READER, IOCTL_DMA_WRITER):
-            self._fcntl.ioctl(self.fd, code, bytearray(_DMA_RW.pack(1, 0, 0)))
+            self.ops.ioctl(self.fd, code, bytearray(_DMA_RW.pack(1, 0, 0)))
 
     def _wait(self, event: int, deadline: Optional[float], what: str) -> None:
         """Block until the device is ready for ``event`` (the driver implements poll()),
@@ -125,38 +153,65 @@ class _LitePCIeChannel:
         sending results must not hang the host in read() or write()."""
         if deadline is None:
             return
-        left = deadline - time.monotonic()
+        left = deadline - self.ops.monotonic()
         if left <= 0:
             raise TimeoutError(f"LitePCIe DMA {what} timed out")
-        if sys.platform == "win32":
+        if sys.platform == "win32" and isinstance(self.ops, _LinuxOps):
             # Windows has no poll(); its channels are pipes (the tests, a simulated card):
             # a read waits for bytes in the pipe, a write goes ahead
             if event == POLLIN and not _win32_pipe_wait(self.fd, deadline):
                 raise TimeoutError(f"LitePCIe DMA {what} timed out")
             return
-        poller = select.poll()
-        poller.register(self.fd, event)
-        if not poller.poll(int(left * 1000) + 1):
+        if not self.ops.poll(self.fd, event, int(left * 1000) + 1):
             raise TimeoutError(f"LitePCIe DMA {what} timed out")
 
     def write(self, data: bytes, timeout: Optional[float] = None) -> None:
-        deadline = None if timeout is None else time.monotonic() + timeout
+        deadline = None if timeout is None else self.ops.monotonic() + timeout
         view = memoryview(data)
         while view:
             self._wait(POLLOUT, deadline, "write")
-            n = os.write(self.fd, view)
+            n = self.ops.write(self.fd, view)
             view = view[n:]
 
+    def counters(self) -> tuple:
+        """The driver's (hw_count, sw_count) of this channel's DMA writer (card -> host):
+        the DMA writer ioctl with the writer left enabled returns them."""
+        buf = bytearray(_DMA_RW.pack(1, 0, 0))
+        self.ops.ioctl(self.fd, IOCTL_DMA_WRITER, buf)
+        _enable, hw, sw = _DMA_RW.unpack(bytes(buf))
+        return hw, sw
+
+    def _wait_readable(self, deadline: Optional[float]) -> None:
+        """Block until the driver has a whole buffer to hand over, or raise TimeoutError at
+        ``deadline``. Not poll(): the stock driver's says POLLIN only when more than two
+        buffers wait (main.c: hw_count - sw_count > 2), so a one- or two-buffer result frame
+        would never wake it (hardware/fpga/board_sim.py); the counters say it at once."""
+        if deadline is None:
+            return
+        if sys.platform == "win32" and isinstance(self.ops, _LinuxOps):
+            self._wait(POLLIN, deadline, "read")  # a pipe: wait for its bytes
+            return
+        pause = 2e-5
+        while True:
+            hw, sw = self.counters()
+            if hw - sw > 0:
+                return
+            left = deadline - self.ops.monotonic()
+            if left <= 0:
+                raise TimeoutError("LitePCIe DMA read timed out")
+            self.ops.sleep(min(pause, left))
+            pause = min(2 * pause, 2e-4)
+
     def read(self, nbytes: int, timeout: Optional[float] = None) -> bytes:
-        deadline = None if timeout is None else time.monotonic() + timeout
+        deadline = None if timeout is None else self.ops.monotonic() + timeout
         out = bytearray()
         while len(out) < nbytes:
-            self._wait(POLLIN, deadline, "read")
-            out += os.read(self.fd, nbytes - len(out))
+            self._wait_readable(deadline)
+            out += self.ops.read(self.fd, nbytes - len(out))
         return bytes(out)
 
     def close(self) -> None:
-        os.close(self.fd)
+        self.ops.close(self.fd)
 
 
 def read_csr_map(csr_csv: str) -> Dict[str, int]:
@@ -180,6 +235,7 @@ class LitePCIeCardTransport:
         "railnet_res_pad_count",
         "railnet_load_gate_arm",
         "railnet_loader_base",
+        "railnet_loader_words",
     )
 
     def __init__(
@@ -203,8 +259,11 @@ class LitePCIeCardTransport:
         self.load_timeout = load_timeout  # seconds a card-memory load may stall
 
     @classmethod
-    def open(cls, dma0_path: str, dma1_path: str, csr_csv: str, **kw) -> "LitePCIeCardTransport":
-        dma0, dma1 = _LitePCIeChannel(dma0_path), _LitePCIeChannel(dma1_path)
+    def open(
+        cls, dma0_path: str, dma1_path: str, csr_csv: str, ops: Any = None, **kw
+    ) -> "LitePCIeCardTransport":
+        """``ops``: the system calls (a simulated driver's, hardware/fpga/board_sim.py)."""
+        dma0, dma1 = _LitePCIeChannel(dma0_path, ops), _LitePCIeChannel(dma1_path, ops)
         dma0.enable()
         dma1.enable()
         return cls(dma0, dma1, read_csr_map(csr_csv), **kw)
@@ -238,20 +297,25 @@ class LitePCIeCardTransport:
         seq = self._next("res")
         self._csr("railnet_res_pad_count", nbytes // 4)
         self._csr("railnet_res_pad_arm", seq)
-        deadline = None if timeout is None else time.monotonic() + timeout
+        now = getattr(getattr(self.dma0, "ops", None), "monotonic", time.monotonic)
+        deadline = None if timeout is None else now() + timeout
         header = struct.pack("<I", FRAME_MAGIC_OUT | (seq & 0xFFFF))
         while True:
-            left = None if deadline is None else max(0.0, deadline - time.monotonic())
+            left = None if deadline is None else max(0.0, deadline - now())
             first = self.dma0.read(self.buffer_size, timeout=left)
             if first[:4] == header:
                 break
             self.stale_buffers += 1
         rest = (frame_buffers(nbytes, self.buffer_size) - 1) * self.buffer_size
-        left = None if deadline is None else max(0.0, deadline - time.monotonic())
+        left = None if deadline is None else max(0.0, deadline - now())
         data = first + (self.dma0.read(rest, timeout=left) if rest else b"")
         return unframe(data, seq, nbytes // 4, self.buffer_size)
 
     def card_mem_write(self, byte_addr: int, data: bytes) -> None:
+        """The words in card memory before this returns: the next load re-arms the gate,
+        which would drop a frame still on its way (behind its spacers), and a dispatch could
+        read card memory before it is written (hardware/fpga/board_sim.py saw both), so this
+        waits until the loader has written them all (``railnet_loader_words``)."""
         stride = self._stride or self._card_stride()
         if byte_addr % stride or len(data) % stride:
             raise ValueError(f"card memory is written in whole {stride}-byte words")
@@ -259,6 +323,14 @@ class LitePCIeCardTransport:
         seq = self._next("load")
         self._csr("railnet_load_gate_arm", seq)
         self.dma1.write(frame(seq, data, self.buffer_size), timeout=self.load_timeout)
+        words = len(data) // stride
+        now = getattr(getattr(self.dma1, "ops", None), "monotonic", time.monotonic)
+        sleep = getattr(getattr(self.dma1, "ops", None), "sleep", time.sleep)
+        deadline = None if self.load_timeout is None else now() + self.load_timeout
+        while self.dma0.reg(self.csr["railnet_loader_words"]) < words:
+            if deadline is not None and now() > deadline:
+                raise TimeoutError(f"card memory load: the loader stopped short of {words} words")
+            sleep(5e-5)
 
     def _card_stride(self) -> int:
         from railnet.runtime.card_caps import decode_caps

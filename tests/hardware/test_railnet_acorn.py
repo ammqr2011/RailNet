@@ -101,6 +101,9 @@ def test_the_board_top_generates_and_elaborates_with_the_card(tmp_path):
     region = soc.bus.regions["railnet"]
     assert region.origin == soc.mem_map["csr"] + CARD_BAR0_OFFSET
     assert soc.constants["RAILNET_CARD_STRIDE_BITS"] == stride_bits(params["WORD_W"]) == 64
+    # 32-bit DMA addresses: with 64-bit ones and rings on both sides of 4 GB, LitePCIe's TLP
+    # packetizer corrupts its stream (hardware/fpga/board_sim.py)
+    assert soc.constants["DMA_ADDR_WIDTH"] == 32
     csr = (tmp_path / "soc" / "csr.csv").read_text()
     assert "railnet_loader_base" in csr and "pcie_dma1" in csr
     check = check_elaboration(soc, tmp_path / "soc" / "gateware", card_v)
@@ -240,7 +243,9 @@ def test_the_frame_pad_returns_whole_buffers_the_host_can_unframe():
 
     run_simulation(dut, [card(), host()])
     assert level_before_arm == [len(results)]  # nothing left the card before the arm
-    assert len(out) == 2 * buf  # whole buffers, nothing after
+    # whole buffers, then the trailer -- a buffer of zeros, so that the stock driver
+    # (which reports a buffer once the next is done) hands the host the frame's last one
+    assert len(out) == 3 * buf and out[2 * buf :] == [0] * buf
     data = struct.pack(f"<{len(out)}I", *out)
     assert _words(unframe(data, 9, len(results), buffer_size=4 * buf)) == results
 
@@ -297,8 +302,9 @@ def test_an_aborted_activation_frame_never_reaches_the_next_dispatch():
 
 def test_a_cut_off_result_frame_is_padded_out_before_the_next():
     """Frame 9 is armed for 22 results; the card sends 5 and is aborted. Armed for frame
-    10 (3 results), the pad finishes frame 9's buffer with zeros and starts frame 10 at a
-    buffer boundary: the host skips the one stale buffer and unframes frame 10."""
+    10 (3 results), the pad finishes frame 9's buffer with zeros, sends its trailer and
+    starts frame 10 at a buffer boundary: the host skips the stale buffers and unframes
+    frame 10."""
     import struct
 
     from litex.soc.interconnect import stream
@@ -346,8 +352,10 @@ def test_a_cut_off_result_frame_is_padded_out_before_the_next():
             yield
 
     run_simulation(dut, [card(), host()])
-    assert len(out) == 2 * buf  # frame 9's buffer, padded out, then frame 10's
+    # frame 9's buffer, padded out, its trailer, then frame 10's buffer and trailer
+    assert len(out) == 4 * buf
     assert out[:7] == [FRAME_MAGIC_OUT | 9, 22, 900, 901, 902, 903, 904]
-    assert out[7:buf] == [0] * (buf - 7)
+    assert out[7 : 2 * buf] == [0] * (2 * buf - 7)
+    assert out[3 * buf :] == [0] * buf
     data = struct.pack(f"<{len(out)}I", *out)
-    assert _words(unframe(data[4 * buf :], 10, 3, buffer_size=4 * buf)) == [1, 2, 3]
+    assert _words(unframe(data[8 * buf :], 10, 3, buffer_size=4 * buf)) == [1, 2, 3]

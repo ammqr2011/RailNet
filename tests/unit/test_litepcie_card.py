@@ -68,6 +68,7 @@ class _Board:
             "railnet_res_pad_count": 0x1008,
             "railnet_load_gate_arm": 0x100C,
             "railnet_loader_base": 0x1010,
+            "railnet_loader_words": 0x1014,
         }
         self.regs = {}
         self.log = []
@@ -86,6 +87,8 @@ class _Board:
                 if write:
                     board.regs[addr] = value
                     board.log.append(("csr", addr, value))
+                    if addr == board.csr["railnet_loader_base"]:  # the loader's count restarts
+                        board.regs[board.csr["railnet_loader_words"]] = 0
                 return board.regs.get(addr, 0)
 
             def write(self, data, timeout=None):
@@ -97,6 +100,7 @@ class _Board:
                 else:
                     base = board.regs[board.csr["railnet_loader_base"]]
                     board.card.card_mem_write(base * board.stride, payload)
+                    board.regs[board.csr["railnet_loader_words"]] = len(payload) // board.stride
 
             def read(self, nbytes, timeout=None):
                 if not board.out:  # FramePad: the armed frame, in whole buffers
@@ -237,22 +241,59 @@ def test_the_transport_skips_the_padded_tail_of_an_aborted_frame():
 
 
 def test_a_dma_read_that_gets_nothing_times_out():
-    """The channel device is polled: a card that sends nothing cannot hang the host."""
+    """A card that sends nothing cannot hang the host: the read waits on the driver's
+    counters (not poll(), which the stock driver raises only past two waiting buffers) up
+    to its timeout. On Windows the channels are pipes (a simulated card)."""
     import os
+    import sys
     import time
 
-    from railnet.runtime.litepcie_card import _LitePCIeChannel
+    from railnet.runtime.litepcie_card import _DMA_RW, _LinuxOps, _LitePCIeChannel
 
-    r, w = os.pipe()
-    chan = _LitePCIeChannel.__new__(_LitePCIeChannel)
-    chan.fd = r
-    try:
-        t0 = time.monotonic()
-        with pytest.raises(TimeoutError, match="read timed out"):
-            chan.read(64, timeout=0.2)
-        assert 0.15 < time.monotonic() - t0 < 2.0
-        os.write(w, bytes(range(64)))
-        assert chan.read(64, timeout=1.0) == bytes(range(64))
-    finally:
-        os.close(r)
-        os.close(w)
+    if sys.platform == "win32":
+        r, w = os.pipe()
+        chan = _LitePCIeChannel.__new__(_LitePCIeChannel)
+        chan.fd, chan.ops = r, _LinuxOps()
+        try:
+            t0 = time.monotonic()
+            with pytest.raises(TimeoutError, match="read timed out"):
+                chan.read(64, timeout=0.2)
+            assert 0.15 < time.monotonic() - t0 < 2.0
+            os.write(w, bytes(range(64)))
+            assert chan.read(64, timeout=1.0) == bytes(range(64))
+        finally:
+            os.close(r)
+            os.close(w)
+        return
+
+    class _Driver(_LinuxOps):
+        """The stock driver's writer ring: hw_count from its interrupts, sw_count read()."""
+
+        def __init__(self):
+            self.hw = self.sw = 0
+            self.polls = 0
+
+        def open(self, path, flags=0):
+            return 3
+
+        def ioctl(self, fd, code, buf):
+            assert code == IOCTL_DMA_WRITER and buf[0] == 1  # left enabled: the counters
+            buf[:] = _DMA_RW.pack(1, self.hw, self.sw)
+
+        def poll(self, fd, events, timeout_ms):
+            self.polls += 1
+            return 0
+
+        def read(self, fd, n):
+            assert self.hw - self.sw > 0, "read() would block in the driver"
+            self.sw += 1
+            return bytes(range(64))
+
+    drv = _Driver()
+    chan = _LitePCIeChannel("/dev/litepcie0", ops=drv)
+    t0 = time.monotonic()
+    with pytest.raises(TimeoutError, match="read timed out"):
+        chan.read(64, timeout=0.2)
+    assert 0.15 < time.monotonic() - t0 < 2.0
+    drv.hw = 1  # one buffer written: the driver hands it over (poll() would still say no)
+    assert chan.read(64, timeout=1.0) == bytes(range(64)) and drv.polls == 0
