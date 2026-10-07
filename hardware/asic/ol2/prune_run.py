@@ -19,7 +19,18 @@ import re
 import time
 from pathlib import Path
 
-DESIGN_SUFFIXES = (".odb", ".def", ".v", ".spef", ".sdf", ".gds", ".mag", ".lib", ".nl.v")
+DESIGN_SUFFIXES = (
+    ".odb",
+    ".def",
+    ".v",
+    ".spef",
+    ".sdf",
+    ".gds",
+    ".mag",
+    ".lib",
+    ".nl.v.json",  # Yosys's netlist as JSON
+    ".dot",  # Yosys's hierarchy and technology-mapping graphs
+)
 STEP = re.compile(r"^(\d+)-")
 
 
@@ -64,7 +75,11 @@ def prune(run: Path, min_bytes: int = 1 << 20) -> int:
     for d in steps:
         if d == newest or not (d / "state_out.json").exists():
             continue
-        for f in d.iterdir():
+        # the step's files and its subdirectories' (an STA step's per-corner views), not
+        # a sub-step's
+        for f in d.rglob("*"):
+            if any(STEP.match(p) for p in f.relative_to(d).parts[:-1]):
+                continue
             if not f.is_file() or not f.name.endswith(DESIGN_SUFFIXES):
                 continue
             if os.path.realpath(f) in keep or f.stat().st_size < min_bytes:
