@@ -408,13 +408,36 @@ def add_railnet_card(
 
 
 class RailNetAcornSoC(BaseSoC):
-    """sqrl_acorn's BaseSoC (DDR3, clocks) with PCIe, two DMA channels and the card."""
+    """sqrl_acorn's BaseSoC (DDR3, clocks) with PCIe, two DMA channels and the card.
 
-    def __init__(self, card_verilog: str, card_params: dict, railnet_clk_freq=75e6, **kwargs):
+    ``with_cpu`` (the default): a small VexRiscv with LiteX's BIOS in on-chip ROM, which at
+    power-up initializes the DDR3 and calibrates its reads (``sdram_init``: the mode
+    registers through the DFI injector, then the read leveling A7DDRPHY needs) and tests it;
+    its console is a crossover UART the LitePCIe driver exposes as /dev/ttyLXU0. Without a
+    CPU nothing brings the DDR3 up -- the card's memory -- and the host would have to do it
+    over PCIe. The BIOS is compiled when the bitstream is built (a RISC-V GCC:
+    ``litex_setup.py --gcc=riscv``). With a CPU the CSRs sit at 0xF0000000 on the bus; BAR0
+    still starts at the CSR base, the driver subtracts it from register addresses, and
+    LitePCIeCardTransport takes the card's base from csr.csv."""
+
+    def __init__(
+        self,
+        card_verilog: str,
+        card_params: dict,
+        railnet_clk_freq=75e6,
+        with_cpu: bool = True,
+        **kwargs,
+    ):
         from litepcie.phy.s7pciephy import S7PCIEPHY
 
-        kwargs.setdefault("cpu_type", None)
-        kwargs.setdefault("with_uart", False)
+        if with_cpu:
+            kwargs.setdefault("cpu_type", "vexriscv")
+            kwargs.setdefault("cpu_variant", "lite")
+            kwargs.setdefault("integrated_rom_size", 0x10000)
+            kwargs.setdefault("uart_name", "crossover")
+        else:
+            kwargs.setdefault("cpu_type", None)
+            kwargs.setdefault("with_uart", False)
         super().__init__(with_pcie=False, with_led_chaser=False, **kwargs)
         platform = self.platform
         word_w = int(card_params["WORD_W"])
@@ -506,12 +529,19 @@ def check_elaboration(soc, gateware_dir, card_verilog) -> dict:
     top = soc.platform.name
     shutil.copy(card_verilog, gw / "railnet_card_top.v")
     (gw / "pcie_s7_stub.v").write_text(_ip_stub(soc, "pcie_s7"), encoding="utf-8")
+    others = []  # the platform's other Verilog: the CPU, with one
+    for src in soc.platform.sources:
+        path = Path(src[0])
+        if path.suffix != ".v" or path.name in (f"{top}.v", "railnet_card_top.v"):
+            continue
+        if path.resolve() != (gw / path.name).resolve():
+            shutil.copy(path, gw / path.name)
+        others.append(f"read_verilog {path.name}\n")
     (gw / "check_railnet.ys").write_text(
         "read_verilog -lib +/xilinx/cells_sim.v\n"
         "read_verilog -lib +/xilinx/cells_xtra.v\n"
         "read_verilog -lib pcie_s7_stub.v\n"
-        "read_verilog railnet_card_top.v\n"
-        f"read_verilog {top}.v\n"
+        "read_verilog railnet_card_top.v\n" + "".join(others) + f"read_verilog {top}.v\n"
         f"hierarchy -check -top {top}\n"
         "select -assert-count 1 t:railnet_card_top\n",
         encoding="utf-8",
@@ -565,13 +595,26 @@ def main() -> int:
     ap.add_argument("--railnet-clk", type=float, default=75e6)
     ap.add_argument("--output-dir", default="hardware/fpga/build/railnet_acorn")
     ap.add_argument("--build", action="store_true", help="run Vivado (not available here)")
+    ap.add_argument(
+        "--no-cpu",
+        action="store_true",
+        help="no CPU and BIOS: nothing then initializes the DDR3 (the host would have to)",
+    )
+    ap.add_argument(
+        "--compile-software",
+        action="store_true",
+        help="compile the BIOS (needs a RISC-V GCC; implied by --build)",
+    )
     args = ap.parse_args()
     card_v = Path(args.card_verilog).resolve()
     params = json.loads(
         Path(args.card_json or card_v.with_suffix(".json")).read_text(encoding="utf-8")
     )
-    soc = RailNetAcornSoC(str(card_v), params, railnet_clk_freq=args.railnet_clk)
-    builder = Builder(soc, output_dir=args.output_dir, compile_software=False)
+    soc = RailNetAcornSoC(
+        str(card_v), params, railnet_clk_freq=args.railnet_clk, with_cpu=not args.no_cpu
+    )
+    compile_software = not args.no_cpu and (args.build or args.compile_software)
+    builder = Builder(soc, output_dir=args.output_dir, compile_software=compile_software)
     builder.build(run=args.build)
     kernel = write_driver(soc, Path(args.output_dir) / "driver")
     check = check_elaboration(soc, Path(args.output_dir) / "gateware", card_v)

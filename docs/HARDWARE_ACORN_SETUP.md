@@ -43,7 +43,24 @@ pip install -e ".[dev,rtl]"
 pip install litex litedram litepcie litex-boards
 # Migen, belirli bir commit'ten (PyPI'deki 0.9.2 Python 3.11'de saat alanlarını adlandıramıyor):
 SETUPTOOLS_USE_DISTUTILS=stdlib pip install --no-build-isolation git+https://github.com/m-labs/migen@6e3a9e1
+# Kart üstündeki CPU (DDR3'ü açılışta başlatan BIOS) için: VexRiscv ve BIOS'un kütüphaneleri
+pip install git+https://github.com/litex-hub/pythondata-cpu-vexriscv.git \
+    git+https://github.com/litex-hub/pythondata-software-compiler_rt.git meson "ninja<1.12"
+SETUPTOOLS_USE_DISTUTILS=stdlib pip install --no-build-isolation \
+    git+https://github.com/litex-hub/pythondata-software-picolibc.git@2024.12
 ```
+(picolibc LiteX 2024.12 ile aynı sürümde olmalı: daha yenisi `libc.a`'yı başka yere yazıyor
+ve BIOS derlemesi `cp: cannot stat 'newlib/libc.a'` ile durur; pip'in ninja 1.12+ sürümü
+make'in jobserver'ına bağlanamıyor.)
+
+### C. RISC-V GCC (BIOS için)
+Kart üstü küçük bir VexRiscv CPU taşır; BIOS'u açılışta DDR3'ü başlatır ve okumalarını
+kalibre eder (`sdram_init`: mod registerları, A7DDRPHY'nin okuma seviyelemesi; ardından bellek
+testi). CPU olmadan kartın belleğini (DDR3) hiçbir şey açmaz. BIOS, bitstream derlenirken
+derlenir ve bir RISC-V derleyicisi ister: `litex_setup.py --gcc=riscv`, ya da conda ile
+`micromamba create -p riscv -c litex-hub -c conda-forge -c https://repo.anaconda.com/pkgs/main
+gcc-riscv64-elf-newlib` ve `PATH=riscv/bin:$PATH` (bu depoda böyle derlendi: 28 KB BIOS,
+64 KB ROM). CPU'suz bir kart için `--no-cpu` (o zaman DDR3'ü host başlatmalı -- yazılmadı).
 
 ---
 
@@ -62,7 +79,10 @@ Bu komut:
    (`hardware/fpga/boards/railnet_acorn.py`); SoC'nin kayıt haritası `<çıktı>/csr.csv`.
 3. Bu SoC'ye özgü LitePCIe kernel sürücüsünü `<çıktı>/driver/kernel` altına yazar; taşıma
    katmanının gerektirdiği ayarlarla: `DMA_BUFFER_PER_IRQ 1` (varsayılan 32 ile tek
-   buffer'lık sonuç çerçevesi 31 buffer daha beklerdi) ve `DMA_BUFFER_SIZE 8192`.
+   buffer'lık sonuç çerçevesi 31 buffer daha beklerdi) ve `DMA_BUFFER_SIZE 8192`. Kart üstü
+   32-bit DMA adresi kullanır (sürücünün DMA maskesi 32 bit; halkalar 4 GB'ın altında):
+   64-bit adreslerle ve 4 GB'ın iki yanına düşen halkalarla LitePCIe'nin TLP paketleyicisi
+   akışını bozuyor (`docs/CARD_INTERFACE.md`, simülasyonda bulundu).
 4. Yosys ile kartın her portunun genişliğiyle bağlandığını denetler (`check_railnet.ys`).
 5. `--build` verilmiş ve Vivado bulunmuşsa sentez, yerleşim, yönlendirme ve bitstream:
    `<çıktı>/gateware/sqrl_acorn.bit`.
@@ -93,7 +113,11 @@ cd hardware/fpga/build/railnet_acorn/driver/kernel
 make
 sudo ./init.sh                              # insmod + /dev/litepcie* izinleri
 ls /dev/litepcie*                           # kart başına iki aygıt: DMA0 ve DMA1
+cat /dev/ttyLXU0                            # BIOS konsolu (crossover UART): "Memtest OK"
 ```
+BIOS'un açılış çıktısında DDR3 başlatması, okuma seviyelemesi ve bellek testi görünür
+(`litex_term /dev/ttyLXU0` ile `sdram_cal`, `sdram_test` komutları da çalışır). Bellek testi
+geçmeden karta model yüklemeyin.
 
 ### Adım 3: Kart öz-testi (model dosyası gerekmez)
 ```bash

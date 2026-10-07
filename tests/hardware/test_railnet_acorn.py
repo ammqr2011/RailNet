@@ -106,6 +106,13 @@ def test_the_board_top_generates_and_elaborates_with_the_card(tmp_path):
     assert soc.constants["DMA_ADDR_WIDTH"] == 32
     csr = (tmp_path / "soc" / "csr.csv").read_text()
     assert "railnet_loader_base" in csr and "pcie_dma1" in csr
+    # a CPU whose BIOS brings the DDR3 up (sdram_init, read leveling), its console on a
+    # crossover UART; the CSRs then sit above 0, and the transport finds the card from here
+    from railnet.runtime.litepcie_card import read_card_base
+
+    assert soc.cpu_type == "vexriscv" and soc.integrated_rom_size >= 0x8000
+    assert "sdram_dfii_control" in csr and "uart_xover_rxtx" in csr
+    assert read_card_base(str(tmp_path / "soc" / "csr.csv")) == soc.mem_map["csr"] + 0x10000
     check = check_elaboration(soc, tmp_path / "soc" / "gateware", card_v)
     assert check["ok"], json.dumps(check, indent=2)
     # the card's two clocks are unrelated for Vivado, its synchronizers ASYNC_REG
