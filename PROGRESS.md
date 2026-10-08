@@ -16,7 +16,7 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   37,366 hücre, 2.4 mm² kalıp, 20.5 mW. Yol boyunca bulunanlar: makrolar güç ağına bağlı değildi; OpenROAD anten
   kontrolü diyot yığılmasında çöküyordu (diyot dolgusu); Magic DRC OpenRAM GDS'inde ve DEF'te kullanılamıyor (makro
   özeti yöntemi); **makro okuma verisini düşen kenarda veriyor → makrolar artık ters saatle** (RTL'de, döngü döngü
-  aynı bellek). Aynı tile flip-flop akümülatörlerle (aynı akış, t3): 2.34 mm² hücre, 5.03 mm² kalıp, detaylı yönlendirmenin ilk geçişinde 32,757 ihlal → SRAM tile'ının kalıbı ~2.1× küçük (önceki "küçük değil" notu sentez tahminiyle kıyaslıyordu; düzeltildi).
+  aynı bellek). Aynı tile flip-flop akümülatörlerle (aynı akış, t3, `results/sky130_exact_tile.json`): DRC 0, LVS 0 ama 2.34 mm² hücre, 5.03 mm² kalıp, 386 anten ağı, yavaş köşede −2.41 ns kurulum, −1.89 ns tutma, 177 mW → SRAM tile'ının kalıbı ~2.1× küçük, gücü ~8.6× düşük (önceki "küçük değil" notu sentez tahminiyle kıyaslıyordu; düzeltildi).
 
 ## YENİ: K4 tamamlandı — Gemma3 1B'nin tamamı kart üstünün PCIe yolundan bit-bit (2026-10-07, gece)
 
