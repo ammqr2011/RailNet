@@ -258,6 +258,9 @@ def build_card(
     batch: int = 1,
     rmw_reg: bool = False,
     abort: bool = True,
+    acc_lanes: int | None = None,
+    defer_depth: int = 16,
+    prog_entries: int = 1,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -276,6 +279,8 @@ def build_card(
         + ("_treg" if term_reg else "")
         + ("_rmwreg" if rmw_reg else "")
         + ("_noabort" if not abort else "")
+        + (f"_acc{acc_lanes}d{defer_depth}" if acc_lanes not in (None, lanes) else "")
+        + (f"_pw{prog_entries}" if prog_entries > 1 else "")
         + (f"_b{batch}" if batch > 1 else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
@@ -306,6 +311,12 @@ def build_card(
         **({"batch": batch} if batch > 1 else {}),
         **({"rmw_reg": True} if rmw_reg else {}),
         **({"abort": False} if not abort else {}),
+        **(
+            {"acc_lanes": acc_lanes, "defer_depth": defer_depth}
+            if acc_lanes not in (None, lanes)
+            else {}
+        ),
+        **({"prog_entries": prog_entries} if prog_entries > 1 else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -343,6 +354,9 @@ def build_card(
         "batch": batch,
         "rmw_reg": rmw_reg,
         "abort": abort,
+        "acc_lanes": acc_lanes if acc_lanes not in (None, lanes) else lanes,
+        "defer_depth": defer_depth if acc_lanes not in (None, lanes) else 0,
+        "prog_entries": prog_entries,
         "scope": (
             "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe "
             "hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
@@ -557,6 +571,21 @@ def main() -> int:
         help="--card: place and route once per seed (e.g. 1,2,3) and write the spread of the "
         "achieved clocks (results/fpga_<card>_seeds_pnr.json)",
     )
+    ap.add_argument(
+        "--acc-lanes",
+        type=int,
+        default=None,
+        help="--card, bf16w: accumulator lanes (2 with --lanes 3: two-lane tiles)",
+    )
+    ap.add_argument(
+        "--defer-depth", type=int, default=16, help="--card: two-lane tiles' FIFO entries"
+    )
+    ap.add_argument(
+        "--prog-entries",
+        type=int,
+        default=1,
+        help="--card, bf16w: codebook entries / rails the engine writes a cycle",
+    )
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -592,6 +621,9 @@ def main() -> int:
             batch=args.batch,
             rmw_reg=args.rmw_reg,
             abort=not args.no_abort,
+            acc_lanes=args.acc_lanes,
+            defer_depth=args.defer_depth,
+            prog_entries=args.prog_entries,
         )
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
@@ -659,6 +691,9 @@ def _card_kwargs(args) -> dict:
         batch=args.batch,
         rmw_reg=args.rmw_reg,
         abort=not args.no_abort,
+        acc_lanes=args.acc_lanes,
+        defer_depth=args.defer_depth,
+        prog_entries=args.prog_entries,
     )
 
 

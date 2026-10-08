@@ -32,12 +32,13 @@ streamed from one HBM3 stack (819 GB/s peak, 80 % usable). Each step keeps the o
 | Step | Card cycles a token at 4,096 tiles | 1,024 tiles | 4,096 tiles | 8,192 tiles | Streamed (any size) | Bound |
 |---|---:|---:|---:|---:|---:|---|
 | 1 as built | 1,258,754 (codebook loads 733,969) | 34.9 | 35.6 | 35.7 | 35.3 | host work |
-| 2 + codebooks loaded under the previous linear | 524,785 | 35.9 | 36.5 | 36.6 | 35.3 | host work |
-| 3 + linears sharing an input in one dispatch | 425,032 | 36.3 | 37.0 | 37.1 | 35.6 | host work |
-| 4 + rows over 1,152 inputs split across tiles (K-split) | 290,332 | 36.5 | 37.2 | 37.3 | 35.6 | host work |
-| 5 + LM head on the card | 365,141 | 84.0 | 89.5 | 90.6 | 77.1 | host work |
-| 6 + the layer's own math on the card | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
-| 7 + short passes (288 inputs, Stage B 4 rails a cycle, 4-word merge) | 385,166 | 889 | 2,576 | 3,759 | 460 | card / weight memory |
+| 2 + codebooks written 8 entries a cycle (**built**: `prog_entries`) | 616,610 (codebook loads 91,825) | 35.8 | 36.4 | 36.5 | 35.3 | host work |
+| 3 + codebooks loaded under the previous linear | 524,785 | 35.9 | 36.5 | 36.6 | 35.3 | host work |
+| 4 + linears sharing an input in one dispatch | 425,032 | 36.3 | 37.0 | 37.1 | 35.6 | host work |
+| 5 + rows over 1,152 inputs split across tiles (K-split) | 290,332 | 36.5 | 37.2 | 37.3 | 35.6 | host work |
+| 6 + LM head on the card | 365,141 | 84.0 | 89.5 | 90.6 | 77.1 | host work |
+| 7 + the layer's own math on the card | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
+| 8 + short passes (288 inputs, Stage B 4 rails a cycle, 4-word merge) | 385,166 | 889 | 2,576 | 3,759 | 460 | card / weight memory |
 
 What the table says:
 
@@ -49,22 +50,22 @@ What the table says:
    second at 4,096 tiles** (resident weights), **~3,250 at 8,192**.
 2. **At a thousand tiles and up the codebook engine is the card's largest cost** as built: it
    loads each linear's rails and codebook (~3,800 entries) one entry a cycle *between*
-   linears, 733,969 cycles a token -- 58 % of the card's time at 4,096 tiles. A second
-   codebook bank filled while the current linear runs, 8 entries a cycle, hides all of it
-   (step 2: 2.4x on the card's part).
+   linears, 733,969 cycles a token -- 58 % of the card's time at 4,096 tiles. Writing 8
+   entries a cycle (step 2, now in the RTL) takes that to 91,825 (2.0x on the card's part);
+   a second codebook bank filled while the current linear runs would hide the rest (step 3).
 3. **Streaming the weights caps one sequence at ~460 tokens a second** from one HBM3 stack:
    a token reads all 1.0 G weights (1.42 GB at 11.39 bits). Faster single-stream needs the
    weights **resident** on the card -- 11.4 Gbit of SRAM -- or many sequences sharing each
    weight pass (section 3).
-4. **Short passes** (step 7) buy little at B = 1 once the rest is done: the down projection's
-   6,912-input rows are what K-split fixes (step 4); below ~1,152 inputs the merge chain and
+4. **Short passes** (step 8) buy little at B = 1 once the rest is done: the down projection's
+   6,912-input rows are what K-split fixes (step 5); below ~1,152 inputs the merge chain and
    Stage B start to set the pace.
 
 ## 3. Many sequences: tokens a pass and the memory
 
 With B sequences sharing each weight pass the weight stream is amortized, and the tile's
 **Stage B** (256 rails x B tokens a group) and its **activation port** become the limits.
-Aggregate tokens a second at 4,096 tiles, step 6, with the fastest tile of section 4 (Stage B
+Aggregate tokens a second at 4,096 tiles, step 7, with the fastest tile of section 4 (Stage B
 8 rails a cycle, the activation port B words wide; `memories_4096_tiles`):
 
 | Memory (80 % of its peak) | B = 1 | B = 4 | B = 16 | B = 64 |
@@ -133,6 +134,36 @@ The resident main card is a **modern-node, multi-die** part: four ~100-130 mm^2 
 uses every die), joined by a token-wide link. sky130 stays the node the tile is *proven* on
 (DRC/LVS-clean, timing met; `hardware/asic/ol2/`), not the node a main card is built in.
 
+## 5b. The layer unit: the host's float64 math on the card, the same bits
+
+Steps 6-7 take the host's per-token work off the host. It cannot be done in another
+arithmetic without changing results: the host's math is float64 in a defined order
+(`railnet/hostmath.py`, `HOST_MATH_VERSION`). But that order is made only of IEEE-754
+operations -- add, multiply, divide, square root, round-to-integer, compare -- each rounded
+to nearest even, so hardware that does the same operations in the same order gives the same
+bits. Built and verified so far (`hardware/rtl/fp64.py`, `hardware/rtl/layer_unit.py`):
+
+| Block | What it is | Verified against | sky130 cells (synthesized) |
+|---|---|---|---:|
+| `Fp64Add` | a +/- b, 3 stages, subnormals, signed zeros, inf, NaN | numpy, 15,169 operand pairs | 0.024 mm^2 |
+| `Fp64Mul` | a x b, 3 stages | numpy, 15,169 pairs | 0.116 mm^2 |
+| `Fp64Div` | a / b, restoring division, 5 quotient bits a stage, one a cycle | numpy, ~3,800 pairs | -- |
+| `Fp64Sqrt` | sqrt(a), bit-by-bit root, one a cycle | numpy, 569 values | -- |
+| `Fp64Rint` | numpy.rint | numpy | -- |
+| `Fp64Exp` | `hostmath.exp_reference`: ln 2 reduction, degree-13 Horner, 2^k scaling; 17 multipliers, 15 adders, one a cycle | its bits on 416 inputs (softmax's range, the whole range, boundaries, inf, NaN) | -- |
+| `AttnDot8` | attention scores in the host's eight-lane order: 8 multipliers, 8 lane adders (three dot products interleaved through the adders' pipelines), the 7-adder tree; 8 multiply-adds a cycle | `hostmath.attn_scores_reference` (a sequential sum differs in 5 of 6 test keys) | 1.28 mm^2 (0.16 per multiply-add a cycle) |
+
+Everything else a layer does is these operations in an order the host already fixes: softmax
+(exp, the eight-lane sum, a divide per element), RMSNorm (numpy's pairwise sum of squares --
+8-lane sums over 72-element blocks and a binary tree for Gemma3's 1,152 -- a divide, a square
+root, a divide and two multiplies), GELU (a tanh from expm1 and a divide), rotary (multiplies
+and adds with the position's sine and cosine), the residual adds. What is left is the control:
+a sequencer that streams a layer's vectors through these units in the host's order.
+
+Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
+~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
+under 1 mm^2 -- small against the main card's 400-500 mm^2 of weight SRAM.
+
 ## 6. The main design
 
 Two products from one tile:
@@ -149,8 +180,9 @@ before leaves):
 | # | Change | Gain where it binds | State |
 |---|---|---|---|
 | 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | to do |
-| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | to do |
-| 3 | Codebooks loaded under the previous linear, 8 entries a cycle | card 2.4x at 4,096 tiles | to do |
+| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **started**: float64 add / multiply / divide / sqrt / rint / exp and the attention scores in RTL, the host's bits (section 5b); the sequencer to do |
+| 3 | Codebooks written 8 entries a cycle | card 2.0x at 4,096 tiles | **done** (RTL, engine, driver; simulated) |
+| 3b | ... and loaded under the previous linear (a second codebook bank) | card 1.18x more | to do |
 | 4 | Linears that share an input in one dispatch | card 1.23x | to do |
 | 5 | K-split rows with an exact accumulator merge | card 1.46x | to do |
 | 6 | Two-lane tile | 1.47x throughput per tile area; 0.1 % more cycles (measured) | **done** (RTL, driver; sky130 run below) |

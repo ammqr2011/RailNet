@@ -78,7 +78,6 @@ ASSUMED = {
     # step 6: the layer's own math on the card, float64 multiply-adds a cycle (attention's
     # q.k and p.v over the context, norms, rotary, GELU); a unit not designed yet
     "layer_unit_flops_per_cycle": 256,
-    "codebook_load_entries_per_cycle": 8,
     "pass_max_inputs": 1152,  # K-split: rows longer than this are split
     "merge_words_per_cycle": 1,  # the K-split chain moves one 48-bit word a cycle
     # SRAM macro density at a node (bitcell area / macro efficiency 0.6), Mbit per mm^2;
@@ -212,7 +211,8 @@ def check_fits() -> list:
 
 
 BASE = {
-    "engine": "serial",  # the codebook loads between linears, one entry a cycle
+    "engine": "serial",  # the codebook loads between linears
+    "engine_w": 1,  # entries a cycle (prog_entries)
     "fused": False,
     "pass_max": None,  # K-split: rows longer than this many inputs are split
     "merge_words": 1,  # K-split chain: 48-bit words a cycle
@@ -224,16 +224,18 @@ BASE = {
 }
 STEPS = [
     ("1 as built", {}),
-    ("2 + codebooks loaded under the previous linear", {"engine": "overlapped"}),
-    ("3 + linears sharing an input in one dispatch", {"fused": True}),
-    ("4 + rows longer than 1,152 inputs split across tiles", {"pass_max": 1152}),
-    ("5 + LM head on the card", {"lm_head_on_card": True}),
-    ("6 + the layer's own math on the card", {"layer_on_card": True}),
+    ("2 + codebooks written 8 entries a cycle (built: prog_entries)", {"engine_w": 8}),
+    ("3 + codebooks loaded under the previous linear", {"engine": "overlapped"}),
+    ("4 + linears sharing an input in one dispatch", {"fused": True}),
+    ("5 + rows longer than 1,152 inputs split across tiles", {"pass_max": 1152}),
+    ("6 + LM head on the card", {"lm_head_on_card": True}),
+    ("7 + the layer's own math on the card", {"layer_on_card": True}),
     (
-        "7 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
+        "8 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
         {"pass_max": 288, "stage_b_rate": 4, "merge_words": 4},
     ),
 ]
+LAYER_ON_CARD_STEP = 7
 
 
 def options(step: int, **extra) -> dict:
@@ -246,7 +248,7 @@ def options(step: int, **extra) -> dict:
 
 def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, batch: int = 1):
     """Card cycles for one weight pass (``batch`` tokens), by part."""
-    w = ASSUMED["codebook_load_entries_per_cycle"]
+    w = opts["engine_w"]
     by_layer: dict[int, dict[str, dict]] = {}
     for lin in linears:
         by_layer.setdefault(lin["layer"], {})[lin["role"]] = lin
@@ -289,8 +291,8 @@ def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, bat
         passes = math.ceil(rows * split / tiles) * group
         fixed = dispatch_fixed_cycles(batch, pass_in, opts["act_words"])
         load = sum(m["rails"] + m["routes"] + 2 for m in members)
-        if opts["engine"] == "serial":
-            engine = load
+        if opts["engine"] == "serial":  # between linears, w entries a cycle
+            engine = math.ceil(load / w)
         else:  # loaded under the previous dispatch, w entries a cycle: what sticks out
             engine = max(0.0, load / w - (passes + fixed))
         parts["passes"] += passes
@@ -443,7 +445,11 @@ def main() -> int:
             for b in BATCHES:
                 if b * RAILS / rate > 4 * 1152:
                     continue  # Stage B far longer than a pass
-                r = run(options(6, lanes=lanes, stage_b_rate=rate, act_words=b), 4096, b)
+                r = run(
+                    options(LAYER_ON_CARD_STEP, lanes=lanes, stage_b_rate=rate, act_words=b),
+                    4096,
+                    b,
+                )
                 area = tile_area_sky130(tile, lanes, b, True, rate)
                 r |= {
                     "tile_sky130_instance_mm2": area["instance_mm2"],
@@ -462,7 +468,7 @@ def main() -> int:
     mem_rows = []
     for mname, gbps in ASSUMED["memories_GBps"].items():
         for b in BATCHES:
-            o = options(6, lanes=fastest["options"].get("lanes", 3),
+            o = options(LAYER_ON_CARD_STEP, lanes=fastest["options"].get("lanes", 3),
                         stage_b_rate=fastest["options"].get("stage_b_rate", 1),
                         act_words=b)  # fmt: skip
             r = run(o, 4096, b, bw=gbps * usable)
@@ -489,8 +495,8 @@ def main() -> int:
         "tiles_per_100_mm2": int(100 / tile["die_mm2"]),
         "clock_MHz": tile["clock_MHz"],
         "power_W_4096_tiles": round(4096 * tile["power_mW_typical"] / 1e3, 1),
-        "single_stream_tok_s_4096_tiles_resident_step6": run(
-            options(6), 4096, resident=True, clock_hz=tile["clock_MHz"] * 1e6
+        "single_stream_tok_s_4096_tiles_resident_layer_on_card": run(
+            options(LAYER_ON_CARD_STEP), 4096, resident=True, clock_hz=tile["clock_MHz"] * 1e6
         )["single_stream_tok_s"],
     }
 

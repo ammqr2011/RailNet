@@ -21,7 +21,12 @@ from hardware.rtl.int8_tile import (
 )
 from hardware.rtl.bf16w_tile import ACC_W as BF16W_ACC_W
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
-from hardware.rtl.bf16w_tile import RailNetBf16wTile, RouteDecoderPair, term_width
+from hardware.rtl.bf16w_tile import (
+    RailNetBf16wTile,
+    RouteDecoderPair,
+    _wide_codebook,
+    term_width,
+)
 from hardware.rtl.synth_attrs import LOCAL_COPY
 
 ROUTE_DEPTH_DEFAULT = 512
@@ -54,6 +59,7 @@ class RailNetGrid(wiring.Component):
         rmw_reg: bool = False,
         acc_lanes: int | None = None,
         defer_depth: int = 32,
+        prog_entries: int = 1,
     ):
         if batch < 1 or (batch > 1 and datapath != "bf16w"):
             raise ValueError("batched passes are a BF16-weight (exact) grid option")
@@ -111,6 +117,17 @@ class RailNetGrid(wiring.Component):
             raise ValueError("two-lane tiles are a BF16-weight (exact) grid option")
         self.acc_lanes = lanes if acc_lanes is None else acc_lanes
         self.defer_depth = defer_depth
+        # prog_entries = w > 1: programming writes w codebook entries (or w rails) a cycle
+        # -- prog_cb_addr / prog_rail_addr are then words (entry / w), prog_*_data holds w
+        # entries and prog_*_mask picks the ones written; the codebooks and the shared rail
+        # memory are w memories interleaved by the entry's low bits (_wide_codebook). A
+        # layer's codebook loads w times faster; at thousands of tiles that load, between
+        # linears, is most of a token (docs/MAIN_DESIGN.md).
+        if prog_entries < 1 or prog_entries & (prog_entries - 1):
+            raise ValueError("prog_entries must be a power of two")
+        if prog_entries > 1 and (datapath != "bf16w" or not rail_share):
+            raise ValueError("wide programming needs BF16-weight tiles and shared rails")
+        self.prog_entries = prog_entries
         if codebook_banks != 2 and datapath != "bf16w":
             raise ValueError("single-banked codebooks are a BF16-weight grid option")
         self.codebook_banks = codebook_banks
@@ -157,14 +174,16 @@ class RailNetGrid(wiring.Component):
             "prog_route_en": In(1),
             "prog_route_addr": In(max(1, (route_depth - 1).bit_length())),
             "prog_route_data": In(16),
-            # 2) Program Codebook
+            # 2) Program Codebook (prog_entries > 1: a word of entries, masked)
             "prog_cb_en": In(1),
             "prog_cb_addr": In(16),
-            "prog_cb_data": In(self.cb_w),
+            "prog_cb_data": In(self.cb_w * prog_entries),
+            "prog_cb_mask": In(prog_entries, init=(1 << prog_entries) - 1),
             # 3) Program Rails
             "prog_rail_en": In(1),
             "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
-            "prog_rail_data": In(rail_shape),
+            "prog_rail_data": In(rail_shape if prog_entries == 1 else unsigned(16 * prog_entries)),
+            "prog_rail_mask": In(prog_entries, init=(1 << prog_entries) - 1),
             # BF16-weight grids: the layer's smallest rail exponent (exact Stage B
             # base) and the OR of every tile's range_error. Unused by INT8 tiles.
             "rail_exp_base": In(8),
@@ -338,6 +357,7 @@ class RailNetGrid(wiring.Component):
                     rmw_reg=self.rmw_reg,
                     acc_lanes=self.acc_lanes,
                     defer_depth=self.defer_depth,
+                    prog_entries=self.prog_entries,
                 )
                 if self.acc_lanes < self.lanes:
                     defer_flags.append(tile.defer_overflow)
@@ -367,6 +387,8 @@ class RailNetGrid(wiring.Component):
                     tile.prog_cb_addr.eq(self.prog_cb_addr),
                     tile.prog_cb_data.eq(self.prog_cb_data),
                 ]
+                if self.datapath == "bf16w":
+                    m.d.comb += tile.prog_cb_mask.eq(self.prog_cb_mask)
             m.d.comb += [
                 tile.x.eq(x_q),
                 tile.flush.eq(flush_t),
@@ -386,27 +408,32 @@ class RailNetGrid(wiring.Component):
             tiles.append(tile)
 
         if self.rail_share:
-            # one rail memory (two banks), read at tile 0's issue index for every tile
-            rails_mem = Memory(
-                shape=unsigned(16), depth=2 * self.rails, init=[0] * (2 * self.rails)
-            )
-            m.submodules.rail_mem = rails_mem
+            # one rail memory (two banks), read at tile 0's issue index for every tile;
+            # prog_entries > 1: that many memories, interleaved by the rail's low bits
             ridx_w = max(1, (self.rails - 1).bit_length())
-            rails_rd = rails_mem.read_port(domain="sync")
-            rails_wr = rails_mem.write_port()
-            m.d.comb += [
-                rails_wr.en.eq(self.prog_rail_en),
-                rails_wr.addr.eq(Cat(self.prog_rail_addr[:ridx_w], self.prog_bank)),
-                rails_wr.data.eq(self.prog_rail_data),
-                rails_rd.addr.eq(Cat(tiles[0].rail_addr, self.active_bank)),
-            ]
+            n = self.prog_entries
+            sel_w = (n - 1).bit_length()
+            write, read = _wide_codebook(m, "rail_mem", 16, 2 * (1 << ridx_w), n)
+            write(
+                self.prog_rail_en,
+                Cat(self.prog_rail_addr[: ridx_w - sel_w], self.prog_bank),
+                self.prog_rail_data,
+                self.prog_rail_mask,
+            )
+            r_addr = tiles[0].rail_addr
+            rails_rd = read(Cat(r_addr[:sel_w], r_addr[sel_w:], self.active_bank), "rd")
             for tile in tiles:
-                m.d.comb += tile.rail_rd_data.eq(rails_rd.data)
+                m.d.comb += tile.rail_rd_data.eq(rails_rd)
 
         # One codebook per pair of tiles (codebook_share=2)
         for p in range(len(shared_dec) // 2):
             (ta, ra, va, sel_a), (tb, rb, vb, sel_b) = shared_dec[2 * p], shared_dec[2 * p + 1]
-            dec = RouteDecoderPair(rails=self.rails, depth=self.codebook_depth, lanes=self.lanes)
+            dec = RouteDecoderPair(
+                rails=self.rails,
+                depth=self.codebook_depth,
+                lanes=self.lanes,
+                prog_entries=self.prog_entries,
+            )
             setattr(m.submodules, f"codebook_{p}", dec)
             m.d.comb += [
                 dec.route_id_a.eq(ra),
@@ -416,6 +443,7 @@ class RailNetGrid(wiring.Component):
                 dec.prog_en.eq(self.prog_cb_en & (sel_a | sel_b)),
                 dec.prog_addr.eq(self.prog_cb_addr),
                 dec.prog_data.eq(self.prog_cb_data),
+                dec.prog_mask.eq(self.prog_cb_mask),
             ]
             for side, t in (("a", ta), ("b", tb)):
                 for k in range(self.lanes):

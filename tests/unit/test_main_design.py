@@ -49,31 +49,33 @@ def test_each_card_step_cuts_the_cards_cycles_at_thousands_of_tiles():
     linears = _stack()
     cycles = [
         sum(md.token_cycles(linears, HEAD, 4096, md.options(step))["parts"].values())
-        for step in (1, 2, 3, 4)
+        for step in (1, 2, 3, 4, 5)
     ]
-    assert cycles == sorted(cycles, reverse=True) and len(set(cycles)) == 4, cycles
+    assert cycles == sorted(cycles, reverse=True) and len(set(cycles)) == 5, cycles
 
 
 def test_codebook_loads_between_linears_are_the_serial_engine_only():
     linears = _stack(1)
     serial = md.token_cycles(linears, HEAD, 4096, md.options(1))["parts"]
     assert serial["codebook_engine"] == sum(256 + 4000 + 2 for _ in linears)
-    hidden = md.token_cycles(linears, HEAD, 12, md.options(2))["parts"]
+    wide = md.token_cycles(linears, HEAD, 4096, md.options(2))["parts"]
+    assert wide["codebook_engine"] == sum(-(-(256 + 4000 + 2) // 8) for _ in linears)
+    hidden = md.token_cycles(linears, HEAD, 12, md.options(3))["parts"]
     assert hidden["codebook_engine"] == 0  # 12 tiles: every linear outlasts its next load
 
 
 def test_two_lanes_cost_the_slowest_rows_three_term_weights():
     linears = _stack(1)
-    three = md.token_cycles(linears, HEAD, 4096, md.options(3))["parts"]["passes"]
-    two = md.token_cycles(linears, HEAD, 4096, md.options(3, lanes=2))["parts"]["passes"]
+    three = md.token_cycles(linears, HEAD, 4096, md.options(4))["parts"]["passes"]
+    two = md.token_cycles(linears, HEAD, 4096, md.options(4, lanes=2))["parts"]["passes"]
     # q/k/v 1 group of 4,096 tiles, o 1, gate/up 4, down 1: each 40 cycles longer
     assert two - three == 7 * 40
 
 
 def test_k_split_rows_shorten_the_down_projection():
     down = [m for m in _stack(1) if m["role"] == "down_proj"]
-    whole = md.token_cycles(down, HEAD, 4096, md.options(3))["parts"]["passes"]
-    split = md.token_cycles(down, HEAD, 4096, md.options(4))["parts"]["passes"]
+    whole = md.token_cycles(down, HEAD, 4096, md.options(4))["parts"]["passes"]
+    split = md.token_cycles(down, HEAD, 4096, md.options(5))["parts"]["passes"]
     # 6,912 inputs a pass against six parts of 1,152 (2 groups of 4,096 tiles) + merges
     assert whole == 6912 + 8 + 1
     assert split == 2 * (1152 + 8 + 1)
@@ -85,8 +87,8 @@ def test_the_lm_head_moves_from_host_to_card():
         "embed_norms_attention_gelu_ms": 10.49,
         "lm_head_q8_exact_ms": 15.81,
     }
-    off = md.evaluate(_stack(1), HEAD, host_row, 11.39, 1e9, 819.2, md.options(4), 4096)
-    on = md.evaluate(_stack(1), HEAD, host_row, 11.39, 1e9, 819.2, md.options(5), 4096)
+    off = md.evaluate(_stack(1), HEAD, host_row, 11.39, 1e9, 819.2, md.options(5), 4096)
+    on = md.evaluate(_stack(1), HEAD, host_row, 11.39, 1e9, 819.2, md.options(6), 4096)
     assert off["host_ms_per_token"] == pytest.approx(26.3)
     assert on["host_ms_per_token"] == pytest.approx(10.49)
     assert on["card_cycles_per_pass"] > off["card_cycles_per_pass"]

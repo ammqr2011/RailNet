@@ -48,6 +48,9 @@ no RailNet silicon or programmed FPGA exists.
 | Weight streaming (route ids on the activation stream, no per-tile route table) | RTL simulated exact, incl. real Gemma weights | `tests/hardware/test_weight_stream_cosim.py`, `results/rtl_cosim_real_slice_stream.json` (CLM-25) |
 | Resident weights: card-side weight memory, fetch engine, activation record/replay | RTL simulated exact, incl. real Gemma weights; memory is an on-chip stand-in | `hardware/rtl/resident.py`, `tests/hardware/test_resident_weights_cosim.py`, `results/rtl_cosim_modes_16x128.json` (CLM-26) |
 | Card DRAM + its controller, host DMA engine | **not designed** — needs a board choice | see below |
+| Two-lane exact tile (`acc_lanes=2`): a route's third term deferred through a 16-entry FIFO, the driver's bubbles | RTL and driver co-simulation exact against the three-lane golden model, incl. real Gemma weights; bubbles 0.137 % of pass cycles on Gemma3 1B (measured); sky130 SRAM tile 0.952 mm^2 of cells / 1.605 mm^2 die vs 1.304 / 2.4 (run d1) | `hardware/rtl/bf16w_tile.py`, `railnet/runtime/defer_plan.py`, `results/two_lane_tile.json` (CLM-80) |
+| Wide programming (`prog_entries`): codebook and rails written w entries a cycle | co-simulation exact (w = 2, 4); one layer's dispatch 1,212 -> 983 cycles at w = 4 | `tests/hardware/test_wide_programming.py` (CLM-81) |
+| Layer unit blocks: float64 add / multiply / divide / sqrt / rint / exp, attention scores in the host's order | RTL simulated, numpy's / hostmath's bits; sky130 synthesis 0.024 / 0.116 mm^2 (add / multiply), 1.28 mm^2 for 8 multiply-adds a cycle | `hardware/rtl/fp64.py`, `hardware/rtl/layer_unit.py` (CLM-82); the main card: `docs/MAIN_DESIGN.md` |
 
 **The memory system is the missing architecture piece** (measured,
 `research/hw_codebook_pressure.py` → `results/hw_codebook_pressure.json`). Each tile holds a

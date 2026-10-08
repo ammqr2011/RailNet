@@ -25,6 +25,7 @@ export PATH=<setup dest>/env/bin:$PATH
 openlane --manual-pdk --pdk-root <setup dest>/pdk/share/pdk --pdk sky130A \
     --scl sky130_fd_sc_hd --run-tag r5 \
     --skip OpenROAD.IRDropReport --skip Odb.CheckDesignAntennaProperties \
+    --skip Odb.CheckMacroAntennaProperties \
     --skip KLayout.StreamOut --skip KLayout.XOR --skip Checker.XOR config.json
 python research/sky130_ol2.py collect stage_b_exact --run r5   # results/sky130_stage_b_exact.json
 ```

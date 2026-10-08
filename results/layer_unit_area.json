@@ -1,0 +1,25 @@
+{
+ "description": "The card's layer unit in sky130: what its float64 units cost in standard cells.",
+ "measured": "2026-10-08",
+ "evidence_tier": "SYNTHESIZED (Yosys + ABC on sky130_fd_sc_hd, typical liberty; not placed)",
+ "liberty": "sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib",
+ "blocks": {
+  "fp64_add": {
+   "cells": 3106,
+   "area_um2": 24011.8,
+   "area_mm2": 0.024
+  },
+  "fp64_mul": {
+   "cells": 16879,
+   "area_um2": 116126.4,
+   "area_mm2": 0.1161
+  },
+  "attn_dot8": {
+   "cells": 185777,
+   "area_um2": 1280056.4,
+   "area_mm2": 1.2801
+  }
+ },
+ "attn_dot8_mm2_per_multiply_add_a_cycle": 0.16,
+ "note": "AttnDot8 = 8 multipliers + 8 lane adders + 7 tree adders: the host's eight-lane order, eight multiply-adds a cycle with three dot products interleaved"
+}

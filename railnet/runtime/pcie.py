@@ -891,6 +891,18 @@ class FtdiUsbBridge:
             self.is_connected = False
 
 
+def _pack_entries(values: list, per: int, slot: int) -> list:
+    """``values`` packed ``per`` to a word, ``slot`` bits each from the low end; the last
+    word padded with zeros."""
+    words = []
+    for i in range(0, len(values), per):
+        w = 0
+        for k, v in enumerate(values[i : i + per]):
+            w |= (int(v) & ((1 << slot) - 1)) << (k * slot)
+        words.append(w)
+    return words
+
+
 class RailNetPCIeDriver:
     """User-space PCIe Driver for RailNet Accelerator Cards (Gate 2 Hardened).
 
@@ -1928,6 +1940,14 @@ class RailNetPCIeDriver:
         return handle
 
     @staticmethod
+    def _prog_slot_w(caps: Dict[str, Any]) -> int:
+        """Bits a program word gives each entry (ResidentWeightTop.prog_slot_w): a codebook
+        entry (27 bits on the INT8 card, term_w x lanes on the BF16-weight one) or a rail."""
+        if caps.get("datapath", "int8") == "bf16w":
+            return max(27, int(caps["term_w"]) * int(caps["lanes"]), 16)
+        return 27
+
+    @staticmethod
     def _two_lane(caps: Dict[str, Any]) -> bool:
         """The card's tiles have fewer accumulator lanes than route terms (acc_lanes)."""
         return bool(caps.get("acc_lanes")) and int(caps["acc_lanes"]) < int(caps["lanes"])
@@ -2021,7 +2041,18 @@ class RailNetPCIeDriver:
             # The layer's rails, then its codebook, in card program memory: at
             # inference the on-card engine programs the tiles from here.
             rail_mask = 0xFFFF if caps.get("datapath", "int8") == "bf16w" else 0xFF
-            image = [int(r) & rail_mask for r in rails] + [int(e) for e in entries]
+            rail_entries = [int(r) & rail_mask for r in rails]
+            per = int(caps.get("prog_entries") or 1)
+            if per > 1:
+                # the engine writes ``per`` entries a cycle from one program word: the rails
+                # packed ``per`` to a word, then the codebook from the next word on
+                # (hardware/rtl/resident.py, prog_entries)
+                slot = self._prog_slot_w(caps)
+                image = _pack_entries(rail_entries, per, slot) + _pack_entries(
+                    [int(e) for e in entries], per, slot
+                )
+            else:
+                image = rail_entries + [int(e) for e in entries]
             if caps.get("prog_port") == "external":
                 # Program words in card memory right after the layer's weights, loaded
                 # the same way (a host DMA into card DRAM); the engine reads them back

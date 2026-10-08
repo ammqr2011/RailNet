@@ -219,6 +219,20 @@
    ~8.6× az güç. Disk: plan önbelleği temizlendi (ilk Gemma koşusu planları yeniden kurar), eski koşular
    silindi (9.5 GB boş). İddia komutları artık `python -m pytest` (PATH'teki pytest başka bir Python).
    Sıradaki: K6d (iki tile + paylaşılan çözücü + rail belleği, SRAM makrolu), K6c'nin 14 anten ağı.
+3s. **2026-10-08 (öğleden sonra) — "ana kart: binlerce tile, ultra hızlı" isteği:** Kullanıcı projeyi
+   finale taşımamı, ana kartı binlerce tile'lık ultra hızlı bir tasarıma çevirmemi ve tile'ı optimize etmemi
+   istedi. Yapılanlar: (1) `docs/MAIN_DESIGN.md` + `research/main_design.py` (MODELLENMİŞ, ölçülmüş
+   girdiler): duvar host'un 26.3 ms'si (tile sayısı ne olursa olsun tek dizi ≤38 tok/s); 4,096 tile'da
+   kartın payının %58'i codebook motoru; adımlar sonunda tek dizi ~2,300 tok/s (yerleşik ağırlık, 1 GHz).
+   (2) **2 şeritli tile** (`acc_lanes=2`, erteleme FIFO'su + sürücü kabarcıkları, `defer_plan.py`):
+   bit-bit aynı, kabarcık maliyeti ölçülmüş %0.137 / %0.094 (CLM-80); sky130 `exact_tile_sram2` (4 makro)
+   OpenLane d1 ve ECP5'te 16 tile (189/208 EBR) P&R arka planda. (3) **Geniş programlama**
+   (`prog_entries`, CLM-81): bankalı codebook/ray bellekleri, motor çevrimde w girdi; tek katmanda
+   1,212 → 983 çevrim. (4) **Katman birimi temeli:** `hardware/rtl/fp64.py` (IEEE binary64 toplama/çarpma,
+   numpy ile 15,169 işlenen çiftinde bit-bit) ve `layer_unit.py: AttnDot8` (host'un 8 şeritli sırasıyla
+   dikkat skorları, `hostmath.attn_scores_reference` ile bit-bit). (5) `research/card_lm_head.py`
+   (karttaki LM head'in argmax'ı host'un açgözlü token'ıyla aynı mı; koşulacak).
+   Sıradaki: katman biriminin kalanı (softmax/exp, RMSNorm, GELU), K-split, birleşik dispatch, LM head kartta.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 

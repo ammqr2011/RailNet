@@ -31,7 +31,7 @@ result: BF16 activations 39% (any BF16-input accelerator, dense ones included),
 24-bit block-fixed activations 0.11%, 32-bit 0.018% with a float32 Stage B.
 """
 
-from amaranth import Array, Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
+from amaranth import Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -133,11 +133,33 @@ class IntToFp32(wiring.Component):
         return m
 
 
+def _abs_prefix(m: Module, value, width: int):
+    """|value| of a ``width``-bit two's-complement value in log depth: -x's bit k is x[k]
+    XOR (x[0] | ... | x[k-1]), so the magnitude needs only a prefix OR of the bits below
+    each one -- here a Sklansky tree, log2(width) levels -- not the ripple of -x's carry
+    (the exact tile's slow-corner critical path in sky130 ran through 20 OR gates of it)."""
+    bits = [value[k] for k in range(width)]
+    pre = list(bits)  # pre[k] = x[0] | ... | x[k], built level by level
+    span = 1
+    while span < width:
+        nxt = list(pre)
+        for k in range(width):
+            if (k // span) % 2 == 1:
+                nxt[k] = pre[k] | pre[(k // span) * span - 1]
+        pre = nxt
+        span *= 2
+    neg = value[width - 1]
+    out = Signal(width)
+    m.d.comb += out.eq(Cat(bits[0], *(bits[k] ^ (neg & pre[k - 1]) for k in range(1, width))))
+    return out
+
+
 class IntToFp32Pipe(wiring.Component):
     """IntToFp32 in four registered steps (magnitude, leading-zero count, normalize,
     round + pack) for wide inputs: 4 cycles from valid_in to valid_out. Normalize and
     round were one step until the exact card's critical path on ECP5 and Artix-7 alike
-    ran through a 118-bit shift, the sticky OR below it and the rounding carry."""
+    ran through a 118-bit shift, the sticky OR below it and the rounding carry; the
+    magnitude is a log-depth prefix OR (_abs_prefix) since it ran through -x's ripple."""
 
     def __init__(self, width: int):
         self.width = width
@@ -151,7 +173,7 @@ class IntToFp32Pipe(wiring.Component):
         neg1, mag1, v1 = Signal(), Signal(w), Signal()
         m.d.sync += [
             neg1.eq(self.i[w - 1]),
-            mag1.eq(Mux(self.i[w - 1], -self.i, self.i)),
+            mag1.eq(_abs_prefix(m, self.i, w)),
             v1.eq(self.valid_in),
         ]
         neg2, mag2, lz2, v2 = Signal(), Signal(w), Signal(range(w + 1)), Signal()
@@ -168,6 +190,53 @@ class IntToFp32Pipe(wiring.Component):
         return m
 
 
+def _wide_codebook(m: Module, name: str, width: int, depth: int, entries: int):
+    """A codebook (or rail) memory that takes ``entries`` writes a cycle: ``entries`` banks
+    interleaved by the low address bits, each ``depth / entries`` deep. Returns
+    (write, read) helpers: ``write(en, word_addr, data, mask)`` writes slot k of ``data``
+    (``entries`` x ``width`` bits) to entry ``word_addr * entries + k`` where ``mask[k]``;
+    ``read(addr, tag)`` returns the data of entry ``addr`` a cycle later (a registered read
+    of every bank, the bank picked by the registered low bits). With one entry a cycle it
+    is the plain memory."""
+    sel_w = (entries - 1).bit_length()
+    bank_depth = max(1, depth // entries)
+    banks = []
+    for b in range(entries):
+        mem = Memory(shape=unsigned(width), depth=bank_depth, init=[0] * bank_depth)
+        m.submodules[f"{name}{b}" if entries > 1 else name] = mem
+        banks.append(mem)
+    writes = [mem.write_port() for mem in banks]
+
+    def write(en, word_addr, data, mask):
+        for b, wr in enumerate(writes):
+            m.d.comb += [
+                wr.en.eq(en & mask[b]),
+                wr.addr.eq(word_addr),
+                wr.data.eq(data[b * width : (b + 1) * width]),
+            ]
+
+    def read(addr, tag: str, transparent: bool = False):
+        """``transparent``: the read returns what a write to its address in the same
+        cycle writes (the bank's own write port)."""
+        ports = []
+        for b, mem in enumerate(banks):
+            rd = mem.read_port(domain="sync", transparent_for=(writes[b],) if transparent else ())
+            m.d.comb += rd.addr.eq(addr[sel_w:])
+            ports.append(rd.data)
+        if entries == 1:
+            return ports[0]
+        sel = Signal(sel_w, name=f"{name}_{tag}_sel")
+        m.d.sync += sel.eq(addr[:sel_w])
+        data = Signal(width, name=f"{name}_{tag}_data")
+        with m.Switch(sel):
+            for b, d in enumerate(ports):
+                with m.Case(b):
+                    m.d.comb += data.eq(d)
+        return data
+
+    return write, read
+
+
 class RouteDecoderN(wiring.Component):
     """Route id -> ``lanes`` parallel (rail, sign, valid) terms; one cycle of latency.
 
@@ -175,12 +244,20 @@ class RouteDecoderN(wiring.Component):
     parameters: codebook words are ``term_width(rails)`` bits per term (rail |
     negative | active, from the low bits up), read through a registered port so
     the codebook maps to block RAM. Two banks, as in the INT8 tile.
+
+    ``prog_entries`` > 1: programming writes that many entries a cycle (``prog_data``
+    holds them, ``prog_addr`` is the word -- entry / prog_entries -- and ``prog_mask``
+    picks the slots written); the codebook is that many memories interleaved by the
+    entry's low bits (_wide_codebook).
     """
 
-    def __init__(self, rails: int, depth: int, lanes: int, banks: int = 2):
+    def __init__(self, rails: int, depth: int, lanes: int, banks: int = 2, prog_entries: int = 1):
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
+        if prog_entries < 1 or prog_entries & (prog_entries - 1):
+            raise ValueError("prog_entries must be a power of two")
         self.rails, self.depth, self.lanes, self.banks = rails, depth, lanes, banks
+        self.prog_entries = prog_entries
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
         ports = {
@@ -188,7 +265,8 @@ class RouteDecoderN(wiring.Component):
             "valid_in": In(1),
             "prog_en": In(1),
             "prog_addr": In(16),
-            "prog_data": In(self.term_w * lanes),
+            "prog_data": In(self.term_w * lanes * prog_entries),
+            "prog_mask": In(prog_entries, init=(1 << prog_entries) - 1),
             "active_bank": In(1),
             "prog_bank": In(1),
         }
@@ -204,31 +282,28 @@ class RouteDecoderN(wiring.Component):
         # banks=1 drops the second bank (and the bank bit): half the block RAM, but the next
         # layer can no longer be programmed while one runs -- no auto-swap.
         cb_depth = self.banks << cb_addr_w
-        cb = Memory(shape=unsigned(tw * self.lanes), depth=cb_depth, init=[0] * cb_depth)
-        m.submodules.cb = cb
-        rd = cb.read_port(domain="sync")
-        wr = cb.write_port()
-        m.d.comb += [
-            wr.en.eq(self.prog_en),
-            wr.addr.eq(
-                Cat(self.prog_addr[:cb_addr_w], self.prog_bank)
-                if self.banks == 2
-                else self.prog_addr[:cb_addr_w]
-            ),
-            wr.data.eq(self.prog_data),
-            rd.addr.eq(
-                Cat(self.route_id[:cb_addr_w], self.active_bank)
-                if self.banks == 2
-                else self.route_id[:cb_addr_w]
-            ),
-        ]
+        sel_w = (self.prog_entries - 1).bit_length()
+        write, read = _wide_codebook(m, "cb", tw * self.lanes, cb_depth, self.prog_entries)
+        word_w = cb_addr_w - sel_w
+        write(
+            self.prog_en,
+            Cat(self.prog_addr[:word_w], self.prog_bank)
+            if self.banks == 2
+            else self.prog_addr[:word_w],
+            self.prog_data,
+            self.prog_mask,
+        )
+        # the read address: the bank-select bits low, then the word, then the codebook bank
+        rid = self.route_id[:cb_addr_w]
+        rd_addr = Cat(rid[:sel_w], rid[sel_w:], self.active_bank) if self.banks == 2 else rid
+        rd_data = read(rd_addr, "rd")
         v_in = Signal()
         m.d.sync += v_in.eq(self.valid_in)
         for k in range(self.lanes):
             m.d.comb += [
-                getattr(self, f"t{k}_rail").eq(rd.data[tw * k : tw * k + self.ridx_w]),
-                getattr(self, f"t{k}_sign").eq(rd.data[tw * k + tw - 2]),
-                getattr(self, f"t{k}_valid").eq(rd.data[tw * k + tw - 1] & v_in),
+                getattr(self, f"t{k}_rail").eq(rd_data[tw * k : tw * k + self.ridx_w]),
+                getattr(self, f"t{k}_sign").eq(rd_data[tw * k + tw - 2]),
+                getattr(self, f"t{k}_valid").eq(rd_data[tw * k + tw - 1] & v_in),
             ]
         return m
 
@@ -241,11 +316,15 @@ class RouteDecoderPair(wiring.Component):
     read/write port, its address the programming address while writing (the grid only
     programs while no pass runs -- codebook_banks=1). Port B reads tile B's route id. The
     outputs are RouteDecoderN's, one set per tile (``a_t{k}_*``, ``b_t{k}_*``), one cycle
-    after the route id.
+    after the route id. ``prog_entries`` > 1: that many entries written a cycle, as in
+    RouteDecoderN -- each interleaved bank a true dual-port block RAM of its own.
     """
 
-    def __init__(self, rails: int, depth: int, lanes: int):
+    def __init__(self, rails: int, depth: int, lanes: int, prog_entries: int = 1):
+        if prog_entries < 1 or prog_entries & (prog_entries - 1):
+            raise ValueError("prog_entries must be a power of two")
         self.rails, self.depth, self.lanes = rails, depth, lanes
+        self.prog_entries = prog_entries
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
         ports = {
@@ -255,7 +334,8 @@ class RouteDecoderPair(wiring.Component):
             "valid_in_b": In(1),
             "prog_en": In(1),
             "prog_addr": In(16),
-            "prog_data": In(self.term_w * lanes),
+            "prog_data": In(self.term_w * lanes * prog_entries),
+            "prog_mask": In(prog_entries, init=(1 << prog_entries) - 1),
         }
         for side in "ab":
             for k in range(lanes):
@@ -271,36 +351,35 @@ class RouteDecoderPair(wiring.Component):
         cb_addr_w = max(1, (self.depth - 1).bit_length())
         tw = self.term_w
         cb_depth = 1 << cb_addr_w
-        cb = Memory(shape=unsigned(tw * self.lanes), depth=cb_depth, init=[0] * cb_depth)
-        m.submodules.cb = cb
+        n = self.prog_entries
+        sel_w = (n - 1).bit_length()
+        write, read = _wide_codebook(m, "cb", tw * self.lanes, cb_depth, n)
         # Port A: one address for tile A's read and the programming write, so synthesis
         # makes it a single read/write port of the block RAM; port B is tile B's read.
+        # (Wide: the programming address is a word, shifted up past the bank-select bits.)
         addr_a = Signal(cb_addr_w)
         m.d.comb += addr_a.eq(
-            Mux(self.prog_en, self.prog_addr[:cb_addr_w], self.route_id_a[:cb_addr_w])
+            Mux(
+                self.prog_en,
+                Cat(Const(0, sel_w), self.prog_addr[: cb_addr_w - sel_w]),
+                self.route_id_a[:cb_addr_w],
+            )
         )
-        wr = cb.write_port()
-        rd_a = cb.read_port(domain="sync")
+        write(self.prog_en, addr_a[sel_w:], self.prog_data, self.prog_mask)
+        rd_a = read(addr_a, "a")
         # Port B is transparent to the write: synthesis (yosys memory_libmap) keeps the two
         # tiles on one true dual-port block RAM only if B need not return the old value when
         # A writes its address in the same cycle -- DP16KD does not order its two ports --
         # and adds a small bypass instead. The grid never writes while a pass reads.
-        rd_b = cb.read_port(domain="sync", transparent_for=(wr,))
-        m.d.comb += [
-            wr.en.eq(self.prog_en),
-            wr.addr.eq(addr_a),
-            wr.data.eq(self.prog_data),
-            rd_a.addr.eq(addr_a),
-            rd_b.addr.eq(self.route_id_b[:cb_addr_w]),
-        ]
+        rd_b = read(self.route_id_b[:cb_addr_w], "b", transparent=True)
         for side, rd, valid_in in (("a", rd_a, self.valid_in_a), ("b", rd_b, self.valid_in_b)):
             v_in = Signal(name=f"v_in_{side}")
             m.d.sync += v_in.eq(valid_in)
             for k in range(self.lanes):
                 m.d.comb += [
-                    getattr(self, f"{side}_t{k}_rail").eq(rd.data[tw * k : tw * k + self.ridx_w]),
-                    getattr(self, f"{side}_t{k}_sign").eq(rd.data[tw * k + tw - 2]),
-                    getattr(self, f"{side}_t{k}_valid").eq(rd.data[tw * k + tw - 1] & v_in),
+                    getattr(self, f"{side}_t{k}_rail").eq(rd[tw * k : tw * k + self.ridx_w]),
+                    getattr(self, f"{side}_t{k}_sign").eq(rd[tw * k + tw - 2]),
+                    getattr(self, f"{side}_t{k}_valid").eq(rd[tw * k + tw - 1] & v_in),
                 ]
         return m
 
@@ -885,6 +964,7 @@ class RailNetBf16wTile(wiring.Component):
         sram: str | None = None,
         acc_lanes: int | None = None,
         defer_depth: int = 32,
+        prog_entries: int = 1,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -910,6 +990,9 @@ class RailNetBf16wTile(wiring.Component):
         if acc_lanes < lanes and (defer_depth < 2 or defer_depth & (defer_depth - 1)):
             raise ValueError("defer_depth must be a power of two, at least 2")
         self.acc_lanes, self.defer_depth = acc_lanes, defer_depth
+        # prog_entries > 1: the tile's own codebook takes that many entries a programming
+        # write (RouteDecoderN; prog_cb_addr is then a word, prog_cb_mask picks the slots)
+        self.prog_entries = prog_entries
         self.rails, self.codebook_depth = rails, codebook_depth
         self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
         self.stage_b, self.shift_max = stage_b, shift_max
@@ -961,7 +1044,8 @@ class RailNetBf16wTile(wiring.Component):
                 "valid_in": In(1),
                 "prog_cb_en": In(1),
                 "prog_cb_addr": In(16),
-                "prog_cb_data": In(term_width(rails) * lanes),
+                "prog_cb_data": In(term_width(rails) * lanes * prog_entries),
+                "prog_cb_mask": In(prog_entries, init=(1 << prog_entries) - 1),
             }
         super().__init__(
             ({"rail_fp16": In(1)} if fp16_rails else {})
@@ -1004,6 +1088,7 @@ class RailNetBf16wTile(wiring.Component):
                 depth=self.codebook_depth,
                 lanes=self.lanes,
                 banks=self.codebook_banks,
+                prog_entries=self.prog_entries,
             )
             m.submodules.dec = dec
             m.d.comb += [
@@ -1012,6 +1097,7 @@ class RailNetBf16wTile(wiring.Component):
                 dec.prog_en.eq(self.prog_cb_en),
                 dec.prog_addr.eq(self.prog_cb_addr),
                 dec.prog_data.eq(self.prog_cb_data),
+                dec.prog_mask.eq(self.prog_cb_mask),
                 dec.active_bank.eq(self.active_bank),
                 dec.prog_bank.eq(self.prog_bank),
             ]
@@ -1133,17 +1219,21 @@ class RailNetBf16wTile(wiring.Component):
     def _deferred_feeds(self, m: Module, dec, x_d, flushing) -> list:
         """The two accumulator lanes' (x, rail, sign, valid) with each route's third term
         deferred (``acc_lanes=2``): a FIFO of ``defer_depth`` (activations, rail, sign)
-        entries in registers, filled by third terms and emptied into the lanes a weight
-        leaves free -- lane 0 when the weight has no terms, lane 1 when it has at most one,
-        oldest entry first. Cleared by a flush. A third term arriving at a full FIFO is
-        dropped and flagged: ``defer_overflow`` holds from one pass's Stage B start to the
-        next, as ``range_error`` does."""
+        entries, filled by third terms and emptied into the lanes a weight leaves free --
+        lane 0 when the weight has no terms, lane 1 when it has at most one, oldest entry
+        first. A memory with one write and two asynchronous read ports (the head and the
+        entry after it): distributed RAM on an FPGA, flip-flops in standard cells. Cleared
+        by a flush. A third term arriving at a full FIFO is dropped and flagged:
+        ``defer_overflow`` holds from one pass's Stage B start to the next, as
+        ``range_error`` does."""
         depth = self.defer_depth
         ridx_w = max(1, (self.rails - 1).bit_length())
-        fx = Array(Signal(len(x_d), name=f"defer_x{i}") for i in range(depth))
-        fr = Array(Signal(ridx_w, name=f"defer_rail{i}") for i in range(depth))
-        fs = Array(Signal(name=f"defer_sign{i}") for i in range(depth))
-        rd, wr = Signal(range(depth)), Signal(range(depth))
+        xw = len(x_d)
+        fifo = Memory(shape=unsigned(xw + ridx_w + 1), depth=depth, init=[])
+        m.submodules.defer_fifo = fifo
+        wr = fifo.write_port()
+        heads = [fifo.read_port(domain="comb") for _ in range(2)]
+        rd, wptr = Signal(range(depth)), Signal(range(depth))
         count = Signal(range(depth + 1))
         t = [
             (getattr(dec, f"t{k}_rail"), getattr(dec, f"t{k}_sign"), getattr(dec, f"t{k}_valid"))
@@ -1155,17 +1245,18 @@ class RailNetBf16wTile(wiring.Component):
             pop0.eq(accept & ~t[0][2] & (count != 0)),
             # the head when lane 0 did not take it, the entry after it when it did
             pop1.eq(accept & ~t[1][2] & Mux(pop0, count >= 2, count != 0)),
+            heads[0].addr.eq(rd),
+            heads[1].addr.eq(rd + pop0),  # wraps: the depth is a power of two
         ]
-        rd1 = Signal(range(depth))
-        m.d.comb += rd1.eq(rd + pop0)  # wraps: the depth is a power of two
         feeds = []
-        for k, (pop, idx) in enumerate(((pop0, rd), (pop1, rd1))):
+        for k, pop in enumerate((pop0, pop1)):
             rail, sign, valid = t[k]
+            entry = heads[k].data
             x_k, rail_k, sign_k, valid_k = Signal.like(x_d), Signal(ridx_w), Signal(), Signal()
             m.d.comb += [
-                x_k.eq(Mux(valid, x_d, fx[idx])),
-                rail_k.eq(Mux(valid, rail, fr[idx])),
-                sign_k.eq(Mux(valid, sign, fs[idx])),
+                x_k.eq(Mux(valid, x_d, entry[:xw])),
+                rail_k.eq(Mux(valid, rail, entry[xw : xw + ridx_w])),
+                sign_k.eq(Mux(valid, sign, entry[xw + ridx_w])),
                 valid_k.eq(valid | pop),
             ]
             feeds.append((x_k, rail_k, sign_k, valid_k))
@@ -1175,18 +1266,18 @@ class RailNetBf16wTile(wiring.Component):
         overflow = Signal()
         m.d.comb += overflow.eq(push & accept & (count - pops == depth))
         take = Signal()
-        m.d.comb += take.eq(push & accept & ~overflow)
+        m.d.comb += [
+            take.eq(push & accept & ~overflow),
+            wr.en.eq(take),
+            wr.addr.eq(wptr),
+            wr.data.eq(Cat(x_d, t[2][0], t[2][1])),
+        ]
         with m.If(self.flush):
-            m.d.sync += [rd.eq(0), wr.eq(0), count.eq(0)]
+            m.d.sync += [rd.eq(0), wptr.eq(0), count.eq(0)]
         with m.Else():
             m.d.sync += [rd.eq(rd + pops), count.eq(count - pops + take)]
             with m.If(take):
-                m.d.sync += [
-                    fx[wr].eq(x_d),
-                    fr[wr].eq(t[2][0]),
-                    fs[wr].eq(t[2][1]),
-                    wr.eq(wr + 1),
-                ]
+                m.d.sync += wptr.eq(wptr + 1)
         seen, flag = Signal(), Signal()
         with m.If(self.start_reduction):
             m.d.sync += [flag.eq(seen | overflow), seen.eq(0)]

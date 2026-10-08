@@ -23,6 +23,8 @@ configuration in read-only registers of BAR0, fixed at synthesis:
            0xA0 / 0xA4, hardware/rtl/resident.py), acc_lanes [27:29] (accumulator lanes
            when fewer than ``lanes``: two-lane tiles defer a route's third term; 0 on a
            card built before), defer_depth [29:32] (log2 of their FIFO's entries; 0: none)
+0xA8       prog_entries [0:5] (codebook entries or rails the programming engine writes a
+           cycle, packed that many to a program word; 0 on a card built before: one)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -35,7 +37,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional
 
 REG_CARD_ID = 0x60
-REG_CAPS = (0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C)
+REG_CAPS = (0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0xA8)
 CARD_ID = 0x524E4301  # "RNC", layout version 1
 
 _PORTS = (None, "onchip", "external")
@@ -76,6 +78,7 @@ _FIELDS: Dict[str, tuple] = {
     "abort": (0x7C, 26, 1, "bool"),
     "acc_lanes": (0x7C, 27, 2, "int"),
     "defer_depth": (0x7C, 29, 3, "log2"),
+    "prog_entries": (0xA8, 0, 5, "int"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -191,7 +194,7 @@ def check_caps(card: Dict[str, Any], claimed: Dict[str, Any]) -> List[str]:
             bad = bool(value) and not have
         elif key == "route_code_short":
             bad = bool(value) and value != have
-        elif key in ("route_code_groups", "batch"):  # 0 (an older card) and 1 are the same
+        elif key in ("route_code_groups", "batch", "prog_entries"):  # 0 (older) and 1 alike
             bad = value is not None and (int(value) or 1) != (int(have) or 1)
         elif key == "acc_lanes":  # 0 (an older card): as many as its lanes
             bad = value is not None and (

@@ -75,6 +75,7 @@ class RtlSimBridge:
         abort: bool = True,
         acc_lanes: int | None = None,
         defer_depth: int = 32,
+        prog_entries: int = 1,
     ):
         # hold_results: m_axis_tready only while the host reads results (read_results), as
         # the board's FramePad holds them back until armed; otherwise always ready.
@@ -115,6 +116,7 @@ class RtlSimBridge:
                 abort=abort,
                 acc_lanes=acc_lanes,
                 defer_depth=defer_depth,
+                prog_entries=prog_entries,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -147,6 +149,7 @@ class RtlSimBridge:
                 abort=abort,
                 acc_lanes=acc_lanes,
                 defer_depth=defer_depth,
+                prog_entries=prog_entries,
             )
         else:
             self.dut = RailNetTop(
@@ -168,6 +171,7 @@ class RtlSimBridge:
                 rmw_reg=rmw_reg,
                 acc_lanes=acc_lanes,
                 defer_depth=defer_depth,
+                prog_entries=prog_entries,
             )
         # The configuration the RTL reports in its capability registers (0x60-0x7C,
         # railnet/runtime/card_caps.py), which a driver can also read back itself.

@@ -148,6 +148,7 @@ class ResidentWeightTop(wiring.Component):
         abort: bool = True,
         acc_lanes: int | None = None,
         defer_depth: int = 32,
+        prog_entries: int = 1,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -214,6 +215,8 @@ class ResidentWeightTop(wiring.Component):
             # two-lane tiles: a route's third term deferred (the driver places bubbles)
             acc_lanes=acc_lanes,
             defer_depth=defer_depth,
+            # the engine writes prog_entries codebook entries (or rails) a cycle
+            prog_entries=prog_entries,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails
@@ -228,8 +231,12 @@ class ResidentWeightTop(wiring.Component):
         self.route_code_groups = route_code_groups
         self.act_w = self.core.act_w
         self.x_w = self.core.x_w  # a beat's activations: B x act_w
-        # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern)
-        self.prog_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
+        # program memory: a codebook entry, or a rail (8-bit int8 / 16-bit BF16 pattern) --
+        # prog_entries of them a word (prog_slot_w bits each), which the engine writes into
+        # the tiles in one cycle; a layer's rails start a word, its codebook the next one
+        self.prog_entries = prog_entries
+        self.prog_slot_w = max(PROG_WORD_W, self.core.cb_w, 16 if datapath == "bf16w" else 8)
+        self.prog_w = self.prog_slot_w * prog_entries
         self.load_w = max(self.word_w, self.prog_w)
         if prog_port == "external" and self.prog_w > self.word_w:
             raise ValueError(
@@ -582,10 +589,24 @@ class ResidentWeightTop(wiring.Component):
             core.prog_broadcast.eq(pw_valid),
             core.prog_rail_en.eq(pw_rail),
             core.prog_rail_addr.eq(pw_rail_addr),
-            core.prog_rail_data.eq(pw_data[: 16 if self.datapath == "bf16w" else 8]),
+            core.prog_rail_data.eq(
+                Cat(
+                    *(
+                        pw_data[k * self.prog_slot_w :][: 16 if self.datapath == "bf16w" else 8]
+                        for k in range(self.prog_entries)
+                    )
+                )
+            ),
             core.prog_cb_en.eq(pw_cb),
             core.prog_cb_addr.eq(pw_cb_addr),
-            core.prog_cb_data.eq(pw_data[: self.core.cb_w]),
+            core.prog_cb_data.eq(
+                Cat(
+                    *(
+                        pw_data[k * self.prog_slot_w :][: self.core.cb_w]
+                        for k in range(self.prog_entries)
+                    )
+                )
+            ),
         ]
         exp_base = Signal(8)  # BF16-weight grids: the layer's rail exponent base
         m.d.comb += [
@@ -903,10 +924,14 @@ class ResidentWeightTop(wiring.Component):
                     elif self.route_code_short:
                         m.d.comb += flush_req.eq(1)  # a new layer's stream
                 with m.Case(REG_PLAYER_GO):
+                    # rails and codebook entries, counted in program words of prog_entries
+                    sh = (self.prog_entries - 1).bit_length()
+                    n_rail_w = (snoop_data[0:PLAYER_RAILS_W] + (self.prog_entries - 1)) >> sh
+                    n_cb_w = (snoop_data[PLAYER_RAILS_W:24] + (self.prog_entries - 1)) >> sh
                     m.d.sync += [
                         exp_base.eq(snoop_data[24:32]),
-                        eng_rails.eq(snoop_data[0:PLAYER_RAILS_W]),
-                        eng_total.eq(snoop_data[0:PLAYER_RAILS_W] + snoop_data[PLAYER_RAILS_W:24]),
+                        eng_rails.eq(n_rail_w),
+                        eng_total.eq(n_rail_w + n_cb_w),
                         eng_idx.eq(0),
                         eng_busy.eq(1),
                     ]

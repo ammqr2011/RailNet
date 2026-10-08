@@ -54,6 +54,7 @@ class RailNetTop(wiring.Component):
         rmw_reg: bool = False,
         acc_lanes: int | None = None,
         defer_depth: int = 32,
+        prog_entries: int = 1,
     ):
         if batch > 1 and (datapath != "bf16w" or not weight_stream):
             raise ValueError("batched passes need BF16-weight tiles and the weight stream")
@@ -101,6 +102,9 @@ class RailNetTop(wiring.Component):
         # acc_lanes=2: two-lane tiles with a deferred third route term (RailNetGrid)
         self.acc_lanes = lanes if acc_lanes is None else acc_lanes
         self.defer_depth = defer_depth
+        # prog_entries = w: the programming pins write w codebook entries or rails a cycle
+        # (RailNetGrid); an in-band (AXI-Lite) write is still one entry, its slot masked
+        self.prog_entries = prog_entries
         self.codebook_banks = codebook_banks
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
@@ -164,10 +168,14 @@ class RailNetTop(wiring.Component):
                 "prog_route_data": In(16),
                 "prog_cb_en": In(1),
                 "prog_cb_addr": In(16),
-                "prog_cb_data": In(self.cb_w),
+                "prog_cb_data": In(self.cb_w * prog_entries),
+                "prog_cb_mask": In(prog_entries, init=(1 << prog_entries) - 1),
                 "prog_rail_en": In(1),
                 "prog_rail_addr": In(max(1, (rails - 1).bit_length())),
-                "prog_rail_data": In(rail_shape),
+                "prog_rail_data": In(
+                    rail_shape if prog_entries == 1 else unsigned(16 * prog_entries)
+                ),
+                "prog_rail_mask": In(prog_entries, init=(1 << prog_entries) - 1),
                 # Direct-pin writes go to every tile (used by an on-card
                 # programming engine; in-band writes use REG_PROG_ADDR bit 11).
                 "prog_broadcast": In(1),
@@ -233,6 +241,7 @@ class RailNetTop(wiring.Component):
             # 0: a lane for every route term (as every card built before two-lane tiles)
             "acc_lanes": int(self.acc_lanes) if self.acc_lanes < self.lanes else 0,
             "defer_depth": int(self.defer_depth) if self.acc_lanes < self.lanes else 0,
+            "prog_entries": int(self.prog_entries),
         }
 
     def elaborate(self, platform):
@@ -264,6 +273,7 @@ class RailNetTop(wiring.Component):
             rmw_reg=self.rmw_reg,
             acc_lanes=self.acc_lanes,
             defer_depth=self.defer_depth,
+            prog_entries=self.prog_entries,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather
@@ -321,6 +331,16 @@ class RailNetTop(wiring.Component):
 
         route_addr_w = max(1, (self.route_depth - 1).bit_length())
         rail_addr_w = max(1, (self.rails - 1).bit_length())
+        # an in-band write is one entry: its word, and its slot in the word's mask
+        n_prog = self.prog_entries
+        sel_w = (n_prog - 1).bit_length()
+        if self.datapath == "bf16w":
+            one_hot = Signal(n_prog)
+            m.d.comb += one_hot.eq(1 << csr.prog_addr[:sel_w] if sel_w else 1)
+            m.d.comb += [
+                grid.prog_cb_mask.eq(Mux(in_band_prog & is_cb, one_hot, self.prog_cb_mask)),
+                grid.prog_rail_mask.eq(Mux(in_band_prog & is_rail, one_hot, self.prog_rail_mask)),
+            ]
 
         m.d.comb += [
             grid.prog_tile_idx.eq(Mux(in_band_prog, csr.prog_tile_idx, self.prog_tile_idx)),
@@ -333,24 +353,30 @@ class RailNetTop(wiring.Component):
                 Mux(in_band_prog & is_route, csr.prog_data[0:16], self.prog_route_data)
             ),
             grid.prog_cb_en.eq(self.prog_cb_en | (in_band_prog & is_cb)),
-            grid.prog_cb_addr.eq(Mux(in_band_prog & is_cb, csr.prog_addr, self.prog_cb_addr)),
+            grid.prog_cb_addr.eq(
+                Mux(in_band_prog & is_cb, csr.prog_addr >> sel_w, self.prog_cb_addr)
+            ),
             grid.prog_cb_data.eq(
                 Mux(
                     in_band_prog & is_cb,
-                    Cat(csr.prog_data, csr.prog_data_hi)[0 : self.cb_w],
+                    Cat(*[Cat(csr.prog_data, csr.prog_data_hi)[0 : self.cb_w]] * n_prog),
                     self.prog_cb_data,
                 )
             ),
             grid.prog_rail_en.eq(self.prog_rail_en | (in_band_prog & is_rail)),
             grid.prog_rail_addr.eq(
-                Mux(in_band_prog & is_rail, csr.prog_addr[0:rail_addr_w], self.prog_rail_addr)
+                Mux(
+                    in_band_prog & is_rail,
+                    csr.prog_addr[0:rail_addr_w] >> sel_w,
+                    self.prog_rail_addr,
+                )
             ),
             grid.prog_rail_data.eq(
                 Mux(
                     in_band_prog & is_rail,
                     csr.prog_data[0:8].as_signed()
                     if self.datapath == "int8"
-                    else csr.prog_data[0:16],
+                    else Cat(*[csr.prog_data[0:16]] * n_prog),
                     self.prog_rail_data,
                 )
             ),

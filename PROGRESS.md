@@ -3,6 +3,16 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Geniş programlama — kart çevrim başına birden çok codebook girdisi/ray yazar (2026-10-08)
+
+- `prog_entries = w`: codebook'lar ve paylaşılan ray belleği girdinin düşük bitleriyle serpiştirilmiş w bellek;
+  motor sürücünün w'li paketlediği program kelimelerinden çevrim başına w girdi yazar; AXI-Lite yazımı tek girdi
+  (maskeli yuva). Simülasyonda golden modelle bit-bit (w=2/4, program kelimeleri çip üstü ve kart belleğinden,
+  3 katman; in-band tablo/akış yolları). Bir katmanda dağıtım 1,212 → 983 çevrim (306 girdi 77 kelimede).
+  Modellenmiş: 4,096 tile'da kartın token payı 1.26 M → 0.62 M çevrim (w=8). Yetenek kelimesi 0xA8.
+- ECP5-85F'te 2 şeritli **16 tile**'lı kart sentezde sığdı: DP16KD 189/208 (3 şeritli 14 tile: 194), LUT %83;
+  yerleştirme/yönlendirme sürüyor. sky130 `exact_tile_sram2` (4 makro) OpenLane koşusu sürüyor.
+
 ## YENİ: 2 şeritli kesin tile — bir akümülatör şeridi eksik, aynı bitler (2026-10-08)
 
 - `RailNetBf16wTile(lanes=3, acc_lanes=2, defer_depth=16)`: 3. rota terimi FIFO'ya ertelenir, 1-terimli ağırlığın
