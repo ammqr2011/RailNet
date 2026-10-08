@@ -1,5 +1,5 @@
 {
-  "description": "Every place-and-route attempt of the 12-tile exact card with 4 tokens per weight pass (batch=4) on the XC7A200T-3 FBG484 with open tools (research/artix7_card_pnr.py --tiles 12 --route-code-groups 3 --rmw-reg --batch 4)",
+  "description": "Place-and-route attempts of the exact card with 4 tokens per weight pass (batch=4) on the XC7A200T-3 FBG484 with open tools (research/artix7_card_pnr.py --rmw-reg --batch 4): 12 tiles, and fewer",
   "measured": "2026-10-07",
   "flow": "Yosys synth_xilinx -abc9 (yowasp) + nextpnr-xilinx (openXC7, Project X-Ray db)",
   "routed": false,
@@ -57,6 +57,32 @@
       "outcome": "189,270 arcs still unrouted after 204,000 iterations (87 minutes), the rate falling to about 700 arcs per 1,000 iterations and 390 s per 1,000; stopped"
     }
   ],
-  "next": "8 tiles with 4 tokens a pass (72 RAMB36), research/artix7_card_pnr.py --tiles 8 --route-code-groups 2 --batch 4",
-  "evidence_tier": "PLACED, NOT ROUTED (nextpnr-xilinx on the Project X-Ray database)"
+  "next": "4 tiles is the most that routes at batch=4 with these settings and open tools; more needs a commercial router or a less congested accumulator layout",
+  "evidence_tier": "PLACED, NOT ROUTED (nextpnr-xilinx on the Project X-Ray database)",
+  "fewer_tiles": [
+    {
+      "tiles": 8,
+      "route_code_groups": 2,
+      "router": "router2",
+      "seed": 1,
+      "placer_beta": 0.3,
+      "outcome": "overused wires 61,964 / 2,521 / 1,246 / 1,148 / 1,141 over five iterations; stopped (51,078 LUTX, 72 RAMB36)"
+    },
+    {
+      "tiles": 6,
+      "route_code_groups": 3,
+      "router": "router2",
+      "seed": 1,
+      "placer_beta": 0.3,
+      "outcome": "overused wires 49,741 / 1,930 / 674 / 583 / 510 / 504 over six iterations; stopped"
+    },
+    {
+      "tiles": 4,
+      "route_code_groups": 1,
+      "router": "router2",
+      "seed": 1,
+      "placer_beta": 0.3,
+      "outcome": "routed: core 61.97 MHz, host 121.09 MHz, 26,444 LUTX, 36 RAMB36 (artix7_card_pnr_t4_rmwreg_abort_startreg_b4.json)"
+    }
+  ]
 }
