@@ -3,6 +3,21 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Ana kart tasarımı — binlerce tile, bir token'ın zamanı nereye gidiyor (2026-10-08)
+
+- `docs/MAIN_DESIGN.md`, `research/main_design.py` → `results/main_design.json` (MODELLENMİŞ; girdiler ölçülmüş: RTL
+  geçiş çevrimleri (%0.2 içinde), 182 doğrusalın şekli/rayları/rotaları/satır başına 3 terimli ağırlıkları, LM head'in
+  6,094 farklı değeri, host'un token başına işi, sky130 tile alanı/gücü/saati).
+- Bulgular: (1) **duvar host**: 26.3 ms/token → tile sayısı ne olursa olsun tek dizi ≤38 tok/s; (2) 4,096 tile'da
+  kartın kendi payı 1.26 ms, %58'i codebook motoru (doğrusallar *arasında* giriş başına 1 çevrim); (3) codebook'u
+  önceki doğrusalın altında yükleme + q/k/v ve gate/up tek dispatch + K-split + LM head ve katman matematiği kartta →
+  tek dizi ~2,300 tok/s (4,096 tile, yerleşik ağırlıklar, 1 GHz varsayımı), HBM3 tek yığından akışla ~460, çok dizi
+  B=16 ~7,400, tavan ~10,000 tok/s; (4) **ölçüldü**: ağırlıkların %98.9'u ≤2 terim (%13.0 / %85.9 / %1.10) →
+  2 şeritli tile (3 terimli ağırlık 2 çevrim) ~%1 çevrim karşılığında akümülatör belleğinin üçte birini atar
+  (sky130 tile hücrelerinin %88'i) → alan başına 1.47× verim.
+- Sıradaki (sırayla): codebook'u önceki doğrusalın altında yükleyen motor (RTL), 2 şeritli tile (RTL + sky130),
+  K-split kesin birleştirme, birleşik dispatch, LM head kartta, host işi.
+
 ## Yerel doğrulama (2026-10-07, 7fbfbb0) — GitHub CI faturalandırma yüzünden başlamıyor
 
 - `pytest tests`: **1,331 geçti, 10 atlandı, 0 hata** (22 dk, 4 vCPU); `pytest hardware/rtl`: **87 geçti**.

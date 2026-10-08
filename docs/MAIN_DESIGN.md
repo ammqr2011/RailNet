@@ -1,0 +1,148 @@
+# The main card: a few thousand exact tiles
+
+The cards built so far have 4 to 14 exact tiles on an FPGA and are modelled at about **one
+Gemma3 1B token per second** (`results/card_throughput_model_bf16w.json`). This page asks
+what a card of **thousands** of tiles does per token, what bounds it at each size, which
+changes remove each bound and in what order, and what the tile itself should look like.
+
+`research/main_design.py` -> `results/main_design.json`. **MODELLED**: the inputs are
+measured (RTL cycles per pass, the model's shapes, routes and route terms, the host's
+per-token work, the sky130 tile's area, power and clock); the clocks above sky130's, memory
+bandwidths, the cost of a dispatch, the rate of an on-card layer unit and SRAM density at
+other nodes are assumptions, listed in the result's `assumed`. Nothing here has been built
+at this size.
+
+## 1. What a token is made of (Gemma3 1B, measured)
+
+| Part | Size | Source |
+|---|---|---|
+| 182 linears | 697.8 M weights; rows of 1,152, 1,024 or 6,912 inputs | `compiled/manifest.json` |
+| LM head (tied embedding) | 302.0 M weights (262,144 x 1,152), **6,094 distinct values**: one codebook | `model_data/model.safetensors` |
+| Route terms per weight | 1: 13.0 %, 2: 85.9 %, **3: 1.10 %** (mean 1.881) | every route id of the model |
+| Weight stream | 11.39 bits a weight coded (entropy floor 10.44) | `results/route_id_entropy.json` |
+| Card pass | `in + 8` cycles a group of output rows, Stage B `256 B + 12 + 5 B` (B tokens a pass), hidden under the next group | `results/card_batched_cycles.json` (RTL) |
+| Host per token, context 256 | **26.3 ms**: 10.49 ms embedding, norms, rotary, attention, GELU + 15.81 ms LM head (exact int8 argmax) | `results/host_step_cost.json` |
+| sky130 tile (3 lanes, SRAM accumulators) | 2.4 mm^2 die, 1.304 mm^2 of cells, **of which 1.144 mm^2 (88 %) the six accumulator macros**; 50 MHz at all nine corners; 20.5 mW | `results/sky130_exact_tile_sram.json` |
+
+## 2. One sequence: what bounds a token, step by step
+
+Single-stream tokens a second (B = 1) at 1 GHz (assumed), weights resident on the card or
+streamed from one HBM3 stack (819 GB/s peak, 80 % usable). Each step keeps the ones before.
+
+| Step | Card cycles a token at 4,096 tiles | 1,024 tiles | 4,096 tiles | 8,192 tiles | Streamed (any size) | Bound |
+|---|---:|---:|---:|---:|---:|---|
+| 1 as built | 1,258,754 (codebook loads 733,969) | 34.9 | 35.6 | 35.7 | 35.3 | host work |
+| 2 + codebooks loaded under the previous linear | 524,785 | 35.9 | 36.5 | 36.6 | 35.3 | host work |
+| 3 + linears sharing an input in one dispatch | 425,032 | 36.3 | 37.0 | 37.1 | 35.6 | host work |
+| 4 + rows over 1,152 inputs split across tiles (K-split) | 290,332 | 36.5 | 37.2 | 37.3 | 35.6 | host work |
+| 5 + LM head on the card | 365,141 | 84.0 | 89.5 | 90.6 | 77.1 | host work |
+| 6 + the layer's own math on the card | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
+| 7 + short passes (288 inputs, Stage B 4 rails a cycle, 4-word merge) | 385,166 | 889 | 2,576 | 3,759 | 460 | card / weight memory |
+
+What the table says:
+
+1. **The host is the wall, not the tiles.** As long as the host does 26.3 ms of work a token,
+   no number of tiles gets one sequence past **38 tokens a second**. At 4,096 tiles the card's
+   own part of a token is 1.26 ms as built and 0.29 ms after steps 2-4 -- the host's 26.3 ms
+   is 20-90x that. The LM head (15.8 ms) and the layer math (10.5 ms) both have to leave the
+   host for thousands of tiles to matter; then one sequence runs at **~2,300 tokens a
+   second at 4,096 tiles** (resident weights), **~3,250 at 8,192**.
+2. **At a thousand tiles and up the codebook engine is the card's largest cost** as built: it
+   loads each linear's rails and codebook (~3,800 entries) one entry a cycle *between*
+   linears, 733,969 cycles a token -- 58 % of the card's time at 4,096 tiles. A second
+   codebook bank filled while the current linear runs, 8 entries a cycle, hides all of it
+   (step 2: 2.4x on the card's part).
+3. **Streaming the weights caps one sequence at ~460 tokens a second** from one HBM3 stack:
+   a token reads all 1.0 G weights (1.42 GB at 11.39 bits). Faster single-stream needs the
+   weights **resident** on the card -- 11.4 Gbit of SRAM -- or many sequences sharing each
+   weight pass (section 3).
+4. **Short passes** (step 7) buy little at B = 1 once the rest is done: the down projection's
+   6,912-input rows are what K-split fixes (step 4); below ~1,152 inputs the merge chain and
+   Stage B start to set the pace.
+
+## 3. Many sequences: tokens a pass and the memory
+
+With B sequences sharing each weight pass the weight stream is amortized, and the tile's
+**Stage B** (256 rails x B tokens a group) and its **activation port** become the limits.
+Aggregate tokens a second at 4,096 tiles, step 6, with the fastest tile of section 4 (Stage B
+8 rails a cycle, the activation port B words wide; `memories_4096_tiles`):
+
+| Memory (80 % of its peak) | B = 1 | B = 4 | B = 16 | B = 64 |
+|---|---:|---:|---:|---:|
+| DDR4-3200 x64 (25.6 GB/s) | 14 | 58 | 230 | 921 |
+| LPDDR5X-8533 x128 (136.5 GB/s) | 77 | 307 | 1,227 | 4,909 |
+| GDDR6 256-bit (512 GB/s) | 288 | 1,150 | 4,600 | 9,988 (card) |
+| HBM3, one stack (819 GB/s) | 460 | 1,839 | 7,357 | 9,988 (card) |
+| HBM3, four stacks | 1,832 | 5,312 (card) | 8,662 (card) | 9,988 (card) |
+
+Up to the "(card)" entries the weight memory is the bound and tokens a second grow with B.
+The ceiling of ~10,000 tokens a second is the card's: at B = 64, 4.3 M of its 6.4 M cycles a
+pass are the on-card layer unit (an assumed 256 multiply-adds a cycle; attention over a
+256-token context for each of the B sequences) -- **the layer unit has to grow with B** just
+as the tiles' Stage B does.
+
+## 4. The tile
+
+The sky130 tile is **88 % accumulator SRAM** (six OpenRAM macros: three lanes x 256 rails x
+48 bits, two macros a lane). Options against that, at 4,096 tiles (sky130 areas from the
+measured parts; aggregate from one HBM3 stack):
+
+| Tile | Accumulator macros | Cells (mm^2, sky130) | Cycles a weight | Throughput per tile area |
+|---|---:|---:|---:|---:|
+| 3 lanes (today) | 6 (12 with overlap banks) | 2.45 (overlapped) | 1 | 1.00 |
+| **2 lanes, 3-term weights take a second cycle** | 4 (8) | **1.67** | **1.011** (1.10 % of weights; the slowest row of a pass sets it) | **1.47** |
+| 3 lanes, Stage B 2 rails a cycle, B = 16 | 96 | 36.9 | 1 | 1.06 |
+| 2 lanes, Stage B 2 rails a cycle, B = 16 | 64 | 24.6 | 1.011 | **1.59** (best per area) |
+
+* **Two lanes.** 98.9 % of weights have at most two route terms. A tile with two lanes takes
+  the rare 3-term weight in two cycles: one lane fewer (a third less accumulator memory, the
+  largest part of the tile) for ~1 % more cycles. Per area it is 1.47x today's tile.
+* **Stage B rate grows with tokens a pass.** One rail a cycle is right for B = 1 (Stage B is
+  busy 24 % of a 1,152-input pass); B = 4 fills it; past that Stage B needs 2-8 rails a
+  cycle (copies of the multiplier and shifter; the float conversion is shared).
+* **Codebook.** 8,192 entries x 30 bits, one per pair of tiles (dual-port), two banks for
+  step 2: 246 kbit a pair -- at thousands of tiles more than the accumulators. Sizing it to
+  the model (Gemma3 1B's largest linear has 4,780 distinct routes, the LM head 6,094) is
+  worth ~25 %; one copy per four tiles at twice the clock would halve it again.
+
+## 5. Resident weights: where they can live
+
+| Storage | 11.39 Gbit (the whole model, coded) |
+|---|---:|
+| per tile at 4,096 tiles | 2.78 Mbit |
+| sky130, OpenRAM 1 KB macros | 265,000 mm^2 -- not a chip |
+| N28 SRAM (0.127 um^2 cell, 60 % macro efficiency, assumed) | ~2,400 mm^2 (3+ dies) |
+| N7 (0.027 um^2) | ~510 mm^2 |
+| N5 (0.021 um^2) | ~400 mm^2 |
+
+The resident main card is a **modern-node, multi-die** part: four ~100-130 mm^2 N5/N7 dies of
+1,024-2,048 tiles each, every die holding a quarter of every layer's rows (so every linear
+uses every die), joined by a token-wide link. sky130 stays the node the tile is *proven* on
+(DRC/LVS-clean, timing met; `hardware/asic/ol2/`), not the node a main card is built in.
+
+## 6. The main design
+
+Two products from one tile:
+
+* **RailNet Main-S (streamed, many sequences):** 4,096 two-lane tiles, Stage B 2 rails a
+  cycle, 16 tokens a pass, one HBM3 stack: ~7,400 tokens a second in aggregate (modelled;
+  ~10,000 with a wider layer unit and more tokens a pass), ~460 for one sequence.
+* **RailNet Main-R (resident, one sequence fast):** 4,096-8,192 tiles across four dies with
+  the weights in on-die SRAM: ~2,300-3,250 tokens a second for one sequence (modelled).
+
+Both need, in this order (each is a step of section 2, and each removes the bound the step
+before leaves):
+
+| # | Change | Gain where it binds | State |
+|---|---|---|---|
+| 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | to do |
+| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | to do |
+| 3 | Codebooks loaded under the previous linear, 8 entries a cycle | card 2.4x at 4,096 tiles | to do |
+| 4 | Linears that share an input in one dispatch | card 1.23x | to do |
+| 5 | K-split rows with an exact accumulator merge | card 1.46x | to do |
+| 6 | Two-lane tile | 1.47x throughput per tile area | to do |
+| 7 | Stage B rails a cycle and activation port width with B | aggregate with many sequences | to do |
+
+Until 1 and 2 are done, the host's own work bounds one sequence at ~38 tokens a second,
+whatever the card; a faster host (fused native host steps) moves that wall but does not
+remove it.
