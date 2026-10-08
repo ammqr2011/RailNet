@@ -1,7 +1,7 @@
 {
   "description": "What would the exact-weight (BF16-weight) card do per token? A model on measured inputs.",
   "evidence_tier": "MODELLED (measured RTL layer cycles, nextpnr clock and resources of each card configuration, real layer shapes, rails and route counts; assumed tile counts, memory bandwidth, MMIO cost)",
-  "computed": "2026-10-06",
+  "computed": "2026-10-08",
   "model": "Gemma3 1B, exact BF16 weights, 32-bit activations; 182 linears, 697,761,792 weights per token; LM head and attention math not included",
   "assumptions": {
     "mmio_write_us": 0.5,
@@ -893,6 +893,67 @@
           "tok_s_with_host_work": 1.019,
           "bound": "compute",
           "int8_card_rtl_as_built_tok_s": 1.575
+        }
+      }
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms and accumulator writes, a decoder per 4 tiles, abort engine, 4 tokens per pass": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": null,
+      "scenarios": {}
+    },
+    "256 rails, 3 lanes, codebook per pair, coded route ids, shared rails, registered terms and accumulator writes, a decoder per 4 tiles, abort engine, 4 tokens per pass, 4 tiles": {
+      "artifact": "compiled",
+      "layer_cycles_fit": {
+        "cycles_per_group": 792.0,
+        "per_group_beyond_inputs": 280.0,
+        "per_layer": 324.0,
+        "max_residual": 0.0
+      },
+      "weight_stream_bits_per_weight": 11.3895,
+      "pnr": null,
+      "core_clock_MHz_post_route": null,
+      "core_clock_MHz_over_seeds": null,
+      "card4_resources": null,
+      "per_tile_estimate": null,
+      "tiles_that_fit_ecp5_85f": null,
+      "ecp5_85f_bound_by": null,
+      "ecp5_85f_card_placed_and_routed": null,
+      "artix7_card_placed_and_routed": {
+        "pnr": "artix7_card_pnr_t4_rmwreg_abort_startreg_b4.json",
+        "tiles": 4,
+        "core_clock_MHz_post_route": 61.97,
+        "placer_beta": 0.3,
+        "timing": "nextpnr-xilinx on the Project X-Ray database (not Vivado)"
+      },
+      "scenarios": {
+        "SQRL Acorn CLE-215+ (XC7A200T), the card as placed with open tools": {
+          "tiles": 4,
+          "tokens_per_pass": 4,
+          "weight_memory_GBps": 1.3,
+          "compute_ms": 1201.6,
+          "weight_memory_ms": 191.0,
+          "codebook_engine_ms": 2.96,
+          "host_writes_ms": 0.136,
+          "rtl_as_built_tok_s": 0.83,
+          "host_work_ms_per_token": 26.3,
+          "tok_s_with_host_work": 0.812,
+          "bound": "compute",
+          "int8_card_rtl_as_built_tok_s": 0.461
         }
       }
     },

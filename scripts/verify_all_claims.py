@@ -918,7 +918,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (cycle-accurate RTL through the driver; the 12-tile card compiled by Verilator with real checkpoint weights and prompt activations) + SYNTHESIZED (ECP5 fit)",
         "hardware_verified": False,
         "status": "VERIFIED",
-        "notes": "Batching serves prefill and several sequences at once, not one sequence's decode, whose tokens come one at a time. A layer's first group takes the host's B x in activation words at one per cycle (32-bit stream). The accumulator memories grow B-fold in width; whether the batched 12-tile card meets its clock is a place-and-route question (pending).",
+        "notes": "On the Acorn's XC7A200T with open tools (2026-10-08): 4 tiles at B = 4 place and route, core 61.97 MHz, host 121.09 (26,444 LUTX, 36 RAMB36; results/artix7_card_pnr_t4_rmwreg_abort_startreg_b4.json), modelled 0.83 tok/s in all for four sequences (results/card_throughput_model_bf16w.json) -- no more than the 12-tile B = 1 card's 0.90 for one; 12 tiles at B = 4 did not route in three attempts and 8 tiles stalled the same way (about 1,100 wires overused; results/artix7_card_pnr_t12_b4_attempts.json). Batching serves prefill and several sequences at once, not one sequence's decode, whose tokens come one at a time. A layer's first group takes the host's B x in activation words at one per cycle (32-bit stream). The accumulator memories grow B-fold in width; whether the batched 12-tile card meets its clock is a place-and-route question (pending).",
     },
     {
         "claim_id": "CLM-61",
