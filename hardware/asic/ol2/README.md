@@ -99,7 +99,9 @@ s12: 37,366 cells (of which six macros: 1.144 mm^2), 1.304 mm^2 of instances on 
 1.6 mm die (2.4 mm^2), 759 mm of wire, 20.5 mW at the typical corner. Left: 14 antenna nets
 and 1,305 max-slew pins on long nets around the macros (each macro has pins on all four
 sides; a lane's read-modify-write runs from port 1 at its top to port 0 at its bottom); the
-macro's liberty is its TT one at every corner. Area: the OpenRAM macro is large for its 1 KB
-(0.19 mm^2), so this tile is not smaller than the flip-flop estimate of the same tile (about
-1.73 mm^2): the gain of macros needs a denser memory than this compiler's.
+macro's liberty is its TT one at every corner. Area: the same tile with its accumulators as
+flip-flops (`exact_tile`, run t3), placed in the same flow, needs 2.34 mm^2 of cells (256,629
+instances) on a 5.03 mm^2 die and left 32,757 violations after detailed routing's first pass
+(`results/sky130_exact_tile_placed.json`): the SRAM tile's die is about 2.1x smaller, although
+OpenRAM's 1 KB macro is large (0.19 mm^2).
 
