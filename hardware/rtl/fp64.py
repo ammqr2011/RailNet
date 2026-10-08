@@ -324,7 +324,7 @@ class Fp64Div(wiring.Component):
     inf / inf NaN. One result a cycle, ``LATENCY`` cycles after its operands."""
 
     STAGES = -(-DIV_Q_BITS // DIV_BITS_PER_STAGE)
-    LATENCY = STAGES + 3
+    LATENCY = STAGES + 2  # the operands registered, a register a stage, the result
 
     a: In(64)
     b: In(64)
@@ -410,7 +410,7 @@ class Fp64Sqrt(wiring.Component):
     round it.)"""
 
     STAGES = -(-DIV_Q_BITS // DIV_BITS_PER_STAGE)
-    LATENCY = STAGES + 3
+    LATENCY = STAGES + 2  # the operands registered, a register a stage, the result
 
     a: In(64)
     valid_in: In(1)

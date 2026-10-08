@@ -127,3 +127,46 @@ def test_exp_is_the_hosts():
     want = exp_reference(x).view(np.uint64)
     bad = np.flatnonzero(got != want)
     assert not bad.size, [(x[i], hex(got[i]), hex(want[i])) for i in bad[:5]]
+
+
+def test_softmax_is_the_hosts():
+    """Rows of 1 to 256 values -- attention scores of every scale, masked keys (-inf) in the
+    middle and at the end -- through the Softmax unit: hostmath.softmax_reference's bits."""
+    from hardware.rtl.layer_unit import Softmax
+    from railnet.hostmath import softmax_reference
+
+    rng = np.random.default_rng(8)
+    rows = [rng.standard_normal(n) * s for n, s in ((1, 1.0), (5, 3.0), (8, 10.0), (37, 0.1))]
+    r = rng.standard_normal(256) * 8.0
+    r[200:] = -np.inf  # a causal mask at the row's end
+    r[17] = -np.inf
+    rows.append(r)
+    dut = Softmax(n_max=256)
+    out = []
+
+    async def tb(ctx):
+        for row in rows:
+            while not ctx.get(dut.ready):
+                await ctx.tick()
+            for j, v in enumerate(np.asarray(row, dtype=np.float64).view(np.uint64)):
+                ctx.set(dut.x, int(v))
+                ctx.set(dut.valid_in, 1)
+                ctx.set(dut.last, int(j == len(row) - 1))
+                await ctx.tick()
+            ctx.set(dut.valid_in, 0)
+            got = []
+            while True:
+                await ctx.tick()
+                if ctx.get(dut.valid_out):
+                    got.append(ctx.get(dut.y))
+                    if ctx.get(dut.last_out):
+                        break
+            out.append(got)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    for row, got in zip(rows, out):
+        want = softmax_reference(row[None, :])[0].view(np.uint64)
+        np.testing.assert_array_equal(np.array(got, dtype=np.uint64), want)

@@ -20,11 +20,12 @@ Rows shorter than a multiple of eight are padded with +0.0 by the caller, as the
 them (``_pad_lanes``: a padded product is +0.0 and leaves a lane as it was).
 """
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed
+from amaranth import Array, Cat, Const, Module, Mux, Signal, signed
 from amaranth.lib import wiring
+from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
-from hardware.rtl.fp64 import EXP_MAX, FRAC_W, Fp64Add, Fp64Mul
+from hardware.rtl.fp64 import EXP_MAX, FRAC_W, Fp64Add, Fp64Div, Fp64Mul
 from railnet import hostmath
 
 LANES = 8
@@ -288,4 +289,149 @@ class Fp64Exp(wiring.Component):
         return m
 
 
-__all__ = ["INTERLEAVE", "LANES", "AttnDot8", "Fp64Exp", "Fp64Rint"]
+NEG_INF = 0xFFF0000000000000
+
+
+class Softmax(wiring.Component):
+    """``hostmath.softmax_reference`` over one row at a time, its bits: the row's maximum,
+    e_i = exp(x_i - max) (``Fp64Exp``), their sum in the eight-lane order (lane j: the
+    entries whose index is j mod 8, in increasing index, each lane from +0.0, then
+    ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7))), and e_i / sum (``Fp64Div``).
+
+    A row of up to ``n_max`` values streams in (``x``, ``valid_in``; ``last`` on its last
+    value, ``ready`` while a row is taken); its probabilities stream out in order
+    (``y``, ``valid_out``, ``last_out``). One lane adder serves all eight lanes: an entry
+    meets its lane's sum eight entries after the one before it, the adder takes three
+    cycles. A masked entry (-inf) gives e = +0.0, which leaves its lane as it was."""
+
+    def __init__(self, n_max: int = 1024):
+        self.n_max = n_max
+        super().__init__(
+            {
+                "x": In(64),
+                "valid_in": In(1),
+                "last": In(1),
+                "ready": Out(1),
+                "y": Out(64),
+                "valid_out": Out(1),
+                "last_out": Out(1),
+            }
+        )
+
+    def elaborate(self, platform):
+        m = Module()
+        n_max = self.n_max
+        xbuf = Memory(shape=64, depth=n_max, init=[])
+        ebuf = Memory(shape=64, depth=n_max, init=[])
+        m.submodules.xbuf, m.submodules.ebuf = xbuf, ebuf
+        xw, xr = xbuf.write_port(), xbuf.read_port(domain="sync")
+        ew, er = ebuf.write_port(), ebuf.read_port(domain="sync")
+        sub, ex, lane_add, div = Fp64Add(), Fp64Exp(), Fp64Add(), Fp64Div()
+        m.submodules.sub, m.submodules.exp = sub, ex
+        m.submodules.lane_add, m.submodules.div = lane_add, div
+
+        n = Signal(range(n_max + 1))
+        mx = Signal(64, init=NEG_INF)
+        i = Signal(range(n_max + 1))  # issue index
+        k = Signal(range(n_max + 1))  # exp results taken
+        lanes = Array(Signal(64, name=f"lane{j}") for j in range(LANES))
+        total = Signal(64)
+        # the max: numpy's (x > max takes x; -inf compares below every finite value)
+        m.d.comb += [xw.addr.eq(n), xw.data.eq(self.x)]
+        # phase 2: x_i - max, then exp; reads issued at i, their data a cycle later
+        issue_v = Signal()
+        m.d.comb += [
+            xr.addr.eq(i),
+            sub.a.eq(xr.data),
+            sub.b.eq(mx),
+            sub.sub.eq(1),
+            sub.valid_in.eq(issue_v),
+            ex.a.eq(sub.y),
+            ex.valid_in.eq(sub.valid_out),
+        ]
+        # each e: stored, and added to its lane (k mod 8); the sum returns 3 cycles later
+        lane_tag = [k[:3]]
+        for t in range(3):
+            q = Signal(3, name=f"lane_tag{t}")
+            m.d.sync += q.eq(lane_tag[-1])
+            lane_tag.append(q)
+        m.d.comb += [
+            ew.addr.eq(k),
+            ew.data.eq(ex.y),
+            ew.en.eq(ex.valid_out),
+            lane_add.a.eq(lanes[k[:3]]),
+            lane_add.b.eq(ex.y),
+            lane_add.sub.eq(0),
+            lane_add.valid_in.eq(ex.valid_out),
+        ]
+        added = Signal(range(n_max + 1))  # lane sums written back
+        with m.If(lane_add.valid_out):
+            m.d.sync += [lanes[lane_tag[-1]].eq(lane_add.y), added.eq(added + 1)]
+        with m.If(ex.valid_out):
+            m.d.sync += k.eq(k + 1)
+        # the combine tree, fed once the lanes are final
+        tree_v = Signal()
+        level = list(lanes)
+        valid = tree_v
+        nt = 0
+        while len(level) > 1:
+            nxt = []
+            for j in range(0, len(level), 2):
+                a = Fp64Add()
+                m.submodules[f"tree{nt}"] = a
+                nt += 1
+                m.d.comb += [
+                    a.a.eq(level[j]),
+                    a.b.eq(level[j + 1]),
+                    a.sub.eq(0),
+                    a.valid_in.eq(valid),
+                ]
+                nxt.append(a)
+            valid = nxt[0].valid_out
+            level = [a.y for a in nxt]
+        # phase 4: e_i / total, streamed out
+        div_v = Signal()
+        div_last = Signal()
+        m.d.comb += [er.addr.eq(i), div.a.eq(er.data), div.b.eq(total), div.valid_in.eq(div_v)]
+        last_line = [div_last]
+        for t in range(Fp64Div.LATENCY):
+            q = Signal(name=f"div_last{t}")
+            m.d.sync += q.eq(last_line[-1])
+            last_line.append(q)
+        m.d.comb += [
+            self.y.eq(div.y),
+            self.valid_out.eq(div.valid_out),
+            self.last_out.eq(last_line[-1] & div.valid_out),
+        ]
+        m.d.sync += [issue_v.eq(0), tree_v.eq(0), div_v.eq(0), div_last.eq(0)]
+        with m.FSM():
+            with m.State("LOAD"):
+                m.d.comb += [self.ready.eq(1), xw.en.eq(self.valid_in)]
+                with m.If(self.valid_in):
+                    m.d.sync += n.eq(n + 1)
+                    with m.If(_gt(m, self.x, mx, "gt_max")):
+                        m.d.sync += mx.eq(self.x)
+                    with m.If(self.last):
+                        m.d.sync += [i.eq(0), k.eq(0), added.eq(0)]
+                        m.d.sync += [lanes[j].eq(0) for j in range(LANES)]
+                        m.next = "EXP"
+            with m.State("EXP"):
+                with m.If(i < n):
+                    m.d.sync += [i.eq(i + 1), issue_v.eq(1)]
+                with m.Elif(added == n):  # every lane final
+                    m.d.sync += tree_v.eq(1)
+                    m.next = "SUM"
+            with m.State("SUM"):
+                with m.If(valid):
+                    m.d.sync += [total.eq(level[0]), i.eq(0)]
+                    m.next = "DIV"
+            with m.State("DIV"):
+                with m.If(i < n):
+                    m.d.sync += [i.eq(i + 1), div_v.eq(1), div_last.eq(i == n - 1)]
+                with m.Elif(last_line[-1] & div.valid_out):
+                    m.d.sync += [n.eq(0), mx.eq(NEG_INF)]
+                    m.next = "LOAD"
+        return m
+
+
+__all__ = ["INTERLEAVE", "LANES", "AttnDot8", "Fp64Exp", "Fp64Rint", "Softmax"]

@@ -158,3 +158,32 @@ def test_fp64_sqrt_is_numpys():
     sim.run()
     got = np.array(out, dtype=np.uint64)
     _check(got, want, x, x, "sqrt")
+
+
+@pytest.mark.parametrize("unit", ["add", "mul", "div", "sqrt"])
+def test_fp64_latency_is_as_declared(unit):
+    """The first result appears exactly the declared number of cycles after its operands
+    (Softmax and the layer unit's sequencing rely on it)."""
+    from hardware.rtl.fp64 import Fp64Div, Fp64Sqrt
+
+    dut = {"add": Fp64Add, "mul": Fp64Mul, "div": Fp64Div, "sqrt": Fp64Sqrt}[unit]()
+    want = getattr(dut, "LATENCY", 3)
+    seen = []
+
+    async def tb(ctx):
+        ctx.set(dut.a, int(_bits(2.0)))
+        if hasattr(dut, "b"):
+            ctx.set(dut.b, int(_bits(3.0)))
+        ctx.set(dut.valid_in, 1)
+        await ctx.tick()
+        ctx.set(dut.valid_in, 0)
+        for c in range(1, 40):
+            if ctx.get(dut.valid_out):
+                seen.append(c)
+            await ctx.tick()
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    assert seen == [want], seen

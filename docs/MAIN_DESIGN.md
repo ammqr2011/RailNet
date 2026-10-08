@@ -151,10 +151,10 @@ bits. Built and verified so far (`hardware/rtl/fp64.py`, `hardware/rtl/layer_uni
 | `Fp64Sqrt` | sqrt(a), bit-by-bit root, one a cycle | numpy, 569 values | -- |
 | `Fp64Rint` | numpy.rint | numpy | -- |
 | `Fp64Exp` | `hostmath.exp_reference`: ln 2 reduction, degree-13 Horner, 2^k scaling; 17 multipliers, 15 adders, one a cycle | its bits on 416 inputs (softmax's range, the whole range, boundaries, inf, NaN) | -- |
+| `Softmax` | a row's max, exp(x - max), the eight-lane sum (one lane adder for all eight lanes), a divide per entry | `hostmath.softmax_reference`, rows of 1-256 values with masked keys | -- |
 | `AttnDot8` | attention scores in the host's eight-lane order: 8 multipliers, 8 lane adders (three dot products interleaved through the adders' pipelines), the 7-adder tree; 8 multiply-adds a cycle | `hostmath.attn_scores_reference` (a sequential sum differs in 5 of 6 test keys) | 1.28 mm^2 (0.16 per multiply-add a cycle) |
 
-Everything else a layer does is these operations in an order the host already fixes: softmax
-(exp, the eight-lane sum, a divide per element), RMSNorm (numpy's pairwise sum of squares --
+Everything else a layer does is these operations in an order the host already fixes: RMSNorm (numpy's pairwise sum of squares --
 8-lane sums over 72-element blocks and a binary tree for Gemma3's 1,152 -- a divide, a square
 root, a divide and two multiplies), GELU (a tanh from expm1 and a divide), rotary (multiplies
 and adds with the position's sine and cosine), the residual adds. What is left is the control:
