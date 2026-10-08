@@ -1160,6 +1160,21 @@ CLAIMS_DATABASE = [
         "status": "PARTIAL",
         "notes": "Found on the way, all fixed: the macros' PDN hookup named their pins instead of the design's nets (unpowered; tests/unit/test_sky130_configs.py now checks it); OpenROAD 2024-02's antenna check fails (order_wires) when diodes crowd the driving buffer (DIODE_PADDING); Magic's full deck on the GDS flags every OpenRAM bit cell (marker layers it does not know) and on the DEF every row (cells as abstracts) -- hence the macro-abstract DRC, validated by a positive control; and the macro drives its read data after the falling edge, which left the read-modify-write half a cycle (-3.07 ns at the slow corner) until the macros were clocked inverted (cycle for cycle the same memory; the sram='model' tile tests pass unchanged). The macro's liberty is its TT one at every corner. Against the same tile with flip-flop accumulators through the same flow (results/sky130_exact_tile.json, run t3): Magic DRC 0 and LVS 0 too, but 2.34 mm^2 of cells (256,629 instances) on a 5.03 mm^2 die, 386 antenna nets, -2.41 ns setup at the slow corner and -1.89 ns hold, 177 mW -- the SRAM tile's die is about 2.1x smaller and its power about 8.6x lower, though OpenRAM's 1 KB macro is large (0.19 mm^2).",
     },
+    {
+        "claim_id": "CLM-80",
+        "category": "Tile optimization: two accumulator lanes for three-term routes, exact",
+        "claim": "An exact tile with two accumulator lanes takes routes of up to three terms -- the third deferred through a FIFO to a lane a later weight leaves free, the driver placing bubbles so it never overflows and is empty at a pass's end -- and returns the three-lane tile's results bit for bit; on Gemma3 1B the bubbles cost about 0.1 % of the card's pass cycles.",
+        "claimed_value": "RTL simulation and driver co-simulation equal to the three-lane golden model (synthetic three-term-heavy layers with 2- and 16-entry FIFOs, real Gemma3 1B weights); 16-entry FIFO over every row of Gemma3 1B: bubbles 0.137 % of pass cycles on 12 tiles, 0.094 % on 4,096; FIFO peak 38 in one row of 459,264.",
+        "source": "hardware/rtl/bf16w_tile.py (acc_lanes, _deferred_feeds), railnet/runtime/defer_plan.py, railnet/runtime/pcie.py (load_resident), research/two_lane_tile.py -> results/two_lane_tile.json",
+        "reproduction_command": "python -m pytest -q -W ignore hardware/rtl/test_bf16w_tile.py -k two_lane",
+        "reproduction_timeout_s": 600,
+        "expected_result": "6 passed",
+        "actual_result": "CONFIRMED 2026-10-08 (also tests/hardware/test_bf16w_card_cosim.py -k two_lane: 3 passed)",
+        "evidence_tier": "SIMULATED (RTL) + MEASURED (static, compiled route ids)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "One lane fewer removes a third of the accumulator memory, 88 % of the sky130 tile's cells (results/sky130_exact_tile_sram.json); the two-lane tile's own sky130 run is exact_tile_sram2. The resident path places the bubbles; the table and streamed paths refuse a two-lane card.",
+    },
 ]
 
 

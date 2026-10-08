@@ -284,3 +284,66 @@ def test_bf16w_resident_card_real_gemma_slice():
     assert used <= 1024 and info["sequencer"]
     np.testing.assert_array_equal(y, golden(ct, x, lanes=lanes))
     assert writes == 6
+
+
+@pytest.mark.parametrize("depth", [2, 16])
+def test_two_lane_resident_card_equals_the_three_lane_golden_model(depth):
+    """acc_lanes=2: two accumulator lanes take routes of up to three terms, a route's third
+    term deferred through a FIFO of ``depth`` entries. A third of this tensor's routes have
+    three terms, so at depth 2 the driver must place bubbles inside the rows as well as at
+    their end (load_resident, railnet/runtime/defer_plan.py): every output is the golden
+    model's, still six register writes a layer, and the card flags no overflow."""
+    rng = np.random.default_rng(23 + depth)
+    ct = bf16_tensor(rng, 10, 40, max_terms=3)
+    x = rng.standard_normal(40) * 2.0 ** rng.integers(-8, 4, 40)
+    bridge = RtlSimBridge(
+        datapath="bf16w",
+        lanes=3,
+        acc_lanes=2,
+        defer_depth=depth,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=1024,
+        x_depth=128,
+        prog_words=256,
+    )
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        handle = drv.load_resident(ct)
+        assert len(handle["bubbles"]) > 0
+        if depth == 2:
+            assert (handle["bubbles"] < 40).any()  # some inside the rows
+        w0 = bridge.csr_writes
+        y = drv.dispatch_linear(x, ct)
+        writes = bridge.csr_writes - w0
+        assert not drv.read_csr(0x04) & 0x20  # REG_STATUS bit 5: no deferred-term overflow
+    finally:
+        bridge.close()
+    np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+    assert writes == 6
+
+
+def test_two_lane_resident_card_real_gemma_slice():
+    """8 x 128 of layer-0 q_proj, real weights, on a two-lane card with a 16-entry FIFO:
+    exact against the three-lane golden model."""
+    ct = _gemma_slice(8, 128)
+    if int(ct.max_terms) != 3:
+        pytest.skip("two-lane tiles take routes of up to three terms")
+    x = np.random.default_rng(29).standard_normal(128)
+    y, info, writes, _ = _run_resident(
+        ct,
+        x,
+        num_tiles=4,
+        rails=int(ct.rail_count),
+        codebook_depth=1024,
+        resident_words=2048,
+        x_depth=192,
+        prog_words=2048,
+        lanes=3,
+        acc_lanes=2,
+        defer_depth=16,
+    )
+    assert info["sequencer"]
+    np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+    assert writes == 6

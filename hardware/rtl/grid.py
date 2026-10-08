@@ -52,6 +52,8 @@ class RailNetGrid(wiring.Component):
         term_reg: bool = False,
         batch: int = 1,
         rmw_reg: bool = False,
+        acc_lanes: int | None = None,
+        defer_depth: int = 32,
     ):
         if batch < 1 or (batch > 1 and datapath != "bf16w"):
             raise ValueError("batched passes are a BF16-weight (exact) grid option")
@@ -102,6 +104,13 @@ class RailNetGrid(wiring.Component):
             raise ValueError("the INT8 tile has three lanes")
         self.datapath = datapath
         self.lanes = lanes
+        # acc_lanes=2 (lanes=3): two-lane tiles, a route's third term deferred through a
+        # FIFO of defer_depth entries (RailNetBf16wTile); the driver places the bubbles
+        # (railnet/runtime/defer_plan.py) and defer_overflow ORs every tile's flag
+        if acc_lanes not in (None, lanes) and datapath != "bf16w":
+            raise ValueError("two-lane tiles are a BF16-weight (exact) grid option")
+        self.acc_lanes = lanes if acc_lanes is None else acc_lanes
+        self.defer_depth = defer_depth
         if codebook_banks != 2 and datapath != "bf16w":
             raise ValueError("single-banked codebooks are a BF16-weight grid option")
         self.codebook_banks = codebook_banks
@@ -161,6 +170,7 @@ class RailNetGrid(wiring.Component):
             "rail_exp_base": In(8),
             **({"rail_fp16": In(1)} if fp16_rails else {}),
             "range_error": Out(1),
+            "defer_overflow": Out(1),
         }
 
         # Per-tile inputs/outputs
@@ -182,6 +192,7 @@ class RailNetGrid(wiring.Component):
         tiles = []
         shared_dec = []  # (tile, route id, valid, programming select), codebook_share=2
         range_errors = []
+        defer_flags = []
         r_addr_w = max(1, (self.route_depth - 1).bit_length())
         # The flush pulse reaches the lanes two cycles after the pass control's: registered
         # here, then in each tile's own register (LOCAL_COPY). As one net from the control,
@@ -325,7 +336,11 @@ class RailNetGrid(wiring.Component):
                     term_reg=self.term_reg,
                     batch=self.batch,
                     rmw_reg=self.rmw_reg,
+                    acc_lanes=self.acc_lanes,
+                    defer_depth=self.defer_depth,
                 )
+                if self.acc_lanes < self.lanes:
+                    defer_flags.append(tile.defer_overflow)
                 m.d.comb += [
                     tile.rail_exp_base.eq(self.rail_exp_base),
                     tile.acc_clear.eq(self.acc_clear),
@@ -412,5 +427,6 @@ class RailNetGrid(wiring.Component):
         m.d.comb += all_d.eq(Cat(*done_signals).all())
         m.d.comb += self.all_done.eq(all_d)
         m.d.comb += self.range_error.eq(Cat(*range_errors).any() if range_errors else 0)
+        m.d.comb += self.defer_overflow.eq(Cat(*defer_flags).any() if defer_flags else 0)
 
         return m

@@ -1,0 +1,4996 @@
+{
+ "description": "The two-lane exact tile on Gemma3 1B: how many bubbles its deferred route terms cost.",
+ "measured": "2026-10-08",
+ "artifact": "compiled",
+ "evidence_tier": "MEASURED (static: every row of every linear run through the FIFO)",
+ "summary_by_defer_depth": {
+  "8": {
+   "linears_with_inside_bubbles": 8,
+   "bubbles_inside_max": 34,
+   "bubbles_tail_max": 4,
+   "bubbles_mean_per_linear": 1.8,
+   "by_tiles": {
+    "12": {
+     "pass_cycles": 58551636,
+     "bubble_cycles": 96074,
+     "overhead": 0.00164
+    },
+    "4096": {
+     "pass_cycles": 418106,
+     "bubble_cycles": 468,
+     "overhead": 0.00112
+    }
+   }
+  },
+  "16": {
+   "linears_with_inside_bubbles": 2,
+   "bubbles_inside_max": 16,
+   "bubbles_tail_max": 8,
+   "bubbles_mean_per_linear": 1.51,
+   "by_tiles": {
+    "12": {
+     "pass_cycles": 58551636,
+     "bubble_cycles": 80042,
+     "overhead": 0.00137
+    },
+    "4096": {
+     "pass_cycles": 418106,
+     "bubble_cycles": 393,
+     "overhead": 0.00094
+    }
+   }
+  },
+  "32": {
+   "linears_with_inside_bubbles": 1,
+   "bubbles_inside_max": 3,
+   "bubbles_tail_max": 13,
+   "bubbles_mean_per_linear": 1.43,
+   "by_tiles": {
+    "12": {
+     "pass_cycles": 58551636,
+     "bubble_cycles": 75818,
+     "overhead": 0.00129
+    },
+    "4096": {
+     "pass_cycles": 418106,
+     "bubble_cycles": 373,
+     "overhead": 0.00089
+    }
+   }
+  },
+  "64": {
+   "linears_with_inside_bubbles": 0,
+   "bubbles_inside_max": 0,
+   "bubbles_tail_max": 15,
+   "bubbles_mean_per_linear": 1.43,
+   "by_tiles": {
+    "12": {
+     "pass_cycles": 58551636,
+     "bubble_cycles": 75722,
+     "overhead": 0.00129
+    },
+    "4096": {
+     "pass_cycles": 418106,
+     "bubble_cycles": 372,
+     "overhead": 0.00089
+    }
+   }
+  }
+ },
+ "linears": [
+  {
+   "tensor": "model.layers.0.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.1.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.2.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.3.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.4.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.5.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 1,
+     "tail": 4,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 9
+    },
+    "32": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 9
+    },
+    "64": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 9
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.6.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.7.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.8.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 30,
+     "tail": 3,
+     "peak": 8
+    },
+    "16": {
+     "inside": 9,
+     "tail": 7,
+     "peak": 16
+    },
+    "32": {
+     "inside": 0,
+     "tail": 10,
+     "peak": 31
+    },
+    "64": {
+     "inside": 0,
+     "tail": 10,
+     "peak": 31
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.9.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 34,
+     "tail": 4,
+     "peak": 8
+    },
+    "16": {
+     "inside": 16,
+     "tail": 8,
+     "peak": 16
+    },
+    "32": {
+     "inside": 3,
+     "tail": 13,
+     "peak": 32
+    },
+    "64": {
+     "inside": 0,
+     "tail": 15,
+     "peak": 38
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.10.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 1,
+     "tail": 3,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 9
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 9
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 9
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.11.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.12.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.13.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 1,
+     "tail": 3,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 9
+    },
+    "32": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 9
+    },
+    "64": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 9
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.14.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.15.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.16.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.17.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 8
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 15,
+     "tail": 4,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 12
+    },
+    "32": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 12
+    },
+    "64": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 12
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.18.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 1,
+     "tail": 4,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 10
+    },
+    "32": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 10
+    },
+    "64": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 10
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.19.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.20.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.21.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 7
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.22.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 3,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 3,
+     "tail": 4,
+     "peak": 8
+    },
+    "16": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 11
+    },
+    "32": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 11
+    },
+    "64": {
+     "inside": 0,
+     "tail": 4,
+     "peak": 11
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.23.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.24.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 6
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.mlp.down_proj.weight",
+   "out": 1152,
+   "in": 6912,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 4
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.mlp.gate_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "16": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "32": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    },
+    "64": {
+     "inside": 0,
+     "tail": 2,
+     "peak": 5
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.self_attn.k_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 1
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.self_attn.o_proj.weight",
+   "out": 1152,
+   "in": 1024,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.self_attn.q_proj.weight",
+   "out": 1024,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 3
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.self_attn.v_proj.weight",
+   "out": 256,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "16": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "32": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    },
+    "64": {
+     "inside": 0,
+     "tail": 0,
+     "peak": 2
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.25.mlp.up_proj.weight",
+   "out": 6912,
+   "in": 1152,
+   "by_depth": {
+    "8": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "16": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "32": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    },
+    "64": {
+     "inside": 0,
+     "tail": 1,
+     "peak": 4
+    }
+   }
+  }
+ ]
+}

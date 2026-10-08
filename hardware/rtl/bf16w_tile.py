@@ -31,7 +31,7 @@ result: BF16 activations 39% (any BF16-input accelerator, dense ones included),
 24-bit block-fixed activations 0.11%, 32-bit 0.018% with a float32 Stage B.
 """
 
-from amaranth import Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
+from amaranth import Array, Cat, ClockSignal, Const, Instance, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
@@ -883,6 +883,8 @@ class RailNetBf16wTile(wiring.Component):
         batch: int = 1,
         rmw_reg: bool = False,
         sram: str | None = None,
+        acc_lanes: int | None = None,
+        defer_depth: int = 32,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -890,6 +892,24 @@ class RailNetBf16wTile(wiring.Component):
             raise ValueError("FP16 rails need the exact Stage B")
         if lanes not in (3, 4):
             raise ValueError("lanes must be 3 or 4")
+        # acc_lanes = 2 (with lanes = 3): two accumulator lanes take routes of up to three
+        # terms. A route's third term waits in a FIFO of defer_depth entries (its rail, sign
+        # and the beat's activations) and is added by a lane the stream leaves free: the
+        # second lane of a one-term weight, both lanes of a weight with no terms (a
+        # "bubble": an empty codebook entry; its x is not used). Integer addition in any
+        # order is the same sum, so the result is the three-lane tile's, bit for bit, as
+        # long as the FIFO never overflows and is empty when the pass ends -- which the
+        # driver ensures by placing bubbles in the stream (railnet/runtime/defer_plan.py);
+        # ``defer_overflow`` flags a pass where it did not. 98.9 % of Gemma3 1B's weights
+        # have at most two terms: one lane fewer, a third less accumulator memory.
+        acc_lanes = lanes if acc_lanes is None else acc_lanes
+        if acc_lanes != lanes and not (lanes == 3 and acc_lanes == 2):
+            raise ValueError("acc_lanes is lanes, or 2 with lanes = 3")
+        if acc_lanes < lanes and stage_b != "exact":
+            raise ValueError("deferred route terms need the exact Stage B")
+        if acc_lanes < lanes and (defer_depth < 2 or defer_depth & (defer_depth - 1)):
+            raise ValueError("defer_depth must be a power of two, at least 2")
+        self.acc_lanes, self.defer_depth = acc_lanes, defer_depth
         self.rails, self.codebook_depth = rails, codebook_depth
         self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
         self.stage_b, self.shift_max = stage_b, shift_max
@@ -965,6 +985,7 @@ class RailNetBf16wTile(wiring.Component):
                 "prog_rail_data": In(unsigned(16)),
                 "rail_exp_base": In(8),  # exact Stage B only
                 "range_error": Out(1),  # exact Stage B only
+                **({"defer_overflow": Out(1)} if acc_lanes < lanes else {}),
                 "active_bank": In(1, init=0),
                 "prog_bank": In(1, init=0),
                 # 1: Stage B clears each accumulator as it reads it, so the next pass
@@ -1013,30 +1034,50 @@ class RailNetBf16wTile(wiring.Component):
                 write_reg=self.rmw_reg,
                 sram=self.sram,
             )
-            for _ in range(self.lanes)
+            for _ in range(self.acc_lanes)
         ]
+        flushing = Const(0, 1)
+        for k, lane in enumerate(lanes):
+            setattr(m.submodules, f"lane{k}", lane)
+            flushing = flushing | lane.flushing
         # x waits one cycle for the route decoder's registered codebook read (and one more
         # with term_reg, for the registered terms). Every tile keeps its own copy, next to
         # its lanes: merged with the other tiles' (the same bits), one register would feed
         # every lane of the grid (hardware/rtl/synth_attrs.py).
         x_d = Signal.like(self.x, attrs=LOCAL_COPY)
         m.d.sync += x_d.eq(self.x)
+        if self.acc_lanes < self.lanes:
+            feeds = self._deferred_feeds(m, dec, x_d, flushing)
+        else:
+            feeds = [
+                (
+                    x_d,
+                    getattr(dec, f"t{k}_rail"),
+                    getattr(dec, f"t{k}_sign"),
+                    getattr(dec, f"t{k}_valid"),
+                )
+                for k in range(self.lanes)
+            ]
         if self.term_reg:
-            x_dd = Signal.like(self.x, attrs=LOCAL_COPY)
-            m.d.sync += x_dd.eq(x_d)
-            x_d = x_dd
-        flushing = Const(0, 1)
-        for k, lane in enumerate(lanes):
-            setattr(m.submodules, f"lane{k}", lane)
-            rail = getattr(dec, f"t{k}_rail")
-            sign = getattr(dec, f"t{k}_sign")
-            valid = getattr(dec, f"t{k}_valid")
-            if self.term_reg:
+            if self.acc_lanes < self.lanes:  # each lane's x may differ: one register each
+                xs = []
+                for k, (x, _r, _s, _v) in enumerate(feeds):
+                    x_q = Signal.like(self.x, name=f"x_lane{k}", attrs=LOCAL_COPY)
+                    m.d.sync += x_q.eq(x)
+                    xs.append(x_q)
+            else:
+                x_dd = Signal.like(self.x, attrs=LOCAL_COPY)
+                m.d.sync += x_dd.eq(x_d)
+                xs = [x_dd] * len(feeds)
+            registered = []
+            for x_q, (_x, rail, sign, valid) in zip(xs, feeds):
                 rail_q, sign_q, valid_q = Signal.like(rail), Signal(), Signal()
                 m.d.sync += [rail_q.eq(rail), sign_q.eq(sign), valid_q.eq(valid)]
-                rail, sign, valid = rail_q, sign_q, valid_q
+                registered.append((x_q, rail_q, sign_q, valid_q))
+            feeds = registered
+        for lane, (x, rail, sign, valid) in zip(lanes, feeds):
             m.d.comb += [
-                lane.x.eq(x_d),
+                lane.x.eq(x),
                 lane.rail.eq(rail),
                 lane.sign.eq(sign),
                 lane.valid.eq(valid),
@@ -1044,14 +1085,13 @@ class RailNetBf16wTile(wiring.Component):
             ]
             if self.overlap:
                 m.d.comb += [lane.a_bank.eq(self.acc_a_bank), lane.b_bank.eq(self.acc_b_bank)]
-            flushing = flushing | lane.flushing
         m.d.comb += self.flushing.eq(flushing)
 
         if self.stage_b == "exact":
             stg_b = StageBExact(
                 rails=self.rails,
                 acc_w=self.acc_w,
-                lanes=self.lanes,
+                lanes=self.acc_lanes,
                 shift_max=self.shift_max,
                 fp16_rails=self.fp16_rails,
                 external_rails=self.external_rails,
@@ -1089,6 +1129,71 @@ class RailNetBf16wTile(wiring.Component):
                 lane.clear.eq(self.acc_clear & stg_b.g_clear),
             ]
         return m
+
+    def _deferred_feeds(self, m: Module, dec, x_d, flushing) -> list:
+        """The two accumulator lanes' (x, rail, sign, valid) with each route's third term
+        deferred (``acc_lanes=2``): a FIFO of ``defer_depth`` (activations, rail, sign)
+        entries in registers, filled by third terms and emptied into the lanes a weight
+        leaves free -- lane 0 when the weight has no terms, lane 1 when it has at most one,
+        oldest entry first. Cleared by a flush. A third term arriving at a full FIFO is
+        dropped and flagged: ``defer_overflow`` holds from one pass's Stage B start to the
+        next, as ``range_error`` does."""
+        depth = self.defer_depth
+        ridx_w = max(1, (self.rails - 1).bit_length())
+        fx = Array(Signal(len(x_d), name=f"defer_x{i}") for i in range(depth))
+        fr = Array(Signal(ridx_w, name=f"defer_rail{i}") for i in range(depth))
+        fs = Array(Signal(name=f"defer_sign{i}") for i in range(depth))
+        rd, wr = Signal(range(depth)), Signal(range(depth))
+        count = Signal(range(depth + 1))
+        t = [
+            (getattr(dec, f"t{k}_rail"), getattr(dec, f"t{k}_sign"), getattr(dec, f"t{k}_valid"))
+            for k in range(3)
+        ]
+        accept = ~self.flush & ~flushing  # what a lane takes now, it adds
+        pop0, pop1 = Signal(), Signal()
+        m.d.comb += [
+            pop0.eq(accept & ~t[0][2] & (count != 0)),
+            # the head when lane 0 did not take it, the entry after it when it did
+            pop1.eq(accept & ~t[1][2] & Mux(pop0, count >= 2, count != 0)),
+        ]
+        rd1 = Signal(range(depth))
+        m.d.comb += rd1.eq(rd + pop0)  # wraps: the depth is a power of two
+        feeds = []
+        for k, (pop, idx) in enumerate(((pop0, rd), (pop1, rd1))):
+            rail, sign, valid = t[k]
+            x_k, rail_k, sign_k, valid_k = Signal.like(x_d), Signal(ridx_w), Signal(), Signal()
+            m.d.comb += [
+                x_k.eq(Mux(valid, x_d, fx[idx])),
+                rail_k.eq(Mux(valid, rail, fr[idx])),
+                sign_k.eq(Mux(valid, sign, fs[idx])),
+                valid_k.eq(valid | pop),
+            ]
+            feeds.append((x_k, rail_k, sign_k, valid_k))
+        push = t[2][2]
+        pops = Signal(range(3))
+        m.d.comb += pops.eq(pop0 + pop1)
+        overflow = Signal()
+        m.d.comb += overflow.eq(push & accept & (count - pops == depth))
+        take = Signal()
+        m.d.comb += take.eq(push & accept & ~overflow)
+        with m.If(self.flush):
+            m.d.sync += [rd.eq(0), wr.eq(0), count.eq(0)]
+        with m.Else():
+            m.d.sync += [rd.eq(rd + pops), count.eq(count - pops + take)]
+            with m.If(take):
+                m.d.sync += [
+                    fx[wr].eq(x_d),
+                    fr[wr].eq(t[2][0]),
+                    fs[wr].eq(t[2][1]),
+                    wr.eq(wr + 1),
+                ]
+        seen, flag = Signal(), Signal()
+        with m.If(self.start_reduction):
+            m.d.sync += [flag.eq(seen | overflow), seen.eq(0)]
+        with m.Elif(overflow):
+            m.d.sync += seen.eq(1)
+        m.d.comb += self.defer_overflow.eq(flag)
+        return feeds
 
 
 __all__ = [

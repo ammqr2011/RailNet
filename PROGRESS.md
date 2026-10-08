@@ -3,6 +3,19 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: 2 şeritli kesin tile — bir akümülatör şeridi eksik, aynı bitler (2026-10-08)
+
+- `RailNetBf16wTile(lanes=3, acc_lanes=2, defer_depth=16)`: 3. rota terimi FIFO'ya ertelenir, 1-terimli ağırlığın
+  boş bıraktığı şeritte eklenir (tamsayı toplama → sonuç 3 şeritli tile'ınkiyle bit-bit aynı). Sürücü katmanı
+  yüklerken FIFO'nun taşmaması ve geçiş sonunda boşalması için **kabarcıklar** (x=0, boş codebook girdisi) yerleştirir
+  (`railnet/runtime/defer_plan.py`, `load_resident`).
+- **Ölçüldü** (`results/two_lane_tile.json`, tüm Gemma3 1B satırları): 16 girdili FIFO ile kabarcıklar 12 tile'da geçiş
+  çevrimlerinin **%0.137**'si, 4,096 tile'da **%0.094**'ü; en yüksek doluluk 38 (459,264 satırdan birinde).
+- Doğrulandı: RTL simülasyonu golden modelle bit-bit (tek/batch, term_reg, rmw_reg, SRAM modeli; kuyruk kabarcıkları
+  çıkarılınca bozulduğu mutasyonla gösterildi); sürücü + yerleşik kart ko-simülasyonu (sentetik 3-terim ağırlıklı,
+  FIFO 2 ve 16; gerçek Gemma3 1B dilimi). Izgara/üst/yerleşik üst/köprü/yetenek kayıtları `acc_lanes`/`defer_depth`
+  taşıyor; REG_STATUS bit 5 taşmayı bildirir. sky130 sertleştirmesi (`exact_tile_sram2`, 4 makro) koşuyor.
+
 ## YENİ: Ana kart tasarımı — binlerce tile, bir token'ın zamanı nereye gidiyor (2026-10-08)
 
 - `docs/MAIN_DESIGN.md`, `research/main_design.py` → `results/main_design.json` (MODELLENMİŞ; girdiler ölçülmüş: RTL

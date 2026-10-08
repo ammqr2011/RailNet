@@ -59,6 +59,19 @@ def _blocks() -> dict:
             rmw_reg=True,
             sram="sky130",
         ),
+        # the two-lane tile (two lanes for routes of up to three terms, a route's third
+        # term deferred through a 16-entry FIFO to a lane a later weight leaves free): four
+        # macros instead of six (hardware/rtl/bf16w_tile.py: acc_lanes)
+        "exact_tile_sram2": lambda: RailNetBf16wTile(
+            fp16_rails=True,
+            external_decoder=True,
+            external_rails=True,
+            term_reg=True,
+            rmw_reg=True,
+            sram="sky130",
+            acc_lanes=2,
+            defer_depth=16,
+        ),
     }
 
 

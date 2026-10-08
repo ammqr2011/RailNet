@@ -90,13 +90,26 @@ measured parts; aggregate from one HBM3 stack):
 | Tile | Accumulator macros | Cells (mm^2, sky130) | Cycles a weight | Throughput per tile area |
 |---|---:|---:|---:|---:|
 | 3 lanes (today) | 6 (12 with overlap banks) | 2.45 (overlapped) | 1 | 1.00 |
-| **2 lanes, 3-term weights take a second cycle** | 4 (8) | **1.67** | **1.011** (1.10 % of weights; the slowest row of a pass sets it) | **1.47** |
+| **2 lanes, a 3-term weight's third term deferred (built)** | 4 (8) | **1.67** | **1.001** (measured bubbles, 16-entry FIFO) | **1.47** |
 | 3 lanes, Stage B 2 rails a cycle, B = 16 | 96 | 36.9 | 1 | 1.06 |
 | 2 lanes, Stage B 2 rails a cycle, B = 16 | 64 | 24.6 | 1.011 | **1.59** (best per area) |
 
-* **Two lanes.** 98.9 % of weights have at most two route terms. A tile with two lanes takes
-  the rare 3-term weight in two cycles: one lane fewer (a third less accumulator memory, the
-  largest part of the tile) for ~1 % more cycles. Per area it is 1.47x today's tile.
+* **Two lanes -- built (`RailNetBf16wTile(lanes=3, acc_lanes=2)`).** 98.9 % of weights have
+  at most two route terms. The two-lane tile adds a weight's first two terms at once and puts
+  a third in a FIFO (16 entries); a later weight that leaves a lane free -- the 13 % with one
+  term -- adds it. Integer addition in any order is the same sum, so the result is the
+  three-lane tile's bit for bit, as long as the FIFO never overflows and is empty when the
+  pass ends: the driver makes sure of both with **bubbles** (activation 0, an empty codebook
+  entry) that it places when it loads a layer (`railnet/runtime/defer_plan.py`). Measured
+  over every row of Gemma3 1B (`research/two_lane_tile.py` -> `results/two_lane_tile.json`):
+  with 16 entries two linears need bubbles inside their rows (at most 16), the rest only at
+  the end (at most 8); all bubbles together are **0.137 % of the pass cycles on 12 tiles,
+  0.094 % on 4,096**. Exact against the three-lane golden model in RTL simulation
+  (`hardware/rtl/test_bf16w_tile.py`, also batched, with registered terms and accumulator
+  writes, on the SRAM macro's model) and through the driver on a resident card, also on real
+  Gemma3 1B weights (`tests/hardware/test_bf16w_card_cosim.py`); a pass that overflowed would
+  set REG_STATUS bit 5. One lane fewer is a third less accumulator memory, the largest part of
+  the tile: 1.47x the throughput per tile area.
 * **Stage B rate grows with tokens a pass.** One rail a cycle is right for B = 1 (Stage B is
   busy 24 % of a 1,152-input pass); B = 4 fills it; past that Stage B needs 2-8 rails a
   cycle (copies of the multiplier and shifter; the float conversion is shared).
@@ -140,7 +153,7 @@ before leaves):
 | 3 | Codebooks loaded under the previous linear, 8 entries a cycle | card 2.4x at 4,096 tiles | to do |
 | 4 | Linears that share an input in one dispatch | card 1.23x | to do |
 | 5 | K-split rows with an exact accumulator merge | card 1.46x | to do |
-| 6 | Two-lane tile | 1.47x throughput per tile area | to do |
+| 6 | Two-lane tile | 1.47x throughput per tile area; 0.1 % more cycles (measured) | **done** (RTL, driver; sky130 run below) |
 | 7 | Stage B rails a cycle and activation port width with B | aggregate with many sequences | to do |
 
 Until 1 and 2 are done, the host's own work bounds one sequence at ~38 tokens a second,

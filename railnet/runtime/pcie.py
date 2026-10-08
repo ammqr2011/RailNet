@@ -42,6 +42,7 @@ from typing import Any, Optional, Dict
 import numpy as np
 
 from railnet.runtime.card_caps import check_caps, decode_caps
+from railnet.runtime.defer_plan import plan_bubbles
 from railnet.runtime.route_code import encode_groups, encode_stream, pack_beats
 
 # AXI-Lite Register Offsets (hardware/rtl/axi.py:16)
@@ -1830,6 +1831,11 @@ class RailNetPCIeDriver:
                 y = y[: x_scale.shape[0]] * x_scale  # the padding tokens' rows dropped
                 return y if np.ndim(x) == 2 else y[0]
             return y * x_scale
+        if self._two_lane(caps):
+            raise RuntimeError(
+                "two-lane tiles run resident layers only (the driver places their bubbles "
+                "when it loads a layer): load_resident(compiled) first"
+            )
         if int(caps.get("resident_words", 0)):
             raise RuntimeError(
                 "load_resident(compiled) first: this card fetches weights from its own memory"
@@ -1891,19 +1897,40 @@ class RailNetPCIeDriver:
             rank[order] = np.arange(order.size)
             used, local = used[order], rank[local]
         entries = [self._cb_entry(compiled, int(r), caps) for r in used]
+        in_f = int(compiled.in_features)
+        bubbles = None
+        if bf16w and self._two_lane(caps):
+            # Two-lane tiles (hardware/rtl/bf16w_tile.py, acc_lanes): a route's third term
+            # waits in a FIFO for a lane a later weight leaves free. Bubbles -- activation 0,
+            # an empty codebook entry -- go where some row's FIFO would overflow and at the
+            # end of the pass, the same in every row (railnet/runtime/defer_plan.py).
+            n_terms = np.asarray(compiled.term_active, dtype=bool)[used].sum(axis=1)
+            bubbles = plan_bubbles(n_terms[local], int(caps["defer_depth"]))
+            entries.append(0)
+            local = np.insert(local, bubbles, len(entries) - 1, axis=1)
+            in_f += len(bubbles)
         handle = self._load_resident_parts(
             id(compiled),
             out_f,
-            int(compiled.in_features),
+            in_f,
             local,
             rails,
             entries,
             caps,
+            # the last group's tiles past the tensor's end: the empty entry on a two-lane
+            # card (address 0 may be a three-term route, and a row of them fills the FIFO)
+            pad_id=len(entries) - 1 if bubbles is not None else 0,
         )
+        handle["bubbles"] = bubbles
         if bf16w:
             handle["rail_exp_base"] = int(exp_base)
             handle["rail_format"] = rail_format
         return handle
+
+    @staticmethod
+    def _two_lane(caps: Dict[str, Any]) -> bool:
+        """The card's tiles have fewer accumulator lanes than route terms (acc_lanes)."""
+        return bool(caps.get("acc_lanes")) and int(caps["acc_lanes"]) < int(caps["lanes"])
 
     def _load_resident_parts(
         self,
@@ -1914,9 +1941,11 @@ class RailNetPCIeDriver:
         rails: np.ndarray,
         entries: list,
         caps: Dict[str, int],
+        pad_id: int = 0,
     ) -> Dict[str, Any]:
         """Load one layer given its codebook-local route index (out_f x in_f),
-        integer rails and codebook words; ``key`` names it for dispatch."""
+        integer rails and codebook words; ``key`` names it for dispatch. The last output
+        group's tiles past the tensor's end get codebook address ``pad_id``."""
         capacity = int(caps.get("resident_words", 0))
         if len(entries) > caps["codebook_depth"]:
             raise ValueError(
@@ -1939,8 +1968,8 @@ class RailNetPCIeDriver:
         code_short = int(caps.get("route_code_short", 0))
         sequencer = bool(caps.get("layer_sequencer")) and self._bridge_dma
         # the stream's beats: group by group, input by input, every tile's codebook address
-        # (rows past the tensor's end send address 0)
-        beats = np.zeros((groups * in_f, tiles), dtype=np.int64)
+        # (rows past the tensor's end send address pad_id)
+        beats = np.full((groups * in_f, tiles), int(pad_id), dtype=np.int64)
         for g in range(groups):
             rows = local[g * tiles : (g + 1) * tiles]
             beats[g * in_f : (g + 1) * in_f, : rows.shape[0]] = rows.T
@@ -2036,7 +2065,11 @@ class RailNetPCIeDriver:
         """Resident weights: codebook once, then per output group only a few
         CSR writes. The first group streams the activations and records them on
         the card; the rest replay them, so the host sends x once per layer."""
-        out_f, in_f = int(compiled.out_features), int(compiled.in_features)
+        bubbles = handle.get("bubbles")
+        if bubbles is not None and len(bubbles):
+            # the layer's bubbles, as loaded: an activation of 0 at each (load_resident)
+            x16 = np.insert(np.asarray(x16), bubbles, 0, axis=-1)
+        out_f, in_f = int(compiled.out_features), int(handle["in_features"])
         tiles = caps["num_tiles"]
         prog = handle.get("prog")
         if prog is not None:

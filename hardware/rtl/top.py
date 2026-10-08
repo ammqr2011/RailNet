@@ -52,6 +52,8 @@ class RailNetTop(wiring.Component):
         term_reg: bool = False,
         batch: int = 1,
         rmw_reg: bool = False,
+        acc_lanes: int | None = None,
+        defer_depth: int = 32,
     ):
         if batch > 1 and (datapath != "bf16w" or not weight_stream):
             raise ValueError("batched passes need BF16-weight tiles and the weight stream")
@@ -96,6 +98,9 @@ class RailNetTop(wiring.Component):
         # in-band path takes the bits above 32 from REG_PROG_DATA_HI.
         self.datapath = datapath
         self.lanes = lanes
+        # acc_lanes=2: two-lane tiles with a deferred third route term (RailNetGrid)
+        self.acc_lanes = lanes if acc_lanes is None else acc_lanes
+        self.defer_depth = defer_depth
         self.codebook_banks = codebook_banks
         self.act_w = ACT_W if datapath == "int8" else BF16W_ACT_W
         self.cb_w = 27 if datapath == "int8" else term_width(rails) * lanes
@@ -225,6 +230,9 @@ class RailNetTop(wiring.Component):
             "load_w": None,
             "batch": int(self.batch),
             "abort": False,  # the pass aborts on a soft reset; no engine state to report
+            # 0: a lane for every route term (as every card built before two-lane tiles)
+            "acc_lanes": int(self.acc_lanes) if self.acc_lanes < self.lanes else 0,
+            "defer_depth": int(self.defer_depth) if self.acc_lanes < self.lanes else 0,
         }
 
     def elaborate(self, platform):
@@ -254,6 +262,8 @@ class RailNetTop(wiring.Component):
             term_reg=self.term_reg,
             batch=self.batch,
             rmw_reg=self.rmw_reg,
+            acc_lanes=self.acc_lanes,
+            defer_depth=self.defer_depth,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather
@@ -348,6 +358,7 @@ class RailNetTop(wiring.Component):
                 Mux(self.ext_rail_exp_base_en, self.ext_rail_exp_base, csr.rail_exp_base)
             ),
             csr.status_range_error.eq(grid.range_error),
+            csr.status_defer_overflow.eq(grid.defer_overflow),
             grid.active_bank.eq(csr.active_bank),
             grid.prog_bank.eq(csr.prog_bank),
         ]

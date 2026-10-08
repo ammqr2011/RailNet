@@ -20,7 +20,9 @@ configuration in read-only registers of BAR0, fixed at synthesis:
            route_code_groups [18:22] (coded-stream decoders; 0 on a card without the code),
            batch [22:26] (tokens per weight pass; 0 on a card built before batching: one),
            abort [26] (CTRL bit 1 aborts a layer and the card reports what it is doing at
-           0xA0 / 0xA4, hardware/rtl/resident.py)
+           0xA0 / 0xA4, hardware/rtl/resident.py), acc_lanes [27:29] (accumulator lanes
+           when fewer than ``lanes``: two-lane tiles defer a route's third term; 0 on a
+           card built before), defer_depth [29:32] (log2 of their FIFO's entries; 0: none)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -72,6 +74,8 @@ _FIELDS: Dict[str, tuple] = {
     "route_code_groups": (0x7C, 18, 4, "int"),
     "batch": (0x7C, 22, 4, "int"),
     "abort": (0x7C, 26, 1, "bool"),
+    "acc_lanes": (0x7C, 27, 2, "int"),
+    "defer_depth": (0x7C, 29, 3, "log2"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -110,6 +114,7 @@ _AT_MOST = (
     "resident_words",
     "x_depth",
     "prog_words",
+    "defer_depth",  # the driver's bubbles keep a FIFO of at most the card's depth
 )
 
 
@@ -126,6 +131,11 @@ def _to_int(key: str, value: Any, kind: str) -> int:
         return _DATAPATHS.index(value)
     if kind == "width":
         return 0 if value is None else int(value)
+    if kind == "log2":  # a power of two, or 0 / None for none
+        v = int(value or 0)
+        if v & (v - 1) or v == 1:
+            raise ValueError(f"{key}={value!r}: expected a power of two above 1, or 0")
+        return v.bit_length() - 1 if v else 0
     return int(value or 0)
 
 
@@ -138,6 +148,8 @@ def _from_int(value: int, kind: str) -> Any:
         return _DATAPATHS[value]
     if kind == "width":
         return value or None
+    if kind == "log2":
+        return 1 << value if value else 0
     return value
 
 
@@ -181,6 +193,11 @@ def check_caps(card: Dict[str, Any], claimed: Dict[str, Any]) -> List[str]:
             bad = bool(value) and value != have
         elif key in ("route_code_groups", "batch"):  # 0 (an older card) and 1 are the same
             bad = value is not None and (int(value) or 1) != (int(have) or 1)
+        elif key == "acc_lanes":  # 0 (an older card): as many as its lanes
+            bad = value is not None and (
+                (int(value) or claimed.get("lanes", card.get("lanes")))
+                != (int(have or 0) or card.get("lanes"))
+            )
         elif key in _AT_MOST:
             bad = value is not None and int(value) > int(have)
         else:

@@ -646,10 +646,13 @@ def _run_batched(
     clear=False,
     rmw_reg=False,
     sram=None,
+    tile_kw=None,
+    flags=None,
 ):
     """The batched tile: ``xs`` (batch, n_in) activations streamed together against each row
     of route ids; returns per row the batch results. ``clear``: flush once, then every pass
-    reads-and-clears (acc_clear), so a wrong clear shows up in the next row."""
+    reads-and-clears (acc_clear), so a wrong clear shows up in the next row. ``tile_kw``:
+    more of the tile's parameters; ``flags`` collects each row's defer_overflow."""
     act_w = 32
     rails_cnt = len(rails_bf16)
     dut = RailNetBf16wTile(
@@ -661,7 +664,9 @@ def _run_batched(
         batch=batch,
         rmw_reg=rmw_reg,
         sram=sram,
+        **(tile_kw or {}),
     )
+    deep = int(bool((tile_kw or {}).get("term_reg")))
     mask = (1 << act_w) - 1
     if batch == 1:  # x is a signed activation
         beats = [int(v) for v in xs[0]]
@@ -700,7 +705,7 @@ def _run_batched(
                 ctx.set(dut.valid_in, 1)
                 await ctx.tick()
             ctx.set(dut.valid_in, 0)
-            for _ in range(3 + int(rmw_reg)):
+            for _ in range(3 + int(rmw_reg) + deep):
                 await ctx.tick()
             ctx.set(dut.start_reduction, 1)
             await ctx.tick()
@@ -709,6 +714,8 @@ def _run_batched(
                 if ctx.get(dut.done):
                     y = ctx.get(dut.y)
                     out.append([(y >> (32 * b)) & 0xFFFFFFFF for b in range(batch)])
+                    if flags is not None:
+                        flags.append(ctx.get(dut.defer_overflow))
                     break
                 await ctx.tick()
             else:
@@ -824,3 +831,106 @@ def test_the_sram_model_garbles_a_word_read_while_written():
         sim.run()
     assert got[None] == [0x1234, 0x5678]
     assert got["model"] == [0x1234 ^ 0xFFFF, 0x5678]
+
+
+def _three_term_heavy(rng, rails_cnt, n_routes, empty=True):
+    """A codebook where a third of the routes have three terms and a third one (so the
+    deferred-term FIFO fills and drains), and one empty entry last (the bubble)."""
+    codebook, terms = [], []
+    for r in range(n_routes):
+        n = (1, 2, 3)[r % 3]
+        picked = rng.choice(rails_cnt, n, replace=False)
+        codebook.append(
+            _word([(int(q), int(rng.choice([-1, 1]))) for q in picked], tw=term_width(rails_cnt))
+        )
+        terms.append(n)
+    if empty:
+        codebook.append(0)
+        terms.append(0)
+    return codebook, np.array(terms, dtype=np.int8)
+
+
+@pytest.mark.parametrize(
+    "batch,term_reg,rmw_reg,sram,depth",
+    [
+        (1, False, False, None, 4),
+        (1, True, False, None, 2),
+        (2, False, True, "model", 4),
+        (3, True, True, "model", 8),
+    ],
+)
+def test_two_lane_tile_with_deferred_third_terms_equals_the_golden_model(
+    batch, term_reg, rmw_reg, sram, depth
+):
+    """acc_lanes=2: a route's third term waits in the FIFO and a later weight's free lane
+    adds it. With the driver's bubbles (railnet/runtime/defer_plan.py) placed for a FIFO
+    of ``depth`` -- small, so rows overflow without them -- every token's result is the
+    three-lane golden model's, and no pass flags an overflow."""
+    from railnet.runtime.defer_plan import check_plan, insert_bubbles, plan_bubbles, route_terms
+
+    rng = np.random.default_rng(700 + 10 * batch + depth)
+    rails_cnt, n_routes, n_in = 32, 24, 48
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-20, 0, rails_cnt)
+    ).astype(np.float32)
+    rails_bf16 = f32_to_bf16_bits(rails)
+    codebook, n_terms = _three_term_heavy(rng, rails_cnt, n_routes)
+    bubble = len(codebook) - 1
+    top = 2**31
+    xs = rng.integers(-top + 1, top, (batch, n_in))
+    # a run of three-term weights (the FIFO fills), then mixed, then one-term weights
+    rows = np.array(
+        [
+            np.concatenate([np.full(12, 2), rng.integers(0, n_routes, n_in - 12)]),
+            rng.integers(0, n_routes, n_in),
+            np.where(np.arange(n_in) % 2, 2, 5),
+            # ends on a run of three-term weights: only the tail bubbles empty the FIFO
+            np.concatenate([rng.integers(0, n_routes, n_in - 20), np.full(20, 2)]),
+        ]
+    )
+    plan = plan_bubbles(route_terms(n_terms, rows), depth)
+    assert len(plan) > 0  # the rows need bubbles at this depth
+    assert check_plan(route_terms(n_terms, rows), depth, plan)["overflows"] == 0
+    xs_b, rows_b = insert_bubbles(xs, rows, plan, bubble)
+    base = rail_exp_base(rails_bf16)
+    flags = []
+    got = _run_batched(
+        rails_bf16, codebook, xs_b, rows_b, batch, exp_base=base, clear=True, rmw_reg=rmw_reg,
+        sram=sram, tile_kw={"acc_lanes": 2, "defer_depth": depth, "term_reg": term_reg},
+        flags=flags,
+    )  # fmt: skip
+    assert flags == [0] * len(rows)
+    for i, (route_ids, ys) in enumerate(zip(rows, got)):
+        for b in range(batch):
+            want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
+            assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
+
+
+def test_two_lane_tile_flags_a_fifo_overflow():
+    """Without bubbles, a run of three-term weights longer than the FIFO drops terms: the
+    pass's defer_overflow is set (and the next, clean pass clears it)."""
+    rng = np.random.default_rng(42)
+    rails_cnt, n_routes, n_in = 32, 24, 16
+    rails_bf16 = f32_to_bf16_bits(
+        (rng.uniform(1, 2, rails_cnt) * 2.0 ** rng.integers(-10, 0, rails_cnt)).astype(np.float32)
+    )
+    codebook, _ = _three_term_heavy(rng, rails_cnt, n_routes)
+    xs = rng.integers(-1000, 1000, (1, n_in))
+    rows = np.array([np.full(n_in, 2), np.full(n_in, 1)])  # 3-term run; then 2-term weights
+    flags = []
+    _run_batched(
+        rails_bf16, codebook, xs, rows, 1, exp_base=rail_exp_base(rails_bf16),
+        tile_kw={"acc_lanes": 2, "defer_depth": 4}, flags=flags,
+    )  # fmt: skip
+    assert flags == [1, 0]
+
+
+def test_two_lanes_need_three_term_routes_and_the_exact_stage_b():
+    with pytest.raises(ValueError):
+        RailNetBf16wTile(lanes=4, acc_lanes=2)
+    with pytest.raises(ValueError):
+        RailNetBf16wTile(lanes=3, acc_lanes=2, stage_b="float")
+    with pytest.raises(ValueError):
+        RailNetBf16wTile(lanes=3, acc_lanes=2, defer_depth=12)

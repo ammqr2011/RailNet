@@ -41,6 +41,8 @@ EXACT_CARD = {
     "route_code_groups": 3,
     "batch": 1,
     "abort": True,
+    "acc_lanes": 2,  # two-lane tiles, a route's third term deferred
+    "defer_depth": 16,
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -71,6 +73,8 @@ GRID = EXACT_CARD | {
     "route_code_groups": 0,
     "batch": 0,  # a card built before batching: one token per pass
     "abort": False,
+    "acc_lanes": 0,  # built before two-lane tiles: as many as its lanes
+    "defer_depth": 0,
     "word_w": None,
     "load_w": None,
 }

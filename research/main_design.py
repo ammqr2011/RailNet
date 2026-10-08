@@ -263,8 +263,10 @@ def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, bat
             "in": lm_head["in"],
             "rails": RAILS,
             "routes": lm_head["distinct_values"],
-            # its routes not compiled yet: twice the model's mean 3-term weights a row
+            # its routes not compiled yet: twice the model's mean 3-term weights a row, and
+            # the most bubbles any linear needs at the end of a pass (16-entry FIFO)
             "three_term_per_row_max": math.ceil(0.0110 * lm_head["in"] * 2),
+            "two_lane_bubbles": 8,
         }
         dispatches.append([head])
     parts = {"passes": 0.0, "fixed": 0.0, "codebook_engine": 0.0}
@@ -274,8 +276,13 @@ def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, bat
         split = math.ceil(in_f / opts["pass_max"]) if opts["pass_max"] else 1
         pass_in = math.ceil(in_f / split)
         stall = 0
-        if opts["lanes"] == 2:  # the slowest row's 3-term weights, one more cycle each
-            stall = math.ceil(max(m["three_term_per_row_max"] for m in members) / split)
+        if opts["lanes"] == 2:
+            # the layer's bubbles for a 16-entry FIFO, measured (results/two_lane_tile.json);
+            # without them, the slowest row's 3-term weights, one more cycle each
+            stall = max(
+                m.get("two_lane_bubbles", math.ceil(m["three_term_per_row_max"] / split))
+                for m in members
+            )
         merge = RAILS * batch / opts["merge_words"] + split if split > 1 else 0
         stage_b = stage_b_cycles(batch, opts["stage_b_rate"]) + merge
         group = max(pass_in + 8 + stall, stage_b) + 1  # + 1: registered route terms
@@ -392,6 +399,14 @@ def main() -> int:
     else:
         linears = model_linears(Path(args.artifact))
         lm_head = lm_head_values(Path(args.model))
+    two_lane = ROOT / "results" / "two_lane_tile.json"
+    if two_lane.exists():  # each linear's bubbles on a two-lane tile, 16-entry FIFO
+        bubbles = {
+            r["tensor"]: r["by_depth"]["16"]["inside"] + r["by_depth"]["16"]["tail"]
+            for r in json.loads(two_lane.read_text(encoding="utf-8"))["linears"]
+        }
+        for lin in linears:
+            lin["two_lane_bubbles"] = bubbles[lin["name"]]
     hosts = load("host_step_cost.json")["per_context"]
     host_row = min(hosts, key=lambda r: abs(r["context"] - args.context))
     entropy = load("route_id_entropy.json")["summary"]

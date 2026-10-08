@@ -136,6 +136,8 @@ class AxiLiteCsr(wiring.Component):
                 "prog_data_hi": Out(8),
                 "rail_exp_base": Out(8),
                 "status_range_error": In(1),
+                # a two-lane tile's deferred-term FIFO overflowed (RailNetBf16wTile)
+                "status_defer_overflow": In(1, init=0),
             }
         )
 
@@ -340,7 +342,8 @@ class AxiLiteCsr(wiring.Component):
                             reg_active_bank,
                             reg_bank_ready,
                             self.status_range_error,
-                            Const(0, 3),
+                            self.status_defer_overflow,
+                            Const(0, 2),
                             Const(self.num_tiles, 8),
                             Const(0, 16),
                         )

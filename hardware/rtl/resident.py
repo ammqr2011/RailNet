@@ -146,6 +146,8 @@ class ResidentWeightTop(wiring.Component):
         abort_quiet: int = 64,
         mem_limit: int = 65536,
         abort: bool = True,
+        acc_lanes: int | None = None,
+        defer_depth: int = 32,
     ):
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -209,6 +211,9 @@ class ResidentWeightTop(wiring.Component):
             batch=batch,
             # each lane writes its accumulator a cycle after computing it
             rmw_reg=rmw_reg,
+            # two-lane tiles: a route's third term deferred (the driver places bubbles)
+            acc_lanes=acc_lanes,
+            defer_depth=defer_depth,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails
