@@ -5,7 +5,10 @@ a large block's run fills a small disk long before it ends (the exact tile's fir
 did). A step reads only the views its input state names, and the state passed on names
 each view's latest file, so a file in an earlier step's directory that the newest state
 (and the input state of a step still running) no longer names is never read again. This
-deletes those, above a size, and keeps every report, log and metric.
+deletes those, above a size, and keeps every report, log and metric. OpenLane resuming a
+run (``--from <step>``) loads every finished step's input and output states and rejects
+one naming a missing file, so the views of a deleted file become null in the older states
+(as OpenLane writes a view no step has made).
 
     python hardware/asic/ol2/prune_run.py hardware/asic/ol2/<block>/runs/<tag> [--watch PID]
 """
@@ -87,7 +90,36 @@ def prune(run: Path, min_bytes: int = 1 << 20) -> int:
                 continue
             freed += f.stat().st_size
             f.unlink()
+    # a resume loads every finished step's input and output states (the newest name only
+    # kept files, so they do not change)
+    for d in done:
+        _forget_missing(d / "state_in.json")
+        _forget_missing(d / "state_out.json")
     return freed
+
+
+def _forget_missing(state_path: Path) -> None:
+    """Null the views of a state that name files no longer there (so a resume loads it)."""
+    if not state_path.exists():
+        return
+    state = json.loads(state_path.read_text())
+
+    def scrub(obj):
+        if isinstance(obj, str) and "/" in obj and not os.path.exists(obj):
+            return None
+        if isinstance(obj, dict):
+            return {k: scrub(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [scrub(v) for v in obj]
+        return obj
+
+    views = {k: v for k, v in state.items() if k != "metrics"}
+    scrubbed = scrub(views)
+    if scrubbed != views:
+        state.update(scrubbed)
+        tmp = state_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(state, indent=2))
+        tmp.replace(state_path)
 
 
 def main() -> int:

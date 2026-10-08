@@ -46,7 +46,12 @@ def test_only_files_no_current_state_names_are_deleted(tmp_path):
     )
     # every state names every view (OpenLane's states are cumulative)
     nl = str(s1 / "top.nl.v")
-    s3 = _step(run, "03-openroad-placement", {"top.odb": big, "top.def": big})
+    s3 = _step(
+        run,
+        "03-openroad-placement",
+        {"top.odb": big, "top.def": big},
+        state_in={"views": {"nl": nl, "odb": str(s2 / "top.odb")}},
+    )
     (s3 / "state_out.json").write_text(
         json.dumps({"views": {"nl": nl, "odb": str(s3 / "top.odb"), "def": str(s3 / "top.def")}})
     )
@@ -85,6 +90,13 @@ def test_only_files_no_current_state_names_are_deleted(tmp_path):
     for f in kept:
         assert f.exists(), f
     assert freed == len(gone) * big
+    # an older state naming a deleted file names nothing there now (a resume loads it)
+    s2_state = json.loads((s2 / "state_out.json").read_text())
+    assert s2_state["views"] == {"nl": str(s1 / "top.nl.v"), "odb": None}
+    s3_in = json.loads((s3 / "state_in.json").read_text())  # input states too
+    assert s3_in["views"]["odb"] is None
+    s4a_state = json.loads((s4a / "state_out.json").read_text())
+    assert s4a_state["views"]["odb"] == str(s4a / "top.odb")  # the newest untouched
 
 
 def test_nothing_is_deleted_before_a_step_finishes(tmp_path):
