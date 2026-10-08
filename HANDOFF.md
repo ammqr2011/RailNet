@@ -197,6 +197,20 @@
    `oom_score_adj`'ini yükseltin (kendi süreçlerinizi düşüremezsiniz). B=4 Artix P&R: router2 iki kez
    takıldı (~350 / ~1,100 aşırı kullanım); `--router router1` ile koşuyor (`scratchpad/a7b4r1.sh`).
 
+3q. **2026-10-08 (gece yarısı) — K6c ✅ (kısmi), yerel testler, B=4 teşhisi, uzun işler:** K6c SRAM tile'ı
+   s12 (CLM-79): Magic DRC 0 (makro özeti yöntemi), LVS 0, 9 köşede 50 MHz; 14 anten ağı. Yerel testler
+   7fbfbb0'da: `tests` 1,331 geçti / 10 atlandı, `hardware/rtl` 87 geçti (GitHub CI hâlâ faturalandırma).
+   Disk önek önbelleği ölçüldü: yeniden başlatmadan sonra TTFT 106.8 → 1.98 s. **B=4 Artix:** 12 tile üç
+   denemede yönlenmedi; 8 tile da router2'de **aynı 1,141 aşırı kullanımda** takıldı → tile sayısından
+   bağımsız, ortak bir yapı (aktivasyon/sonuç yolu, CDC'ler?) şüpheli; teşhis için 4 tile × B=4 koşuyor
+   (`scratchpad/a7b4t4.sh`; 2 tile mümkün değil: program kelimesi kart belleği kelimesine sığmıyor).
+   **K6b FF tile (`exact_tile`, t3):** heuristic diyotla OpenROAD anten denetleyicisi segfault (t2) →
+   kapalı; GRT sonrası 1,503 → 1,334 anten ağı (uzun teller; tam imza beklenmez, alan/zamanlama için).
+   **Konteyner bu gece 3 kez yeniden başladı:** uzun OpenLane koşuları kaldığı adımdan
+   `--run-tag <t> --from <Step>` ile sürer — ama `prune_run.py` silinmiş dosyaları eski state'lerde
+   null'lamalı (yapıyor) ve state dosyalarının mtime'ını korumalı (OpenLane en yeni state_out'tan başlar;
+   yapıyor). Yarım kalan adım dizinini silip sonraki adımdan `--from` verin.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
