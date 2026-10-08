@@ -221,3 +221,142 @@ def test_rms_norm_is_the_hosts(n):
         var = np.add.reduce((row * row)[None, :], axis=-1, keepdims=True) / n
         want = (row * (1.0 / np.sqrt(var + eps)) * scale)[0]
         np.testing.assert_array_equal(np.array(got, dtype=np.uint64), want.view(np.uint64))
+
+
+def test_gelu_tanh_is_the_hosts():
+    """GELU (tanh form) times the up projection: hostmath.gelu_tanh_reference's bits over
+    the MLP's range, tiny values, both signs, and past tanh's saturation at 22."""
+    from hardware.rtl.layer_unit import GeluTanh
+    from railnet.hostmath import gelu_tanh_reference
+
+    rng = np.random.default_rng(9)
+    x = np.concatenate(
+        [
+            rng.standard_normal(200) * 3.0,
+            rng.standard_normal(40) * 1e-6,
+            rng.uniform(-60, 60, 40),
+            [0.0, -0.0, 1.0, -1.0, 5.0, -5.0, 30.0, -30.0, 1e-300, 7.9, -7.9],
+        ]
+    )
+    mul = np.concatenate([rng.standard_normal(len(x) - 10) * 2.0, np.ones(10)])
+    want = gelu_tanh_reference(x, mul).view(np.uint64)
+    dut = GeluTanh()
+    out = []
+
+    async def tb(ctx):
+        for xv, mv in zip(x.view(np.uint64), mul.view(np.uint64)):
+            ctx.set(dut.x, int(xv))
+            ctx.set(dut.mul, int(mv))
+            ctx.set(dut.valid_in, 1)
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                out.append(ctx.get(dut.y))
+        ctx.set(dut.valid_in, 0)
+        for _ in range(200):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                out.append(ctx.get(dut.y))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    got = np.array(out, dtype=np.uint64)
+    assert len(got) == len(x)
+    bad = np.flatnonzero(got != want)
+    assert not bad.size, [(x[i], mul[i], hex(got[i]), hex(want[i])) for i in bad[:5]]
+
+
+@pytest.mark.parametrize("t_keys,d,seed", [(37, 48, 1), (5, 24, 2), (64, 64, 3)])
+def test_attention_mix_is_the_hosts(t_keys, d, seed):
+    """The probabilities' weighted sum of the values through AttnMix8, column groups of
+    eight interleaved three at a time (a short last round padded with zero columns):
+    hostmath.attn_mix_reference's bits."""
+    from hardware.rtl.layer_unit import AttnMix8
+    from railnet.hostmath import attn_mix_reference
+
+    rng = np.random.default_rng(seed)
+    p = rng.dirichlet(np.ones(t_keys))
+    p[-1] = 0.0  # a masked key's probability
+    v = rng.standard_normal((t_keys, d)) * 2.0 ** rng.integers(-10, 10, (t_keys, d))
+    want = attn_mix_reference(p[None, None, :], v[None])[0, 0].view(np.uint64)
+    groups = -(-d // LANES)
+    groups += -groups % INTERLEAVE
+    vp = np.zeros((t_keys, groups * LANES))
+    vp[:, :d] = v
+    dut = AttnMix8()
+    out = []
+
+    def word(vals):
+        return sum(
+            int(b) << (64 * j) for j, b in enumerate(np.asarray(vals, np.float64).view(np.uint64))
+        )
+
+    async def tb(ctx):
+        for g0 in range(0, groups, INTERLEAVE):
+            for t in range(t_keys):
+                for g in range(g0, g0 + INTERLEAVE):
+                    ctx.set(dut.p, int(np.float64(p[t]).view(np.uint64)))
+                    ctx.set(dut.v, word(vp[t, g * LANES : (g + 1) * LANES]))
+                    ctx.set(dut.first, int(t == 0))
+                    ctx.set(dut.last, int(t == t_keys - 1))
+                    ctx.set(dut.valid_in, 1)
+                    await ctx.tick()
+                    if ctx.get(dut.valid_out):
+                        out.append(ctx.get(dut.y))
+        ctx.set(dut.valid_in, 0)
+        for _ in range(12):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                out.append(ctx.get(dut.y))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    got = np.array([(w >> (64 * j)) & (2**64 - 1) for w in out for j in range(LANES)], np.uint64)
+    np.testing.assert_array_equal(got[:d], want)
+
+
+@pytest.mark.parametrize("head_dim,base", [(256, 10000.0), (64, 1000000.0)])
+def test_rope_is_the_hosts(head_dim, base):
+    """Rope over whole heads at a few positions (rope_cos_sin's tables of the host's sin
+    and cos): the bits of ``qh * cos + rotate_half(qh) * sin``."""
+    from hardware.rtl.layer_unit import Rope
+    from railnet.transformer import _rope_cos_sin, rotate_half
+
+    rng = np.random.default_rng(head_dim)
+    pos = np.array([0, 1, 7, 300, 32767])
+    cos, sin = _rope_cos_sin(pos, head_dim, base, None)
+    qh = rng.standard_normal((len(pos), head_dim)) * 2.0 ** rng.integers(-8, 8, (len(pos), 1))
+    want = (qh * cos + rotate_half(qh) * sin).view(np.uint64).reshape(-1)
+    h = head_dim // 2
+    dut = Rope()
+    out = []
+
+    def u(x):
+        return int(np.float64(x).view(np.uint64))
+
+    async def tb(ctx):
+        for r in range(len(pos)):
+            for i in range(head_dim):
+                ctx.set(dut.x, u(qh[r, i]))
+                ctx.set(dut.other, u(qh[r, (i + h) % head_dim]))
+                ctx.set(dut.first_half, int(i < h))
+                ctx.set(dut.cos, u(cos[r, i]))
+                ctx.set(dut.sin, u(sin[r, i]))
+                ctx.set(dut.valid_in, 1)
+                await ctx.tick()
+                if ctx.get(dut.valid_out):
+                    out.append(ctx.get(dut.y))
+        ctx.set(dut.valid_in, 0)
+        for _ in range(Rope.LATENCY + 2):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                out.append(ctx.get(dut.y))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    np.testing.assert_array_equal(np.array(out, dtype=np.uint64), want)

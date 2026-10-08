@@ -668,4 +668,204 @@ class RmsNorm(wiring.Component):
         return m
 
 
-__all__ = ["INTERLEAVE", "LANES", "AttnDot8", "Fp64Exp", "Fp64Rint", "RmsNorm", "Softmax"]
+class AttnMix8(wiring.Component):
+    """The attention's weighted sum of values, ``hostmath.attn_mix_reference``'s bits:
+    out[d] = sum_t p[t] v[t, d], each column from +0.0 in increasing t (a product rounded,
+    then added). Eight columns a cycle: eight multipliers take p[t] and v[t, d..d+8), eight
+    lane adders keep the columns' sums -- three groups of eight columns interleaved, so a
+    group's sums return from the adders as its next key's products arrive (as AttnDot8's
+    dot products). The caller sends, for each key t in turn, the three groups' columns
+    (``first`` at t = 0, ``last`` at the last key); a group's eight finished sums leave
+    together (``y``, 8 x 64 bits) in the order the groups finished."""
+
+    p: In(64)
+    v: In(64 * LANES)
+    first: In(1)
+    last: In(1)
+    valid_in: In(1)
+    y: Out(64 * LANES)
+    valid_out: Out(1)
+
+    def elaborate(self, platform):
+        m = Module()
+        tags = [Cat(self.first, self.last)]
+        for i in range(MUL_LAT):
+            t = Signal(2, name=f"mtag{i}")
+            m.d.sync += t.eq(tags[-1])
+            tags.append(t)
+        p_first, p_last = tags[-1][0], tags[-1][1]
+        outs = []
+        valid = None
+        for j in range(LANES):
+            mul, add = Fp64Mul(), Fp64Add()
+            m.submodules[f"mul{j}"], m.submodules[f"add{j}"] = mul, add
+            m.d.comb += [
+                mul.a.eq(self.p),
+                mul.b.eq(self.v[64 * j : 64 * (j + 1)]),
+                mul.valid_in.eq(self.valid_in),
+                add.a.eq(Mux(p_first, 0, add.y)),  # a column starts from +0.0
+                add.b.eq(mul.y),
+                add.sub.eq(0),
+                add.valid_in.eq(mul.valid_out),
+            ]
+            outs.append(add.y)
+            valid = mul.valid_out
+        done = _delay(m, p_last & valid, ADD_LAT, "mix_last")
+        m.d.comb += [self.y.eq(Cat(*outs)), self.valid_out.eq(done)]
+        return m
+
+
+class _Pipe:
+    """A fixed pipeline built operation by operation: every value carries the cycle it is
+    ready (constants: always), and an operation takes its operands delayed to the later of
+    their cycles -- so a chain of fully pipelined units is aligned by construction."""
+
+    LAT = {"add": 3, "sub": 3, "mul": 3, "div": None, "rint": 1}
+
+    def __init__(self, m: Module):
+        self.m, self.n = m, 0
+
+    def at(self, v, t: int):
+        sig, tv = v
+        if tv is None:
+            return sig
+        assert t >= tv, (t, tv)
+        self.n += 1
+        return _delay(self.m, sig, t - tv, f"p{self.n}")
+
+    @staticmethod
+    def const(x: float):
+        return (Const(_bits(x), 64), None)
+
+    def _t(self, *vals) -> int:
+        return max((tv for _, tv in vals if tv is not None), default=0)
+
+    def op(self, kind: str, a, b=None):
+        self.n += 1
+        t = self._t(a, b) if b is not None else self._t(a)
+        if kind in ("add", "sub"):
+            u = Fp64Add()
+            self.m.d.comb += u.sub.eq(kind == "sub")
+        elif kind == "mul":
+            u = Fp64Mul()
+        elif kind == "div":
+            u = Fp64Div()
+        else:
+            u = Fp64Rint()
+        self.m.submodules[f"{kind}{self.n}"] = u
+        self.m.d.comb += u.a.eq(self.at(a, t))
+        if b is not None:
+            self.m.d.comb += u.b.eq(self.at(b, t))
+        if hasattr(u, "valid_in"):
+            self.m.d.comb += u.valid_in.eq(1)
+        lat = Fp64Div.LATENCY if kind == "div" else self.LAT[kind]
+        return (u.y, t + lat)
+
+    def comb(self, fn, *vals, width: int = 64):
+        t = self._t(*vals)
+        out = Signal(width, name=f"c{self.n}")
+        self.n += 1
+        self.m.d.comb += out.eq(fn(*(self.at(v, t) for v in vals)))
+        return (out, t)
+
+
+class GeluTanh(wiring.Component):
+    """``hostmath.gelu_tanh_reference(x, mul)`` in hardware, its bits, one a cycle: the
+    tanh GELU's steps in PyTorch's order -- t = x * x * x * 0.044715 + x, times
+    sqrt(2 / pi); tanh(t) = em / (em + 2), em = expm1(2 min(|t|, 22)) (ln 2 reduction, the
+    degree-13 Horner polynomial, 2^k em(r) + (2^k - 1)), 1 above 22, t's sign; then
+    0.5 x (tanh + 1), times ``mul`` (the up projection; 1.0 for none). A fixed pipeline of
+    ``LATENCY`` cycles (``_Pipe``). Finite inputs (the host never feeds a NaN)."""
+
+    def __init__(self):
+        super().__init__(
+            {"x": In(64), "mul": In(64), "valid_in": In(1), "y": Out(64), "valid_out": Out(1)}
+        )
+        self.LATENCY = None
+
+    def elaborate(self, platform):
+        m = Module()
+        h = hostmath
+        p = _Pipe(m)
+        c = p.const
+        x, mul = (self.x, 0), (self.mul, 0)
+        t = p.op("mul", x, x)
+        t = p.op("mul", t, x)
+        t = p.op("mul", t, c(0.044715))
+        t = p.op("add", t, x)
+        u = p.op("mul", t, c(h._GELU_C))
+        # tanh(u)
+        a = p.comb(lambda v: Cat(v[0:63], Const(0, 1)), u)
+        big = p.comb(lambda v: _gt(m, v, Const(_bits(h._TANH_ONE), 64), "tanh_big"), a, width=1)
+        ac = p.comb(lambda v, g: Mux(g, _bits(h._TANH_ONE), v), a, big)
+        y = p.op("mul", ac, c(2.0))
+        k = p.op("rint", p.op("mul", y, c(h._INV_LN2)))
+        a1 = p.op("mul", k, c(h._LN2_HI))
+        a2 = p.op("mul", k, c(h._LN2_LO))
+        r = p.op("sub", p.op("sub", y, a1), a2)
+        coeffs = h._INV_FACT[1:]
+        q = c(coeffs[-1])
+        for co in coeffs[-2::-1]:
+            q = p.op("add", p.op("mul", q, r), c(co))
+        q = p.op("mul", q, r)
+        s = p.comb(lambda kk: _pow2(m, _int_of(m, kk, "tanh_k"), "tanh_s"), k)
+        em = p.op("add", p.op("mul", s, q), p.op("sub", s, c(1.0)))
+        th = p.op("div", em, p.op("add", em, c(2.0)))
+        th = p.comb(lambda v, g: Mux(g, _bits(1.0), v), th, big)
+        th = p.comb(lambda v, uu: Cat(v[0:63], uu[63]), th, u)  # copysign(t, u)
+        th1 = p.op("add", th, c(1.0))
+        out = p.op("mul", p.op("mul", c(0.5), x), th1)
+        out = p.op("mul", out, mul)
+        lat = out[1]
+        self.LATENCY = lat + 1
+        m.d.sync += [self.y.eq(out[0]), self.valid_out.eq(_delay(m, self.valid_in, lat, "gv"))]
+        return m
+
+
+class Rope(wiring.Component):
+    """The rotary embedding of one element, the host's bits:
+    ``qh * cos + rotate_half(qh) * sin`` (railnet/transformer.py), rotate_half(x)[i] =
+    -x[i + D/2] in the first half and x[i - D/2] in the second -- the negation exact, two
+    rounded products and a rounded sum, as numpy evaluates the expression. The caller sends
+    the element, its partner (``other``), ``first_half`` and the position's cos and sin
+    (rope_cos_sin's, a table the host fills: they depend on the position only); one a cycle,
+    ``LATENCY`` cycles to its result."""
+
+    LATENCY = MUL_LAT + ADD_LAT + 1
+
+    x: In(64)
+    other: In(64)
+    first_half: In(1)
+    cos: In(64)
+    sin: In(64)
+    valid_in: In(1)
+    y: Out(64)
+    valid_out: Out(1)
+
+    def elaborate(self, platform):
+        m = Module()
+        p = _Pipe(m)
+        rot = p.comb(lambda o, f: Cat(o[0:63], o[63] ^ f), (self.other, 0), (self.first_half, 0))
+        a = p.op("mul", (self.x, 0), (self.cos, 0))
+        b = p.op("mul", rot, (self.sin, 0))
+        out = p.op("add", a, b)
+        assert out[1] + 1 == self.LATENCY
+        m.d.sync += [
+            self.y.eq(out[0]),
+            self.valid_out.eq(_delay(m, self.valid_in, out[1], "rope_v")),
+        ]
+        return m
+
+
+__all__ = [
+    "INTERLEAVE",
+    "LANES",
+    "AttnDot8",
+    "AttnMix8",
+    "Fp64Exp",
+    "Fp64Rint",
+    "GeluTanh",
+    "RmsNorm",
+    "Rope",
+    "Softmax",
+]

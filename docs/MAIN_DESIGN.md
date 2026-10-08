@@ -154,10 +154,16 @@ bits. Built and verified so far (`hardware/rtl/fp64.py`, `hardware/rtl/layer_uni
 | `Softmax` | a row's max, exp(x - max), the eight-lane sum (one lane adder for all eight lanes), a divide per entry | `hostmath.softmax_reference`, rows of 1-256 values with masked keys | -- |
 | `RmsNorm` | numpy's pairwise sum of squares (8-lane leaves, a balanced tree), / n, + eps, sqrt, 1 / s, (x * inv) * (1 + w) | `rms_norm`, Gemma3's widths 256 and 1,152 | -- |
 | `AttnDot8` | attention scores in the host's eight-lane order: 8 multipliers, 8 lane adders (three dot products interleaved through the adders' pipelines), the 7-adder tree; 8 multiply-adds a cycle | `hostmath.attn_scores_reference` (a sequential sum differs in 5 of 6 test keys) | 1.28 mm^2 (0.16 per multiply-add a cycle) |
+| `AttnMix8` | the attention's weighted sum of values: each column from +0.0 in increasing key order, 8 columns a cycle (8 multipliers, 8 lane adders, three column groups interleaved) | `hostmath.attn_mix_reference`, 5-64 keys, 24-64 columns, a masked key | -- |
+| `GeluTanh` | the tanh GELU in PyTorch's order times the up projection: x*x*x*0.044715 + x, * sqrt(2/pi), tanh = expm1(2t) / (expm1(2t) + 2) (saturating at 22), 0.5 x (tanh + 1) * up; a fixed pipeline, one a cycle | `hostmath.gelu_tanh_reference`, 291 inputs (the MLP's range, tiny, past saturation) | -- |
+| `Rope` | `qh * cos + rotate_half(qh) * sin`: the partner's sign flipped in the first half, two products, a sum; one a cycle | the host's expression at head widths 64 and 256, positions 0-32,767 | -- |
 
-Everything else a layer does is these operations in an order the host already fixes: GELU (a tanh from expm1 and a divide), rotary (multiplies
-and adds with the position's sine and cosine), the residual adds. What is left is the control:
-a sequencer that streams a layer's vectors through these units in the host's order.
+With these, every float64 step of a Gemma3 layer has a unit that returns the host's bits:
+the norms (`RmsNorm`, per head for q/k), rotary (`Rope`; its sine and cosine depend on the
+position only, a table the host fills), the scores (`AttnDot8`, then one multiply by the
+query scale), `Softmax`, the mix (`AttnMix8`), `GeluTanh`, and the residual adds (`Fp64Add`).
+What is left is the control: a sequencer that streams a layer's vectors through these units
+in the host's order.
 
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
@@ -179,7 +185,7 @@ before leaves):
 | # | Change | Gain where it binds | State |
 |---|---|---|---|
 | 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | to do |
-| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **started**: float64 add / multiply / divide / sqrt / rint / exp and the attention scores in RTL, the host's bits (section 5b); the sequencer to do |
+| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **units built**: float64 add / multiply / divide / sqrt / rint / exp, RMSNorm, rotary, attention scores, softmax, mix and GELU in RTL, the host's bits (section 5b); the sequencer to do |
 | 3 | Codebooks written 8 entries a cycle | card 2.0x at 4,096 tiles | **done** (RTL, engine, driver; simulated) |
 | 3b | ... and loaded under the previous linear (a second codebook bank) | card 1.18x more | to do |
 | 4 | Linears that share an input in one dispatch | card 1.23x | to do |
