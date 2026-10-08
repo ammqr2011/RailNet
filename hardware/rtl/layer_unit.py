@@ -434,4 +434,238 @@ class Softmax(wiring.Component):
         return m
 
 
-__all__ = ["INTERLEAVE", "LANES", "AttnDot8", "Fp64Exp", "Fp64Rint", "Softmax"]
+def pairwise_leaves(n: int) -> int:
+    """numpy's pairwise sum of n values (``add.reduce`` over a contiguous axis): above 128
+    values it splits at n/2 rounded down to a multiple of 8 and adds the two halves' sums;
+    from 8 to 128 it sums in eight lanes (each started from its first value) combined as
+    ((r0 + r1) + (r2 + r3)) + ((r4 + r5) + (r6 + r7)), then any rest one by one. For an n
+    that halves evenly into blocks of 8-128 values that is a balanced binary tree of equal
+    leaves -- what ``RmsNorm`` builds -- and this returns the leaf size (Gemma3's 1,152: 72;
+    256: 128); otherwise it raises."""
+    size = n
+    while size > 128:
+        half = size // 2
+        if half % 8 or half * 2 != size:
+            raise ValueError(f"{n} values do not halve into equal leaves of a multiple of 8")
+        size = half
+    if size % 8:
+        raise ValueError(f"leaves of {size} values are not a multiple of 8")
+    return size
+
+
+class RmsNorm(wiring.Component):
+    """The host's RMSNorm of one row of ``n`` values, its bits (railnet/transformer.py
+    ``rms_norm``): var = numpy's pairwise sum of x * x (``pairwise_leaves``) / n,
+    y = (x * (1.0 / sqrt(var + eps))) * scale, the scale ((1 + w) for Gemma) written once
+    through ``w_en`` / ``w_addr`` / ``w_data``. The row streams in (``x``, ``valid_in``,
+    ``last``, ``ready``), its normed values stream out (``y``, ``valid_out``,
+    ``last_out``). One unit of each operation; the sum's leaves and its tree, and the
+    scalar steps, run one operation at a time -- a row's few hundred cycles of serial work
+    against the thousands its linears take on the tiles."""
+
+    def __init__(self, n: int = 1152, eps: float = 1e-6):
+        self.n, self.eps = n, eps
+        self.leaf = pairwise_leaves(n)
+        self.leaves = n // self.leaf
+        super().__init__(
+            {
+                "x": In(64),
+                "valid_in": In(1),
+                "last": In(1),
+                "ready": Out(1),
+                "y": Out(64),
+                "valid_out": Out(1),
+                "last_out": Out(1),
+                "w_en": In(1),
+                "w_addr": In(range(n)),
+                "w_data": In(64),
+            }
+        )
+
+    def elaborate(self, platform):
+        m = Module()
+        n, leaf, n_leaves = self.n, self.leaf, self.leaves
+        xbuf = Memory(shape=64, depth=n, init=[])
+        sqbuf = Memory(shape=64, depth=n, init=[])
+        wbuf = Memory(shape=64, depth=n, init=[])
+        m.submodules.xbuf, m.submodules.sqbuf, m.submodules.wbuf = xbuf, sqbuf, wbuf
+        xw, xr = xbuf.write_port(), xbuf.read_port(domain="sync")
+        qw, qr = sqbuf.write_port(), sqbuf.read_port(domain="sync")
+        ww, wr = wbuf.write_port(), wbuf.read_port(domain="sync")
+        m.d.comb += [ww.en.eq(self.w_en), ww.addr.eq(self.w_addr), ww.data.eq(self.w_data)]
+        sq, lane_add = Fp64Mul(), Fp64Add()
+        sadd, smul, sdiv = Fp64Add(), Fp64Mul(), Fp64Div()
+        from hardware.rtl.fp64 import Fp64Sqrt
+
+        ssqrt = Fp64Sqrt()
+        out1, out2 = Fp64Mul(), Fp64Mul()
+        for name, u in (("sq", sq), ("lane_add", lane_add), ("sadd", sadd), ("smul", smul),
+                        ("sdiv", sdiv), ("ssqrt", ssqrt), ("out1", out1), ("out2", out2)):  # fmt: skip
+            m.submodules[name] = u
+        cnt = Signal(range(n + 1))
+        k = Signal(range(n + 1))
+        # load: x stored, x * x squared and stored
+        m.d.comb += [
+            xw.addr.eq(cnt),
+            xw.data.eq(self.x),
+            sq.a.eq(self.x),
+            sq.b.eq(self.x),
+            sq.valid_in.eq(0),
+            qw.addr.eq(k),
+            qw.data.eq(sq.y),
+            qw.en.eq(sq.valid_out),
+        ]
+        with m.If(sq.valid_out):
+            m.d.sync += k.eq(k + 1)
+        # registers: eight lanes, the leaves' sums, the scalars
+        lanes = Array(Signal(64, name=f"lane{j}") for j in range(LANES))
+        tmp = Array(Signal(64, name=f"t{j}") for j in range(6))
+        leaves = Array(Signal(64, name=f"leaf{j}") for j in range(n_leaves))
+        inv = Signal(64)
+        # leaf accumulation: element e of leaf b at chunk c, lane j = e % 8
+        b = Signal(range(n_leaves + 1))
+        e = Signal(range(leaf + 1))
+        issue_v, issue_first = Signal(), Signal()
+        issue_lane = Signal(3)
+        m.d.comb += qr.addr.eq(b * leaf + e)
+        m.d.sync += [issue_v.eq(0), issue_first.eq(0)]
+        tags = [issue_lane]
+        for t in range(3):
+            q = Signal(3, name=f"lane_tag{t}")
+            m.d.sync += q.eq(tags[-1])
+            tags.append(q)
+        m.d.comb += [
+            lane_add.a.eq(lanes[issue_lane]),
+            lane_add.b.eq(qr.data),
+            lane_add.sub.eq(0),
+            lane_add.valid_in.eq(issue_v & ~issue_first),
+        ]
+        added = Signal(range(leaf + 1))
+        with m.If(issue_v & issue_first):
+            m.d.sync += [lanes[issue_lane].eq(qr.data), added.eq(added + 1)]
+        with m.If(lane_add.valid_out):
+            m.d.sync += [lanes[tags[-1]].eq(lane_add.y), added.eq(added + 1)]
+        # the scalar unit: one operation at a time, a fixed wait for its result
+        op_a, op_b = Signal(64), Signal(64)
+        go = Signal(4)  # one-hot-ish: 1 add, 2 mul, 4 div, 8 sqrt
+        m.d.comb += [
+            sadd.a.eq(op_a), sadd.b.eq(op_b), sadd.sub.eq(0), sadd.valid_in.eq(go[0]),
+            smul.a.eq(op_a), smul.b.eq(op_b), smul.valid_in.eq(go[1]),
+            sdiv.a.eq(op_a), sdiv.b.eq(op_b), sdiv.valid_in.eq(go[2]),
+            ssqrt.a.eq(op_a), ssqrt.valid_in.eq(go[3]),
+        ]  # fmt: skip
+        m.d.sync += go.eq(0)
+        result = Signal(64)
+        res_v = Signal()
+        m.d.comb += [
+            res_v.eq(sadd.valid_out | smul.valid_out | sdiv.valid_out | ssqrt.valid_out),
+            result.eq(
+                Mux(
+                    sadd.valid_out,
+                    sadd.y,
+                    Mux(smul.valid_out, smul.y, Mux(sdiv.valid_out, sdiv.y, ssqrt.y)),
+                )  # fmt: skip
+            ),
+        ]
+        # output: (x * inv) * scale
+        o_v, o_last = Signal(), Signal()
+        m.d.comb += [
+            xr.addr.eq(cnt),
+            wr.addr.eq(cnt),
+            out1.a.eq(xr.data),
+            out1.b.eq(inv),
+            out1.valid_in.eq(o_v),
+            out2.a.eq(out1.y),
+            out2.b.eq(_delay(m, wr.data, 3, "w")),
+            out2.valid_in.eq(out1.valid_out),
+            self.y.eq(out2.y),
+            self.valid_out.eq(out2.valid_out),
+            self.last_out.eq(out2.valid_out & _delay(m, o_last, 6, "olast")),
+        ]
+        m.d.sync += [o_v.eq(0), o_last.eq(0)]
+
+        # the scalar program: (operation, dst, a, b) with registers by name
+        regs = {f"lane{j}": lanes[j] for j in range(LANES)} | {f"t{j}": tmp[j] for j in range(6)}
+        combine = [
+            ("add", "t0", "lane0", "lane1"),
+            ("add", "t1", "lane2", "lane3"),
+            ("add", "t2", "lane4", "lane5"),
+            ("add", "t3", "lane6", "lane7"),
+            ("add", "t4", "t0", "t1"),
+            ("add", "t5", "t2", "t3"),
+        ]
+        codes = {"add": 1, "mul": 2, "div": 4, "sqrt": 8}
+
+        def run(ops, then, prefix):
+            """FSM states issuing ``ops`` one at a time, then going to state ``then``."""
+            for idx, (op, dst, a, bb) in enumerate(ops):
+                name = f"{prefix}{idx}"
+                nxt = f"{prefix}{idx + 1}" if idx + 1 < len(ops) else then
+                with m.State(name):
+                    m.d.sync += [op_a.eq(a), op_b.eq(bb), go.eq(codes[op])]
+                    m.next = f"{name}_w"
+                with m.State(f"{name}_w"):
+                    with m.If(res_v):
+                        m.d.sync += dst.eq(result)
+                        m.next = nxt
+
+        with m.FSM():
+            with m.State("LOAD"):
+                m.d.comb += [self.ready.eq(1), xw.en.eq(self.valid_in),
+                             sq.valid_in.eq(self.valid_in)]  # fmt: skip
+                with m.If(self.valid_in):
+                    m.d.sync += cnt.eq(cnt + 1)
+                    with m.If(self.last):
+                        m.next = "SQ"
+            with m.State("SQ"):  # the last squares land
+                with m.If(k == n):
+                    m.d.sync += [b.eq(0), e.eq(0), added.eq(0)]
+                    m.next = "LEAF"
+            with m.State("LEAF"):
+                with m.If(e < leaf):
+                    m.d.sync += [
+                        e.eq(e + 1),
+                        issue_v.eq(1),
+                        issue_first.eq(e < LANES),
+                        issue_lane.eq(e[:3]),
+                    ]
+                with m.Elif(added == leaf):
+                    m.next = "C0"
+            run([(op, regs[d], regs[a], regs[bb]) for op, d, a, bb in combine], "CL", "C")
+            with m.State("CL"):  # leaf b = t4 + t5
+                m.d.sync += [op_a.eq(tmp[4]), op_b.eq(tmp[5]), go.eq(1)]
+                m.next = "CL_w"
+            with m.State("CL_w"):
+                with m.If(res_v):
+                    m.d.sync += [leaves[b].eq(result), b.eq(b + 1), e.eq(0), added.eq(0)]
+                    with m.If(b + 1 == n_leaves):
+                        m.next = "T0"
+                    with m.Else():
+                        m.next = "LEAF"
+            # the leaves' balanced tree, level by level: leaf[i] = leaf[2i] + leaf[2i+1]
+            tree = []
+            width = n_leaves
+            while width > 1:
+                for i in range(width // 2):
+                    tree.append(("add", leaves[i], leaves[2 * i], leaves[2 * i + 1]))
+                width //= 2
+            scalar = [
+                ("div", tmp[0], leaves[0], Const(_bits(float(n)), 64)),  # var
+                ("add", tmp[1], tmp[0], Const(_bits(self.eps), 64)),
+                ("sqrt", tmp[2], tmp[1], Const(0, 64)),
+                ("div", inv, Const(_bits(1.0), 64), tmp[2]),
+            ]
+            run(tree + scalar, "OUT", "T")
+            with m.State("OUT"):
+                m.d.sync += cnt.eq(0)
+                m.next = "OUT_RUN"
+            with m.State("OUT_RUN"):
+                with m.If(cnt < n):
+                    m.d.sync += [cnt.eq(cnt + 1), o_v.eq(1), o_last.eq(cnt == n - 1)]
+                with m.Elif(self.last_out):
+                    m.d.sync += [cnt.eq(0), k.eq(0)]
+                    m.next = "LOAD"
+        return m
+
+
+__all__ = ["INTERLEAVE", "LANES", "AttnDot8", "Fp64Exp", "Fp64Rint", "RmsNorm", "Softmax"]

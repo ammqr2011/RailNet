@@ -170,3 +170,54 @@ def test_softmax_is_the_hosts():
     for row, got in zip(rows, out):
         want = softmax_reference(row[None, :])[0].view(np.uint64)
         np.testing.assert_array_equal(np.array(got, dtype=np.uint64), want)
+
+
+@pytest.mark.parametrize("n", [256, 1152])
+def test_rms_norm_is_the_hosts(n):
+    """Gemma3's two norm widths (a head: 256 = two leaves of 128; the hidden state: 1,152 =
+    16 leaves of 72) through RmsNorm: railnet/transformer.py rms_norm's bits, numpy's
+    pairwise sum of squares included."""
+    from hardware.rtl.layer_unit import RmsNorm, pairwise_leaves
+
+    assert pairwise_leaves(n) == {256: 128, 1152: 72}[n]
+    rng = np.random.default_rng(n)
+    rows = [rng.standard_normal(n) * 2.0 ** rng.integers(-6, 6, n) for _ in range(2)]
+    w = rng.standard_normal(n) * 0.1
+    scale = 1.0 + w  # Gemma's (1 + w), as rms_norm computes it
+    eps = 1e-6
+    dut = RmsNorm(n=n, eps=eps)
+    out = []
+
+    async def tb(ctx):
+        for i, v in enumerate(scale.view(np.uint64)):
+            ctx.set(dut.w_en, 1)
+            ctx.set(dut.w_addr, i)
+            ctx.set(dut.w_data, int(v))
+            await ctx.tick()
+        ctx.set(dut.w_en, 0)
+        for row in rows:
+            while not ctx.get(dut.ready):
+                await ctx.tick()
+            for j, v in enumerate(row.view(np.uint64)):
+                ctx.set(dut.x, int(v))
+                ctx.set(dut.valid_in, 1)
+                ctx.set(dut.last, int(j == n - 1))
+                await ctx.tick()
+            ctx.set(dut.valid_in, 0)
+            got = []
+            for _ in range(20 * n):
+                await ctx.tick()
+                if ctx.get(dut.valid_out):
+                    got.append(ctx.get(dut.y))
+                    if ctx.get(dut.last_out):
+                        break
+            out.append(got)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    for row, got in zip(rows, out):
+        var = np.add.reduce((row * row)[None, :], axis=-1, keepdims=True) / n
+        want = (row * (1.0 / np.sqrt(var + eps)) * scale)[0]
+        np.testing.assert_array_equal(np.array(got, dtype=np.uint64), want.view(np.uint64))
