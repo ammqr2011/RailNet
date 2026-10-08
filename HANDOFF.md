@@ -211,6 +211,15 @@
    null'lamalı (yapıyor) ve state dosyalarının mtime'ını korumalı (OpenLane en yeni state_out'tan başlar;
    yapıyor). Yarım kalan adım dizinini silip sonraki adımdan `--from` verin.
 
+3r. **2026-10-08 (sabah) — son durum:** K2: B=4 kart Artix-7'de açık araçlarla **4 tile'da yönlendi**
+   (61.97 MHz, modellenmiş 4 dizide 0.83 tok/s); 6, 8, 12 tile yönlenmedi (~500 / ~1,140 / ~350–1,140 aşırı
+   kullanımda plato; `results/artix7_card_pnr_t12_b4_attempts.json`). K3'ün Acorn satırı 12 tile × B=4 ister →
+   Vivado ya da daha az sıkışık akümülatör düzeni. K6b: flip-flop'lu tile (t3) DRC 0 / LVS 0 ama 5.03 mm²,
+   386 anten, yavaş köşede −2.41 ns, 177 mW (`results/sky130_exact_tile.json`); K6c SRAM tile'ı ~2.1× küçük,
+   ~8.6× az güç. Disk: plan önbelleği temizlendi (ilk Gemma koşusu planları yeniden kurar), eski koşular
+   silindi (9.5 GB boş). İddia komutları artık `python -m pytest` (PATH'teki pytest başka bir Python).
+   Sıradaki: K6d (iki tile + paylaşılan çözücü + rail belleği, SRAM makrolu), K6c'nin 14 anten ağı.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
