@@ -117,9 +117,12 @@ def _forget_missing(state_path: Path) -> None:
     scrubbed = scrub(views)
     if scrubbed != views:
         state.update(scrubbed)
+        # the same modification time: a resume starts from the newest state_out.json
+        times = state_path.stat()
         tmp = state_path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(state, indent=2))
         tmp.replace(state_path)
+        os.utime(state_path, ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
 def main() -> int:

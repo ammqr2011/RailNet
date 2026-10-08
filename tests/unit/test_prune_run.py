@@ -68,6 +68,7 @@ def test_only_files_no_current_state_names_are_deleted(tmp_path):
         state_in={"views": {"nl": nl, "odb": str(s4a / "top.odb"), "def": str(s3 / "top.def")}},
     )
 
+    s2_mtime = (s2 / "state_out.json").stat().st_mtime_ns
     freed = prune_run.prune(run)
 
     gone = {
@@ -93,6 +94,8 @@ def test_only_files_no_current_state_names_are_deleted(tmp_path):
     # an older state naming a deleted file names nothing there now (a resume loads it)
     s2_state = json.loads((s2 / "state_out.json").read_text())
     assert s2_state["views"] == {"nl": str(s1 / "top.nl.v"), "odb": None}
+    # its modification time kept: a resume starts from the newest state_out.json
+    assert (s2 / "state_out.json").stat().st_mtime_ns == s2_mtime
     s3_in = json.loads((s3 / "state_in.json").read_text())  # input states too
     assert s3_in["views"]["odb"] is None
     s4a_state = json.loads((s4a / "state_out.json").read_text())
