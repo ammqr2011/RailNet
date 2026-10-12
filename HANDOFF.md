@@ -248,6 +248,14 @@
    Konteyner yeniden başlaması arka plan işlerini öldürüyor: `card_lm_head.py` artık her prompttan sonra
    kaydediyor ve kaldığı yerden sürüyor; OpenLane d2 `--from OpenROAD.DetailedRouting` ile devam ettirildi.
    Arka planda: sky130 `exact_tile_sram2` d2, ECP5 16 tile 2 şeritli P&R, LM head çalışması.
+3u. **2026-10-12 (akşam) — sunum + 2 şeritli karo sky130:** Kullanıcı üç dilli (Arapça ana, Türkçe, İngilizce)
+   bir sunum istedi, ardından 25 slaytı fazla bulup 7–8 slayt istedi (amaç, fikir, mevcut teknolojilerle
+   karşılaştırma, fikrin büyümesi, gelecekte ne olabileceği). 8 slaytlık üç sunum claude.ai artifact olarak
+   yayınlandı (depo dışı; her sayı sonuç dosyalarından, kanıt düzeyiyle). sky130 `exact_tile_sram2` d3
+   (`SYNTH_STRATEGY: "DELAY 1"`) temiz: 1.605 mm^2, tüm köşelerde zamanlama, DRC/LVS 0, Magic DRC 0 (CLM-85).
+   Konteyner yeniden başlamaları arka plan işlerini öldürüyor: ECP5 16 karo P&R yeniden başlatıldı.
+   Sıradaki: 16 karo P&R sonucu; katman sıralayıcısının lineer portunu yerleşik üstün akışlarına bağlamak; LM head
+   derlemesini parça parça yapmak (10.5 GB RSS'te OOM).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 

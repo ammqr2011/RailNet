@@ -108,3 +108,22 @@ but needs 2.34 mm^2 of cells (256,629 instances) on a 5.03 mm^2 die, leaves 386 
 about 2.1x smaller and its power about 8.6x lower, although OpenRAM's 1 KB macro is large
 (0.19 mm^2). (Its heuristic diodes are off: with them OpenROAD's antenna checker crashed.)
 
+
+### Two-lane SRAM tile runs (`results/sky130_exact_tile_sram2.json`: d3)
+
+The two-lane tile (`exact_tile_sram2`: `acc_lanes=2, defer_depth=16`, CLM-80) -- the same
+bits as the three-lane tile, a route's third term deferred through a FIFO -- with four
+macros instead of six, on a 1.5 x 1.07 mm die (d1 did not finish).
+
+| run | change | outcome |
+|---|---|---|
+| d2 | the SRAM tile's config, four macros, 1500 x 1070 um | route DRC 0, LVS 0, Magic DRC 0; **-0.934 ns** at the slow corner (12 paths): a ripple chain of 21 OR gates that Yosys/ABC's default area script built for a wide OR |
+| **d3** | `SYNTH_STRATEGY: "DELAY 1"` | **setup and hold met at all nine corners (worst +3.13 ns slow, +6.11 typical; hold +0.036)**, route DRC 0, LVS 0, Magic DRC 0; 8 antenna nets |
+
+d3: 44,882 cells (of which four macros: 0.763 mm^2), 1.000 mm^2 of instances (64 %) on a
+1.605 mm^2 die, 22.0 mW (d2's area script: 35,915 cells, 0.952 mm^2, 19.7 mW). Against the
+three-lane tile (s12: 2.4 mm^2 die, 20.5 mW) the die is **1.50x smaller** for 0.137 % more
+pass cycles on 12 tiles (the bubbles, CLM-80), so about 1.49x the throughput per die area; its slack at
+the slow corner went from +0.032 to +3.13 ns. Its standard cells are 0.237 mm^2 (s12: 0.160):
+the FIFO and the delay script's faster gates. Left, as in s12: 1,813 max-slew pins around
+the macros and 8 antenna nets.

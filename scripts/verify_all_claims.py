@@ -1235,6 +1235,21 @@ CLAIMS_DATABASE = [
         "status": "PARTIAL",
         "notes": "The linear port speaks the tile grid's format but is not yet wired to the resident top's streams and dispatch registers; instructions run one after the other and RMSNorm's scalar steps are serial; the final norm and the LM head are not in the program yet.",
     },
+    {
+        "claim_id": "CLM-85",
+        "category": "K6c: the two-lane exact tile with SRAM-macro accumulators in sky130, placed and routed",
+        "claim": "The two-lane exact tile (CLM-80: the three-lane tile's bits, a route's third term deferred through a 16-entry FIFO) with its accumulators in four OpenRAM sky130 SRAM macros places and routes in sky130A with open tools, DRC- and LVS-clean and meeting 50 MHz at every corner, on a die 1.50x smaller than the three-lane tile's.",
+        "claimed_value": "Run d3 (hardware/asic/ol2/exact_tile_sram2/config.json, SYNTH_STRATEGY 'DELAY 1'): Magic DRC 0 (full deck on the GDS, macros as LEF abstracts), Netgen LVS 0 errors, route DRC 0; setup and hold met at all nine corners (worst setup +3.13 ns slow corner, +6.11 ns typical; hold +0.036 ns); 8 antenna nets; 44,882 cells, 1.000 mm^2 of instances (macros 0.763) on a 1.605 mm^2 die (three-lane s12: 2.4 mm^2); 22.0 mW.",
+        "source": "hardware/rtl/bf16w_tile.py (acc_lanes=2, sram='sky130'), research/sky130_ol2.py (exact_tile_sram2), hardware/asic/ol2/drc_macro_abstract.tcl -> results/sky130_exact_tile_sram2.json; hardware/asic/ol2/README.md (runs d2, d3)",
+        "reproduction_command": "python -c \"import json; d=json.load(open('results/sky130_exact_tile_sram2.json')); m=d['metrics']; print(d['signoff_clean'], d['timing_clean'], m['antenna__violating__nets'])\"",
+        "reproduction_timeout_s": 60,
+        "expected_result": "True True 8",
+        "actual_result": "CONFIRMED 2026-10-12 (the run itself: OpenLane 2.0.8 from scripts/setup_sky130_tools.sh on 4 vCPUs).",
+        "evidence_tier": "PLACED AND ROUTED (open-source tools, sky130A PDK; not fabricated)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "Run d2 with the SRAM tile's settings missed the slow corner by 0.934 ns (12 paths): Yosys/ABC's default area script built a wide OR as a ripple chain of 21 OR gates; the delay script ('DELAY 1') builds it as a tree and leaves +3.13 ns, for 25 % more cells (35,915 -> 44,882) and 19.7 -> 22.0 mW. With the bubbles' 0.137 % of pass cycles on 12 tiles (CLM-80) the two-lane tile gives about 1.49x the throughput per die area. Left: 8 antenna nets and 1,813 max-slew pins around the macros; the macro's liberty is its TT one at every corner.",
+    },
 ]
 
 

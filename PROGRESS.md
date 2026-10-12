@@ -3,6 +3,17 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: 2 şeritli karo sky130'da temiz; üç dilli sunum (2026-10-12, akşam)
+
+- **2 şeritli SRAM karo** (`exact_tile_sram2`, d3, CLM-85, YERLEŞTİRİLDİ VE YÖNLENDİRİLDİ): 4 makro, 1.605 mm^2 kalıp
+  (3 şeritli s12: 2.4 mm^2 → **1.50x küçük**); route DRC 0, LVS 0, Magic DRC 0; dokuz köşenin hepsinde setup/hold
+  temiz (yavaş köşe +3.13 ns); 8 anten ağı; 22.0 mW. d2 (alan betiği) yavaş köşede −0.934 ns idi: ABC geniş bir OR'u
+  21 OR kapılık zincir yaptı; `SYNTH_STRATEGY: "DELAY 1"` ağaç kuruyor (+%25 hücre). Kabarcıklarla (%0.137) alan başına
+  verim ~1.49x.
+- **Sunum** (depo dışı, claude.ai artifact): Arapça (ana, RTL), Türkçe, İngilizce; 8 slayt: amaç, fikir, karşılaştırma,
+  kanıt (kanıt düzeyleriyle), büyüme, vizyon, kapanış.
+- ECP5 16 karolu 2 şeritli P&R konteyner yeniden başlamalarında iki kez öldü; yeniden başlatıldı (uzun sürüyor).
+
 ## YENİ: LM head kartta (host'un token'ı kesin) ve katman biriminin birimleri (2026-10-12)
 
 - **LM head kartta** (CLM-83): kartın top-k birimi (`hardware/rtl/topk.py`; yerleşik üstte `REG_TOPK`) k en büyük

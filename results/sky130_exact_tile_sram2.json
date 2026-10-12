@@ -1,0 +1,148 @@
+{
+  "description": "exact_tile_sram2 hardened in sky130A (sky130_fd_sc_hd) with OpenLane 2, no Docker",
+  "measured": "2026-10-12",
+  "block": "exact_tile_sram2",
+  "config": {
+    "meta": {
+      "version": 2,
+      "flow": "Classic"
+    },
+    "DESIGN_NAME": "exact_tile_sram2",
+    "VERILOG_FILES": [
+      "dir::src/exact_tile_sram2.v"
+    ],
+    "CLOCK_PORT": "clk",
+    "CLOCK_PERIOD": 20,
+    "FP_SIZING": "absolute",
+    "DIE_AREA": [
+      0,
+      0,
+      1500,
+      1070
+    ],
+    "PL_TARGET_DENSITY_PCT": 50,
+    "MACROS": {
+      "sky130_sram_1kbyte_1rw1r_32x256_8": {
+        "gds": [
+          "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8.gds"
+        ],
+        "lef": [
+          "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8.lef"
+        ],
+        "vh": [
+          "dir::src/sky130_sram_1kbyte_1rw1r_32x256_8_bb.v"
+        ],
+        "lib": {
+          "*": [
+            "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"
+          ]
+        },
+        "spice": [
+          "dir::macros/sky130_sram_1kbyte_1rw1r_32x256_8.lvs.sp"
+        ],
+        "instances": {
+          "lane0.mem0_sram0": {
+            "location": [
+              60,
+              60
+            ],
+            "orientation": "N"
+          },
+          "lane0.mem0_sram1": {
+            "location": [
+              960,
+              60
+            ],
+            "orientation": "FN"
+          },
+          "lane1.mem0_sram0": {
+            "location": [
+              60,
+              590
+            ],
+            "orientation": "N"
+          },
+          "lane1.mem0_sram1": {
+            "location": [
+              960,
+              590
+            ],
+            "orientation": "FN"
+          }
+        }
+      }
+    },
+    "PDN_MACRO_CONNECTIONS": [
+      "lane0.mem0_sram0 VPWR VGND vccd1 vssd1",
+      "lane0.mem0_sram1 VPWR VGND vccd1 vssd1",
+      "lane1.mem0_sram0 VPWR VGND vccd1 vssd1",
+      "lane1.mem0_sram1 VPWR VGND vccd1 vssd1"
+    ],
+    "PL_MACRO_HALO": "10 10",
+    "RUN_KLAYOUT_XOR": false,
+    "RUN_KLAYOUT_DRC": false,
+    "RUN_HEURISTIC_DIODE_INSERTION": true,
+    "DIODE_ON_PORTS": "in",
+    "GRT_ANTENNA_ITERS": 10,
+    "GRT_ANTENNA_MARGIN": 20,
+    "HEURISTIC_ANTENNA_THRESHOLD": 70,
+    "PL_RESIZER_SETUP_SLACK_MARGIN": 0.6,
+    "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.5,
+    "MAGIC_CAPTURE_ERRORS": false,
+    "DIODE_PADDING": 2,
+    "RUN_MAGIC_DRC": false,
+    "SYNTH_STRATEGY": "DELAY 1"
+  },
+  "flow": "OpenLane 2.0.8 Classic; OpenROAD 2.0-12381-g01bba3695, Magic 8.3.465, Netgen 1.5.272, Yosys 0.38 (litex-hub conda builds of 2024-02); sky130A from open_pdks 1.0.471 (litex-hub); KLayout stream-out and XOR skipped (not installed)",
+  "metrics": {
+    "design__instance__count": 44882,
+    "design__instance__area": 1000000,
+    "design__die__area": 1605000,
+    "design__core__area": 1558820,
+    "design__instance__utilization": 0.641513,
+    "timing__setup__ws": 3.125952,
+    "timing__hold__ws": 0.036379,
+    "timing__setup_vio__count": 0,
+    "timing__hold_vio__count": 0,
+    "route__drc_errors": 0,
+    "route__wirelength": 1012519,
+    "magic__illegal_overlap__count": 0,
+    "design__lvs_error__count": 0,
+    "design__lvs_device_difference__count": 0,
+    "design__lvs_net_difference__count": 0,
+    "design__lvs_unmatched_pin__count": 0,
+    "antenna__violating__nets": 8,
+    "antenna__violating__pins": 10,
+    "design__max_slew_violation__count": 1813,
+    "design__max_cap_violation__count": 122,
+    "design__max_fanout_violation__count": 1440,
+    "power__total": 0.022038530558347702,
+    "clock__skew__worst_setup": 0.361502,
+    "magic__drc_error__count": 0
+  },
+  "timing_by_corner": {
+    "timing__hold__ws__corner:nom_tt_025C_1v80": 0.259789,
+    "timing__setup__ws__corner:nom_tt_025C_1v80": 6.218981,
+    "timing__hold__ws__corner:nom_ss_100C_1v60": 0.202125,
+    "timing__setup__ws__corner:nom_ss_100C_1v60": 3.298705,
+    "timing__hold__ws__corner:nom_ff_n40C_1v95": 0.083136,
+    "timing__setup__ws__corner:nom_ff_n40C_1v95": 7.414029,
+    "timing__hold__ws__corner:min_tt_025C_1v80": 0.26079,
+    "timing__setup__ws__corner:min_tt_025C_1v80": 6.370423,
+    "timing__hold__ws__corner:min_ss_100C_1v60": 0.474132,
+    "timing__setup__ws__corner:min_ss_100C_1v60": 3.603016,
+    "timing__hold__ws__corner:min_ff_n40C_1v95": 0.083749,
+    "timing__setup__ws__corner:min_ff_n40C_1v95": 7.510423,
+    "timing__hold__ws__corner:max_tt_025C_1v80": 0.261199,
+    "timing__setup__ws__corner:max_tt_025C_1v80": 6.11023,
+    "timing__hold__ws__corner:max_ss_100C_1v60": 0.036379,
+    "timing__setup__ws__corner:max_ss_100C_1v60": 3.125952,
+    "timing__hold__ws__corner:max_ff_n40C_1v95": 0.083375,
+    "timing__setup__ws__corner:max_ff_n40C_1v95": 7.350994
+  },
+  "magic_drc": "hardware/asic/ol2/drc_macro_abstract.tcl: Magic's full deck on the streamed GDS, the hard macros as their LEF abstracts (their vendor-verified insides not checked)",
+  "signoff_clean": true,
+  "antenna_clean": false,
+  "timing_clean": true,
+  "evidence_tier": "PLACED AND ROUTED (open-source tools, sky130A PDK; not fabricated)"
+}
