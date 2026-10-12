@@ -360,3 +360,80 @@ def test_rope_is_the_hosts(head_dim, base):
     sim.add_testbench(tb)
     sim.run()
     np.testing.assert_array_equal(np.array(out, dtype=np.uint64), want)
+
+
+@pytest.mark.parametrize(
+    "d,n,lo,seed", [(64, 13, 0, 1), (24, 5, 0, 2), (64, 40, 9, 3), (256, 4, 0, 4)]
+)
+def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed):
+    """A decode step's attention for one query head through AttnHead -- scores, the query
+    scale, a sliding window's masked keys (those before ``lo``), softmax, the mix -- against
+    the host's attend() steps (hostmath.attn_scores, * q_scale, causal_mask, softmax_last,
+    hostmath.attn_mix), bit for bit."""
+    from hardware.rtl.layer_unit import AttnHead
+    from railnet import hostmath
+    from railnet.transformer import causal_mask, softmax_last
+
+    rng = np.random.default_rng(seed)
+    q = rng.standard_normal(d) * 3.0
+    k = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-3, 3, (n, 1))
+    v = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-6, 6, (n, d))
+    q_scale = float(d**-0.5) if d != 24 else 0.3
+    pos = n - 1  # the decode step's token is the last key
+    window = n - lo if lo else None
+    scores = hostmath.attn_scores(q[None, None, :], k[None]) * q_scale
+    scores = causal_mask(scores, 1, n, pos, sliding_window=window)
+    want = hostmath.attn_mix(softmax_last(scores), v[None])[0, 0].view(np.uint64)
+    if lo:
+        assert np.isinf(scores[0, 0, :lo]).all() and np.isfinite(scores[0, 0, lo:]).all()
+
+    dut = AttnHead(d, n_max=64)
+    out = {}
+
+    def word(vals):
+        return sum(
+            int(b) << (64 * j) for j, b in enumerate(np.asarray(vals, np.float64).view(np.uint64))
+        )
+
+    async def tb(ctx):
+        for t in range(n):
+            for c in range(dut.chunks):
+                for we, mat in ((1, k), (2, v)):
+                    ctx.set(dut.kv_we, we)
+                    ctx.set(dut.kv_key, t)
+                    ctx.set(dut.kv_chunk, c)
+                    ctx.set(dut.kv_data, word(mat[t, c * LANES : (c + 1) * LANES]))
+                    await ctx.tick()
+        ctx.set(dut.kv_we, 0)
+        for c in range(dut.chunks):
+            ctx.set(dut.q_we, 1)
+            ctx.set(dut.q_chunk, c)
+            ctx.set(dut.q_data, word(q[c * LANES : (c + 1) * LANES]))
+            await ctx.tick()
+        ctx.set(dut.q_we, 0)
+        ctx.set(dut.n, n)
+        ctx.set(dut.lo, lo)
+        ctx.set(dut.scale, int(np.float64(q_scale).view(np.uint64)))
+        ctx.set(dut.start, 1)
+        await ctx.tick()
+        ctx.set(dut.start, 0)
+        cycles = 0
+        while True:
+            await ctx.tick()
+            cycles += 1
+            if ctx.get(dut.y_valid):
+                out[ctx.get(dut.y_group)] = ctx.get(dut.y)
+            if ctx.get(dut.done):
+                break
+            assert cycles < 20000
+        out["cycles"] = cycles
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    got = np.array(
+        [(out[g] >> (64 * j)) & (2**64 - 1) for g in range(dut.chunks) for j in range(LANES)],
+        np.uint64,
+    )
+    np.testing.assert_array_equal(got, want)

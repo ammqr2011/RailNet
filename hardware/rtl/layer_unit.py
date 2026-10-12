@@ -857,10 +857,200 @@ class Rope(wiring.Component):
         return m
 
 
+class AttnHead(wiring.Component):
+    """One query head's attention over the cached keys and values, the host's ``attend``
+    for a decode step, bit for bit: scores = q . k (``AttnDot8``) times ``scale``, keys
+    before ``lo`` masked (-inf: a sliding window's), ``Softmax``, the weighted sum of the
+    values (``AttnMix8``).
+
+    The caller writes the keys and values (``kv_we`` bit 0 / bit 1, a key's ``kv_chunk`` of
+    eight dimensions at a time), the query (``q_we``), then pulses ``start`` with ``n`` keys,
+    ``lo`` and ``scale``. Scores take three keys at a time, a chunk of each in turn; the mix
+    three column groups at a time, a key's three chunks in turn -- eight multiply-adds a
+    cycle in both. The output leaves a column group at a time (``y``, ``y_group``,
+    ``y_valid``); ``done`` pulses after the last. Head widths are multiples of eight (the
+    host pads with +0.0; so would the caller)."""
+
+    def __init__(self, d: int, n_max: int):
+        assert d % LANES == 0
+        self.d, self.n_max = d, n_max
+        self.chunks = d // LANES
+        self.groups = -(-self.chunks // INTERLEAVE) * INTERLEAVE  # padded to whole triples
+        super().__init__(
+            {
+                "kv_we": In(2),
+                "kv_key": In(range(n_max)),
+                "kv_chunk": In(range(self.chunks)),
+                "kv_data": In(64 * LANES),
+                "q_we": In(1),
+                "q_chunk": In(range(self.chunks)),
+                "q_data": In(64 * LANES),
+                "scale": In(64),
+                "n": In(range(n_max + 1)),
+                "lo": In(range(n_max + 1)),
+                "start": In(1),
+                "busy": Out(1),
+                "y": Out(64 * LANES),
+                "y_group": Out(range(self.groups)),
+                "y_valid": Out(1),
+                "done": Out(1),
+            }
+        )
+
+    def elaborate(self, platform):
+        m = Module()
+        ch, n_max, groups = self.chunks, self.n_max, self.groups
+        width = 64 * LANES
+        kmem = Memory(shape=width, depth=n_max * ch, init=[])
+        vmem = Memory(shape=width, depth=n_max * ch, init=[])
+        qmem = Memory(shape=width, depth=ch, init=[])
+        pmem = Memory(shape=64, depth=n_max, init=[])
+        m.submodules.kmem, m.submodules.vmem = kmem, vmem
+        m.submodules.qmem, m.submodules.pmem = qmem, pmem
+        kw, kr = kmem.write_port(), kmem.read_port(domain="sync")
+        vw, vr = vmem.write_port(), vmem.read_port(domain="sync")
+        qw, qr = qmem.write_port(), qmem.read_port(domain="sync")
+        pw, pr = pmem.write_port(), pmem.read_port(domain="sync")
+        dot, sm, mix, mul = AttnDot8(), Softmax(n_max), AttnMix8(), Fp64Mul()
+        m.submodules.dot, m.submodules.softmax = dot, sm
+        m.submodules.mix, m.submodules.scale_mul = mix, mul
+
+        kv_addr = self.kv_key * ch + self.kv_chunk
+        m.d.comb += [
+            kw.addr.eq(kv_addr),
+            kw.data.eq(self.kv_data),
+            kw.en.eq(self.kv_we[0]),
+            vw.addr.eq(kv_addr),
+            vw.data.eq(self.kv_data),
+            vw.en.eq(self.kv_we[1]),
+            qw.addr.eq(self.q_chunk),
+            qw.data.eq(self.q_data),
+            qw.en.eq(self.q_we),
+        ]
+        n = Signal(range(n_max + 1))
+        lo = Signal(range(n_max + 1))
+        scale = Signal(64)
+        base = Signal(range(n_max + INTERLEAVE + 1))  # first key (scores) / column group (mix)
+        sub = Signal(range(INTERLEAVE))  # key / column group within the triple
+        step = Signal(range(max(ch, n_max) + 1))  # chunk (scores) / key (mix)
+        # what the memories read this cycle is for: their data arrive next cycle
+        s_valid, s_first, s_last, s_zero = Signal(), Signal(), Signal(), Signal()
+        m_valid, m_first, m_last, m_zero = Signal(), Signal(), Signal(), Signal()
+        m.d.sync += [s_valid.eq(0), m_valid.eq(0)]
+        m.d.comb += [
+            dot.q.eq(qr.data),
+            dot.k.eq(Mux(s_zero, 0, kr.data)),
+            dot.first.eq(s_first),
+            dot.last.eq(s_last),
+            dot.valid_in.eq(s_valid),
+            mix.p.eq(pr.data),
+            mix.v.eq(Mux(m_zero, 0, vr.data)),
+            mix.first.eq(m_first),
+            mix.last.eq(m_last),
+            mix.valid_in.eq(m_valid),
+        ]
+        # scores leave AttnDot8 in key order: scale, mask, into the softmax
+        j = Signal(range(n_max + INTERLEAVE + 1))
+        keep = Signal()
+        m.d.comb += [
+            keep.eq(dot.valid_out & (j < n)),
+            mul.a.eq(dot.y),
+            mul.b.eq(scale),
+            mul.valid_in.eq(keep),
+        ]
+        with m.If(dot.valid_out):
+            m.d.sync += j.eq(j + 1)
+        tag = _delay(m, Cat(j < lo, j == n - 1), MUL_LAT, "score_tag")
+        m.d.comb += [
+            sm.x.eq(Mux(tag[0], NEG_INF, mul.y)),
+            sm.last.eq(tag[1]),
+            sm.valid_in.eq(mul.valid_out),
+        ]
+        # the probabilities, in key order, kept for the mix
+        pi = Signal(range(n_max + 1))
+        m.d.comb += [pw.addr.eq(pi), pw.data.eq(sm.y), pw.en.eq(sm.valid_out)]
+        with m.If(sm.valid_out):
+            m.d.sync += pi.eq(pi + 1)
+        # the mix's column groups, in the order they finish
+        yo = Signal(range(groups + 1))
+        m.d.comb += [
+            self.y.eq(mix.y),
+            self.y_group.eq(yo),
+            self.y_valid.eq(mix.valid_out & (yo < ch)),
+        ]
+        with m.If(mix.valid_out):
+            m.d.sync += yo.eq(yo + 1)
+
+        key = base + sub
+        m.d.comb += [
+            kr.addr.eq(key * ch + step),
+            qr.addr.eq(step),
+            vr.addr.eq(step * ch + key),
+            pr.addr.eq(step),
+        ]
+        with m.FSM():
+            with m.State("IDLE"):
+                with m.If(self.start):
+                    m.d.sync += [
+                        n.eq(self.n),
+                        lo.eq(self.lo),
+                        scale.eq(self.scale),
+                        base.eq(0),
+                        sub.eq(0),
+                        step.eq(0),
+                        j.eq(0),
+                        pi.eq(0),
+                        yo.eq(0),
+                    ]
+                    m.next = "SCORES"
+            with m.State("SCORES"):
+                m.d.comb += self.busy.eq(1)
+                m.d.sync += [
+                    s_valid.eq(1),
+                    s_first.eq(step == 0),
+                    s_last.eq(step == ch - 1),
+                    s_zero.eq(key >= n),
+                    sub.eq(sub + 1),
+                ]
+                with m.If(sub == INTERLEAVE - 1):
+                    m.d.sync += [sub.eq(0), step.eq(step + 1)]
+                    with m.If(step == ch - 1):
+                        m.d.sync += [step.eq(0), base.eq(base + INTERLEAVE)]
+                        with m.If(base + INTERLEAVE >= n):
+                            m.next = "SOFTMAX"
+            with m.State("SOFTMAX"):
+                m.d.comb += self.busy.eq(1)
+                with m.If(sm.last_out):
+                    m.d.sync += [base.eq(0), sub.eq(0), step.eq(0)]
+                    m.next = "MIX"
+            with m.State("MIX"):
+                m.d.comb += self.busy.eq(1)
+                m.d.sync += [
+                    m_valid.eq(1),
+                    m_first.eq(step == 0),
+                    m_last.eq(step == n - 1),
+                    m_zero.eq(key >= ch),
+                    sub.eq(sub + 1),
+                ]
+                with m.If(sub == INTERLEAVE - 1):
+                    m.d.sync += [sub.eq(0), step.eq(step + 1)]
+                    with m.If(step == n - 1):
+                        m.d.sync += [step.eq(0), base.eq(base + INTERLEAVE)]
+                        with m.If(base + INTERLEAVE >= groups):
+                            m.next = "DRAIN"
+            with m.State("DRAIN"):
+                m.d.comb += self.busy.eq(1)
+                with m.If(mix.valid_out & (yo == groups - 1)):
+                    m.d.comb += self.done.eq(1)
+                    m.next = "IDLE"
+        return m
+
+
 __all__ = [
     "INTERLEAVE",
     "LANES",
     "AttnDot8",
+    "AttnHead",
     "AttnMix8",
     "Fp64Exp",
     "Fp64Rint",

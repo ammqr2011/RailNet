@@ -15,6 +15,9 @@ so both see the same states.
 
     python research/card_lm_head.py [--prompts 24] [--steps 16] -> results/card_lm_head.json
 
+The report is rewritten after every prompt; a rerun keeps the prompts it already holds
+(same steps) and runs the rest (a long run survives a restart).
+
 MEASURED on CPU (the card's arithmetic emulated bit for bit; no card).
 """
 
@@ -58,8 +61,16 @@ def main() -> int:
     model.attach_card(card)
     tok = model.get_tokenizer()
     t0 = time.perf_counter()
+    out = Path(args.out)
     rows, head_s = [], []
+    if out.exists():  # a previous run's prompts, at the same number of steps
+        prev = json.loads(out.read_text(encoding="utf-8"))
+        rows = [r for r in prev.get("rows", []) if r["steps"] == args.steps]
+        head_s = list(prev.get("card_lm_head_emulation_s", []))
+    done = {r["prompt"] for r in rows}
     for prompt in PROMPTS[: args.prompts]:
+        if prompt in done:
+            continue
         ids = list(tok.encode(prompt).ids)
         caches: list = [None] * model.n_layers
         h, _ = model.run_layers(model.embed(ids), caches, 0, backend="card")
@@ -90,6 +101,13 @@ def main() -> int:
         agree = sum(s["host"] == s["card"] for s in steps)
         rows.append({"prompt": prompt, "steps": len(steps), "agree": agree, "per_step": steps})
         print(f"{prompt[:40]!r}: {agree}/{len(steps)} agree", flush=True)
+        _write(out, rows, head_s, t0, complete=False)
+    report = _write(out, rows, head_s, t0, complete=True)
+    print(f"{report['agree']}/{report['steps']} steps agree -> {args.out}")
+    return 0
+
+
+def _write(out: Path, rows: list, head_s: list, t0: float, complete: bool) -> dict:
     total = sum(r["steps"] for r in rows)
     agree = sum(r["agree"] for r in rows)
     gaps = [s["card_top2_gap"] for r in rows for s in r["per_step"]]
@@ -107,13 +125,14 @@ def main() -> int:
         "agree_fraction": round(agree / total, 6) if total else None,
         "card_top2_gap_min": min(gaps) if gaps else None,
         "card_top2_gap_median": float(np.median(gaps)) if gaps else None,
-        "card_lm_head_emulation_s_median": round(float(np.median(head_s)), 3),
-        "wall_s": round(time.perf_counter() - t0, 1),
+        "card_lm_head_emulation_s_median": round(float(np.median(head_s)), 3) if head_s else None,
+        "card_lm_head_emulation_s": [round(x, 3) for x in head_s],
+        "wall_s_this_run": round(time.perf_counter() - t0, 1),
+        "complete": complete,
         "rows": rows,
     }
-    Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
-    print(f"{agree}/{total} steps agree -> {args.out}")
-    return 0
+    out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+    return report
 
 
 if __name__ == "__main__":

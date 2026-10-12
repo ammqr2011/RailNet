@@ -155,6 +155,7 @@ bits. Built and verified so far (`hardware/rtl/fp64.py`, `hardware/rtl/layer_uni
 | `RmsNorm` | numpy's pairwise sum of squares (8-lane leaves, a balanced tree), / n, + eps, sqrt, 1 / s, (x * inv) * (1 + w) | `rms_norm`, Gemma3's widths 256 and 1,152 | -- |
 | `AttnDot8` | attention scores in the host's eight-lane order: 8 multipliers, 8 lane adders (three dot products interleaved through the adders' pipelines), the 7-adder tree; 8 multiply-adds a cycle | `hostmath.attn_scores_reference` (a sequential sum differs in 5 of 6 test keys) | 1.28 mm^2 (0.16 per multiply-add a cycle) |
 | `AttnMix8` | the attention's weighted sum of values: each column from +0.0 in increasing key order, 8 columns a cycle (8 multipliers, 8 lane adders, three column groups interleaved) | `hostmath.attn_mix_reference`, 5-64 keys, 24-64 columns, a masked key | -- |
+| `AttnHead` | one query head's decode-step attention composed from the units above: keys, values and the query in on-chip memory, scores (`AttnDot8`) times the query scale, a sliding window's keys masked, `Softmax`, the mix (`AttnMix8`) | the host's `attend` steps (`attn_scores`, `* q_scale`, `causal_mask`, `softmax_last`, `attn_mix`) at head widths 24-256, 4-40 keys, a window | -- |
 | `GeluTanh` | the tanh GELU in PyTorch's order times the up projection: x*x*x*0.044715 + x, * sqrt(2/pi), tanh = expm1(2t) / (expm1(2t) + 2) (saturating at 22), 0.5 x (tanh + 1) * up; a fixed pipeline, one a cycle | `hostmath.gelu_tanh_reference`, 291 inputs (the MLP's range, tiny, past saturation) | -- |
 | `Rope` | `qh * cos + rotate_half(qh) * sin`: the partner's sign flipped in the first half, two products, a sum; one a cycle | the host's expression at head widths 64 and 256, positions 0-32,767 | -- |
 
@@ -162,8 +163,12 @@ With these, every float64 step of a Gemma3 layer has a unit that returns the hos
 the norms (`RmsNorm`, per head for q/k), rotary (`Rope`; its sine and cosine depend on the
 position only, a table the host fills), the scores (`AttnDot8`, then one multiply by the
 query scale), `Softmax`, the mix (`AttnMix8`), `GeluTanh`, and the residual adds (`Fp64Add`).
-What is left is the control: a sequencer that streams a layer's vectors through these units
-in the host's order.
+`AttnHead` already composes the attention's units into one decode step, the host's bits:
+measured in simulation, a 256-wide head over 64 keys takes 4,506 cycles for 4,096 cycles' worth
+of multiply-adds at eight a cycle (91 %; 79 % at 16 keys -- the softmax's exp and divide
+pipelines are the fixed part, so a 512-key window is close to 99 %). What is left is the
+control: a sequencer that streams a whole layer's vectors through these units in the host's
+order.
 
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
