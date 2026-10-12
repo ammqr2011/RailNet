@@ -1220,6 +1220,21 @@ CLAIMS_DATABASE = [
         "status": "PARTIAL",
         "notes": "Simulated: no card. The full Gemma3 1B LM head (262,144 x 1,152) has not been compiled with --lm-head yet; how often its steps certify is research/card_lm_head.py's to measure.",
     },
+    {
+        "claim_id": "CLM-84",
+        "category": "Main card: a Gemma3 model's layers on the layer unit's sequencer, the host's bits",
+        "claim": "The layer unit's sequencer runs a Gemma3 decoder layer's whole float64 math on the card from a 20-instruction program -- norms, q/k norms, rotary, the KV cache, every head's attention with a sliding window, the sandwich norms, GELU, the residual adds -- with the linears on a port, and the hidden state is the host's bit for bit, token after token.",
+        "claimed_value": "Two-layer Gemma3 (hidden 16, two query heads on one key-value head of width 8, a local layer with a 3-key window and its own rotary base, a global one), six tokens one after another, the card's exact linears (Bf16wCardEmulator) on the port: h after both layers = RailNetModel.run_layers(..., backend='card') at every token; ~4,400 cycles a token.",
+        "source": "hardware/rtl/layer_seq.py (LayerSeq, gemma3_program), hardware/rtl/layer_unit.py (AttnHead slots)",
+        "reproduction_command": "python -m pytest -q -W ignore hardware/rtl/test_layer_seq.py",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "1 passed",
+        "actual_result": "CONFIRMED 2026-10-12",
+        "evidence_tier": "SIMULATED (RTL)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "The linear port is not yet joined to the tile grid (the block-fixed quantizer and the float32 results' scaling are the driver's today); instructions run one after the other and RMSNorm's scalar steps are serial; the final norm and the LM head are not in the program yet.",
+    },
 ]
 
 

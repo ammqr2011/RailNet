@@ -871,13 +871,17 @@ class AttnHead(wiring.Component):
     ``y_valid``); ``done`` pulses after the last. Head widths are multiples of eight (the
     host pads with +0.0; so would the caller)."""
 
-    def __init__(self, d: int, n_max: int):
+    def __init__(self, d: int, n_max: int, slots: int = 1):
         assert d % LANES == 0
-        self.d, self.n_max = d, n_max
+        self.d, self.n_max, self.slots = d, n_max, slots
         self.chunks = d // LANES
         self.groups = -(-self.chunks // INTERLEAVE) * INTERLEAVE  # padded to whole triples
         super().__init__(
             {
+                # slots: caches of several layers / key-value heads; kv_slot is the one
+                # written, slot the one a start reads
+                "kv_slot": In(range(max(2, slots))),
+                "slot": In(range(max(2, slots))),
                 "kv_we": In(2),
                 "kv_key": In(range(n_max)),
                 "kv_chunk": In(range(self.chunks)),
@@ -901,8 +905,9 @@ class AttnHead(wiring.Component):
         m = Module()
         ch, n_max, groups = self.chunks, self.n_max, self.groups
         width = 64 * LANES
-        kmem = Memory(shape=width, depth=n_max * ch, init=[])
-        vmem = Memory(shape=width, depth=n_max * ch, init=[])
+        depth = self.slots * n_max * ch
+        kmem = Memory(shape=width, depth=depth, init=[])
+        vmem = Memory(shape=width, depth=depth, init=[])
         qmem = Memory(shape=width, depth=ch, init=[])
         pmem = Memory(shape=64, depth=n_max, init=[])
         m.submodules.kmem, m.submodules.vmem = kmem, vmem
@@ -915,7 +920,7 @@ class AttnHead(wiring.Component):
         m.submodules.dot, m.submodules.softmax = dot, sm
         m.submodules.mix, m.submodules.scale_mul = mix, mul
 
-        kv_addr = self.kv_key * ch + self.kv_chunk
+        kv_addr = (self.kv_slot * n_max + self.kv_key) * ch + self.kv_chunk
         m.d.comb += [
             kw.addr.eq(kv_addr),
             kw.data.eq(self.kv_data),
@@ -930,6 +935,7 @@ class AttnHead(wiring.Component):
         n = Signal(range(n_max + 1))
         lo = Signal(range(n_max + 1))
         scale = Signal(64)
+        slot = Signal(range(max(2, self.slots)))
         base = Signal(range(n_max + INTERLEAVE + 1))  # first key (scores) / column group (mix)
         sub = Signal(range(INTERLEAVE))  # key / column group within the triple
         step = Signal(range(max(ch, n_max) + 1))  # chunk (scores) / key (mix)
@@ -983,9 +989,9 @@ class AttnHead(wiring.Component):
 
         key = base + sub
         m.d.comb += [
-            kr.addr.eq(key * ch + step),
+            kr.addr.eq((slot * n_max + key) * ch + step),
             qr.addr.eq(step),
-            vr.addr.eq(step * ch + key),
+            vr.addr.eq((slot * n_max + step) * ch + key),
             pr.addr.eq(step),
         ]
         with m.FSM():
@@ -995,6 +1001,7 @@ class AttnHead(wiring.Component):
                         n.eq(self.n),
                         lo.eq(self.lo),
                         scale.eq(self.scale),
+                        slot.eq(self.slot),
                         base.eq(0),
                         sub.eq(0),
                         step.eq(0),
