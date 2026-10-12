@@ -1218,7 +1218,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL, driver) + MEASURED (host protocol)",
         "hardware_verified": False,
         "status": "PARTIAL",
-        "notes": "Simulated: no card. The full Gemma3 1B LM head (262,144 x 1,152) has not been compiled with --lm-head yet; how often its steps certify is research/card_lm_head.py's to measure.",
+        "notes": "Simulated: no card. On Gemma3 1B (research/card_lm_head.py -> results/card_lm_head.json, every linear on the emulated exact card, 24 prompts x 16 greedy steps) the card's argmax was the host's token at 384/384 steps and the bound certified 384/384 already at k = 4, one candidate each (MEASURED on CPU). The full Gemma3 1B LM head has not been compiled with --lm-head yet.",
     },
     {
         "claim_id": "CLM-84",

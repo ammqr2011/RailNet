@@ -214,8 +214,12 @@ emulator's `card_topk` and through the driver on the resident card
 head to rails and routes with the model; `ExactCardDevice` loads it when the card has a
 top-k unit, and a model generating on the card top's RTL (two clocks, card DRAM, the
 byte-level DMA interface) with its LM head there gives the host's greedy tokens
-(`tests/hardware/test_card_device.py`). How often Gemma3 1B's steps certify:
-`research/card_lm_head.py` (running).
+(`tests/hardware/test_card_device.py`). On Gemma3 1B (`research/card_lm_head.py` -> `results/card_lm_head.json`; every linear on
+the emulated exact card, 24 prompts x 16 greedy steps): the card's argmax is the host's
+token at **384 / 384** steps, and the bound certifies **384 / 384** already with k = 4,
+each with a single candidate to compute exactly (the smallest top-2 gap 0.0065, the
+median 2.6; the bound is ~1e-6 of the logits). So the LM head leaves the host: per token
+it computes one row of 1,152 multiply-adds instead of 262,144.
 
 ## 6. The main design
 

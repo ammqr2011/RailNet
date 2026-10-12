@@ -1,0 +1,4562 @@
+{
+ "description": "The LM head on the card: does the card's argmax pick the host's greedy token?",
+ "measured": "2026-10-12",
+ "evidence_tier": "MEASURED on CPU (bit-exact card emulation)",
+ "method": "greedy decoding with every linear on the card (Bf16wCardEmulator); at each step the host's exact greedy token (model.next_token) against the argmax of the card's LM head logits (normed hidden state, 32-bit block-fixed activations, each logit's exact sum rounded to float32); decoding continues with the host's token",
+ "prompts": 24,
+ "steps": 384,
+ "agree": 384,
+ "agree_fraction": 1.0,
+ "card_top2_gap_min": 0.0064868927001953125,
+ "card_top2_gap_median": 2.6056690216064453,
+ "certified": {
+  "k4": 384,
+  "k8": 384,
+  "k16": 384,
+  "k32": 384
+ },
+ "candidates_k16_max": 1,
+ "card_lm_head_emulation_s_median": 3.516,
+ "card_lm_head_emulation_s": [
+  19.823,
+  2.984,
+  2.87,
+  6.569,
+  4.399,
+  4.88,
+  4.911,
+  4.722,
+  4.503,
+  4.323,
+  4.319,
+  3.914,
+  4.457,
+  3.332,
+  3.34,
+  3.455,
+  4.661,
+  4.886,
+  2.383,
+  5.932,
+  3.209,
+  5.334,
+  5.568,
+  6.432,
+  6.293,
+  3.715,
+  3.016,
+  3.928,
+  3.967,
+  3.947,
+  4.859,
+  4.446,
+  4.897,
+  1.921,
+  5.394,
+  2.626,
+  3.493,
+  3.01,
+  3.441,
+  4.652,
+  2.711,
+  2.586,
+  3.475,
+  2.887,
+  2.946,
+  2.837,
+  2.992,
+  3.204,
+  3.715,
+  3.061,
+  3.002,
+  3.08,
+  3.133,
+  3.128,
+  3.132,
+  3.159,
+  3.183,
+  3.035,
+  3.011,
+  3.105,
+  3.91,
+  3.672,
+  2.5,
+  4.195,
+  5.109,
+  2.813,
+  2.41,
+  2.922,
+  2.395,
+  2.367,
+  4.363,
+  2.967,
+  3.402,
+  2.516,
+  3.105,
+  2.743,
+  3.684,
+  5.439,
+  2.307,
+  3.044,
+  5.269,
+  3.996,
+  3.088,
+  2.297,
+  3.326,
+  2.183,
+  2.622,
+  3.09,
+  2.33,
+  3.898,
+  2.257,
+  2.828,
+  3.425,
+  3.689,
+  4.064,
+  4.41,
+  6.003,
+  3.312,
+  5.064,
+  4.673,
+  2.669,
+  3.178,
+  4.503,
+  2.522,
+  3.49,
+  2.742,
+  2.767,
+  2.512,
+  4.719,
+  4.319,
+  3.245,
+  3.108,
+  5.246,
+  4.188,
+  4.77,
+  2.884,
+  4.046,
+  4.149,
+  4.042,
+  4.909,
+  5.451,
+  3.824,
+  4.924,
+  3.489,
+  2.474,
+  3.726,
+  2.492,
+  4.283,
+  6.294,
+  3.741,
+  4.929,
+  4.724,
+  4.592,
+  4.588,
+  4.828,
+  4.562,
+  4.005,
+  4.23,
+  4.473,
+  3.08,
+  4.118,
+  2.131,
+  3.475,
+  2.49,
+  7.119,
+  4.08,
+  3.532,
+  3.382,
+  3.601,
+  3.925,
+  3.736,
+  3.455,
+  3.428,
+  3.686,
+  3.677,
+  3.431,
+  5.198,
+  3.901,
+  5.114,
+  3.437,
+  6.185,
+  3.65,
+  3.584,
+  4.126,
+  4.919,
+  5.056,
+  3.583,
+  3.632,
+  3.495,
+  3.67,
+  3.345,
+  3.477,
+  3.501,
+  4.785,
+  4.122,
+  4.721,
+  5.958,
+  4.065,
+  5.331,
+  4.251,
+  4.451,
+  6.319,
+  4.616,
+  4.578,
+  5.717,
+  4.58,
+  4.797,
+  4.341,
+  4.309,
+  4.331,
+  4.601,
+  4.749,
+  5.083,
+  4.35,
+  3.635,
+  4.397,
+  4.284,
+  4.363,
+  4.45,
+  4.213,
+  4.494,
+  3.955,
+  4.206,
+  4.133,
+  4.428,
+  4.044,
+  4.514,
+  4.277,
+  4.814,
+  4.584,
+  4.501,
+  4.685,
+  4.526,
+  5.02,
+  3.648,
+  5.141,
+  3.866,
+  4.023,
+  4.86,
+  5.617,
+  5.666,
+  5.64,
+  4.377,
+  4.107,
+  5.725,
+  5.408,
+  5.393,
+  5.337,
+  5.331,
+  5.324,
+  5.097,
+  5.336,
+  5.393,
+  5.343,
+  5.134,
+  5.512,
+  5.556,
+  5.146,
+  5.287,
+  5.458,
+  5.536,
+  5.306,
+  5.498,
+  5.631,
+  5.206,
+  5.433,
+  5.266,
+  5.402,
+  5.14,
+  5.2,
+  4.984,
+  5.082,
+  5.293,
+  5.269,
+  5.412,
+  5.111,
+  5.255,
+  5.206,
+  5.158,
+  5.213,
+  5.061,
+  5.271,
+  2.791,
+  2.983,
+  2.883,
+  2.872,
+  2.855,
+  2.868,
+  2.859,
+  2.995,
+  2.684,
+  2.643,
+  3.355,
+  2.779,
+  2.78,
+  2.623,
+  2.738,
+  2.756,
+  3.376,
+  3.189,
+  3.707,
+  3.356,
+  2.573,
+  3.004,
+  1.719,
+  2.266,
+  2.089,
+  2.063,
+  3.558,
+  1.885,
+  2.599,
+  1.969,
+  2.709,
+  2.514,
+  2.177,
+  2.62,
+  2.365,
+  2.284,
+  2.403,
+  2.378,
+  1.606,
+  2.103,
+  2.063,
+  1.986,
+  4.856,
+  2.544,
+  2.327,
+  2.103,
+  3.102,
+  2.296,
+  2.295,
+  2.199,
+  2.222,
+  2.329,
+  2.458,
+  2.151,
+  2.475,
+  2.49,
+  2.546,
+  2.462,
+  4.438,
+  2.071,
+  2.365,
+  2.438,
+  2.439,
+  2.292,
+  1.927,
+  1.928,
+  1.964,
+  2.903,
+  2.508,
+  2.494,
+  2.351,
+  2.178,
+  3.117,
+  2.145,
+  4.95,
+  2.361,
+  2.012,
+  2.018,
+  1.945,
+  1.923,
+  2.594,
+  2.226,
+  2.161,
+  2.131,
+  2.41,
+  2.227,
+  2.003,
+  2.267,
+  2.191,
+  2.163,
+  4.417,
+  2.103,
+  2.04,
+  2.31,
+  2.566,
+  2.409,
+  3.558,
+  3.345,
+  3.699,
+  3.273,
+  3.107,
+  4.23,
+  5.244,
+  5.397,
+  2.909,
+  2.88,
+  4.53,
+  2.253,
+  2.778,
+  3.472,
+  3.296,
+  2.941,
+  2.901,
+  2.2,
+  2.247,
+  2.341,
+  2.531,
+  3.018,
+  2.359,
+  2.404,
+  2.491,
+  3.034
+ ],
+ "wall_s_this_run": 2481.2,
+ "complete": true,
+ "rows": [
+  {
+   "prompt": "The capital of France is",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 9079,
+     "card": 9079,
+     "card_top2_gap": 3.1314964294433594,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 4.881034851074219,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 1.5421028137207031,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 1.222555160522461,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7488,
+     "card": 7488,
+     "card_top2_gap": 1.9786186218261719,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3207,
+     "card": 3207,
+     "card_top2_gap": 6.033641815185547,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 528,
+     "card": 528,
+     "card_top2_gap": 5.787940979003906,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7001,
+     "card": 7001,
+     "card_top2_gap": 1.0194282531738281,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 5.526865005493164,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 9079,
+     "card": 9079,
+     "card_top2_gap": 1.1134757995605469,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 4.5693817138671875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 2.5740184783935547,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 1.6802806854248047,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1346,
+     "card": 1346,
+     "card_top2_gap": 2.232476234436035,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 4913,
+     "card": 4913,
+     "card_top2_gap": 1.1005210876464844,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3207,
+     "card": 3207,
+     "card_top2_gap": 1.0613021850585938,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Water boils at a temperature of",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 4.8842878341674805,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236770,
+     "card": 236770,
+     "card_top2_gap": 2.4989070892333984,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236771,
+     "card": 236771,
+     "card_top2_gap": 5.411487579345703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236771,
+     "card": 236771,
+     "card_top2_gap": 6.192604064941406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 10674,
+     "card": 10674,
+     "card_top2_gap": 0.5893592834472656,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 57356,
+     "card": 57356,
+     "card_top2_gap": 4.266359329223633,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 0.9513988494873047,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.44951438903808594,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 1.5985393524169922,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 4022,
+     "card": 4022,
+     "card_top2_gap": 0.11846160888671875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 3.8321781158447266,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1813,
+     "card": 1813,
+     "card_top2_gap": 1.0818805694580078,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 8110,
+     "card": 8110,
+     "card_top2_gap": 0.16072845458984375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1056,
+     "card": 1056,
+     "card_top2_gap": 0.3405189514160156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 625,
+     "card": 625,
+     "card_top2_gap": 2.520030975341797,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 3.190401077270508,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "def fibonacci(n):",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 7.660074234008789,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 140,
+     "card": 140,
+     "card_top2_gap": 0.34688568115234375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 12234,
+     "card": 12234,
+     "card_top2_gap": 3.6102027893066406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 4.3022613525390625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 140,
+     "card": 140,
+     "card_top2_gap": 8.252275466918945,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2094,
+     "card": 2094,
+     "card_top2_gap": 0.1837139129638672,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1292,
+     "card": 1292,
+     "card_top2_gap": 7.349987030029297,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 62577,
+     "card": 62577,
+     "card_top2_gap": 1.4940853118896484,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 5.70880126953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 112782,
+     "card": 112782,
+     "card_top2_gap": 4.12993049621582,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 123466,
+     "card": 123466,
+     "card_top2_gap": 6.239736557006836,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1548,
+     "card": 1548,
+     "card_top2_gap": 10.910346984863281,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 5.058794021606445,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 0.3731575012207031,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 140,
+     "card": 140,
+     "card_top2_gap": 9.224206924438477,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 12234,
+     "card": 12234,
+     "card_top2_gap": 0.8483066558837891,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The three primary colors are",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 2604,
+     "card": 2604,
+     "card_top2_gap": 1.3487224578857422,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 8.920772552490234,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7070,
+     "card": 7070,
+     "card_top2_gap": 4.745121002197266,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 4.488685607910156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 8.895869255065918,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3730,
+     "card": 3730,
+     "card_top2_gap": 9.129314422607422,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 5.392583847045898,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.10303688049316406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 0.0289459228515625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 10929,
+     "card": 10929,
+     "card_top2_gap": 1.108327865600586,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7913,
+     "card": 7913,
+     "card_top2_gap": 7.8130340576171875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 659,
+     "card": 659,
+     "card_top2_gap": 5.878536224365234,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 11167,
+     "card": 11167,
+     "card_top2_gap": 0.15357208251953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 568,
+     "card": 568,
+     "card_top2_gap": 0.0064868927001953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1192,
+     "card": 1192,
+     "card_top2_gap": 4.063629150390625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 900,
+     "card": 900,
+     "card_top2_gap": 1.5620765686035156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "In 1969, the first humans to walk on the Moon were",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 39022,
+     "card": 39022,
+     "card_top2_gap": 3.8314733505249023,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 47422,
+     "card": 47422,
+     "card_top2_gap": 11.472908020019531,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 6.193490982055664,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 69652,
+     "card": 69652,
+     "card_top2_gap": 4.608642578125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 26509,
+     "card": 26509,
+     "card_top2_gap": 14.740877151489258,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 14854,
+     "card": 14854,
+     "card_top2_gap": 10.270698547363281,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 2.871042251586914,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.6376628875732422,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 0.11455726623535156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 19656,
+     "card": 19656,
+     "card_top2_gap": 0.8848323822021484,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 1.0132999420166016,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 1.8618297576904297,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 83798,
+     "card": 83798,
+     "card_top2_gap": 0.8395805358886719,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2742,
+     "card": 2742,
+     "card_top2_gap": 5.624242782592773,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 600,
+     "card": 600,
+     "card_top2_gap": 1.8749313354492188,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 51511,
+     "card": 51511,
+     "card_top2_gap": 2.9041748046875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "import numpy as np\n\ndef softmax(x):",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 11.391782760620117,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 138,
+     "card": 138,
+     "card_top2_gap": 0.44277191162109375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 12234,
+     "card": 12234,
+     "card_top2_gap": 12.58822250366211,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 4.44120979309082,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 138,
+     "card": 138,
+     "card_top2_gap": 9.109758377075195,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 22304,
+     "card": 22304,
+     "card_top2_gap": 0.6515045166015625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1090,
+     "card": 1090,
+     "card_top2_gap": 14.413463592529297,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 8.150079727172852,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 210423,
+     "card": 210423,
+     "card_top2_gap": 7.189111709594727,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 0.7019481658935547,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 3.0753936767578125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3550,
+     "card": 3550,
+     "card_top2_gap": 4.336568832397461,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 1.5946025848388672,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 3.570497512817383,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 138,
+     "card": 138,
+     "card_top2_gap": 14.201522827148438,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 13432,
+     "card": 13432,
+     "card_top2_gap": 6.995664596557617,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The chemical formula for table salt is",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 64296,
+     "card": 64296,
+     "card_top2_gap": 4.692741394042969,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 2.6025047302246094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.6388168334960938,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 0.4857139587402344,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7395,
+     "card": 7395,
+     "card_top2_gap": 3.2292566299438477,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 6581,
+     "card": 6581,
+     "card_top2_gap": 3.3128833770751953,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 573,
+     "card": 573,
+     "card_top2_gap": 4.574529647827148,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 17888,
+     "card": 17888,
+     "card_top2_gap": 0.9555168151855469,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 25578,
+     "card": 25578,
+     "card_top2_gap": 4.713005065917969,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 6.375218391418457,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 64296,
+     "card": 64296,
+     "card_top2_gap": 4.726778030395508,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 5.02226448059082,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 2.4194812774658203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 818,
+     "card": 818,
+     "card_top2_gap": 2.081747055053711,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7395,
+     "card": 7395,
+     "card_top2_gap": 4.926053047180176,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 6581,
+     "card": 6581,
+     "card_top2_gap": 6.74296760559082,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Photosynthesis is the process by which",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 6485,
+     "card": 6485,
+     "card_top2_gap": 4.685394287109375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7352,
+     "card": 7352,
+     "card_top2_gap": 0.8426494598388672,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2214,
+     "card": 2214,
+     "card_top2_gap": 3.2382164001464844,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2778,
+     "card": 2778,
+     "card_top2_gap": 7.446622848510742,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1131,
+     "card": 1131,
+     "card_top2_gap": 4.288318634033203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7395,
+     "card": 7395,
+     "card_top2_gap": 9.09592056274414,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2778,
+     "card": 2778,
+     "card_top2_gap": 9.747993469238281,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 528,
+     "card": 528,
+     "card_top2_gap": 0.833740234375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 7.146455764770508,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1183,
+     "card": 1183,
+     "card_top2_gap": 8.301387786865234,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 11.683658599853516,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 62668,
+     "card": 62668,
+     "card_top2_gap": 2.554525375366211,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 4.374303817749023,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.2917022705078125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1018,
+     "card": 1018,
+     "card_top2_gap": 0.5460090637207031,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 8291,
+     "card": 8291,
+     "card_top2_gap": 0.6626701354980469,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "A haiku about autumn:\n",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 179880,
+     "card": 179880,
+     "card_top2_gap": 0.3759307861328125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2490,
+     "card": 2490,
+     "card_top2_gap": 1.1251811981201172,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5122,
+     "card": 5122,
+     "card_top2_gap": 2.299915313720703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 3.180490493774414,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2604,
+     "card": 2604,
+     "card_top2_gap": 5.184476852416992,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 2.2718372344970703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 8.009540557861328,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 165541,
+     "card": 165541,
+     "card_top2_gap": 3.0044212341308594,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236758,
+     "card": 236758,
+     "card_top2_gap": 11.204193115234375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2634,
+     "card": 2634,
+     "card_top2_gap": 6.692941665649414,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 137065,
+     "card": 137065,
+     "card_top2_gap": 1.9155998229980469,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1343,
+     "card": 1343,
+     "card_top2_gap": 0.6371250152587891,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 2.490560531616211,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7146,
+     "card": 7146,
+     "card_top2_gap": 7.409355163574219,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 8.832517623901367,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 9.649127960205078,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Translate to French: 'Good morning, how are you?'\n",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 6126,
+     "card": 6126,
+     "card_top2_gap": 0.21166706085205078,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236787,
+     "card": 236787,
+     "card_top2_gap": 2.8057117462158203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 756,
+     "card": 756,
+     "card_top2_gap": 2.3516387939453125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 53406,
+     "card": 53406,
+     "card_top2_gap": 8.829566955566406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 9.073877334594727,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5739,
+     "card": 5739,
+     "card_top2_gap": 8.01413345336914,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 99219,
+     "card": 99219,
+     "card_top2_gap": 6.406366348266602,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236772,
+     "card": 236772,
+     "card_top2_gap": 8.779841423034668,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 23841,
+     "card": 23841,
+     "card_top2_gap": 11.222288131713867,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 28583,
+     "card": 28583,
+     "card_top2_gap": 1.0344619750976562,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 1.2407188415527344,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 8291,
+     "card": 8291,
+     "card_top2_gap": 0.9739265441894531,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236789,
+     "card": 236789,
+     "card_top2_gap": 1.9429931640625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236751,
+     "card": 236751,
+     "card_top2_gap": 15.067198753356934,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 3.258932113647461,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 25890,
+     "card": 25890,
+     "card_top2_gap": 2.0600948333740234,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The largest planet in our solar system is",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 52895,
+     "card": 52895,
+     "card_top2_gap": 2.1424427032470703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 0.19210433959960938,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 0.9997367858886719,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 625,
+     "card": 625,
+     "card_top2_gap": 3.916616439819336,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236789,
+     "card": 236789,
+     "card_top2_gap": 0.7445106506347656,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236751,
+     "card": 236751,
+     "card_top2_gap": 12.986339569091797,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 0.15361785888671875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 9995,
+     "card": 9995,
+     "card_top2_gap": 1.0124702453613281,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 19374,
+     "card": 19374,
+     "card_top2_gap": 0.7232208251953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1977,
+     "card": 1977,
+     "card_top2_gap": 0.7993907928466797,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 2.867948532104492,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5715,
+     "card": 5715,
+     "card_top2_gap": 0.05515480041503906,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236789,
+     "card": 236789,
+     "card_top2_gap": 0.9349327087402344,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236751,
+     "card": 236751,
+     "card_top2_gap": 13.843852996826172,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 3.005218505859375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 25890,
+     "card": 25890,
+     "card_top2_gap": 4.631145477294922,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "To make a cup of tea, first",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 0.4377269744873047,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 611,
+     "card": 611,
+     "card_top2_gap": 2.5736522674560547,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1202,
+     "card": 1202,
+     "card_top2_gap": 1.9958362579345703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 531,
+     "card": 531,
+     "card_top2_gap": 4.306093215942383,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 49829,
+     "card": 49829,
+     "card_top2_gap": 1.2254066467285156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1813,
+     "card": 1813,
+     "card_top2_gap": 1.3284187316894531,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 3.802722930908203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 4298,
+     "card": 4298,
+     "card_top2_gap": 0.9113292694091797,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 4.714784622192383,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 611,
+     "card": 611,
+     "card_top2_gap": 2.3165149688720703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1138,
+     "card": 1138,
+     "card_top2_gap": 0.9137058258056641,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 1.79583740234375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 11115,
+     "card": 11115,
+     "card_top2_gap": 6.0026092529296875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5693,
+     "card": 5693,
+     "card_top2_gap": 2.556896209716797,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 653,
+     "card": 653,
+     "card_top2_gap": 1.9817371368408203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 20034,
+     "card": 20034,
+     "card_top2_gap": 6.355037689208984,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "SELECT name, age FROM users WHERE",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 3911,
+     "card": 3911,
+     "card_top2_gap": 7.793514251708984,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1890,
+     "card": 1890,
+     "card_top2_gap": 5.787992477416992,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 8.464866638183594,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236778,
+     "card": 236778,
+     "card_top2_gap": 1.936624526977539,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236810,
+     "card": 236810,
+     "card_top2_gap": 4.353254318237305,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236793,
+     "card": 236793,
+     "card_top2_gap": 6.004550933837891,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 2.04803466796875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2717,
+     "card": 2717,
+     "card_top2_gap": 1.4860458374023438,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.0082550048828125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2094,
+     "card": 2094,
+     "card_top2_gap": 0.5966377258300781,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3393,
+     "card": 3393,
+     "card_top2_gap": 0.19372177124023438,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 54369,
+     "card": 54369,
+     "card_top2_gap": 1.3392162322998047,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1677,
+     "card": 1677,
+     "card_top2_gap": 0.2199726104736328,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 5.054656982421875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2269,
+     "card": 2269,
+     "card_top2_gap": 8.537670135498047,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236787,
+     "card": 236787,
+     "card_top2_gap": 8.944957733154297,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The theory of relativity was developed by",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 25694,
+     "card": 25694,
+     "card_top2_gap": 7.294414520263672,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 44281,
+     "card": 44281,
+     "card_top2_gap": 9.083503723144531,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 0.05127906799316406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 3.201425552368164,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 625,
+     "card": 625,
+     "card_top2_gap": 4.811801910400391,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 176839,
+     "card": 176839,
+     "card_top2_gap": 1.4958972930908203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1023,
+     "card": 1023,
+     "card_top2_gap": 5.34742546081543,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 6611,
+     "card": 6611,
+     "card_top2_gap": 8.286870956420898,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 8.405843734741211,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2557,
+     "card": 2557,
+     "card_top2_gap": 4.7171173095703125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 2.874858856201172,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 990,
+     "card": 990,
+     "card_top2_gap": 11.61693000793457,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 7.7496337890625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 18899,
+     "card": 18899,
+     "card_top2_gap": 3.6504459381103516,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 6.043989181518555,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 7.063350677490234,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "T\u00fcrkiye'nin ba\u015fkenti",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 80554,
+     "card": 80554,
+     "card_top2_gap": 5.763614654541016,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236789,
+     "card": 236789,
+     "card_top2_gap": 2.819845199584961,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1926,
+     "card": 1926,
+     "card_top2_gap": 5.307947158813477,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 2.0442094802856445,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 0.45476627349853516,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236778,
+     "card": 236778,
+     "card_top2_gap": 0.3399543762207031,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236771,
+     "card": 236771,
+     "card_top2_gap": 3.889383316040039,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236778,
+     "card": 236778,
+     "card_top2_gap": 1.9986114501953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236800,
+     "card": 236800,
+     "card_top2_gap": 0.4191131591796875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236789,
+     "card": 236789,
+     "card_top2_gap": 0.2031841278076172,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5701,
+     "card": 5701,
+     "card_top2_gap": 1.9854488372802734,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2369,
+     "card": 2369,
+     "card_top2_gap": 0.19875526428222656,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 77438,
+     "card": 77438,
+     "card_top2_gap": 0.119049072265625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 224608,
+     "card": 224608,
+     "card_top2_gap": 3.1805543899536133,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1381,
+     "card": 1381,
+     "card_top2_gap": 3.200063705444336,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 0.1645355224609375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Die Hauptstadt von Deutschland ist",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 15687,
+     "card": 15687,
+     "card_top2_gap": 4.980016708374023,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 3.9404354095458984,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 2.1247406005859375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 89946,
+     "card": 89946,
+     "card_top2_gap": 0.10089111328125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3526,
+     "card": 3526,
+     "card_top2_gap": 2.542318344116211,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5723,
+     "card": 5723,
+     "card_top2_gap": 1.2640457153320312,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 42766,
+     "card": 42766,
+     "card_top2_gap": 0.7928504943847656,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107757,
+     "card": 107757,
+     "card_top2_gap": 6.85786247253418,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 30820,
+     "card": 30820,
+     "card_top2_gap": 1.4642868041992188,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3232,
+     "card": 3232,
+     "card_top2_gap": 3.08984375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 10120,
+     "card": 10120,
+     "card_top2_gap": 3.82273006439209,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 200850,
+     "card": 200850,
+     "card_top2_gap": 3.555398941040039,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 51192,
+     "card": 51192,
+     "card_top2_gap": 6.980352401733398,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 941,
+     "card": 941,
+     "card_top2_gap": 1.446584701538086,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 10120,
+     "card": 10120,
+     "card_top2_gap": 0.7421531677246094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 69442,
+     "card": 69442,
+     "card_top2_gap": 1.7151870727539062,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "2 + 2 = 4, 3 + 3 = 6, 4 + 4 =",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 8.665042877197266,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236828,
+     "card": 236828,
+     "card_top2_gap": 12.388921737670898,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 0.993560791015625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 1.5063724517822266,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236810,
+     "card": 236810,
+     "card_top2_gap": 7.233450889587402,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 900,
+     "card": 900,
+     "card_top2_gap": 2.570497512817383,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 10.01980972290039,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236810,
+     "card": 236810,
+     "card_top2_gap": 11.635992050170898,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 578,
+     "card": 578,
+     "card_top2_gap": 7.192039489746094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 8.952775955200195,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236770,
+     "card": 236770,
+     "card_top2_gap": 12.76791763305664,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236771,
+     "card": 236771,
+     "card_top2_gap": 9.640575408935547,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 0.1644268035888672,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3729,
+     "card": 3729,
+     "card_top2_gap": 0.7587604522705078,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 1.060781478881836,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2094,
+     "card": 2094,
+     "card_top2_gap": 0.22591400146484375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Once upon a time, in a small village by the sea, there lived",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 6.339696884155273,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3184,
+     "card": 3184,
+     "card_top2_gap": 2.0952014923095703,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3875,
+     "card": 3875,
+     "card_top2_gap": 2.0130577087402344,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7489,
+     "card": 7489,
+     "card_top2_gap": 11.173391342163086,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2876,
+     "card": 2876,
+     "card_top2_gap": 3.3545780181884766,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2032,
+     "card": 2032,
+     "card_top2_gap": 8.849285125732422,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 6.755500793457031,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2625,
+     "card": 2625,
+     "card_top2_gap": 2.333070755004883,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 691,
+     "card": 691,
+     "card_top2_gap": 0.9780483245849609,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3224,
+     "card": 3224,
+     "card_top2_gap": 6.42786979675293,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 573,
+     "card": 573,
+     "card_top2_gap": 2.2329864501953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1116,
+     "card": 1116,
+     "card_top2_gap": 7.659605026245117,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 4148,
+     "card": 4148,
+     "card_top2_gap": 0.8442020416259766,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 22626,
+     "card": 22626,
+     "card_top2_gap": 1.5984268188476562,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 8300,
+     "card": 8300,
+     "card_top2_gap": 7.236000061035156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 532,
+     "card": 532,
+     "card_top2_gap": 1.151601791381836,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The mitochondria is often called",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 7.004111289978027,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 623,
+     "card": 623,
+     "card_top2_gap": 1.269826889038086,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 10310,
+     "card": 10310,
+     "card_top2_gap": 9.632455825805664,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 6367,
+     "card": 6367,
+     "card_top2_gap": 10.004859924316406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 1.7910785675048828,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 10.886470794677734,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2145,
+     "card": 2145,
+     "card_top2_gap": 9.163198471069336,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236775,
+     "card": 236775,
+     "card_top2_gap": 0.22498512268066406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1547,
+     "card": 1547,
+     "card_top2_gap": 1.5560684204101562,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 625,
+     "card": 625,
+     "card_top2_gap": 2.1805076599121094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 0.2206573486328125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7757,
+     "card": 7757,
+     "card_top2_gap": 1.6709766387939453,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 573,
+     "card": 573,
+     "card_top2_gap": 8.844672203063965,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 20150,
+     "card": 20150,
+     "card_top2_gap": 0.9391517639160156,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2778,
+     "card": 2778,
+     "card_top2_gap": 0.06262969970703125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 528,
+     "card": 528,
+     "card_top2_gap": 2.354646682739258,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Here is a list of fruits: apple, banana,",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 11167,
+     "card": 11167,
+     "card_top2_gap": 3.973215103149414,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 6.542583465576172,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 38824,
+     "card": 38824,
+     "card_top2_gap": 1.6430397033691406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 5.121799468994141,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 35324,
+     "card": 35324,
+     "card_top2_gap": 0.7184677124023438,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 3.126371383666992,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 72290,
+     "card": 72290,
+     "card_top2_gap": 1.3297538757324219,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 1.863576889038086,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 74257,
+     "card": 74257,
+     "card_top2_gap": 1.2168388366699219,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 1.966238021850586,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107111,
+     "card": 107111,
+     "card_top2_gap": 0.40139198303222656,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 1.4591217041015625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 51894,
+     "card": 51894,
+     "card_top2_gap": 3.7340869903564453,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 1.5282211303710938,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 24200,
+     "card": 24200,
+     "card_top2_gap": 0.08069610595703125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 0.13730812072753906,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The quick brown fox jumps over",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 1.8117313385009766,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 31770,
+     "card": 31770,
+     "card_top2_gap": 9.768299102783203,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 4799,
+     "card": 4799,
+     "card_top2_gap": 6.441169738769531,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 6.592432022094727,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 2.4742374420166016,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2094,
+     "card": 2094,
+     "card_top2_gap": 3.630655288696289,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 1.4441986083984375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 5.1515960693359375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 9760,
+     "card": 9760,
+     "card_top2_gap": 1.4536113739013672,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2591,
+     "card": 2591,
+     "card_top2_gap": 0.23464584350585938,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 6.0297698974609375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 4.275657653808594,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 45494,
+     "card": 45494,
+     "card_top2_gap": 2.5131072998046875,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1043,
+     "card": 1043,
+     "card_top2_gap": 9.757617950439453,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236764,
+     "card": 236764,
+     "card_top2_gap": 0.2559547424316406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 2.013957977294922,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "Q: What is the boiling point of water in Fahrenheit?\nA:",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 236743,
+     "card": 236743,
+     "card_top2_gap": 6.392301559448242,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236778,
+     "card": 236778,
+     "card_top2_gap": 7.476861953735352,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236770,
+     "card": 236770,
+     "card_top2_gap": 8.327131271362305,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236778,
+     "card": 236778,
+     "card_top2_gap": 3.1419143676757812,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 237366,
+     "card": 237366,
+     "card_top2_gap": 0.5641746520996094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236811,
+     "card": 236811,
+     "card_top2_gap": 4.96064567565918,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 4.829433441162109,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2094,
+     "card": 2094,
+     "card_top2_gap": 0.716461181640625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 4.1216583251953125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 1.0778884887695312,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3364,
+     "card": 3364,
+     "card_top2_gap": 2.2679805755615234,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 121756,
+     "card": 121756,
+     "card_top2_gap": 2.140504837036133,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236761,
+     "card": 236761,
+     "card_top2_gap": 1.0345420837402344,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7768,
+     "card": 7768,
+     "card_top2_gap": 0.110687255859375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 104264,
+     "card": 104264,
+     "card_top2_gap": 2.6088333129882812,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 657,
+     "card": 657,
+     "card_top2_gap": 8.18710708618164,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "<html>\n<head>\n<title>",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 4754,
+     "card": 4754,
+     "card_top2_gap": 0.08963775634765625,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 6940,
+     "card": 6940,
+     "card_top2_gap": 0.08449554443359375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 4000,
+     "card": 4000,
+     "card_top2_gap": 0.27619171142578125,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 954,
+     "card": 954,
+     "card_top2_gap": 9.65225601196289,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 3250,
+     "card": 3250,
+     "card_top2_gap": 13.696002960205078,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236813,
+     "card": 236813,
+     "card_top2_gap": 17.616355895996094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 8.93406867980957,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 954,
+     "card": 954,
+     "card_top2_gap": 2.2014408111572266,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2834,
+     "card": 2834,
+     "card_top2_gap": 14.233598709106445,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 236813,
+     "card": 236813,
+     "card_top2_gap": 13.485147476196289,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 8.168937683105469,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 218,
+     "card": 218,
+     "card_top2_gap": 6.687376022338867,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 107,
+     "card": 107,
+     "card_top2_gap": 0.08785247802734375,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 138,
+     "card": 138,
+     "card_top2_gap": 1.4125747680664062,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 184,
+     "card": 184,
+     "card_top2_gap": 5.632719039916992,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 16651,
+     "card": 16651,
+     "card_top2_gap": 0.31954002380371094,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  },
+  {
+   "prompt": "The most important rule of machine learning is",
+   "steps": 16,
+   "agree": 16,
+   "cert": {
+    "k4": 16,
+    "k8": 16,
+    "k16": 16,
+    "k32": 16
+   },
+   "per_step": [
+    {
+     "host": 600,
+     "card": 600,
+     "card_top2_gap": 1.4111881256103516,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 5213,
+     "card": 5213,
+     "card_top2_gap": 1.1382999420166016,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 7624,
+     "card": 7624,
+     "card_top2_gap": 0.9222755432128906,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1202,
+     "card": 1202,
+     "card_top2_gap": 0.10051345825195312,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 531,
+     "card": 531,
+     "card_top2_gap": 0.8946914672851562,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 735,
+     "card": 735,
+     "card_top2_gap": 1.5994606018066406,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 496,
+     "card": 496,
+     "card_top2_gap": 0.9955406188964844,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1535,
+     "card": 1535,
+     "card_top2_gap": 2.403043746948242,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 6611,
+     "card": 6611,
+     "card_top2_gap": 1.1601200103759766,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 529,
+     "card": 529,
+     "card_top2_gap": 5.407232284545898,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 506,
+     "card": 506,
+     "card_top2_gap": 1.0488815307617188,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 1262,
+     "card": 1262,
+     "card_top2_gap": 2.0964431762695312,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 99382,
+     "card": 99382,
+     "card_top2_gap": 0.5609245300292969,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 108,
+     "card": 108,
+     "card_top2_gap": 0.14855575561523438,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 2094,
+     "card": 2094,
+     "card_top2_gap": 0.14345741271972656,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    },
+    {
+     "host": 563,
+     "card": 563,
+     "card_top2_gap": 1.575906753540039,
+     "cert_k4": true,
+     "cert_k8": true,
+     "cert_k16": true,
+     "candidates_k16": 1,
+     "cert_k32": true
+    }
+   ]
+  }
+ ]
+}
