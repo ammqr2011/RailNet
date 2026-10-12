@@ -1205,6 +1205,21 @@ CLAIMS_DATABASE = [
         "status": "PARTIAL",
         "notes": "Every float64 step of a Gemma3 layer has its unit; not yet the layer unit: the sequencer that streams a layer's vectors through them in the host's order is to do. A NaN result is the canonical quiet NaN (numpy's on x86) except where the host passes a NaN operand through (exp).",
     },
+    {
+        "claim_id": "CLM-83",
+        "category": "Main card: the LM head on the card, the host's greedy token exactly",
+        "claim": "The card's top-k unit returns a layer's k largest float32 results and their rows instead of all of them, and from them and an error bound on the card's logits the host gets exactly its own greedy token -- computing only the few rows within the bound of the largest -- or knows it must compute the token itself.",
+        "claimed_value": "TopK RTL = card_topk (ties, signed zeros, subnormals, fewer rows than k); through the driver on the resident card's RTL (REG_TOPK) exactly card_topk of dispatch_linear's results, results passing through again after; CardArgmax certifies only the host's token (random tables, exact ties, near-ties within BF16 ulps) and declines a tie at the last returned row; greedy decoding with attach_card(lm_head=True) gives the host's tokens.",
+        "source": "hardware/rtl/topk.py, hardware/rtl/resident.py (REG_TOPK), railnet/runtime/card_lm_head.py, railnet/runtime/pcie.py (dispatch_linear_topk)",
+        "reproduction_command": "python -m pytest -q -W ignore tests/unit/test_card_lm_head.py hardware/rtl/test_topk.py tests/hardware/test_bf16w_card_cosim.py::test_the_top_k_unit_returns_the_layers_largest_results",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "8 passed",
+        "actual_result": "CONFIRMED 2026-10-12",
+        "evidence_tier": "SIMULATED (RTL, driver) + MEASURED (host protocol)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "The LM head is not yet compiled to rails and routes for a real card (ExactCardDevice loads the layers' linears only); how often Gemma3 1B's steps certify is research/card_lm_head.py's to measure.",
+    },
 ]
 
 

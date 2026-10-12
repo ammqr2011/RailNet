@@ -91,6 +91,9 @@ X_MODE_RECORD, X_MODE_REPLAY = 1, 2
 # what a card with the abort capability is doing (hardware/rtl/resident.py)
 REG_CARD_STATE = 0xA0
 REG_CARD_PROGRESS = 0xA4
+# a card with a top-k unit (caps "topk"): the next layer returns its k largest results
+REG_TOPK = 0xAC
+TOPK_ID_W = 20
 CARD_STATE_BITS = (
     "layer_running",
     "group_pass_running",
@@ -2091,11 +2094,19 @@ class RailNetPCIeDriver:
         return handle
 
     def _hw_linear_resident(
-        self, x16: np.ndarray, compiled: Any, caps: Dict[str, int], handle: Dict[str, Any]
+        self,
+        x16: np.ndarray,
+        compiled: Any,
+        caps: Dict[str, int],
+        handle: Dict[str, Any],
+        topk: bool = False,
     ) -> np.ndarray:
         """Resident weights: codebook once, then per output group only a few
         CSR writes. The first group streams the activations and records them on
-        the card; the rest replay them, so the host sends x once per layer."""
+        the card; the rest replay them, so the host sends x once per layer.
+
+        ``topk``: the card's top-k unit takes the layer's results and the card returns
+        its 2k words (row id, result) instead (REG_TOPK; layer sequencer only)."""
         bubbles = handle.get("bubbles")
         if bubbles is not None and len(bubbles):
             # the layer's bubbles, as loaded: an activation of 0 at each (load_resident)
@@ -2141,12 +2152,18 @@ class RailNetPCIeDriver:
             if coded:
                 for g, n in enumerate(lens[1:]):
                     self.write_csr(REG_CODE_LEN + 4 * g, n)
+            if topk:
+                self.write_csr(REG_TOPK, out_f)
             self.write_csr(REG_SEQ_GO, lens[0] if coded else 1)
+            n_words = 2 * int(caps["topk"]) if topk else out_f * batch
             try:
                 self.bridge.stream_activations(x16, timeout=self.timeout)
-                y = self.bridge.read_results(out_f * batch, scale=1.0, timeout=self.timeout)
+                y = self.bridge.read_results(n_words, scale=1.0, timeout=self.timeout)
             except TimeoutError as exc:
                 raise self._stuck(exc, in_f, batch) from exc
+            if topk:
+                self.last_dispatch = {"passes": groups, "output_groups": groups, "topk": True}
+                return np.asarray(y, dtype=np.float64)
             self.last_dispatch = {
                 "passes": groups,
                 "output_groups": groups,
@@ -2160,6 +2177,8 @@ class RailNetPCIeDriver:
                 y = self._unbatch(y, out_f, tiles, batch)
             return y * scale
 
+        if topk:
+            raise RuntimeError("the top-k unit runs with the on-card layer sequencer")
         if handle.get("code_short"):
             raise RuntimeError("a coded weight stream needs the on-card layer sequencer")
         y = np.empty((batch, out_f), dtype=np.float64)
@@ -2372,6 +2391,34 @@ class RailNetPCIeDriver:
             self.dma_stats["ops"] += 1
             results = np.frombuffer(bytes(buf), dtype=np.int32).astype(np.float64)
             return results * scale
+
+    def dispatch_linear_topk(self, x: np.ndarray, compiled: Any) -> tuple:
+        """A resident BF16-weight layer whose results stay on the card: its top-k unit
+        returns the k largest (caps ``topk``) -- ``(ids, values)``, largest first, the
+        values exactly ``dispatch_linear``'s (railnet/runtime/card_lm_head.py: the LM head
+        on the card). One activation vector."""
+        from railnet.runtime.bf16_tile_model import rail_scale_exp
+
+        caps = self.hw_caps()
+        if not int(caps.get("topk") or 0):
+            raise RuntimeError("this card has no top-k unit (caps topk = 0)")
+        if caps.get("datapath") != "bf16w" or self._card_batch(caps) != 1:
+            raise RuntimeError("the top-k unit takes one token's float32 results (bf16w)")
+        resident = getattr(self, "_resident", {}).get(id(compiled))
+        if resident is None or resident.get("prog") is None:
+            raise RuntimeError("load_resident(compiled) first, with the on-card engine")
+        x = np.asarray(x, dtype=np.float64).reshape(-1)
+        xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
+        base = int(resident["rail_exp_base"])
+        fmt = resident.get("rail_format", "bf16")
+        self._set_rail_format(base, fmt, caps, force=False)
+        raw = self._hw_linear_resident(xq, compiled, caps, resident, topk=True)
+        words = (raw.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32)
+        id_words, val_words = words[0::2], words[1::2]
+        filled = (id_words >> 31).astype(bool)
+        ids = (id_words & ((1 << TOPK_ID_W) - 1)).astype(np.int64)[filled]
+        vals = val_words.view(np.float32).astype(np.float64)[filled]
+        return ids, vals * 2.0 ** (base - rail_scale_exp(fmt)) * x_scale
 
     def dispatch_linear(self, x: np.ndarray, compiled: Any) -> np.ndarray:
         """Execute linear projection on the hardware accelerator.

@@ -11,7 +11,9 @@ on the card (Bf16wCardEmulator, bit-exact to the card RTL) over the prompts of
 research/card_quality_wide.py: at every step the host's token and the argmax of the card's
 logits (the first index on a tie, as the card's argmax would), the card's top-2 gap, and
 where they differ, both logits of both tokens. Decoding continues with the host's token,
-so both see the same states.
+so both see the same states. And the exact protocol (railnet/runtime/card_lm_head.py): at
+k = 4, 8, 16 and 32, whether the card's top-k unit and the error bound certify the step,
+how many candidates the host computes exactly, and that the certified token is the host's.
 
     python research/card_lm_head.py [--prompts 24] [--steps 16] -> results/card_lm_head.json
 
@@ -50,6 +52,7 @@ def main() -> int:
     from card_quality_wide import PROMPTS
 
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_lm_head import CardArgmax, card_topk
     from railnet.runtime.transformer import RailNetModel
     from railnet.transformer import rms_norm
 
@@ -60,12 +63,14 @@ def main() -> int:
     card = Bf16wCardEmulator(args.model)
     model.attach_card(card)
     tok = model.get_tokenizer()
+    ks = (4, 8, 16, 32)
+    heads = {kk: CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=kk) for kk in ks}
     t0 = time.perf_counter()
     out = Path(args.out)
     rows, head_s = [], []
     if out.exists():  # a previous run's prompts, at the same number of steps
         prev = json.loads(out.read_text(encoding="utf-8"))
-        rows = [r for r in prev.get("rows", []) if r["steps"] == args.steps]
+        rows = [r for r in prev.get("rows", []) if r["steps"] == args.steps and "cert" in r]
         head_s = list(prev.get("card_lm_head_emulation_s", []))
     done = {r["prompt"] for r in rows}
     for prompt in PROMPTS[: args.prompts]:
@@ -95,11 +100,22 @@ def main() -> int:
                     "host_logits_of_host_and_card_token": [float(full[host]), float(full[got])],
                     "card_logits_of_host_and_card_token": [float(z[host]), float(z[got])],
                 }
+            for kk, head in heads.items():
+                c0 = head.stats["candidates"]
+                got_k = head.token(hn, *card_topk(z, kk))
+                if got_k is not None and got_k != host:
+                    raise SystemExit(f"certified {got_k} but the host's token is {host}")
+                step[f"cert_k{kk}"] = got_k is not None
+                if kk == 16:
+                    step["candidates_k16"] = head.stats["candidates"] - c0 if got_k else None
             steps.append(step)
             h, _ = model.run_layers(model.embed([host]), caches, pos, backend="card")
             pos += 1
         agree = sum(s["host"] == s["card"] for s in steps)
-        rows.append({"prompt": prompt, "steps": len(steps), "agree": agree, "per_step": steps})
+        cert = {f"k{kk}": sum(s[f"cert_k{kk}"] for s in steps) for kk in ks}
+        rows.append(
+            {"prompt": prompt, "steps": len(steps), "agree": agree, "cert": cert, "per_step": steps}
+        )
         print(f"{prompt[:40]!r}: {agree}/{len(steps)} agree", flush=True)
         _write(out, rows, head_s, t0, complete=False)
     report = _write(out, rows, head_s, t0, complete=True)
@@ -125,6 +141,12 @@ def _write(out: Path, rows: list, head_s: list, t0: float, complete: bool) -> di
         "agree_fraction": round(agree / total, 6) if total else None,
         "card_top2_gap_min": min(gaps) if gaps else None,
         "card_top2_gap_median": float(np.median(gaps)) if gaps else None,
+        "certified": {
+            kk: sum(r["cert"][kk] for r in rows) for kk in (rows[0]["cert"] if rows else {})
+        },
+        "candidates_k16_max": max(
+            (s["candidates_k16"] or 0 for r in rows for s in r["per_step"]), default=None
+        ),
         "card_lm_head_emulation_s_median": round(float(np.median(head_s)), 3) if head_s else None,
         "card_lm_head_emulation_s": [round(x, 3) for x in head_s],
         "wall_s_this_run": round(time.perf_counter() - t0, 1),

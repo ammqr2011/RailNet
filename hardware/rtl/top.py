@@ -242,6 +242,7 @@ class RailNetTop(wiring.Component):
             "acc_lanes": int(self.acc_lanes) if self.acc_lanes < self.lanes else 0,
             "defer_depth": int(self.defer_depth) if self.acc_lanes < self.lanes else 0,
             "prog_entries": int(self.prog_entries),
+            "topk": 0,  # the top-k unit sits on the resident card's results
         }
 
     def elaborate(self, platform):

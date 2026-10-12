@@ -24,7 +24,9 @@ configuration in read-only registers of BAR0, fixed at synthesis:
            when fewer than ``lanes``: two-lane tiles defer a route's third term; 0 on a
            card built before), defer_depth [29:32] (log2 of their FIFO's entries; 0: none)
 0xA8       prog_entries [0:5] (codebook entries or rails the programming engine writes a
-           cycle, packed that many to a program word; 0 on a card built before: one)
+           cycle, packed that many to a program word; 0 on a card built before: one),
+           topk [5:11] (entries of the top-k unit on the results: REG_TOPK makes a
+           layer's dispatch return its k largest results and their rows; 0: none)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -79,6 +81,7 @@ _FIELDS: Dict[str, tuple] = {
     "acc_lanes": (0x7C, 27, 2, "int"),
     "defer_depth": (0x7C, 29, 3, "log2"),
     "prog_entries": (0xA8, 0, 5, "int"),
+    "topk": (0xA8, 5, 6, "int"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -111,6 +114,7 @@ _FEATURES = (
     "abort",
 )
 _AT_MOST = (
+    "topk",
     "max_terms",
     "codebook_depth",
     "route_depth",

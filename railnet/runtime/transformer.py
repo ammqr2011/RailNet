@@ -17,6 +17,7 @@ import json
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -507,18 +508,35 @@ class RailNetModel:
 
         return lin
 
-    def attach_card(self, card, act_max: int = 32767) -> None:
+    def attach_card(
+        self, card, act_max: int = 32767, lm_head: bool = False, lm_head_k: int = 16
+    ) -> None:
         """Run linears through a RailNet card's arithmetic (``backend="card"``).
 
         ``card`` is an INT8 card image path or CardImage (wrapped in a
         CardEmulator), or anything with ``linear(name, x)``: an emulator --
         Bf16wCardEmulator for the BF16-weight card -- or ``CardDevice``, which
         runs every linear on a card through RailNetPCIeDriver. Emulators return
-        exactly what the card returns; norms, attention, embedding and LM head
-        stay on this (host) side."""
+        exactly what the card returns; norms, attention and embedding stay on this
+        (host) side.
+
+        ``lm_head``: the greedy token's LM head runs on the card too (a card with
+        ``lm_head_topk``): the card's ``lm_head_k`` largest logits and their error bound
+        give the host's token (railnet/runtime/card_lm_head.py), the same token; a step
+        they do not certify takes the host's LM head as before."""
         from railnet.runtime.card_emulator import CardEmulator
 
         self._card = card if hasattr(card, "linear") else CardEmulator(card, act_max=act_max)
+        self._card_head = None
+        if lm_head:
+            from railnet.runtime.card_lm_head import CardArgmax
+
+            if not hasattr(self._card, "lm_head_topk"):
+                raise ValueError("this card has no top-k unit for the LM head (lm_head_topk)")
+            table = getattr(self._lm_head, "_rows", None)
+            if table is None:
+                raise ValueError("the LM head on the card needs the 16-bit LM head table")
+            self._card_head = CardArgmax(table, self._lm_head.fmt, k=lm_head_k)
 
     def _card_backend(self, b: int):
         card = getattr(self, "_card", None)
@@ -641,7 +659,17 @@ class RailNetModel:
         hn = np.stack(
             [rms_norm(h[j : j + 1], self._final_norm, self.ctx)[0] for j in range(len(h))]
         )
-        return np.asarray(rows(hn), dtype=np.int64)
+        head = getattr(self, "_card_head", None)
+        if head is None:
+            return np.asarray(rows(hn), dtype=np.int64)
+        card: Any = self._card  # attach_card checked it has lm_head_topk
+        ids, vals = card.lm_head_topk(self._lm_head.name, hn, head.k)
+        toks = [head.token(v, i, z) for v, i, z in zip(hn, ids, vals, strict=True)]
+        missing = [j for j, t in enumerate(toks) if t is None]
+        if missing:  # not certified: the host's own LM head
+            for j, t in zip(missing, rows(hn[missing]), strict=True):
+                toks[j] = int(t)
+        return np.asarray(toks, dtype=np.int64)
 
     def next_token(self, h) -> int:
         """The greedy token after ``h``'s last row: ``argmax(logits(h))``, exactly."""

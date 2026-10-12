@@ -71,6 +71,7 @@ from hardware.rtl.axi import REG_CTRL, REG_IN_FEATURES
 from hardware.rtl.int8_tile import ACC_W
 from hardware.rtl.route_code import RouteCodeDecoder
 from hardware.rtl.top import STREAM_FIELD_W, RailNetTop
+from hardware.rtl.topk import TopK
 
 REG_WEIGHT_BASE = 0x40
 REG_LOAD_ADDR = 0x44
@@ -94,6 +95,12 @@ X_MODE_PASS, X_MODE_RECORD, X_MODE_REPLAY = 0, 1, 2
 # CARD_PROGRESS: inputs taken in the current pass [0:16], output groups [16:32]
 REG_CARD_STATE = 0xA0
 REG_CARD_PROGRESS = 0xA4
+# topk > 0: REG_TOPK = n (the layer's rows) arms the top-k unit for the next layer: its n
+# results go into the unit instead of to the host, which then gets the unit's k entries,
+# 2k words -- row id (bit 31: entry filled), then its float32 result -- largest first
+# (hardware/rtl/topk.py). One layer; 0 disarms.
+REG_TOPK = 0xAC
+TOPK_ID_W = 20  # rows up to 1,048,575 (Gemma3's vocabulary: 262,144)
 PROG_WORD_W = 27  # a codebook entry; a rail uses the low 8 bits
 
 _AXI_LITE = {
@@ -149,7 +156,11 @@ class ResidentWeightTop(wiring.Component):
         acc_lanes: int | None = None,
         defer_depth: int = 32,
         prog_entries: int = 1,
+        topk: int = 0,
     ):
+        if topk and (batch != 1 or datapath != "bf16w"):
+            raise ValueError("the top-k unit takes one token's float32 results (bf16w, batch 1)")
+        self.topk = topk
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
         if route_code_groups > 1 and not route_code_short:
@@ -292,6 +303,7 @@ class ResidentWeightTop(wiring.Component):
             "load_w": self.load_w,
             "batch": self.batch,
             "abort": self.abort,  # CTRL bit 1 aborts a layer; REG_CARD_STATE / _PROGRESS
+            "topk": self.topk,
         }
 
     def elaborate(self, platform):
@@ -963,12 +975,71 @@ class ResidentWeightTop(wiring.Component):
                         m.d.sync += code_len[g - 1].eq(snoop_data)
 
         # ---- results pass straight through (an abort drops them) ----
-        m.d.comb += [
-            self.m_axis_tdata.eq(core.m_axis_tdata),
-            self.m_axis_tvalid.eq(core.m_axis_tvalid & ~aborting),
-            self.m_axis_tlast.eq(core.m_axis_tlast),
-            core.m_axis_tready.eq(self.m_axis_tready | aborting),
-        ]
+        if not self.topk:
+            m.d.comb += [
+                self.m_axis_tdata.eq(core.m_axis_tdata),
+                self.m_axis_tvalid.eq(core.m_axis_tvalid & ~aborting),
+                self.m_axis_tlast.eq(core.m_axis_tlast),
+                core.m_axis_tready.eq(self.m_axis_tready | aborting),
+            ]
+        else:
+            # ... or, armed by REG_TOPK, into the top-k unit, which then sends its entries
+            kk = self.topk
+            topk = TopK(k=kk, id_w=TOPK_ID_W)
+            m.submodules.topk = topk
+            rows = Signal(TOPK_ID_W + 1)  # armed: the layer's rows; 0: results pass through
+            seen = Signal(TOPK_ID_W + 1)
+            emitting = Signal()
+            e = Signal(range(2 * kk))
+            take = core.m_axis_tvalid & (rows != 0) & ~emitting & ~aborting
+            m.d.comb += [
+                topk.value.eq(core.m_axis_tdata),
+                topk.id.eq(seen),
+                topk.valid.eq(take),
+            ]
+            with m.If(take):
+                m.d.sync += seen.eq(seen + 1)
+                with m.If(seen == rows - 1):
+                    m.d.sync += [emitting.eq(1), e.eq(0)]
+            entry = e >> 1
+            ids = [topk.ids[TOPK_ID_W * j : TOPK_ID_W * (j + 1)] for j in range(kk)]
+            vals = [topk.vals[32 * j : 32 * (j + 1)] for j in range(kk)]
+            id_word = Signal(32)
+            val_word = Signal(32)
+            with m.Switch(entry):
+                for j in range(kk):
+                    with m.Case(j):
+                        m.d.comb += [
+                            id_word.eq(Cat(ids[j], Const(0, 31 - TOPK_ID_W), topk.filled[j])),
+                            val_word.eq(vals[j]),
+                        ]
+            with m.If(emitting):
+                m.d.comb += [
+                    self.m_axis_tdata.eq(Mux(e[0], val_word, id_word)),
+                    self.m_axis_tvalid.eq(~aborting),
+                    self.m_axis_tlast.eq(e == 2 * kk - 1),
+                ]
+                with m.If(self.m_axis_tready & ~aborting):
+                    m.d.sync += e.eq(e + 1)
+                    with m.If(e == 2 * kk - 1):  # sent: disarmed, emptied
+                        m.d.sync += [emitting.eq(0), rows.eq(0), seen.eq(0)]
+                        m.d.comb += topk.clear.eq(1)
+            with m.Elif(rows != 0):
+                m.d.comb += core.m_axis_tready.eq(1)  # one result a cycle into the unit
+            with m.Else():
+                m.d.comb += [
+                    self.m_axis_tdata.eq(core.m_axis_tdata),
+                    self.m_axis_tvalid.eq(core.m_axis_tvalid & ~aborting),
+                    self.m_axis_tlast.eq(core.m_axis_tlast),
+                    core.m_axis_tready.eq(self.m_axis_tready | aborting),
+                ]
+            with m.If(aborting):
+                m.d.comb += core.m_axis_tready.eq(1)
+                m.d.sync += [emitting.eq(0), rows.eq(0), seen.eq(0)]
+                m.d.comb += topk.clear.eq(1)
+            with m.If(commit & (snoop_addr[0:8] == REG_TOPK)):
+                m.d.sync += [rows.eq(snoop_data[0 : TOPK_ID_W + 1]), seen.eq(0), emitting.eq(0)]
+                m.d.comb += topk.clear.eq(1)
 
         # ---- what the engine is doing (REG_CARD_STATE, REG_CARD_PROGRESS) ----
         card_state = Cat(

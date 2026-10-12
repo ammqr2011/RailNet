@@ -219,5 +219,16 @@ class Bf16wCardEmulator:
         f32, e0 = exact_linear_f32(bits, q, fmt, e_range=self._e_range[name])
         return f32.astype(np.float64) * 2.0 ** (e0 - rail_scale_exp(fmt)) * scales
 
+    def lm_head_topk(self, name: str, x: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+        """The LM head on the card with its top-k unit: each row of ``x``'s logits
+        (``linear``) reduced to the k largest as the unit keeps them (``card_topk``) --
+        ``(ids, values)``, (n, k) each; the card returns these instead of the vocabulary's
+        logits."""
+        from railnet.runtime.card_lm_head import card_topk
+
+        z = self.linear(name, x)
+        pairs = [card_topk(row, k) for row in z]
+        return np.stack([a for a, _ in pairs]), np.stack([b for _, b in pairs])
+
 
 __all__ = ["Bf16wCardEmulator", "exact_linear_f32", "exponent_range"]

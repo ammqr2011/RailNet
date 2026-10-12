@@ -76,6 +76,7 @@ class RtlSimBridge:
         acc_lanes: int | None = None,
         defer_depth: int = 32,
         prog_entries: int = 1,
+        topk: int = 0,
     ):
         # hold_results: m_axis_tready only while the host reads results (read_results), as
         # the board's FramePad holds them back until armed; otherwise always ready.
@@ -117,6 +118,7 @@ class RtlSimBridge:
                 acc_lanes=acc_lanes,
                 defer_depth=defer_depth,
                 prog_entries=prog_entries,
+                topk=topk,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -150,8 +152,11 @@ class RtlSimBridge:
                 acc_lanes=acc_lanes,
                 defer_depth=defer_depth,
                 prog_entries=prog_entries,
+                topk=topk,
             )
         else:
+            if topk:
+                raise ValueError("the top-k unit is on the resident card's results")
             self.dut = RailNetTop(
                 num_tiles=num_tiles,
                 rails=rails,

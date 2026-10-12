@@ -347,3 +347,46 @@ def test_two_lane_resident_card_real_gemma_slice():
     assert info["sequencer"]
     np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
     assert writes == 6
+
+
+def test_the_top_k_unit_returns_the_layers_largest_results():
+    """REG_TOPK: a resident layer's results go into the card's top-k unit, which returns
+    the k largest and their rows -- card_topk of what dispatch_linear returns, value for
+    value -- for one layer, after which results pass through again; fewer rows than k
+    come back as just those rows."""
+    from railnet.runtime.card_lm_head import card_topk
+
+    rng = np.random.default_rng(23)
+    ct = bf16_tensor(rng, 37, 24)
+    small = bf16_tensor(rng, 5, 24)
+    bridge = RtlSimBridge(
+        datapath="bf16w",
+        lanes=4,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=2048,
+        x_depth=64,
+        prog_words=512,
+        topk=8,
+    )
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        assert drv.hw_caps()["topk"] == 8
+        drv.load_resident(ct)
+        drv.load_resident(small)
+        for seed in range(3):
+            x = np.random.default_rng(seed).standard_normal(24) * 2.0 ** (4 * seed - 4)
+            full = drv.dispatch_linear(x, ct)
+            np.testing.assert_array_equal(full, golden(ct, x))
+            ids, vals = drv.dispatch_linear_topk(x, ct)
+            want_ids, want_vals = card_topk(full, 8)
+            assert ids.tolist() == want_ids.tolist()
+            np.testing.assert_array_equal(vals, want_vals)
+        np.testing.assert_array_equal(drv.dispatch_linear(x, ct), golden(ct, x))
+        ids, vals = drv.dispatch_linear_topk(x, small)
+        want_ids, want_vals = card_topk(golden(small, x), 8)
+        assert len(ids) == 5 and ids.tolist() == want_ids.tolist()
+        np.testing.assert_array_equal(vals, want_vals)
+    finally:
+        bridge.close()

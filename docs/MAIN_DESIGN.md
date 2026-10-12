@@ -174,6 +174,32 @@ Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
 under 1 mm^2 -- small against the main card's 400-500 mm^2 of weight SRAM.
 
+## 5c. The LM head on the card, the host's token
+
+The host's greedy token is the argmax of its float64 LM head logits in a defined order
+(CLM-67). The card's logits are another function -- the normed hidden state quantized to
+32-bit block fixed point, each logit's exact sum rounded once to float32 -- so the card's
+argmax is not, by itself, the host's token. But the difference has a bound
+(`railnet/runtime/card_lm_head.py`):
+
+    |a_v - t_v| <= delta ||E[v]||_1 + 2^-23 |a_v| + slack
+
+(delta the activations' quantization step, 2^-23 |a_v| the float32 rounding of an exact
+integer sum, slack the host's own float64 rounding with a wide margin). The card keeps its
+k largest logits as they leave Stage B (`hardware/rtl/topk.py`: k comparators, one insertion
+a cycle) and returns 2k words instead of 262,144 values (`REG_TOPK`, one layer;
+`RailNetPCIeDriver.dispatch_linear_topk`). If the k-th largest is below the largest by more
+than both bounds, no other row can be the host's maximum; the few returned rows within the
+bound of the largest -- every row that could tie it -- are computed exactly on the host
+(1,152 multiply-adds each) and the first largest is the token. Otherwise the step is not
+certified and the host computes its token as before. The token is the host's either way;
+only who does the work changes. `RailNetModel.attach_card(card, lm_head=True)` runs greedy
+decoding this way: the same tokens as the host's LM head (a tiny model with values on a
+coarse grid, many ties; `tests/unit/test_card_lm_head.py`), the unit simulated against the
+emulator's `card_topk` and through the driver on the resident card
+(`tests/hardware/test_bf16w_card_cosim.py`). How often Gemma3 1B's steps certify:
+`research/card_lm_head.py` (running).
+
 ## 6. The main design
 
 Two products from one tile:
@@ -189,7 +215,7 @@ before leaves):
 
 | # | Change | Gain where it binds | State |
 |---|---|---|---|
-| 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | to do |
+| 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | **protocol and RTL built**: the card's top-k unit on its results (`REG_TOPK`), the driver's `dispatch_linear_topk`, the host's exact token from the top-k and an error bound (section 5c; simulated, exact); compiling the LM head for the card to do |
 | 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **units built**: float64 add / multiply / divide / sqrt / rint / exp, RMSNorm, rotary, attention scores, softmax, mix and GELU in RTL, the host's bits (section 5b); the sequencer to do |
 | 3 | Codebooks written 8 entries a cycle | card 2.0x at 4,096 tiles | **done** (RTL, engine, driver; simulated) |
 | 3b | ... and loaded under the previous linear (a second codebook bank) | card 1.18x more | to do |
