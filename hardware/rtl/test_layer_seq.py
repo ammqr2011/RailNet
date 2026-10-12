@@ -47,7 +47,12 @@ def tiny(tmp_path_factory):
 
 
 def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
-    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.bf16_tile_model import rail_scale_exp
+    from railnet.runtime.bf16w_card_emulator import (
+        Bf16wCardEmulator,
+        exact_linear_f32,
+        exponent_range,
+    )
     from railnet.runtime.transformer import RailNetModel, _weight_name
     from railnet.transformer import rope_cos_sin
 
@@ -74,6 +79,20 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
         want.append(h[0].copy())
     got, cycles = [], []
 
+    def card_linear(lid, q=None):
+        """The exact Stage B's float32 results for block-fixed integers q, and the linear's
+        exponent offset (its weights' base - rail_scale_exp)."""
+        name = _weight_name(lid // len(ROLES), ROLES[lid % len(ROLES)])
+        bits = emu._weight_bits(name)
+        fmt = "fp16" if bits.dtype == np.float16 else "bf16"
+        bits = bits.view(np.uint16)
+        e_range = exponent_range(bits, fmt)
+        off = (e_range[0] if e_range[1] else 0) - rail_scale_exp(fmt)
+        if q is None:
+            return None, off
+        f32, _ = exact_linear_f32(bits, q[None], fmt, e_range=e_range)
+        return np.asarray(f32, dtype=np.float32).reshape(-1), off
+
     async def tb(ctx_):
         async def write(port_we, port_addr, port_data, addr, value):
             ctx_.set(port_we, 1)
@@ -90,6 +109,8 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
                     await write(dut.w_we, dut.w_addr, dut.w_data, lay.w(b, name) + k, _bits(s))
         for k, op in enumerate(prog):
             await write(dut.p_we, dut.p_addr, dut.p_data, k, op.word())
+        for lid in range(L * len(ROLES)):  # each linear's exponent offset, as the driver's
+            await write(dut.l_we, dut.l_addr, dut.l_data, lid, card_linear(lid)[1])
         for pos, t in enumerate(tokens):
             h0 = model.embed([t])[0]
             for k, x in enumerate(h0):
@@ -116,14 +137,13 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
                 await ctx_.tick()
                 n += 1
                 assert n < 200_000, "the program did not finish"
-                if valid and last:  # the card's linear, its results back a word a cycle
-                    name = _weight_name(lid // len(ROLES), ROLES[lid % len(ROLES)])
-                    x = np.array(words, dtype=np.uint64).view(np.float64)
-                    y = np.asarray(emu.linear(name, x)).reshape(-1)
-                    assert y.size == rows
+                if valid and last:  # the tile grid's job: the exact sum, float32, a word a cycle
+                    q = np.array(words, dtype=np.uint32).view(np.int32).astype(np.int64)
+                    f32 = card_linear(lid, q)[0]
+                    assert f32.size == rows
                     words = []
-                    for v in y:
-                        ctx_.set(dut.res_data, _bits(v))
+                    for v in f32.view(np.uint32):
+                        ctx_.set(dut.res_data, int(v))
                         ctx_.set(dut.res_valid, 1)
                         assert ctx_.get(dut.res_ready)
                         await ctx_.tick()
@@ -146,3 +166,80 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
         np.testing.assert_array_equal(got[pos], want[pos].view(np.uint64), err_msg=f"pos {pos}")
     assert INSTR_W == 180 and len(prog) == 1 + 20 * L
     print("cycles a token (both layers, linears answered at once):", cycles)
+
+
+def test_the_linear_port_speaks_the_tile_grids_format():
+    """LIN alone: the input leaves as block_fixed's 32-bit integers and power of two (ties,
+    subnormals, zeros, the largest value's rounding up to the clip), and float32 results
+    come back as float64 times 2^(exponent + the linear's offset) -- exactly."""
+    from railnet.runtime.bf16_tile_model import block_fixed
+
+    from hardware.rtl.layer_seq import END, LIN, Op
+
+    rng = np.random.default_rng(8)
+    vectors = [
+        rng.standard_normal(24) * 2.0 ** rng.integers(-40, 40, 24),
+        np.array([1.0, -1.0, 0.5, 2.0**-31, 3 * 2.0**-32, -(2.0**-32), 0.0, -0.0] * 3),
+        np.array([np.nextafter(2.0, 0)] + [1e-310, -5e-324] + [0.0] * 21),  # clip, subnormal
+        np.zeros(24),
+    ]  # (a subnormal largest value is outside block_fixed's range: its scale underflows)
+    rows = 6
+    dut = LayerSeq(16, 32, 2, 1, 8, 1, n_max=4, vdepth=64, wdepth=64, pdepth=8, ldepth=8)
+    seen = []
+
+    async def tb(c):
+        async def write(we, a, d, addr, val):
+            c.set(we, 1)
+            c.set(a, addr)
+            c.set(d, val)
+            await c.tick()
+            c.set(we, 0)
+
+        await write(
+            dut.p_we, dut.p_addr, dut.p_data, 0, Op(LIN, a=0, n=24, c=32, m=rows, w=3).word()
+        )
+        await write(dut.p_we, dut.p_addr, dut.p_data, 1, Op(END).word())
+        await write(dut.l_we, dut.l_addr, dut.l_data, 3, -133)
+        for x in vectors:
+            for k, v in enumerate(x):
+                await write(dut.host_we, dut.host_addr, dut.host_wdata, k, _bits(v))
+            c.set(dut.start, 1)
+            await c.tick()
+            c.set(dut.start, 0)
+            words, exp = [], None
+            f32 = (rng.standard_normal(rows) * 2.0 ** rng.integers(-20, 20, rows)).astype(
+                np.float32
+            )
+            f32[0] = 0.0
+            c.set(dut.lin_ready, 1)
+            while not c.get(dut.done):
+                valid, last = c.get(dut.lin_valid), c.get(dut.lin_last)
+                if valid:
+                    words.append(c.get(dut.lin_data))
+                    exp = c.get(dut.lin_exp)
+                await c.tick()
+                if valid and last:
+                    for v in f32.view(np.uint32):
+                        c.set(dut.res_data, int(v))
+                        c.set(dut.res_valid, 1)
+                        await c.tick()
+                    c.set(dut.res_valid, 0)
+            await c.tick()
+            back = []
+            for k in range(rows):
+                c.set(dut.host_addr, 32 + k)
+                await c.tick()
+                back.append(c.get(dut.host_rdata))
+            seen.append((words, exp, f32, np.array(back, dtype=np.uint64)))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    for x, (words, exp, f32, back) in zip(vectors, seen, strict=True):
+        q, scale = block_fixed(x)
+        got = np.array(words, dtype=np.uint32).view(np.int32)
+        np.testing.assert_array_equal(got, q)
+        assert 2.0**exp == scale, (exp, scale)
+        want = f32.astype(np.float64) * 2.0 ** (exp - 133)
+        np.testing.assert_array_equal(back, want.view(np.uint64))

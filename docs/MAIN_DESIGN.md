@@ -173,15 +173,20 @@ program (`gemma3_program`: NORM, LIN, ROPE, KVW, ATTN, GELU, ADD -- 20 instructi
 layer, `GemmaContext.forward_block` for one token): a float64 vector memory for the
 layer's vectors and the position's rotary tables, a memory of every norm's scale, each
 layer's keys and values in `AttnHead`'s cache (a slot per layer and key-value head), and a
-port that sends a linear's input out and takes its results back -- the tile grid's job.
+port in the tile grid's own format -- the input as 32-bit block-fixed integers and one power
+of two, computed on the card (`block_fixed`'s: the largest magnitude, each value shifted and
+rounded to nearest even), the results as the exact Stage B's float32 values, scaled back by
+the driver's two powers of two (a table of each linear's exponent offset) -- the tile grid's
+job in between.
 Simulated on a two-layer Gemma3 (a local layer with a 3-key sliding window and its own
 rotary base, a global one; two query heads on one key-value head), six tokens one after
-another with the card's exact linears (the emulator) on the port: the hidden state after
+another with the card's exact integer sums (`exact_linear_f32`, bit-exact to the tile RTL)
+answering the port: the hidden state after
 both layers is the host's `run_layers(..., backend="card")` bit for bit at every token
-(`hardware/rtl/test_layer_seq.py`). ~2,200 cycles a layer at width 16, the instructions
+(`hardware/rtl/test_layer_seq.py`). ~2,300 cycles a layer at width 16, the instructions
 one after the other and RMSNorm's scalar steps serial -- not yet fast. What is left: the
-port joined to the tile grid (block-fixed quantizer, float32 results scaled), the final
-norm and the LM head's top-k in the program, and overlap.
+port wired to the resident top's streams and dispatch registers, the final norm and the
+LM head's top-k in the program, and overlap.
 
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,

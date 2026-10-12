@@ -12,9 +12,13 @@ every layer itself:
 * ``wmem`` holds every norm's scale, (1 + w) for Gemma (the host's own float64 add, once);
 * each attention head's keys and values stay in ``AttnHead``'s cache, a slot per layer and
   key-value head, a key per position;
-* a linear goes out of the ``lin_*`` port (its input vector, then ``lin_id`` and the rows it
-  returns) and its results come back on ``res_*`` -- the tile grid's job (the card's exact
-  linear), here whatever is attached to the port.
+* a linear goes out of the ``lin_*`` port in the tile grid's own format and its results come
+  back on ``res_*`` in theirs: the input vector as 32-bit block-fixed integers and one power
+  of two (``lin_exp``; ``block_fixed``'s, computed here: the vector's largest magnitude, then
+  each value shifted and rounded to nearest even), the results as the exact Stage B's
+  float32 values, which become float64 times 2^(``lin_exp`` + the linear's exponent offset,
+  ``ltab``) -- the driver's two powers of two, exact. The tile grid's job in between (the
+  card's exact linear) is whatever is attached to the port.
 
 The program (``gemma3_program``) is the host's ``GemmaContext.forward_block`` for one token:
 RMSNorm, q / k / v, the per-head q and k norms, rotary, the key and value into the cache,
@@ -29,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from amaranth import Cat, Module, Mux, Signal
+from amaranth import Cat, Const, Module, Mux, Signal, signed
 from amaranth.lib import wiring
 from amaranth.lib.fifo import SyncFIFOBuffered
 from amaranth.lib.memory import Memory
@@ -99,12 +103,12 @@ class LayerSeq(wiring.Component):
     pulses at the program's END."""
 
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
-                 wdepth=1024, pdepth=256, eps=1e-6):  # fmt: skip
+                 wdepth=1024, pdepth=256, ldepth=256, eps=1e-6):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
         self.head_dim, self.layers, self.n_max, self.eps = head_dim, layers, n_max, eps
-        self.vdepth, self.wdepth, self.pdepth = vdepth, wdepth, pdepth
+        self.vdepth, self.wdepth, self.pdepth, self.ldepth = vdepth, wdepth, pdepth, ldepth
         self.d_pad = -(-head_dim // LANES) * LANES
         self.chunks = self.d_pad // LANES
         super().__init__(
@@ -123,13 +127,18 @@ class LayerSeq(wiring.Component):
                 "start": In(1),
                 "busy": Out(1),
                 "done": Out(1),
-                "lin_data": Out(64),
+                # each linear's exponent offset (its rails' base - rail_scale_exp)
+                "l_we": In(1),
+                "l_addr": In(range(ldepth)),
+                "l_data": In(signed(16)),
+                "lin_data": Out(32),
+                "lin_exp": Out(signed(12)),
                 "lin_valid": Out(1),
                 "lin_ready": In(1),
                 "lin_last": Out(1),
                 "lin_id": Out(16),
                 "lin_rows": Out(16),
-                "res_data": In(64),
+                "res_data": In(32),
                 "res_valid": In(1),
                 "res_ready": Out(1),
             }
@@ -147,6 +156,10 @@ class LayerSeq(wiring.Component):
         ra, rb = vmem.read_port(domain="sync"), vmem.read_port(domain="sync")
         ww, wr = wmem.write_port(), wmem.read_port(domain="sync")
         pw, pr = pmem.write_port(), pmem.read_port(domain="sync")
+        ltab = Memory(shape=signed(16), depth=self.ldepth, init=[])
+        m.submodules.ltab = ltab
+        lw, lr = ltab.write_port(), ltab.read_port(domain="sync")
+        m.d.comb += [lw.en.eq(self.l_we), lw.addr.eq(self.l_addr), lw.data.eq(self.l_data)]
         norm_h, norm_d = RmsNorm(self.hidden, self.eps), RmsNorm(hd, self.eps)
         rope, gelu, add = Rope(), GeluTanh(), Fp64Add()
         attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads)
@@ -207,6 +220,55 @@ class LayerSeq(wiring.Component):
         ]
         y_word = Signal(4)
 
+        # ---- block-fixed integers (bf16_tile_model.block_fixed) and float32 results back ----
+        mx = Signal(63)  # the input's largest magnitude (float64 bits without the sign)
+        l_off = Signal(signed(16))
+        em = Signal(signed(13))  # floor(log2 max |x|)
+        m_ef, m_mt = mx[52:63], mx[0:52]
+        msb = Signal(signed(13))  # a subnormal maximum's leading one
+        for b in range(52):
+            with m.If(m_mt[b]):
+                m.d.comb += msb.eq(b)
+        m.d.comb += em.eq(Mux(m_ef != 0, m_ef - 1023, msb - 1074))
+        zero_vec = mx == 0
+        lin_e = Signal(signed(12))  # the scale's power of two: em + 1 - 31 (0: all zero)
+        m.d.comb += lin_e.eq(Mux(zero_vec, 0, em - 30))
+        x = ra.data
+        x_ef, x_mt = x[52:63], x[0:52]
+        x_m = Cat(x_mt, x_ef != 0)  # the 53-bit significand
+        x_e = Signal(signed(13))
+        m.d.comb += x_e.eq(Mux(x_ef != 0, x_ef - 1023, -1022))
+        sh = Signal(signed(14))  # x / 2^e = x_m * 2^-sh, sh >= 22
+        m.d.comb += sh.eq(22 + em - x_e)
+        shu = Signal(6)
+        m.d.comb += shu.eq(Mux(sh > 55, 55, sh))
+        kept = Signal(33)
+        m.d.comb += kept.eq(x_m >> shu)
+        guard = Signal()
+        sticky = Signal()
+        shg = Signal(6)  # the guard bit's position (sh >= 22)
+        m.d.comb += [
+            shg.eq(shu - 1),
+            guard.eq((x_m >> shg)[0]),
+            sticky.eq((x_m & ((Const(1, 64) << shg) - 1)) != 0),
+        ]
+        mag = Signal(33)
+        m.d.comb += mag.eq(kept + (guard & (sticky | kept[0])))
+        mag_c = Signal(32)
+        m.d.comb += mag_c.eq(Mux(mag >= (1 << 31), (1 << 31) - 1, mag))
+        q_word = Signal(32)
+        m.d.comb += q_word.eq(Mux(zero_vec, 0, Mux(x[63], -mag_c, mag_c)))
+        # a float32 result times 2^(lin_e + l_off), as float64 (the card's are never subnormal)
+        rs = self.res_data
+        r_e8, r_m23 = rs[23:31], rs[0:23]
+        r_e = Signal(signed(16))
+        m.d.comb += r_e.eq(r_e8 + (1023 - 127) + lin_e + l_off)
+        res_f64 = Signal(64)
+        m.d.comb += res_f64.eq(
+            Mux(r_e8 == 0, Cat(Const(0, 63), rs[31]),
+                Cat(Const(0, 29), r_m23, r_e[0:11], rs[31]))
+        )  # fmt: skip
+
         with m.FSM():
             with m.State("IDLE"):
                 m.d.comb += [
@@ -233,7 +295,7 @@ class LayerSeq(wiring.Component):
                     with m.Case(NORM):
                         m.next = "NORM_W"
                     with m.Case(LIN):
-                        m.next = "LIN_SEND"
+                        m.next = "LIN_MAX"
                     with m.Case(ROPE):
                         m.next = "ROPE"
                     with m.Case(KVW):
@@ -332,15 +394,26 @@ class LayerSeq(wiring.Component):
                     with m.If(r + 1 == f["m"]):
                         m.next = "FETCH"
 
-            # -- LIN: the input out of the port, the results back --
+            # -- LIN: the input's largest magnitude, the input out of the port as block-fixed
+            # integers, the float32 results back --
+            with m.State("LIN_MAX"):
+                m.d.comb += [self.busy.eq(1), ra.addr.eq(f["a"] + i), lr.addr.eq(f["w"])]
+                with m.If(i < f["n"]):
+                    m.d.sync += [i.eq(i + 1), v_iss.eq(1)]
+                with m.If(v_iss & (ra.data[0:63] > mx)):
+                    m.d.sync += mx.eq(ra.data[0:63])
+                with m.If((i == f["n"]) & ~v_iss):
+                    m.d.sync += [i.eq(0), phase.eq(0), l_off.eq(lr.data)]
+                    m.next = "LIN_SEND"
             with m.State("LIN_SEND"):
-                m.d.comb += [self.busy.eq(1), self.lin_id.eq(f["w"]), self.lin_rows.eq(f["m"])]
+                m.d.comb += [self.busy.eq(1), self.lin_id.eq(f["w"]), self.lin_rows.eq(f["m"]),
+                             self.lin_exp.eq(lin_e)]  # fmt: skip
                 m.d.comb += ra.addr.eq(f["a"] + i)
                 with m.If(phase == 0):  # the read
                     m.d.sync += phase.eq(1)
                 with m.Else():  # the word on the port until taken
                     m.d.comb += [
-                        self.lin_data.eq(ra.data),
+                        self.lin_data.eq(q_word),
                         self.lin_valid.eq(1),
                         self.lin_last.eq(i == f["n"] - 1),
                     ]
@@ -350,9 +423,10 @@ class LayerSeq(wiring.Component):
                             m.next = "LIN_RECV"
             with m.State("LIN_RECV"):
                 m.d.comb += [self.busy.eq(1), self.res_ready.eq(1), self.lin_id.eq(f["w"]),
-                             self.lin_rows.eq(f["m"])]  # fmt: skip
-                take_results(self.res_valid, self.res_data)
+                             self.lin_rows.eq(f["m"]), self.lin_exp.eq(lin_e)]  # fmt: skip
+                take_results(self.res_valid, res_f64)
                 with m.If(j == f["m"]):
+                    m.d.sync += mx.eq(0)
                     m.next = "FETCH"
 
             # -- KVW / ATTN: a head's chunks of eight words gathered from vmem --
