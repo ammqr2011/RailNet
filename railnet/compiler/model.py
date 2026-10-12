@@ -74,6 +74,11 @@ def _classify(name: str):
     return None
 
 
+def _tensor_dir(out: Path, layer: int | None) -> Path:
+    """Where a tensor's artifact and route map go: its layer's directory, or ``lm_head``."""
+    return out / "lm_head" if layer is None else out / "layers" / f"layer_{layer:02d}"
+
+
 def _flush_manifest(out: Path, manifest: dict, final: bool = False) -> Path:
     m = dict(manifest)
     m["pass_count"] = sum(1 for e in m["tensors"].values() if e.get("status") == "PASS")
@@ -254,8 +259,12 @@ def compile_model(
     exact_stop: str | bool = "best",
     refine_iters: int | None = None,
     jobs: int = 1,
+    lm_head: bool = False,
 ) -> dict:
     """Compile every dense linear of a safetensors model into `out_dir`.
+
+    `lm_head`: the LM head too (``lm_head.weight``, or the tied embedding), for a card
+    that runs it (railnet/runtime/card_lm_head.py); the host still reads its own copy.
 
     `jobs` > 1 compiles tensors in that many worker processes (the rail-basis
     search is single-threaded and dominates the cost). Workers only compute;
@@ -289,6 +298,10 @@ def compile_model(
     targets.sort(key=lambda t: (t[1], t[2]))
     if limit is not None:
         targets = targets[:limit]
+    if lm_head:
+        names = set(list_tensors(model_file=src))
+        head = "lm_head.weight" if "lm_head.weight" in names else "model.embed_tokens.weight"
+        targets.append((head, None, "lm_head"))
 
     # Rails are values of the weights' own format, so the compile dtype is the
     # checkpoint's: a BF16 checkpoint compiled as fp16 (or the reverse) would be a
@@ -350,8 +363,8 @@ def compile_model(
     failed = []
     pending = []
     for i, (name, layer, role) in enumerate(targets):
-        art_path = out / "layers" / f"layer_{layer:02d}" / f"{role}.json"
-        map_path = out / "layers" / f"layer_{layer:02d}" / f"{role}.routeids.npy"
+        art_path = _tensor_dir(out, layer) / f"{role}.json"
+        map_path = _tensor_dir(out, layer) / f"{role}.routeids.npy"
 
         if resume and art_path.exists() and map_path.exists():
             ok_art, data = verify_checksum(str(art_path))
@@ -406,7 +419,7 @@ def compile_model(
             if verbose:
                 print(f"    FAILED: {result['error']}", flush=True)
             return
-        layer_dir = out / "layers" / f"layer_{spec['layer']:02d}"
+        layer_dir = _tensor_dir(out, spec["layer"])
         manifest["tensors"][name] = _write_tensor(
             out,
             layer_dir / f"{spec['role']}.json",

@@ -355,3 +355,51 @@ def test_railnet_generate_runs_on_a_board(tmp_path, monkeypatch, capsys):
     want = RailNetModel.load(str(out)).generate(ids, max_new_tokens=2, backend="rail")
     assert got["tokens"] == want["tokens"] and got["prompt_tokens"] == ids
     assert got["backend"].startswith("exact card over LitePCIe")
+
+
+def test_the_lm_head_on_the_card_gives_the_hosts_greedy_tokens(tmp_path):
+    """The LM head compiled too (compile_model(..., lm_head=True)) and run on the card top
+    with a top-k unit: each step's token comes from the card's 8 largest logits and their
+    error bound (railnet/runtime/card_lm_head.py) -- the host's greedy tokens, the same as
+    with the host's own LM head, the card's top-k values the emulator's."""
+    from railnet.compiler.model import compile_model
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_device import ExactCardDevice
+    from railnet.runtime.card_lm_head import card_topk
+
+    src, _ = _build_model(np.random.default_rng(0), tmp_path)
+    out = tmp_path / "compiled"
+    report = compile_model(
+        str(src), out_dir=str(out), rails=32, max_terms=4, max_iters=8, verbose=False,
+        lm_head=True,
+    )  # fmt: skip
+    assert report["verdict"] == "PASS"
+    assert any(e.get("role") == "lm_head" for e in report["tensors"].values())
+    host = RailNetModel.load(str(out))
+    emu = Bf16wCardEmulator(str(src))
+    on_card = RailNetModel.load(str(out))
+    rtl = RtlSimBridge(
+        **dict(
+            CARD, datapath="bf16w", lanes=4, codebook_banks=1, codebook_depth=128, route_w=9,
+            topk=8,
+        )
+    )  # fmt: skip
+    try:
+        device = ExactCardDevice(
+            RailNetPCIeDriver(bridge=CardDmaBridge(RtlDmaTransport(rtl), rtl.hw_caps)), on_card
+        )
+        assert device.topk == 8 and device._head is not None
+        on_card.attach_card(device, lm_head=True)
+        host.attach_card(emu)
+        ids = [3, 1, 4, 1, 5]
+        got = on_card.generate(ids, max_new_tokens=3, backend="card")["tokens"]
+        assert got == host.generate(ids, max_new_tokens=3, backend="card")["tokens"]
+        stats = on_card._card_head.stats
+        assert stats["calls"] >= 3 and stats["certified"] >= 1, stats
+        hn = np.random.default_rng(1).standard_normal(host.ctx.hidden)
+        c_ids, c_vals = device.lm_head_topk(device.lm_head_name, hn, 8)
+        e_ids, e_vals = card_topk(emu.linear(device.lm_head_name, hn)[0], 8)
+        assert c_ids[0].tolist() == e_ids.tolist()
+        np.testing.assert_array_equal(c_vals[0], e_vals)
+    finally:
+        rtl.close()

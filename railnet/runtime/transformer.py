@@ -287,6 +287,23 @@ class RailNetModel:
             compiled[entry["role"]] = ct
         return compiled
 
+    def lm_head_linear(self):
+        """The LM head compiled for a card (``compile_model(..., lm_head=True)``), or None."""
+        from railnet.artifacts.route_packing import load_route_ids
+
+        for name, entry in self.manifest.get("tensors", {}).items():
+            if entry.get("status") != "PASS" or entry.get("role") != "lm_head":
+                continue
+            if self._rn is not None:
+                return self._rn.compiled_tensor(name, lazy=True)
+            return CompiledTensor(
+                str(self.compiled_dir / entry["artifact"]),
+                None,
+                tuple(entry["shape"]),
+                route_ids_loader=functools.partial(load_route_ids, self.compiled_dir, entry),
+            )
+        return None
+
     def preload(self) -> None:
         """Eagerly load and cache all linear layers across the model, and start building
         the LM head's int8 copy (greedy decoding's token, CLM-67) in the background, so the
@@ -509,7 +526,7 @@ class RailNetModel:
         return lin
 
     def attach_card(
-        self, card, act_max: int = 32767, lm_head: bool = False, lm_head_k: int = 16
+        self, card, act_max: int = 32767, lm_head: bool = False, lm_head_k: int | None = None
     ) -> None:
         """Run linears through a RailNet card's arithmetic (``backend="card"``).
 
@@ -521,9 +538,10 @@ class RailNetModel:
         (host) side.
 
         ``lm_head``: the greedy token's LM head runs on the card too (a card with
-        ``lm_head_topk``): the card's ``lm_head_k`` largest logits and their error bound
-        give the host's token (railnet/runtime/card_lm_head.py), the same token; a step
-        they do not certify takes the host's LM head as before."""
+        ``lm_head_topk``): the card's ``lm_head_k`` largest logits (default: as many as
+        its top-k unit keeps, ``card.topk``, else 16) and their error bound give the
+        host's token (railnet/runtime/card_lm_head.py), the same token; a step they do
+        not certify takes the host's LM head as before."""
         from railnet.runtime.card_emulator import CardEmulator
 
         self._card = card if hasattr(card, "linear") else CardEmulator(card, act_max=act_max)
@@ -536,7 +554,8 @@ class RailNetModel:
             table = getattr(self._lm_head, "_rows", None)
             if table is None:
                 raise ValueError("the LM head on the card needs the 16-bit LM head table")
-            self._card_head = CardArgmax(table, self._lm_head.fmt, k=lm_head_k)
+            k = lm_head_k or int(getattr(self._card, "topk", 0) or 16)
+            self._card_head = CardArgmax(table, self._lm_head.fmt, k=k)
 
     def _card_backend(self, b: int):
         card = getattr(self, "_card", None)

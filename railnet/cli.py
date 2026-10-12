@@ -35,6 +35,7 @@ def cmd_compile(args):
         exact_stop=False if args.exact_stop == "off" else args.exact_stop,
         refine_iters=args.refine_iters,
         jobs=args.jobs,
+        lm_head=args.lm_head,
     )
     print(
         json.dumps(
@@ -339,6 +340,12 @@ def build_parser():
     s.add_argument("--only", default=None, help="substring filter on tensor names")
     s.add_argument("--limit", type=int, default=None, help="compile at most N tensors")
     s.add_argument("--resume", action="store_true", help="skip tensors already in --out")
+    s.add_argument(
+        "--lm-head",
+        action="store_true",
+        help="also compile the LM head, for a card that runs it with its top-k unit "
+        "(railnet/runtime/card_lm_head.py; the host's token either way)",
+    )
     s.add_argument(
         "--mixed-precision",
         action="store_true",

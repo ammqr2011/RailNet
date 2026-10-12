@@ -71,7 +71,8 @@ class ExactCardDevice:
     def __init__(self, driver, model):
         from railnet.runtime.transformer import _weight_name
 
-        if driver.hw_caps().get("datapath") != "bf16w":
+        caps = driver.hw_caps()
+        if caps.get("datapath") != "bf16w":
             raise ValueError("ExactCardDevice needs a BF16-weight card (datapath='bf16w')")
         self.driver = driver
         self._tensors = {}
@@ -80,6 +81,12 @@ class ExactCardDevice:
                 driver.load_resident(compiled)
                 self._tensors[_weight_name(b, role)] = compiled
         self.names = list(self._tensors)
+        # the LM head, when it was compiled and the card has a top-k unit: lm_head_topk
+        self.topk = int(caps.get("topk") or 0)
+        self._head = model.lm_head_linear() if self.topk else None
+        if self._head is not None:
+            driver.load_resident(self._head)
+            self.lm_head_name = model._lm_head.name
         self.calls = 0
         self.vectors = 0
 
@@ -91,6 +98,19 @@ class ExactCardDevice:
         self.calls += 1
         self.vectors += int(x2.shape[0])
         return y
+
+    def lm_head_topk(self, name: str, x: np.ndarray, k: int) -> tuple:
+        """The LM head on the card, its top-k unit's ``k`` largest logits of each row of
+        ``x``: ``(ids, values)``, (n, k) each, largest first (``dispatch_linear_topk``)."""
+        if self._head is None or name != self.lm_head_name:
+            raise KeyError(f"{name} is not on the card as its LM head")
+        if not 0 < k <= self.topk:
+            raise ValueError(f"k = {k}: the card's top-k unit keeps {self.topk}")
+        pairs = [
+            self.driver.dispatch_linear_topk(row, self._head)
+            for row in np.atleast_2d(np.asarray(x, dtype=np.float64))
+        ]
+        return np.stack([i[:k] for i, _ in pairs]), np.stack([v[:k] for _, v in pairs])
 
 
 __all__ = ["CardDevice", "ExactCardDevice"]

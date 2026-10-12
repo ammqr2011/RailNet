@@ -197,7 +197,11 @@ only who does the work changes. `RailNetModel.attach_card(card, lm_head=True)` r
 decoding this way: the same tokens as the host's LM head (a tiny model with values on a
 coarse grid, many ties; `tests/unit/test_card_lm_head.py`), the unit simulated against the
 emulator's `card_topk` and through the driver on the resident card
-(`tests/hardware/test_bf16w_card_cosim.py`). How often Gemma3 1B's steps certify:
+(`tests/hardware/test_bf16w_card_cosim.py`). `railnet compile --lm-head` compiles the LM
+head to rails and routes with the model; `ExactCardDevice` loads it when the card has a
+top-k unit, and a model generating on the card top's RTL (two clocks, card DRAM, the
+byte-level DMA interface) with its LM head there gives the host's greedy tokens
+(`tests/hardware/test_card_device.py`). How often Gemma3 1B's steps certify:
 `research/card_lm_head.py` (running).
 
 ## 6. The main design
@@ -215,7 +219,7 @@ before leaves):
 
 | # | Change | Gain where it binds | State |
 |---|---|---|---|
-| 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | **protocol and RTL built**: the card's top-k unit on its results (`REG_TOPK`), the driver's `dispatch_linear_topk`, the host's exact token from the top-k and an error bound (section 5c; simulated, exact); compiling the LM head for the card to do |
+| 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | **built, simulated**: the card's top-k unit on its results (`REG_TOPK`), the driver's `dispatch_linear_topk`, the host's exact token from the top-k and an error bound (section 5c); the LM head compiled with the model (`railnet compile --lm-head`) and run on the card top's RTL -- the host's greedy tokens |
 | 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **units built**: float64 add / multiply / divide / sqrt / rint / exp, RMSNorm, rotary, attention scores, softmax, mix and GELU in RTL, the host's bits (section 5b); the sequencer to do |
 | 3 | Codebooks written 8 entries a cycle | card 2.0x at 4,096 tiles | **done** (RTL, engine, driver; simulated) |
 | 3b | ... and loaded under the previous linear (a second codebook bank) | card 1.18x more | to do |
