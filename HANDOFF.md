@@ -233,6 +233,21 @@
    dikkat skorları, `hostmath.attn_scores_reference` ile bit-bit). (5) `research/card_lm_head.py`
    (karttaki LM head'in argmax'ı host'un açgözlü token'ıyla aynı mı; koşulacak).
    Sıradaki: katman biriminin kalanı (softmax/exp, RMSNorm, GELU), K-split, birleşik dispatch, LM head kartta.
+3t. **2026-10-12 — katman birimi tamam (birimler), LM head kartta:** (1) Katman biriminin her float64
+   adımı RTL'de, host'un bitleriyle (CLM-82, 29 test): `Fp64Div/Sqrt/Rint/Exp`, `Softmax`, `RmsNorm`
+   (numpy'nin ikili toplama ağacı), `AttnMix8`, `GeluTanh`, `Rope`; `AttnHead` bunları bir decode adımının
+   dikkat başlığında birleştiriyor (256 genişlik × 64 anahtar 4,506 çevrim, 8 çarp-topla/çevrimin %91'i).
+   Kalan: bir katmanın vektörlerini bu birimlerden host sırasıyla geçiren sıralayıcı. (2) **LM head kartta,
+   host'un token'ı kesin** (CLM-83): kartın logitleri host'unkinden en fazla delta·||E[v]||_1 + 2^-23|a_v| + slack
+   farklı; kartın top-k birimi (`hardware/rtl/topk.py`, `REG_TOPK`, yetenek 0xA8 bit 5-11) k en büyüğü döndürür,
+   host sınır içindeki birkaç satırı kesin hesaplar ya da (sertifika yoksa) kendi LM head'ine döner
+   (`railnet/runtime/card_lm_head.py`). `railnet compile --lm-head`, `RailNetModel.lm_head_linear()`,
+   `ExactCardDevice.lm_head_topk`, `attach_card(..., lm_head=True)`; küçük model kart üstü RTL'inde LM head
+   kartta → host'un açgözlü token'ları. Gemma3 1B'de sertifika oranı `research/card_lm_head.py` ile ölçülüyor
+   (önceki koşu konteyner yeniden başlarken öldü: 176/176 adımda kartın argmax'ı host'unkiyle aynıydı).
+   Konteyner yeniden başlaması arka plan işlerini öldürüyor: `card_lm_head.py` artık her prompttan sonra
+   kaydediyor ve kaldığı yerden sürüyor; OpenLane d2 `--from OpenROAD.DetailedRouting` ile devam ettirildi.
+   Arka planda: sky130 `exact_tile_sram2` d2, ECP5 16 tile 2 şeritli P&R, LM head çalışması.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 

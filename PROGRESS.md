@@ -1,7 +1,18 @@
-# RailNet — İlerleme Durumu (2026-10-06)
+# RailNet — İlerleme Durumu (2026-10-12)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: LM head kartta (host'un token'ı kesin) ve katman biriminin birimleri (2026-10-12)
+
+- **LM head kartta** (CLM-83): kartın top-k birimi (`hardware/rtl/topk.py`; yerleşik üstte `REG_TOPK`) k en büyük
+  logiti ve satırlarını döndürür (262,144 değer yerine 2k kelime); hata sınırı (`railnet/runtime/card_lm_head.py`)
+  host'un açgözlü token'ını ya kanıtlar (sınır içindeki birkaç satır kesin hesaplanır) ya da host kendi LM head'ine
+  döner → token her durumda host'unki. `railnet compile --lm-head`; küçük model kart üstü RTL'inde LM head kartta
+  → host'un token'ları (simülasyon). Gemma3 1B'de sertifika oranı ölçülüyor (`research/card_lm_head.py`).
+- **Katman birimi** (CLM-82, 29 test, hepsi host'un bitleri): toplama/çarpma/bölme/karekök/rint/exp, softmax,
+  RMSNorm, dikkat skoru/karışımı, GELU, RoPE; `AttnHead` bir decode adımının dikkat başlığı (8 çarp-topla/çevrimin
+  %91'i). Kalan: sıralayıcı.
 
 ## YENİ: Geniş programlama — kart çevrim başına birden çok codebook girdisi/ray yazar (2026-10-08)
 
