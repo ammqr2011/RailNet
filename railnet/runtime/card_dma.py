@@ -122,6 +122,11 @@ class CardDmaBridge:
                 raise ValueError(f"hw_caps needs {key!r}: the card's widths fix the byte formats")
         self.transport = transport
         self.hw_caps = dict(hw_caps)
+        # a simulated card runs far slower than the hardware: its transport says how long
+        # (wall clock) the driver may wait for the card, including for an abort to finish
+        patience = getattr(transport, "default_timeout", None)
+        if patience is not None:
+            self.default_timeout = float(patience)
         self.is_connected = True
         self.link_up = True
         self._load_addr = 0

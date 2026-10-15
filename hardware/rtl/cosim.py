@@ -548,6 +548,8 @@ class RtlDmaTransport:
         from railnet.runtime.card_dma import stride_bytes
 
         self.rtl = rtl
+        # the simulation's wall-clock patience, handed to the driver by CardDmaBridge
+        self.default_timeout = rtl.default_timeout
         dut = rtl.dut
         self._beat = len(dut.s_axis_tdata) // 8
         self._result = -(-len(dut.m_axis_tdata) // 8)
