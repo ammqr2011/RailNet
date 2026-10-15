@@ -13,7 +13,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   301.989.888 ağırlığın tamamı checkpoint bitlerinde, 81 s.
 - **IEEE makalesi**: `paper/railnet_ieee.pdf` (IEEEtran, 7 sayfa, 36 kaynak; yazar/kurum/URL yer tutucu).
 - Düzeltme: '≥%93 daha az çarpma' 96 raylık eski varsayılana aitti; 256 rayda **%83,2** (README ve üç sunum düzeltildi).
-- ECP5 16 karo P&R yeniden başlatıldı (konteyner yeniden başlamaları önceki iki denemeyi öldürdü).
+- ECP5 16 karo P&R yeniden başlatıldı (konteyner yeniden başlamaları önceki denemeleri öldürdü; son denemede yerleştirme
+  tamamlanmıştı: LUT %79, DP16KD 189/208, MULT18 49; yönlendirme sürerken kesildi).
+- Tam yerel test paketi (1.511 test): tek hata `test_random_aborts_recover[10]` — simüle kart üstünde sürücü iptali
+  1 s duvar saatiyle bekliyordu; `RtlDmaTransport`/`CardDmaBridge` artık simülasyonun süresini veriyor. DMA köprüsü
+  üzerinden çalışan 61 test yeşil. `main`'e ileri sarma izin sisteminde engellendi (kullanıcı kararı bekleniyor).
 
 ## YENİ: 2 şeritli karo sky130'da temiz; üç dilli sunum (2026-10-12, akşam)
 

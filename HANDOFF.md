@@ -262,7 +262,9 @@
    `_player_writes`/`_sequencer_writes`/`resident_dispatch` olarak ayrıldı (dispatch_linear aynı yazımları yapıyor).
    (3) `paper/` (IEEEtran; `latexmk -pdf railnet_ieee.tex`; TeX Live paketleri README'de). (4) Çarpma azaltımı rakamı
    256 ray için düzeltildi (%83,2). Sıradaki: ECP5 16 karo P&R sonucu; sıralayıcıda LM head ve son norm; makalenin
-   hedef dergiye göre şablon/sayfa sınırı; ilk kart (Acorn).
+   hedef dergiye göre şablon/sayfa sınırı; ilk kart (Acorn). Tam paket: 1 hata (simüle kart üstünde iptal zaman
+   aşımı, düzeltildi). `git push origin HEAD:main` otomatik izin sınıflandırıcısı tarafından reddedildi: main 90
+   commit geride; ileri sarma kullanıcıya bırakıldı.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
