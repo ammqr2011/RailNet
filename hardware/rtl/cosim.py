@@ -77,7 +77,10 @@ class RtlSimBridge:
         defer_depth: int = 32,
         prog_entries: int = 1,
         topk: int = 0,
+        layer_seq: dict | None = None,
     ):
+        # layer_seq: LayerSeq's arguments -- the resident top with the layer sequencer, which
+        # dispatches each linear itself (hardware/rtl/layer_card.py: LayerCardTop)
         # hold_results: m_axis_tready only while the host reads results (read_results), as
         # the board's FramePad holds them back until armed; otherwise always ready.
         self.hold_results = bool(hold_results)
@@ -124,7 +127,14 @@ class RtlSimBridge:
             from hardware.rtl.resident import ResidentWeightTop
 
             # Card-side weight memory + fetch engine in front of a streaming core.
-            self.dut = ResidentWeightTop(
+            top = ResidentWeightTop
+            if layer_seq is not None:
+                from functools import partial
+
+                from hardware.rtl.layer_card import LayerCardTop
+
+                top = partial(LayerCardTop, layer_seq)
+            self.dut = top(
                 num_tiles=num_tiles,
                 rails=rails,
                 codebook_depth=codebook_depth,
@@ -272,6 +282,22 @@ class RtlSimBridge:
         an abort, whose results were never read. Returns how many were dropped."""
         return self._call("drain", int(cycles))
 
+    # ---- the layer sequencer (layer_seq=...) ----------------------------
+
+    def seq_write(self, port: str, entries) -> None:
+        """Write ``(addr, value)`` entries to one of the sequencer's memories (``host``:
+        vmem, ``w``: the norms' scales, ``p``: the program, ``l``: the linears' exponent
+        offsets) or, with ``port="t0"/"t1"/"t2"``, the dispatcher's tables."""
+        self._call("seq_write", port, [(int(a), int(v)) for a, v in entries])
+
+    def seq_read(self, addrs) -> list:
+        """vmem words."""
+        return self._call("seq_read", [int(a) for a in addrs])
+
+    def seq_run(self, pos: int, max_cycles: int = 2_000_000) -> int:
+        """Run the program for position ``pos``; the cycles to its END."""
+        return self._call("seq_run", int(pos), int(max_cycles))
+
     def get_link_status(self) -> dict[str, Any]:
         return {"link_up": True, "backend": "rtlsim", "cycles": self.cycles}
 
@@ -372,6 +398,13 @@ class RtlSimBridge:
                     self._replies.put(("ok", None))
                 elif kind == "results":
                     self._replies.put(("ok", await self._collect(ctx, req[1])))
+                elif kind == "seq_write":
+                    await self._seq_write(ctx, req[1], req[2])
+                    self._replies.put(("ok", None))
+                elif kind == "seq_read":
+                    self._replies.put(("ok", await self._seq_read(ctx, req[1])))
+                elif kind == "seq_run":
+                    self._replies.put(("ok", await self._seq_run(ctx, req[1], req[2])))
                 else:
                     raise ValueError(f"unknown request {kind!r}")
             except Exception as exc:  # report, keep the simulation alive
@@ -455,6 +488,43 @@ class RtlSimBridge:
             else:
                 raise TimeoutError(f"s_axis_load stalled at word {i}/{len(words)}")
         ctx.set(dut.s_axis_load_tvalid, 0)
+
+    async def _seq_write(self, ctx, port: str, entries) -> None:
+        dut = self.dut
+        if port.startswith("t"):
+            we, addr, data = dut.t_we, dut.t_addr, dut.t_data
+            ctx.set(dut.t_sel, int(port[1:]))
+        else:
+            data_name = {"host": "seq_host_wdata"}.get(port, f"seq_{port}_data")
+            we, addr = getattr(dut, f"seq_{port}_we"), getattr(dut, f"seq_{port}_addr")
+            data = getattr(dut, data_name)
+        for a, v in entries:
+            ctx.set(we, 1)
+            ctx.set(addr, a)
+            ctx.set(data, v)
+            await self._tick(ctx)
+        ctx.set(we, 0)
+
+    async def _seq_read(self, ctx, addrs) -> list:
+        out = []
+        for a in addrs:
+            ctx.set(self.dut.seq_host_addr, a)
+            await self._tick(ctx)
+            out.append(int(ctx.get(self.dut.seq_host_rdata)))
+        return out
+
+    async def _seq_run(self, ctx, pos: int, max_cycles: int) -> int:
+        dut = self.dut
+        ctx.set(dut.seq_pos, pos)
+        ctx.set(dut.seq_start, 1)
+        await self._tick(ctx)
+        ctx.set(dut.seq_start, 0)
+        for n in range(1, max_cycles):
+            if ctx.get(dut.seq_done):
+                await self._tick(ctx)
+                return n
+            await self._tick(ctx)
+        raise TimeoutError(f"the layer sequencer did not finish within {max_cycles} cycles")
 
     async def _collect(self, ctx, n: int) -> list[int]:
         ctx.set(self.dut.m_axis_tready, 1)

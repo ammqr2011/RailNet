@@ -3,6 +3,18 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Kart katmanın doğrusallarını kendisi çalıştırıyor; LM head 4 GB altında derleniyor; IEEE makalesi (2026-10-15)
+
+- **Katman sıralayıcısı kartın kendi doğrusallarını çağırıyor** (CLM-87, SİMÜLE): `hardware/rtl/layer_card.py` — `LinDispatch` her doğrusal için
+  sürücünün yazmaç yazımlarını kartta tekrarlıyor (`resident_dispatch`), aktivasyonları kabarcıklarla akıtıyor, sonuçları geri veriyor.
+  2 katmanlı Gemma3 modeli, 4 karolu 2 şeritli kart: her token'da host'un gizli durumu bit bit; token sırasında host arayüzünde
+  hiçbir şey yok; ~8.600 çevrim/token.
+- **LM head derlemesi 3,96 GB'ta** (CLM-86, ÖLÇÜLDÜ): 10,5 GB'ta ölüyordu; `compact_remap` ve `pack_route_ids` parça parça.
+  301.989.888 ağırlığın tamamı checkpoint bitlerinde, 81 s.
+- **IEEE makalesi**: `paper/railnet_ieee.pdf` (IEEEtran, 7 sayfa, 36 kaynak; yazar/kurum/URL yer tutucu).
+- Düzeltme: '≥%93 daha az çarpma' 96 raylık eski varsayılana aitti; 256 rayda **%83,2** (README ve üç sunum düzeltildi).
+- ECP5 16 karo P&R yeniden başlatıldı (konteyner yeniden başlamaları önceki iki denemeyi öldürdü).
+
 ## YENİ: 2 şeritli karo sky130'da temiz; üç dilli sunum (2026-10-12, akşam)
 
 - **2 şeritli SRAM karo** (`exact_tile_sram2`, d3, CLM-85, YERLEŞTİRİLDİ VE YÖNLENDİRİLDİ): 4 makro, 1.605 mm^2 kalıp

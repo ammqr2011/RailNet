@@ -256,6 +256,13 @@
    Konteyner yeniden başlamaları arka plan işlerini öldürüyor: ECP5 16 karo P&R yeniden başlatıldı.
    Sıradaki: 16 karo P&R sonucu; katman sıralayıcısının lineer portunu yerleşik üstün akışlarına bağlamak; LM head
    derlemesini parça parça yapmak (10.5 GB RSS'te OOM).
+3v. **2026-10-15 — açık işler + IEEE makalesi:** Kullanıcı açık işleri bitirmemi, ardından resmi kurumlara verilecek
+   IEEE standartlarında bir makale yazmamı istedi. Yapılanlar: (1) LM head derlemesi sınırlı bellekte (CLM-86).
+   (2) Sıralayıcının doğrusal portu yerleşik üste bağlandı (`layer_card.py`, CLM-87); sürücünün dağıtım yazımları
+   `_player_writes`/`_sequencer_writes`/`resident_dispatch` olarak ayrıldı (dispatch_linear aynı yazımları yapıyor).
+   (3) `paper/` (IEEEtran; `latexmk -pdf railnet_ieee.tex`; TeX Live paketleri README'de). (4) Çarpma azaltımı rakamı
+   256 ray için düzeltildi (%83,2). Sıradaki: ECP5 16 karo P&R sonucu; sıralayıcıda LM head ve son norm; makalenin
+   hedef dergiye göre şablon/sayfa sınırı; ilk kart (Acorn).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 

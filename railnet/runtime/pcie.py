@@ -2115,16 +2115,8 @@ class RailNetPCIeDriver:
         tiles = caps["num_tiles"]
         prog = handle.get("prog")
         if prog is not None:
-            # Two writes: the on-card engine copies rails + codebook into every
-            # tile and holds off further writes until it is done.
-            self.write_csr(REG_PLAYER_BASE, prog["base"])
-            # bits [24:32]: the BF16-weight grid's rail exponent base (ignored by INT8 tiles)
-            self.write_csr(
-                REG_PLAYER_GO,
-                prog["rails"]
-                | (prog["codebook"] << PLAYER_RAILS_W)
-                | ((int(handle.get("rail_exp_base", 0)) & 0xFF) << 24),
-            )
+            for offset, value in self._player_writes(handle):
+                self.write_csr(offset, value)
         else:
             self._write_prog_block(None, 1, 0, handle["entries"], caps)
         groups = -(-out_f // tiles)
@@ -2139,22 +2131,8 @@ class RailNetPCIeDriver:
             # The card runs every output group itself; the host streams the
             # activations once and collects all out_features results. No
             # per-group writes and no status polling.
-            last_n = out_f - (groups - 1) * tiles
-            self.write_csr(REG_WEIGHT_BASE, handle["base"])
-            self.write_csr(REG_IN_FEATURES, in_f)
-            coded = bool(handle.get("code_short"))
-            self.write_csr(
-                REG_SEQ_SHAPE, (groups & 0xFFFF) | ((last_n & 0xFF) << 16) | (int(coded) << 24)
-            )
-            # a coded stream's length in words, which the card cannot work out itself: the
-            # later decoder groups' first, then group 0's with the go
-            lens = handle.get("code_lens") or [handle["words"]]
-            if coded:
-                for g, n in enumerate(lens[1:]):
-                    self.write_csr(REG_CODE_LEN + 4 * g, n)
-            if topk:
-                self.write_csr(REG_TOPK, out_f)
-            self.write_csr(REG_SEQ_GO, lens[0] if coded else 1)
+            for offset, value in self._sequencer_writes(out_f, handle, tiles, topk):
+                self.write_csr(offset, value)
             n_words = 2 * int(caps["topk"]) if topk else out_f * batch
             try:
                 self.bridge.stream_activations(x16, timeout=self.timeout)
@@ -2202,6 +2180,81 @@ class RailNetPCIeDriver:
             "tokens_per_pass": batch,
         }
         return (y if batch > 1 else y[0]) * scale
+
+    @staticmethod
+    def _player_writes(handle: Dict[str, Any]) -> list:
+        """The programming engine's two writes: it copies a resident layer's rails and
+        codebook from card memory into every tile and holds off further writes until done."""
+        prog = handle["prog"]
+        return [
+            (REG_PLAYER_BASE, prog["base"]),
+            # bits [24:32]: the BF16-weight grid's rail exponent base (ignored by INT8 tiles)
+            (
+                REG_PLAYER_GO,
+                prog["rails"]
+                | (prog["codebook"] << PLAYER_RAILS_W)
+                | ((int(handle.get("rail_exp_base", 0)) & 0xFF) << 24),
+            ),
+        ]
+
+    @staticmethod
+    def _sequencer_writes(out_f: int, handle: Dict[str, Any], tiles: int, topk: bool) -> list:
+        """The on-card layer sequencer's writes for a resident layer: it runs every output
+        group itself."""
+        groups = -(-out_f // tiles)
+        last_n = out_f - (groups - 1) * tiles
+        coded = bool(handle.get("code_short"))
+        writes = [
+            (REG_WEIGHT_BASE, handle["base"]),
+            (REG_IN_FEATURES, int(handle["in_features"])),
+            (REG_SEQ_SHAPE, (groups & 0xFFFF) | ((last_n & 0xFF) << 16) | (int(coded) << 24)),
+        ]
+        # a coded stream's length in words, which the card cannot work out itself: the
+        # later decoder groups' first, then group 0's with the go
+        lens = handle.get("code_lens") or [handle["words"]]
+        if coded:
+            writes += [(REG_CODE_LEN + 4 * g, n) for g, n in enumerate(lens[1:])]
+        if topk:
+            writes.append((REG_TOPK, out_f))
+        writes.append((REG_SEQ_GO, lens[0] if coded else 1))
+        return writes
+
+    def resident_dispatch(self, compiled: Any) -> Dict[str, Any]:
+        """What the card's own layer sequencer needs to run a resident layer as
+        ``dispatch_linear`` does (hardware/rtl/layer_card.py): the register writes in order
+        -- the rail format, the programming engine's two, the sequencer's -- then a stream of
+        ``beats`` words (the 32-bit block-fixed activations with an activation of 0 inserted
+        at each of ``bubbles``, ``np.insert`` positions) and ``rows`` results back, float32
+        times 2^(the activations' exponent + ``exp_offset``)."""
+        from railnet.runtime.bf16_tile_model import rail_scale_exp
+
+        caps = self.hw_caps()
+        handle = getattr(self, "_resident", {}).get(id(compiled))
+        if handle is None:
+            raise RuntimeError("load_resident(compiled) first")
+        if (
+            caps.get("datapath") != "bf16w"
+            or handle.get("prog") is None
+            or not caps.get("layer_sequencer")
+            or self._card_batch(caps) != 1
+        ):
+            raise RuntimeError(
+                "the card dispatches a layer itself on the exact card with its programming "
+                "engine and layer sequencer, one token a pass"
+            )
+        base, fmt = int(handle["rail_exp_base"]), handle.get("rail_format", "bf16")
+        writes = [(REG_RAIL_EXP_BASE, (base & 0xFF) | (int(fmt == "fp16") << 8))]
+        writes += self._player_writes(handle)
+        out_f = int(compiled.out_features)
+        writes += self._sequencer_writes(out_f, handle, int(caps["num_tiles"]), False)
+        bubbles = handle.get("bubbles")
+        return {
+            "writes": writes,
+            "bubbles": [] if bubbles is None else [int(b) for b in bubbles],
+            "beats": int(handle["in_features"]),
+            "rows": out_f,
+            "exp_offset": base - rail_scale_exp(fmt),
+        }
 
     @staticmethod
     def _unbatch(y: np.ndarray, out_f: int, tiles: int, batch: int) -> np.ndarray:

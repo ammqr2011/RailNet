@@ -40,6 +40,40 @@ def test_compact_remap_round_trip():
     np.testing.assert_array_equal(table[compact], raw)
 
 
+@pytest.mark.parametrize("dtype", [np.uint16, np.uint8, np.int16])  # int16: the sort path
+def test_compact_remap_lookup_path_equals_unique(dtype, monkeypatch):
+    """The 8/16-bit lookup path (chunked; small chunks here) gives np.unique's result."""
+    import railnet.artifacts.route_packing as rp
+
+    monkeypatch.setattr(rp, "_REMAP_CHUNK", 7)
+    rng = np.random.default_rng(1)
+    info = np.iinfo(dtype)
+    raw = rng.integers(info.min, info.max, size=1001, endpoint=True).astype(dtype)
+    compact, table = compact_remap(raw)
+    want_table, want_inverse = np.unique(raw, return_inverse=True)
+    assert table.dtype == want_table.dtype and compact.dtype == np.int64
+    np.testing.assert_array_equal(table, want_table)
+    np.testing.assert_array_equal(compact, want_inverse.reshape(-1))
+
+
+@pytest.mark.parametrize("bit_width", [1, 3, 8, 13])
+def test_pack_in_chunks_equals_one_pass(bit_width, monkeypatch):
+    """Chunked packing is byte for byte the whole array's packbits."""
+    import railnet.artifacts.route_packing as rp
+
+    rng = np.random.default_rng(bit_width)
+    compact = rng.integers(0, 1 << bit_width, size=1003)
+    shifts = np.arange(bit_width - 1, -1, -1, dtype=np.uint32)
+    whole = np.packbits(
+        ((compact.astype(np.uint32)[:, None] >> shifts) & 1).astype(np.uint8).reshape(-1)
+    )
+    monkeypatch.setattr(rp, "_PACK_CHUNK", 16)
+    packed, bw, count = pack_route_ids(compact, bit_width=bit_width)
+    assert (bw, count) == (bit_width, compact.size)
+    assert packed == whole.tobytes()
+    np.testing.assert_array_equal(unpack_route_ids(packed, bw, count), compact)
+
+
 @pytest.mark.parametrize("bit_width", [1, 2, 3, 7, 8, 9, 13, 16])
 def test_pack_unpack_round_trip_exact(bit_width):
     rng = np.random.default_rng(bit_width)

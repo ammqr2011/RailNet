@@ -33,6 +33,9 @@ import math
 
 import numpy as np
 
+_REMAP_CHUNK = 1 << 22  # ids per step of compact_remap's lookup
+_PACK_CHUNK = 1 << 20  # ids per step of pack_route_ids (a multiple of 8)
+
 
 def compact_remap(raw_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Relabel `raw_ids` (any non-negative int array) to compact 0..K-1 indices.
@@ -41,7 +44,23 @@ def compact_remap(raw_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     back the original raw id -- e.g. to look up a routing-table entry that
     is still keyed by the original raw pattern.
     """
-    remap_table, compact_ids = np.unique(raw_ids, return_inverse=True)
+    raw = np.asarray(raw_ids)
+    if raw.ndim == 1 and raw.size and raw.dtype.kind == "u" and raw.dtype.itemsize <= 2:
+        # 8/16-bit patterns: a lookup table over every pattern instead of a sort, the
+        # array visited in chunks -- the same result as np.unique (keys ascending), in
+        # the output's memory only (np.unique's sort of the LM head's 302M ids took ~7 GB)
+        span = 1 << (8 * raw.dtype.itemsize)
+        present = np.zeros(span, dtype=bool)
+        for start in range(0, raw.size, _REMAP_CHUNK):
+            present[raw[start : start + _REMAP_CHUNK]] = True
+        remap_table = np.flatnonzero(present).astype(raw.dtype)
+        lut = np.zeros(span, dtype=np.int64)
+        lut[remap_table] = np.arange(remap_table.size, dtype=np.int64)
+        compact_ids = np.empty(raw.size, dtype=np.int64)
+        for start in range(0, raw.size, _REMAP_CHUNK):
+            compact_ids[start : start + _REMAP_CHUNK] = lut[raw[start : start + _REMAP_CHUNK]]
+        return compact_ids, remap_table
+    remap_table, compact_ids = np.unique(raw, return_inverse=True)
     return compact_ids.astype(np.int64), remap_table
 
 
@@ -58,20 +77,29 @@ def pack_route_ids(compact_ids: np.ndarray, bit_width: int | None = None) -> tup
     Python loop): each value is expanded to its `bit_width` MSB-first bits
     via a shifted-and-masked broadcast, then packed with np.packbits.
     """
-    compact_ids = np.asarray(compact_ids, dtype=np.uint32)
-    n = int(compact_ids.size)
+    ids = np.asarray(compact_ids).reshape(-1)
+    n = int(ids.size)
+    # the uint32 view a chunk at a time: the whole array's bit matrix (n x bit_width
+    # bytes) was 3.9 GB for the LM head
+    top = max(
+        (int(ids[s : s + _PACK_CHUNK].astype(np.uint32).max()) for s in range(0, n, _PACK_CHUNK)),
+        default=0,
+    )
     if bit_width is None:
-        bit_width = bits_for(int(compact_ids.max()) + 1 if n else 1)
-    if n and int(compact_ids.max()) >= (1 << bit_width):
-        raise ValueError(f"bit_width={bit_width} cannot hold max value {int(compact_ids.max())}")
+        bit_width = bits_for(top + 1 if n else 1)
+    if n and top >= (1 << bit_width):
+        raise ValueError(f"bit_width={bit_width} cannot hold max value {top}")
 
     if n == 0:
         return b"", bit_width, 0
 
     shifts = np.arange(bit_width - 1, -1, -1, dtype=np.uint32)  # MSB first
-    bits = ((compact_ids[:, None] >> shifts[None, :]) & 1).astype(np.uint8)  # (n, bit_width)
-    flat_bits = bits.reshape(-1)
-    packed = np.packbits(flat_bits)
+    parts = []
+    for start in range(0, n, _PACK_CHUNK):  # each chunk (a multiple of 8 ids) ends on a byte
+        chunk = ids[start : start + _PACK_CHUNK].astype(np.uint32)
+        bits = ((chunk[:, None] >> shifts[None, :]) & 1).astype(np.uint8)  # (chunk, bit_width)
+        parts.append(np.packbits(bits.reshape(-1)))
+    packed = parts[0] if len(parts) == 1 else np.concatenate(parts)
     return packed.tobytes(), bit_width, n
 
 

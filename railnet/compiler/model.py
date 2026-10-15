@@ -131,7 +131,7 @@ def _compact_route_encoding(tensor) -> None:
         int(compact_id): tensor.routes[int(raw_key)]
         for compact_id, raw_key in enumerate(remap_table)
     }
-    tensor.route_ids = compact_ids.astype(np.int64)
+    tensor.route_ids = compact_ids.astype(np.int64, copy=False)
     tensor.metadata = dict(tensor.metadata)
     tensor.metadata["route_encoding"] = "compact"
 

@@ -184,9 +184,15 @@ another with the card's exact integer sums (`exact_linear_f32`, bit-exact to the
 answering the port: the hidden state after
 both layers is the host's `run_layers(..., backend="card")` bit for bit at every token
 (`hardware/rtl/test_layer_seq.py`). ~2,300 cycles a layer at width 16, the instructions
-one after the other and RMSNorm's scalar steps serial -- not yet fast. What is left: the
-port wired to the resident top's streams and dispatch registers, the final norm and the
-LM head's top-k in the program, and overlap.
+one after the other and RMSNorm's scalar steps serial -- not yet fast.
+**The port on the tile grid** (`hardware/rtl/layer_card.py`, CLM-87): `LinDispatch` replays, for
+each linear, the driver's own register writes for that layer (`resident_dispatch`), streams the
+activations with the two-lane tiles' bubbles and passes the results back; `LayerCardTop` is the
+resident top with the sequencer and the dispatcher. The same two-layer model with its 14 linears
+loaded resident on a 4-tile two-lane card: the host's hidden state bit for bit at each token,
+nothing over the host interface during a token, ~8,600 cycles a token
+(`tests/hardware/test_layer_card.py`). What is left: the final norm and the LM head's top-k in
+the program, a Gemma3 1B token on this path, and overlap.
 
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
@@ -242,7 +248,7 @@ before leaves):
 | # | Change | Gain where it binds | State |
 |---|---|---|---|
 | 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | **built, simulated**: the card's top-k unit on its results (`REG_TOPK`), the driver's `dispatch_linear_topk`, the host's exact token from the top-k and an error bound (section 5c); the LM head compiled with the model (`railnet compile --lm-head`) and run on the card top's RTL -- the host's greedy tokens |
-| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **units and sequencer built, simulated**: every float64 step in RTL with the host's bits, and `LayerSeq` runs a Gemma3 model's layers from a program, its KV cache on the card -- the host's hidden state bit for bit (section 5b); its linear port still to join to the tile grid, and its speed |
+| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **units and sequencer built, simulated**: every float64 step in RTL with the host's bits, and `LayerSeq` runs a Gemma3 model's layers from a program, its KV cache on the card -- the host's hidden state bit for bit (section 5b); its linear port now dispatched on the card's own tiles (CLM-87); its speed still to come |
 | 3 | Codebooks written 8 entries a cycle | card 2.0x at 4,096 tiles | **done** (RTL, engine, driver; simulated) |
 | 3b | ... and loaded under the previous linear (a second codebook bank) | card 1.18x more | to do |
 | 4 | Linears that share an input in one dispatch | card 1.23x | to do |

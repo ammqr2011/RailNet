@@ -44,7 +44,7 @@ back to dense before the GPU's matmul runs** — the compute itself stays
 dense. RailNet's rails are *scalars*, shared across an entire tensor, and
 are used **directly as the multiplicands in the accumulation**
 (`railnet/kernel.py: rail_linear`) — nothing is decompressed before
-compute. The ≥93% multiply reduction below is a property of the compute
+compute. The multiply reduction below (83 % at the default 256 rails) is a property of the compute
 path, not a decompression side effect; none of AQLM/QuIP#/SqueezeLLM
 measure or claim a multiply-count reduction because that axis doesn't
 exist for a scheme that still ends in a dense GPU matmul. See
@@ -122,7 +122,9 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   token against ~0.4 s for the exact kernel on a 4-vCPU cloud Xeon, 2026-09-26).
 * Embedding: exact mmap row lookup (NOT compressed).
 * Runtime dense linear weight arrays: **ABSENT**.
-* Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric).
+* Shared multiplication reduction: **83.2 % full model at the default 256 rails** -- one multiply per
+  rail and output row, 117.6 M instead of 697.8 M a token, for ~1.88 additions a weight (it was
+  ≥93.31 % at the earlier 96-rail default; ≈95.97 % on layer-0 global fabric).
 
 ### 3. RTL Hardware Synthesis & Timing (Amaranth 0.5 + Yosys + nextpnr)
 * **Stage-A Gather uses 0 DSPs!** (Pure LUT gather + accumulation on Xilinx 7-series; 725 LUTs, 105 FFs).

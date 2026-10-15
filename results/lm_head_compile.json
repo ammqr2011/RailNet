@@ -1,0 +1,22 @@
+{
+ "description": "Gemma3 1B's LM head compiled for the card in bounded memory, every weight checked against the checkpoint",
+ "evidence_tier": "MEASURED (CPU, real checkpoint)",
+ "measured": "2026-10-15",
+ "tensor": "model.embed_tokens.weight",
+ "shape": [
+  262144,
+  1152
+ ],
+ "format": "bf16",
+ "verdict": "PASS",
+ "rails": 256,
+ "distinct_values": 6094,
+ "route_bit_width": 13,
+ "route_map_bytes": 490733696,
+ "compile_wall_s": 81.4,
+ "compile_peak_rss_gb": 3.96,
+ "before": "killed at 10.5 GB resident (np.unique over 302 M ids, a byte per packed bit)",
+ "weights": 301989888,
+ "rail_sums_are_bf16_values": true,
+ "mismatched_weights": 0
+}
