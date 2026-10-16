@@ -288,6 +288,66 @@ uint64_t sim_drain(void* p, uint64_t cycles) {
     return n;
 }
 
+uint64_t sim_beats_out(void* p) { return ((Sim*)p)->beats_out; }
+
+#if __SEQ__
+// The layer card (hardware/rtl/layer_card.py: LayerCardTop): the sequencer's memories, one
+// entry a cycle -- port 0 the vector memory (seq_host_*), 1 the norms' scales (seq_w_*), 2
+// the program (seq_p_*), 3 the linears' exponent offsets (seq_l_*), 4-6 the dispatcher's
+// tables (t_*, t_sel = port - 4); each entry's data is nw 32-bit words.
+int sim_seq_write(void* p, int port, const uint64_t* addrs, const uint32_t* data, int nw,
+                  uint64_t n) {
+    Sim* s = (Sim*)p;
+    V__TOP__* t = s->t;
+    for (uint64_t i = 0; i < n; i++) {
+        const uint32_t* w = data + i * nw;
+        switch (port) {
+        case 0: t->seq_host_we = 1; t->seq_host_addr = addrs[i]; setw(t->seq_host_wdata, w); break;
+        case 1: t->seq_w_we = 1; t->seq_w_addr = addrs[i]; setw(t->seq_w_data, w); break;
+        case 2: t->seq_p_we = 1; t->seq_p_addr = addrs[i]; setw(t->seq_p_data, w); break;
+        case 3: t->seq_l_we = 1; t->seq_l_addr = addrs[i]; setw(t->seq_l_data, w); break;
+        default:
+            t->t_we = 1; t->t_sel = port - 4; t->t_addr = addrs[i]; setw(t->t_data, w); break;
+        }
+        tick(s);
+    }
+    t->seq_host_we = 0; t->seq_w_we = 0; t->seq_p_we = 0; t->seq_l_we = 0; t->t_we = 0;
+    t->eval();
+    return 0;
+}
+
+// vector-memory words (RtlSimBridge._seq_read: the address, an edge, the word)
+void sim_seq_read(void* p, const uint64_t* addrs, uint64_t* out, uint64_t n) {
+    Sim* s = (Sim*)p;
+    V__TOP__* t = s->t;
+    for (uint64_t i = 0; i < n; i++) {
+        t->seq_host_addr = addrs[i];
+        tick(s);
+        t->eval();
+        out[i] = (uint64_t)t->seq_host_rdata;
+    }
+}
+
+// the program for position pos: the cycles to its END (RtlSimBridge._seq_run), or 0
+uint64_t sim_seq_run(void* p, uint32_t pos, uint64_t max_wait) {
+    Sim* s = (Sim*)p;
+    V__TOP__* t = s->t;
+    t->seq_pos = pos;
+    t->seq_start = 1;
+    tick(s);
+    t->seq_start = 0;
+    for (uint64_t n = 1; n < max_wait; n++) {
+        t->eval();
+        if (t->seq_done) {
+            tick(s);
+            return n;
+        }
+        tick(s);
+    }
+    return 0;
+}
+#endif
+
 // n results from m_axis (tready always high).
 int sim_results(void* p, uint32_t* out, uint64_t n, uint64_t max_wait) {
     Sim* s = (Sim*)p;
@@ -335,7 +395,9 @@ def _verilog(dut, top: str = TOP) -> str:
     return (tmp / "top.v").read_text(encoding="utf-8")
 
 
-def build_library(dut, jobs: int | None = None, clocks: tuple[int, int] | None = None) -> Path:
+def build_library(
+    dut, jobs: int | None = None, clocks: tuple[int, int] | None = None, seq: bool = False
+) -> Path:
     """Compile ``dut`` (a ResidentWeightTop with external ports, or with ``clocks`` -- the
     host and core clocks' periods -- a RailNetCardTop) and the C++ bench into a shared
     library; cached by a hash of the Verilog and the bench."""
@@ -353,6 +415,7 @@ def build_library(dut, jobs: int | None = None, clocks: tuple[int, int] | None =
         .replace("__TWO_CLOCKS__", "1" if clocks else "0")
         .replace("__HOST_P__", str(int(host_p)))
         .replace("__CORE_P__", str(int(core_p)))
+        .replace("__SEQ__", "1" if seq else "0")
     )
     key = hashlib.sha1((verilog + harness).encode()).hexdigest()[:16]
     out = BUILD / key
@@ -441,6 +504,8 @@ class VerilatorBridge:
         max_wait_cycles: int = 200_000_000,
         card_top: bool = False,
         clocks: tuple[int, int] = (10, 13),
+        layer_seq: dict | None = None,
+        layer_tables: dict | None = None,
         **card_kwargs: Any,
     ):
         """``card_top``: the board's card (``RailNetCardTop``: the core behind the PCIe-side
@@ -453,7 +518,19 @@ class VerilatorBridge:
         resident_words = card_kwargs.pop("resident_words", None)
         if resident_words is not None:
             card_kwargs["weight_words"] = resident_words
-        if card_top:
+        if layer_seq is not None:  # the layer card: LayerSeq(**layer_seq) dispatching its linears
+            from hardware.rtl.layer_card import LayerCardTop
+
+            if card_top:
+                raise ValueError("the layer card is built on the resident top, one clock")
+            self.dut = LayerCardTop(
+                layer_seq,
+                **(layer_tables or {}),
+                weight_port="external",
+                prog_port="external",
+                **card_kwargs,
+            )
+        elif card_top:
             from hardware.rtl.card import RailNetCardTop
 
             self.dut = RailNetCardTop(weight_port="external", prog_port="external", **card_kwargs)
@@ -463,14 +540,22 @@ class VerilatorBridge:
             )
         self.card_top = bool(card_top)
         self.hw_caps = self.dut.hw_caps()
+        self.layer_seq = layer_seq
         self._lib = ctypes.CDLL(
-            str(build_library(self.dut, clocks=tuple(clocks) if card_top else None))
+            str(
+                build_library(
+                    self.dut,
+                    clocks=tuple(clocks) if card_top else None,
+                    seq=layer_seq is not None,
+                )
+            )
         )
         L = self._lib
         L.sim_new.restype = ctypes.c_void_p
         L.sim_new.argtypes = [ctypes.c_int, ctypes.c_int]
         L.sim_free.argtypes = [ctypes.c_void_p]
-        for name in ("sim_cycles", "sim_dram_reads", "sim_beats_in", "sim_core_cycles"):
+        for name in ("sim_cycles", "sim_dram_reads", "sim_beats_in", "sim_beats_out",
+                     "sim_core_cycles"):  # fmt: skip
             getattr(L, name).restype = ctypes.c_uint64
             getattr(L, name).argtypes = [ctypes.c_void_p]
         u32p = ctypes.POINTER(ctypes.c_uint32)
@@ -492,6 +577,19 @@ class VerilatorBridge:
         L.sim_results.argtypes = [ctypes.c_void_p, u32p, ctypes.c_uint64, ctypes.c_uint64]
         L.sim_drain.restype = ctypes.c_uint64
         L.sim_drain.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+        if layer_seq is not None:
+            u64p = ctypes.POINTER(ctypes.c_uint64)
+            L.sim_seq_write.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                u64p,
+                u32p,
+                ctypes.c_int,
+                ctypes.c_uint64,
+            ]
+            L.sim_seq_read.argtypes = [ctypes.c_void_p, u64p, u64p, ctypes.c_uint64]
+            L.sim_seq_run.restype = ctypes.c_uint64
+            L.sim_seq_run.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64]
         self._sim = L.sim_new(int(dram_latency), int(dram_interval))
         self._ww = -(-self.dut.word_w // 32)
         self.max_wait_cycles = int(max_wait_cycles)
@@ -521,6 +619,49 @@ class VerilatorBridge:
     @property
     def beats_in(self) -> int:
         return int(self._lib.sim_beats_in(self._sim))
+
+    @property
+    def beats_out(self) -> int:
+        return int(self._lib.sim_beats_out(self._sim))
+
+    # ---- the layer sequencer (layer_seq=...): RtlSimBridge's calls ---------
+    _SEQ_PORTS = {"host": 0, "w": 1, "p": 2, "l": 3, "t0": 4, "t1": 5, "t2": 6}
+
+    def seq_write(self, port: str, entries) -> None:
+        """``(addr, value)`` entries into one of the sequencer's memories or the dispatcher's
+        tables (RtlSimBridge.seq_write)."""
+        from hardware.rtl.layer_card import TAB_W
+        from hardware.rtl.layer_seq import INSTR_W
+
+        code = self._SEQ_PORTS[port]
+        width = {0: 64, 1: 64, 2: INSTR_W, 3: 16}.get(code, TAB_W)
+        nw = -(-width // 32)
+        pairs = [(int(a), int(v)) for a, v in entries]
+        if not pairs:
+            return
+        addrs = np.array([a for a, _ in pairs], dtype=np.uint64)
+        mask = (1 << width) - 1
+        raw = b"".join((v & mask).to_bytes(4 * nw, "little") for _, v in pairs)
+        data = np.frombuffer(raw, dtype="<u4").copy()
+        u64p = ctypes.POINTER(ctypes.c_uint64)
+        self._lib.sim_seq_write(
+            self._sim, code, addrs.ctypes.data_as(u64p), self._u32(data), nw, len(pairs)
+        )
+
+    def seq_read(self, addrs) -> list:
+        """vmem words."""
+        a = np.array([int(x) for x in addrs], dtype=np.uint64)
+        out = np.zeros(len(a), dtype=np.uint64)
+        u64p = ctypes.POINTER(ctypes.c_uint64)
+        self._lib.sim_seq_read(self._sim, a.ctypes.data_as(u64p), out.ctypes.data_as(u64p), len(a))
+        return [int(v) for v in out]
+
+    def seq_run(self, pos: int, max_cycles: int = 2_000_000_000) -> int:
+        """Run the program for position ``pos``; the cycles to its END."""
+        n = int(self._lib.sim_seq_run(self._sim, int(pos), int(max_cycles)))
+        if not n:
+            raise TimeoutError(f"the layer sequencer did not finish within {max_cycles} cycles")
+        return n
 
     @staticmethod
     def _u32(a: np.ndarray):

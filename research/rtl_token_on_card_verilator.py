@@ -1,0 +1,271 @@
+"""Gemma3 1B decode steps run wholly by the card RTL: the layer sequencer's program.
+
+The card's layer sequencer (hardware/rtl/layer_seq.py) runs a decode step's every float64
+operation -- norms, rotary, the KV cache, attention with the sliding window, GELU, the
+residual adds -- dispatches every linear on the card's own tiles itself (hardware/rtl/
+layer_card.py: the driver's register writes for that layer, replayed), and ends with the
+final norm and the LM head through the top-k unit. The host writes the token's embedding and
+the position's rotary tables, starts the step, and reads back k (row id, value) words, from
+which it takes its greedy token exactly (CardArgmax: the few rows within the error bound,
+computed on the host). This runs that on the 12-tile exact card as it is placed (256 rails,
+3 lanes, codebooks per pair of tiles, one rail memory, coded weight stream, registered route
+terms and accumulator writes) plus the sequencer and a top-k unit, compiled by Verilator,
+with Gemma3 1B's 256-rail compile and its LM head (research/lm_head_compile.py), and compares
+each step with the host:
+
+* the hidden state after the 26 layers and the final norm's output: the host's bits
+  (``run_layers(..., backend="card")`` with the card's software model for the linears);
+* the top-k words: ``Bf16wCardEmulator.lm_head_topk``'s ids and values exactly;
+* the token certified from them: the host's own greedy token (``next_token``).
+
+    python research/rtl_token_on_card_verilator.py [--ids 2,9259] [--k 8]
+        -> results/rtl_token_on_card_verilator.json
+
+SIMULATED (the RTL compiled by Verilator; card memory behind its port, 12 cycles away; no
+PCIe link or board).
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def _bits(x) -> int:
+    return int(np.float64(x).view(np.uint64))
+
+
+def _load_head(directory: Path):
+    """The LM head compiled for the card (``compile_model(..., lm_head=True)``)."""
+    from railnet.artifacts.route_packing import load_route_ids
+    from railnet.kernel import CompiledTensor
+
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    for entry in manifest["tensors"].values():
+        if entry.get("status") == "PASS" and entry.get("role") == "lm_head":
+            return CompiledTensor(
+                str(directory / entry["artifact"]),
+                None,
+                tuple(entry["shape"]),
+                route_ids_loader=functools.partial(load_route_ids, directory, entry),
+            )
+    raise FileNotFoundError(f"no compiled LM head in {directory}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--artifact", default=str(ROOT / "compiled"))
+    ap.add_argument("--head", default=str(ROOT / "compiled_lmhead"))
+    ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
+    ap.add_argument("--ids", default="2,9259", help="prompt token ids, one decode step each")
+    ap.add_argument("--k", type=int, default=8, help="the card's top-k unit")
+    ap.add_argument("--tiles", type=int, default=12)
+    ap.add_argument("--out", default=str(ROOT / "results" / "rtl_token_on_card_verilator.json"))
+    args = ap.parse_args()
+    ids = [int(t) for t in args.ids.split(",")]
+    K = int(args.k)
+
+    from hardware.rtl.layer_card import dispatch_word, tab_word
+    from hardware.rtl.layer_seq import ROLES, Gemma3Layout, gemma3_program
+    from hardware.rtl.verilator_sim import VerilatorBridge
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.card_lm_head import CardArgmax
+    from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
+    from railnet.runtime.transformer import RailNetModel
+    from railnet.transformer import rms_norm, rope_cos_sin
+
+    report: dict = {
+        "description": __doc__.split("\n\n")[0],
+        "measured": time.strftime("%Y-%m-%d"),
+        "evidence_tier": "SIMULATED (card RTL with the layer sequencer, Verilator)",
+        "prompt_ids": ids,
+        "topk": K,
+    }
+    out = Path(args.out)
+
+    def save():
+        out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+
+    model = RailNetModel.load(args.artifact, source_model=args.model)
+    ctx = model.ctx
+    L = model.n_layers
+    emu = Bf16wCardEmulator(args.model)
+    model.attach_card(emu)
+    head = _load_head(Path(args.head))
+    head_name = model._lm_head.name
+
+    # the host: each step with the card's software model for the linears
+    t0 = time.perf_counter()
+    caches: list = [None] * L
+    want = []
+    for pos, t in enumerate(ids):
+        h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
+        hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
+        top_ids, top_vals = emu.lm_head_topk(head_name, hn[None], K)
+        want.append(
+            {
+                "h": h[0].copy(),
+                "hn": hn.copy(),
+                "token": int(model.next_token(h)),
+                "ids": top_ids[0],
+                "vals": top_vals[0],
+            }
+        )
+    report["host_s"] = round(time.perf_counter() - t0, 1)
+
+    windows = [ctx.attn_window(b) for b in range(L)]
+    inter = int(model._linears[0]["gate_proj"].out_features)
+    lay = Gemma3Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
+    head_id = L * len(ROLES)
+    prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
+    vdepth = 1 << max(10, (lay.vwords - 1).bit_length())
+    wdepth = 1 << max(10, (lay.wwords - 1).bit_length())
+    pdepth = 1 << max(6, (len(prog) - 1).bit_length())
+    seq = dict(hidden=ctx.hidden, inter=inter, heads=ctx.heads, kv_heads=ctx.kv_heads,
+               head_dim=ctx.head_dim, layers=L, n_max=max(2, len(ids)), vdepth=vdepth,
+               wdepth=wdepth, pdepth=pdepth, ldepth=256)  # fmt: skip
+    card = dict(
+        num_tiles=args.tiles,
+        rails=256,
+        datapath="bf16w",
+        lanes=3,
+        codebook_depth=8192,
+        codebook_banks=1,
+        codebook_share=2,
+        rail_share=True,
+        route_w=13,
+        route_code_short=10,
+        route_code_groups=args.tiles // 4 if args.tiles % 4 == 0 else 1,
+        term_reg=True,
+        rmw_reg=True,
+        fp16_rails=True,
+        x_depth=8192,
+        topk=K,
+    )
+    t0 = time.perf_counter()
+    bridge = VerilatorBridge(
+        resident_words=1 << 27,
+        layer_seq=seq,
+        layer_tables=dict(ldepth=256, ddepth=4096, bdepth=1024),
+        **card,
+    )
+    report["verilator_build_s"] = round(time.perf_counter() - t0, 1)
+    report["sequencer"] = {**seq, "program_instructions": len(prog)}
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        t0 = time.perf_counter()
+        writes, bubbles, tab, offsets = [], [], [], []
+
+        def add(compiled, topk=False):
+            drv.load_resident(compiled)
+            d = drv.resident_dispatch(compiled, topk=topk)
+            tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
+                                len(d["bubbles"]), d["beats"]))  # fmt: skip
+            writes.extend(dispatch_word(o, v) for o, v in d["writes"])
+            bubbles.extend(d["bubbles"])
+            offsets.append(d["exp_offset"] & 0xFFFF)
+
+        for b in range(L):
+            for role in ROLES:
+                add(model._linears[b][role])
+        add(head, topk=True)
+        words = sum(h["words"] for h in drv._resident.values())
+        bridge.seq_write("t0", enumerate(tab))
+        bridge.seq_write("t1", enumerate(writes))
+        bridge.seq_write("t2", enumerate(bubbles))
+        bridge.seq_write("l", enumerate(offsets))
+        norms = []
+        for b in range(L):
+            for name in (*lay.norms, "q_norm", "k_norm"):
+                w = model._norms[b][name]
+                scale = (1.0 + w) if ctx.norm_offset != 0.0 else w
+                norms += [(lay.w(b, name) + k, _bits(s))
+                          for k, s in enumerate(np.asarray(scale, dtype=np.float64))]  # fmt: skip
+        final = (1.0 + model._final_norm) if ctx.norm_offset != 0.0 else model._final_norm
+        norms += [(lay.w(None, "final") + k, _bits(s))
+                  for k, s in enumerate(np.asarray(final, dtype=np.float64))]  # fmt: skip
+        bridge.seq_write("w", norms)
+        bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
+        report["load"] = {
+            "linears": len(tab),
+            "card_memory_words": int(words),
+            "dispatch_writes": len(writes),
+            "bubbles": len(bubbles),
+            "s": round(time.perf_counter() - t0, 1),
+        }
+        save()
+
+        argmax = CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=K)
+        steps = []
+        for pos, t in enumerate(ids):
+            vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([t])[0])]
+            for key, base in (("rope_local", ctx.rope_local_base),
+                              ("rope_global", ctx.rope_global_base)):  # fmt: skip
+                cos, sin = rope_cos_sin(np.array([pos]), ctx, base=base)
+                table = np.concatenate([cos[0], sin[0]])
+                vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
+            bridge.seq_write("host", vec)
+            host_io = bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out
+            t1 = time.perf_counter()
+            cycles = bridge.seq_run(pos)
+            run_s = time.perf_counter() - t1
+            quiet = (
+                bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out == host_io
+            )
+            h = np.array(bridge.seq_read([lay.v["h"] + k for k in range(ctx.hidden)]), np.uint64)
+            hf = np.array(bridge.seq_read([lay.v["hf"] + k for k in range(ctx.hidden)]), np.uint64)
+            top = bridge.seq_read([lay.v["top"] + k for k in range(2 * K + 1)])
+            words_k = np.array(top[: 2 * K], dtype=np.uint64).astype(np.uint32)
+            scale = int(np.array(top[2 * K], dtype=np.uint64).view(np.int64))
+            filled = (words_k[0::2] >> 31).astype(bool)
+            top_ids = (words_k[0::2] & ((1 << TOPK_ID_W) - 1)).astype(np.int64)[filled]
+            top_vals = words_k[1::2].view(np.float32).astype(np.float64)[filled] * 2.0**scale
+            w = want[pos]
+            token = argmax.token(w["hn"], top_ids, top_vals)
+            step = {
+                "pos": pos,
+                "token_in": t,
+                "card_cycles": int(cycles),
+                "sim_s": round(run_s, 1),
+                "sim_kcycles_per_s": round(cycles / run_s / 1e3, 1),
+                "host_interface_quiet": bool(quiet),
+                "hidden_bits_equal": int(np.count_nonzero(h == w["h"].view(np.uint64))),
+                "final_norm_bits_equal": int(np.count_nonzero(hf == w["hn"].view(np.uint64))),
+                "of": int(ctx.hidden),
+                "topk_ids_equal": bool(np.array_equal(top_ids, w["ids"])),
+                "topk_values_equal": bool(np.array_equal(top_vals, w["vals"])),
+                "token_certified": token,
+                "host_token": w["token"],
+                "token_equal": token == w["token"],
+            }
+            steps.append(step)
+            report["steps"] = steps
+            print(json.dumps(step), flush=True)
+            save()
+    finally:
+        bridge.close()
+    report["all_exact"] = all(
+        s["hidden_bits_equal"] == s["of"]
+        and s["final_norm_bits_equal"] == s["of"]
+        and s["topk_ids_equal"]
+        and s["topk_values_equal"]
+        and s["token_equal"]
+        and s["host_interface_quiet"]
+        for s in steps
+    )
+    save()
+    print(json.dumps({k: v for k, v in report.items() if k != "steps"}, indent=1))
+    return 0 if report["all_exact"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

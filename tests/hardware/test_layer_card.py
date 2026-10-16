@@ -8,6 +8,8 @@ the card's k (id, value) words and the error bound (CardArgmax), at every token.
 
 from __future__ import annotations
 
+import shutil
+
 import numpy as np
 import pytest
 
@@ -44,7 +46,10 @@ def tiny(tmp_path_factory):
     return src, out, max(int(e["rails"]) for e in report["tensors"].values())
 
 
-def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny):
+@pytest.mark.parametrize("sim", ["amaranth", "verilator"])
+def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
+    """``sim``: the card in Amaranth's simulator (on-chip card memory) or compiled by Verilator
+    (card memory behind its external port, 12 cycles away) -- the same host bits either way."""
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.card_lm_head import CardArgmax
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
@@ -78,21 +83,17 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny):
     seq = dict(hidden=ctx.hidden, inter=TINY["intermediate_size"], heads=ctx.heads,
                kv_heads=ctx.kv_heads, head_dim=ctx.head_dim, layers=L, n_max=4, vdepth=512,
                wdepth=256, pdepth=64)  # fmt: skip
-    bridge = RtlSimBridge(
-        datapath="bf16w",
-        lanes=3,
-        acc_lanes=2,
-        defer_depth=2,
-        num_tiles=4,
-        rails=rails,
-        codebook_depth=512,
-        resident_words=4096,
-        x_depth=128,
-        prog_words=8192,
-        max_wait_cycles=200_000,
-        topk=K,
-        layer_seq=seq,
-    )
+    card = dict(datapath="bf16w", lanes=3, acc_lanes=2, defer_depth=2, num_tiles=4,
+                rails=rails, codebook_depth=512, resident_words=4096, x_depth=128,
+                prog_words=8192, topk=K)  # fmt: skip
+    if sim == "verilator":
+        if shutil.which("verilator") is None:
+            pytest.skip("verilator is not installed")
+        from hardware.rtl.verilator_sim import VerilatorBridge
+
+        bridge = VerilatorBridge(layer_seq=seq, **card)
+    else:
+        bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
         caps = drv.hw_caps()
