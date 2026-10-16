@@ -9,5 +9,5 @@
 Needs TeX Live with IEEEtran, TikZ and pgfplots (Debian/Ubuntu: `texlive-latex-recommended
 texlive-publishers texlive-pictures texlive-science latexmk`).
 
-Before submission: fill in the author block, the affiliation and the repository URL (the
-bracketed placeholders), and check the target venue's own template and page limit.
+Before submission: fill in the affiliation (the one bracketed placeholder left in the author
+block), and check the target venue's own template and page limit.

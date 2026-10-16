@@ -23,10 +23,9 @@
 
 \title{RailNet: A Lossless Shared-Rail Representation of Neural Network Weights and a Bit-Exact, Reprogrammable Inference Accelerator}
 
-\author{\IEEEauthorblockN{[Author Name]}
-\IEEEauthorblockA{{[Department, Institution]}\\
-{[City, Country]}\\
-{[e-mail address]}}}
+\author{\IEEEauthorblockN{Ammar Negm}
+\IEEEauthorblockA{{[Affiliation, City, Country]}\\
+ammarnegm2023@gmail.com}}
 
 \maketitle
 
@@ -413,10 +412,10 @@ On the CPU the exact representation is not faster than dense arithmetic: measure
 RailNet represents every weight of a trained network exactly as a signed sum of a few shared scalars and stores only an index per weight. This turns a linear layer into integer additions followed by one multiplication per rail and output row, and allows an accelerator whose output is the correctly rounded exact dot product of the original weights. The representation was verified on every weight of three model families; a full Gemma~3~1B forward pass on the card's RTL agrees bit for bit with the card's software model; and the design places and routes on FPGAs and closes timing in sky130. Under the architecture, a new model is new data rather than a new chip. Whether the projected throughput is achieved in practice is the question that a first hardware prototype must answer.
 
 \section*{Acknowledgment}
-In accordance with IEEE policy on the use of artificial intelligence, the authors disclose that an AI assistant (Claude Code, Anthropic) was used in developing parts of the software, the RTL and the verification scripts, and in drafting and editing this manuscript. All results reported here were produced by the project's scripts and recorded with reproduction commands; the authors take full responsibility for the content.
+In accordance with IEEE policy on the use of artificial intelligence, the author discloses that an AI assistant (Claude Code, Anthropic) was used in developing parts of the software, the RTL and the verification scripts, and in drafting and editing this manuscript. All results reported here were produced by the project's scripts and recorded with reproduction commands; the author takes full responsibility for the content.
 
 \section*{Data Availability}
-The compiler, runtime, RTL, verification scripts and the claims database with reproduction commands are available at [repository URL]. Model checkpoints are obtained from their original publishers under their respective licenses.
+The compiler, runtime, RTL, verification scripts and the claims database with reproduction commands are available at \url{https://github.com/Ammar2033/RailNet}. Model checkpoints are obtained from their original publishers under their respective licenses.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
