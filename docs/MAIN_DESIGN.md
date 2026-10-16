@@ -191,8 +191,11 @@ activations with the two-lane tiles' bubbles and passes the results back; `Layer
 resident top with the sequencer and the dispatcher. The same two-layer model with its 14 linears
 loaded resident on a 4-tile two-lane card: the host's hidden state bit for bit at each token,
 nothing over the host interface during a token, ~8,600 cycles a token
-(`tests/hardware/test_layer_card.py`). What is left: the final norm and the LM head's top-k in
-the program, a Gemma3 1B token on this path, and overlap.
+(`tests/hardware/test_layer_card.py`). **The rest of the step** (CLM-88): the program ends with
+the final norm and the LM head through the top-k unit, its words left raw with their power of
+two; the host takes its own greedy token from them (CardArgmax) -- certified at every step,
+~9,200 cycles a token for the small model. What is left: a Gemma3 1B token on this path, and
+overlap.
 
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,

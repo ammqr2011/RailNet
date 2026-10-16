@@ -65,7 +65,9 @@ class Op:
 
     NORM  a: rows, c: their norms (may be a), n: 0 the hidden width / 1 the head width,
           m: rows, w: the scale's address in wmem
-    LIN   a: input, n: its length, c: output, m: its length, w: the linear's id
+    LIN   a: input, n: its length, c: output, m: its length, w: the linear's id;
+          aux 1: raw -- the m result words as they come (the top-k unit's ids and
+          values), then at c + m the results' power of two (the scale's + the offset)
     ROPE  a: heads, c: rotated (not a), b: cos then sin (head width each), m: heads
     KVW   a: keys, b: values (key-value heads one after the other), w: first slot,
           m: key-value heads; the key is written at position ``pos``
@@ -424,10 +426,23 @@ class LayerSeq(wiring.Component):
             with m.State("LIN_RECV"):
                 m.d.comb += [self.busy.eq(1), self.res_ready.eq(1), self.lin_id.eq(f["w"]),
                              self.lin_rows.eq(f["m"]), self.lin_exp.eq(lin_e)]  # fmt: skip
-                take_results(self.res_valid, res_f64)
+                raw = f["aux"][0]
+                take_results(self.res_valid, Mux(raw, Cat(self.res_data, Const(0, 32)), res_f64))
                 with m.If(j == f["m"]):
-                    m.d.sync += mx.eq(0)
-                    m.next = "FETCH"
+                    with m.If(raw):
+                        m.next = "LIN_EXP"
+                    with m.Else():
+                        m.d.sync += mx.eq(0)
+                        m.next = "FETCH"
+            with m.State("LIN_EXP"):  # raw: the results' power of two after them (lin_e is
+                m.d.comb += [  # the input's: mx is cleared only now)
+                    self.busy.eq(1),
+                    w_en.eq(1),
+                    w_addr.eq(f["c"] + f["m"]),
+                    w_data.eq(lin_e + l_off),  # sign-extended
+                ]
+                m.d.sync += mx.eq(0)
+                m.next = "FETCH"
 
             # -- KVW / ATTN: a head's chunks of eight words gathered from vmem --
             # KVW: for each key-value head r, its keys' chunks then its values' (phase 0 / 1);
@@ -531,6 +546,7 @@ class Gemma3Layout:
     kv_heads: int
     head_dim: int
     layers: int
+    topk: int = 0  # the LM head on the card: its top-k unit's k (0: no LM head)
 
     def __post_init__(self):
         q, kv = self.heads * self.head_dim, self.kv_heads * self.head_dim
@@ -539,6 +555,8 @@ class Gemma3Layout:
             ("qr", q), ("kr", kv), ("att", q), ("o", self.hidden), ("g", self.inter),
             ("u", self.inter), ("p", self.inter), ("d", self.hidden),
             ("rope_local", 2 * self.head_dim), ("rope_global", 2 * self.head_dim),
+            # the final norm's output and the LM head's top-k words and power of two
+            ("hf", self.hidden), ("top", 2 * self.topk + 1),
         ]  # fmt: skip
         self.v, at = {}, 0
         for name, size in sizes:
@@ -548,9 +566,12 @@ class Gemma3Layout:
         self.norms = ("input_layernorm", "post_attention_layernorm",
                       "pre_feedforward_layernorm", "post_feedforward_layernorm")  # fmt: skip
         per = 4 * self.hidden + 2 * self.head_dim
-        self.wwords = per * self.layers
+        self.wwords = per * self.layers + self.hidden  # then the final norm's scale
 
-    def w(self, layer: int, norm: str) -> int:
+    def w(self, layer: int | None, norm: str) -> int:
+        """Where a norm's scale is: layer ``layer``'s, or (None, "final") the final norm's."""
+        if layer is None:
+            return self.layers * (4 * self.hidden + 2 * self.head_dim)
         base = layer * (4 * self.hidden + 2 * self.head_dim)
         if norm in self.norms:
             return base + self.norms.index(norm) * self.hidden
@@ -564,10 +585,14 @@ def linear_id(layer: int, role: str) -> int:
     return layer * len(ROLES) + ROLES.index(role)
 
 
-def gemma3_program(lay: Gemma3Layout, q_scale: float, windows: list) -> list[Op]:
+def gemma3_program(
+    lay: Gemma3Layout, q_scale: float, windows: list, head_id: int | None = None
+) -> list[Op]:
     """Every layer of a Gemma3 decode step (``GemmaContext.forward_block``, one token), then
     END. ``windows[l]``: layer l's sliding window (None: a global layer, whose rotary is
-    ``rope_global``)."""
+    ``rope_global``). ``head_id``: then the final norm into ``hf`` and the LM head (linear
+    ``head_id``) through the card's top-k unit, raw: its ``lay.topk`` (id, value) words and
+    their power of two in ``top`` -- the host takes its token from them (CardArgmax)."""
     import struct
 
     v, hd = lay.v, lay.head_dim
@@ -605,6 +630,12 @@ def gemma3_program(lay: Gemma3Layout, q_scale: float, windows: list) -> list[Op]
         prog.append(Op(NORM, a=v["d"], c=v["d"], n=0, m=1,
                        w=lay.w(layer, "post_feedforward_layernorm")))  # fmt: skip
         prog.append(Op(ADD, a=v["h"], b=v["d"], c=v["h"], n=lay.hidden))
+    if head_id is not None:
+        if not lay.topk:
+            raise ValueError("the LM head on the card needs the layout's topk")
+        prog.append(Op(NORM, a=v["h"], c=v["hf"], n=0, m=1, w=lay.w(None, "final")))
+        prog.append(Op(LIN, a=v["hf"], n=lay.hidden, c=v["top"], m=2 * lay.topk, w=head_id,
+                       aux=1))  # fmt: skip
     prog.append(Op(END))
     return prog
 

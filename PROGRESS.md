@@ -3,6 +3,15 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: Bir decode adımının tamamı kartta; main güncel; makalede yazar (2026-10-16)
+
+- **Tüm adım kartta** (CLM-88, SİMÜLE): sıralayıcı programı son norm + LM head (top-k birimi) ile bitiyor; top-k
+  kelimeleri ve üsleri vmem'de ham kalıyor; host kendi açgözlü token'ını bunlardan sertifikayla alıyor (her adımda).
+  Küçük model: gizli durum ve son norm host'un bitleri, top-4 = emülatörünki, ~9.200 çevrim/token.
+  İlk koşuda değerler 2^29 büyük çıktı (mx üs yazılmadan bir çevrim önce sıfırlanıyordu) — düzeltildi.
+- `main` kullanıcının izniyle ileri sarıldı (bd744c8 → 76ea34d, force yok).
+- Makale: yazar Ammar Negm, ammarnegm2023@gmail.com, depo URL'si; kurum bilgisi tek yer tutucu.
+
 ## YENİ: Kart katmanın doğrusallarını kendisi çalıştırıyor; LM head 4 GB altında derleniyor; IEEE makalesi (2026-10-15)
 
 - **Katman sıralayıcısı kartın kendi doğrusallarını çağırıyor** (CLM-87, SİMÜLE): `hardware/rtl/layer_card.py` — `LinDispatch` her doğrusal için

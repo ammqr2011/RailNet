@@ -1278,7 +1278,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL)",
         "hardware_verified": False,
         "status": "PARTIAL",
-        "notes": "One token a pass; the LM head and the final norm are not in the program yet; tested on a small model (a Gemma3 1B token on this path is not simulated).",
+        "notes": "One token a pass; tested on a small model (a Gemma3 1B token on this path is not simulated). The final norm and the LM head joined the program on 2026-10-16 (CLM-88).",
+    },
+    {
+        "claim_id": "CLM-88",
+        "category": "Main card: a whole decode step on the card -- layers, linears, final norm, LM head through the top-k unit",
+        "claim": "The layer sequencer's program ends with the final norm and the LM head through the card's top-k unit, its k (row id, value) words and their power of two left in the card's vector memory raw; from them and the error bound the host takes exactly its own greedy token (CardArgmax), with no host step and nothing over the host interface during the decode step.",
+        "claimed_value": "Two-layer Gemma3 (hidden 16, vocabulary 24) on a 4-tile two-lane card with a top-4 unit, 3 tokens: the hidden state and the final norm's output the host's bits; the top-4 ids and values = Bf16wCardEmulator.lm_head_topk's exactly; the token certified at every step and equal to the host's own LM head's (RailNetModel.next_token); 9,176-9,216 cycles a token for both layers, their 14 linears and the LM head.",
+        "source": "hardware/rtl/layer_seq.py (LIN aux=1: raw results and their power of two; Gemma3Layout(topk=k): hf, top; gemma3_program(head_id=...)), railnet/runtime/pcie.py (resident_dispatch(topk=True)), tests/hardware/test_layer_card.py",
+        "reproduction_command": "python -m pytest -q -W ignore tests/hardware/test_layer_card.py",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "1 passed",
+        "actual_result": "CONFIRMED 2026-10-16 (a first run returned the values 2^29 too large: the vector's largest magnitude was cleared one cycle before the power of two was written; fixed)",
+        "evidence_tier": "SIMULATED (RTL)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "Small model only; the host still writes each token's embedding and rotary tables and checks the certificate (a few exact rows); a Gemma3 1B decode step on this path is not simulated.",
     },
 ]
 

@@ -2219,13 +2219,15 @@ class RailNetPCIeDriver:
         writes.append((REG_SEQ_GO, lens[0] if coded else 1))
         return writes
 
-    def resident_dispatch(self, compiled: Any) -> Dict[str, Any]:
+    def resident_dispatch(self, compiled: Any, topk: bool = False) -> Dict[str, Any]:
         """What the card's own layer sequencer needs to run a resident layer as
         ``dispatch_linear`` does (hardware/rtl/layer_card.py): the register writes in order
         -- the rail format, the programming engine's two, the sequencer's -- then a stream of
         ``beats`` words (the 32-bit block-fixed activations with an activation of 0 inserted
         at each of ``bubbles``, ``np.insert`` positions) and ``rows`` results back, float32
-        times 2^(the activations' exponent + ``exp_offset``)."""
+        times 2^(the activations' exponent + ``exp_offset``). ``topk``: through the card's
+        top-k unit, whose 2k words (row id, value) come back instead
+        (``dispatch_linear_topk``)."""
         from railnet.runtime.bf16_tile_model import rail_scale_exp
 
         caps = self.hw_caps()
@@ -2246,13 +2248,15 @@ class RailNetPCIeDriver:
         writes = [(REG_RAIL_EXP_BASE, (base & 0xFF) | (int(fmt == "fp16") << 8))]
         writes += self._player_writes(handle)
         out_f = int(compiled.out_features)
-        writes += self._sequencer_writes(out_f, handle, int(caps["num_tiles"]), False)
+        if topk and not int(caps.get("topk") or 0):
+            raise RuntimeError("this card has no top-k unit (caps topk = 0)")
+        writes += self._sequencer_writes(out_f, handle, int(caps["num_tiles"]), topk)
         bubbles = handle.get("bubbles")
         return {
             "writes": writes,
             "bubbles": [] if bubbles is None else [int(b) for b in bubbles],
             "beats": int(handle["in_features"]),
-            "rows": out_f,
+            "rows": 2 * int(caps["topk"]) if topk else out_f,
             "exp_offset": base - rail_scale_exp(fmt),
         }
 

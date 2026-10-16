@@ -2,7 +2,9 @@
 a Gemma3 model's layers is dispatched by the card itself -- the driver's own register writes
 for that layer (``resident_dispatch``), replayed by the card, its activations with the
 two-lane tiles' bubbles, its results back into the sequencer -- and the hidden state after
-both layers is the host's bit for bit, token after token, with no host step in a token."""
+both layers is the host's bit for bit, token after token, with no host step in a token. Then
+the final norm and the LM head through the card's top-k unit: the host's greedy token, from
+the card's k (id, value) words and the error bound (CardArgmax), at every token."""
 
 from __future__ import annotations
 
@@ -30,33 +32,48 @@ def tiny(tmp_path_factory):
         e2e.CFG.update(saved)
     out = root / "compiled"
     report = compile_model(
-        str(src), out_dir=str(out), rails=8, max_terms=3, max_iters=8, verbose=False
+        str(src),
+        out_dir=str(out),
+        rails=8,
+        max_terms=3,
+        max_iters=8,
+        verbose=False,
+        lm_head=True,
     )  # 8 rails: a few weights take three route terms, deferred by the two-lane tiles
     assert report["verdict"] == "PASS"
     return src, out, max(int(e["rails"]) for e in report["tensors"].values())
 
 
-def test_the_card_runs_the_layers_and_their_linears_itself(tiny):
+def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny):
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
-    from railnet.runtime.pcie import RailNetPCIeDriver
+    from railnet.runtime.card_lm_head import CardArgmax
+    from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
-    from railnet.transformer import rope_cos_sin
+    from railnet.transformer import rms_norm, rope_cos_sin
 
     src, out, rails = tiny
     model = RailNetModel.load(str(out))
-    model.attach_card(Bf16wCardEmulator(str(src)))
+    emu = Bf16wCardEmulator(str(src))
+    model.attach_card(emu)
     ctx = model.ctx
     L = model.n_layers
     windows = [ctx.attn_window(b) for b in range(L)]
+    K = 4  # the card's top-k unit
     lay = Gemma3Layout(ctx.hidden, TINY["intermediate_size"], ctx.heads, ctx.kv_heads,
-                       ctx.head_dim, L)  # fmt: skip
-    prog = gemma3_program(lay, ctx.q_scale, windows)
+                       ctx.head_dim, L, topk=K)  # fmt: skip
+    head = model.lm_head_linear()
+    head_id = L * len(ROLES)
+    prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
     tokens = [3, 1, 4]
     caches: list = [None] * L
-    want = []
+    want, want_hn, want_tok, want_top = [], [], [], []
     for pos, t in enumerate(tokens):  # the host, its linears on the exact card's emulator
         h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
         want.append(h[0].copy())
+        hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
+        want_hn.append(hn.copy())
+        want_tok.append(model.next_token(h))  # the host's own LM head
+        want_top.append(emu.lm_head_topk(model._lm_head.name, hn[None], K))
 
     seq = dict(hidden=ctx.hidden, inter=TINY["intermediate_size"], heads=ctx.heads,
                kv_heads=ctx.kv_heads, head_dim=ctx.head_dim, layers=L, n_max=4, vdepth=512,
@@ -73,6 +90,7 @@ def test_the_card_runs_the_layers_and_their_linears_itself(tiny):
         x_depth=128,
         prog_words=8192,
         max_wait_cycles=200_000,
+        topk=K,
         layer_seq=seq,
     )
     try:
@@ -93,6 +111,15 @@ def test_the_card_runs_the_layers_and_their_linears_itself(tiny):
                 writes += [dispatch_word(o, v) for o, v in d["writes"]]
                 bubbles += d["bubbles"]
                 offsets.append(d["exp_offset"] & 0xFFFF)
+        drv.load_resident(head)  # the LM head, its results through the top-k unit
+        d = drv.resident_dispatch(head, topk=True)
+        assert d["rows"] == 2 * K
+        tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles), len(d["bubbles"]),
+                            d["beats"]))  # fmt: skip
+        writes += [dispatch_word(o, v) for o, v in d["writes"]]
+        bubbles += d["bubbles"]
+        offsets.append(d["exp_offset"] & 0xFFFF)
+        assert len(tab) == head_id + 1
         bridge.seq_write("t0", enumerate(tab))
         bridge.seq_write("t1", enumerate(writes))
         bridge.seq_write("t2", enumerate(bubbles))
@@ -104,10 +131,13 @@ def test_the_card_runs_the_layers_and_their_linears_itself(tiny):
                 scale = (1.0 + w) if ctx.norm_offset != 0.0 else w
                 norms += [(lay.w(b, name) + k, _bits(s))
                           for k, s in enumerate(np.asarray(scale, dtype=np.float64))]  # fmt: skip
+        final = (1.0 + model._final_norm) if ctx.norm_offset != 0.0 else model._final_norm
+        norms += [(lay.w(None, "final") + k, _bits(s))
+                  for k, s in enumerate(np.asarray(final, dtype=np.float64))]  # fmt: skip
         bridge.seq_write("w", norms)
         bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
 
-        got, cycles = [], []
+        got, got_hn, got_top, cycles = [], [], [], []
         for pos, t in enumerate(tokens):
             vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([t])[0])]
             for key, base in (("rope_local", ctx.rope_local_base),
@@ -122,9 +152,24 @@ def test_the_card_runs_the_layers_and_their_linears_itself(tiny):
             assert bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out == w0
             h = bridge.seq_read([lay.v["h"] + k for k in range(ctx.hidden)])
             got.append(np.array(h, dtype=np.uint64))
+            hf = bridge.seq_read([lay.v["hf"] + k for k in range(ctx.hidden)])
+            got_hn.append(np.array(hf, dtype=np.uint64))
+            got_top.append(bridge.seq_read([lay.v["top"] + k for k in range(2 * K + 1)]))
         assert not drv.read_csr(0x04) & 0x20  # REG_STATUS bit 5: no deferred-term overflow
     finally:
         bridge.close()
+    argmax = CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=K)
     for pos in range(len(tokens)):
         np.testing.assert_array_equal(got[pos], want[pos].view(np.uint64), err_msg=f"pos {pos}")
-    print("cycles a token, both layers and their 14 linears on the card:", cycles)
+        np.testing.assert_array_equal(got_hn[pos], want_hn[pos].view(np.uint64))
+        # the top-k unit's words: (id | filled, value) pairs, then their power of two
+        words = np.array(got_top[pos][: 2 * K], dtype=np.uint64).astype(np.uint32)
+        scale = int(np.array(got_top[pos][2 * K], dtype=np.uint64).view(np.int64))
+        assert (words[0::2] >> 31).all()  # all K filled (24 rows)
+        ids = (words[0::2] & ((1 << TOPK_ID_W) - 1)).astype(np.int64)
+        vals = words[1::2].view(np.float32).astype(np.float64) * 2.0**scale
+        np.testing.assert_array_equal(ids, want_top[pos][0][0])  # the emulator's top-k
+        np.testing.assert_array_equal(vals, want_top[pos][1][0])
+        tok = argmax.token(want_hn[pos], ids, vals)
+        assert tok == want_tok[pos], (pos, tok, want_tok[pos])  # certified: the host's token
+    print("cycles a token, both layers, their 14 linears and the LM head on the card:", cycles)

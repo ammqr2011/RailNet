@@ -265,6 +265,10 @@
    hedef dergiye göre şablon/sayfa sınırı; ilk kart (Acorn). Tam paket: 1 hata (simüle kart üstünde iptal zaman
    aşımı, düzeltildi). `git push origin HEAD:main` otomatik izin sınıflandırıcısı tarafından reddedildi: main 90
    commit geride; ileri sarma kullanıcıya bırakıldı.
+3w. **2026-10-16 — main güncel, tüm decode adımı kartta:** Kullanıcı main'i güncellememe izin verdi (ileri sarma
+   yapıldı), yazar bilgisini verdi (Ammar Negm, ammarnegm2023@gmail.com) ve devam etmemi istedi. CLM-88: son norm ve
+   LM head sıralayıcı programında (LIN aux=1 ham sonuç + üs; Gemma3Layout topk; resident_dispatch(topk=True)).
+   Sıradaki: bu yolda bir Gemma3 1B token'ı (Verilator ile LayerCardTop), codebook ön yükleme (adım 3), 16 karo P&R.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
