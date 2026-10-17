@@ -211,6 +211,11 @@ element a cycle) and its instructions overlapped. The sequencer's own side of a 
 the results back, a word a cycle each -- is another 41,636 cycles a layer: at thousands of tiles
 it wants the input's magnitude taken while the vector is written and a wider port.
 
+Cost as built (`results/layer_seq_synth_ecp5.json`, Yosys for an ECP5, SYNTHESIZED): the
+sequencer with its units at Gemma3 1B's widths is 253,973 LUT4, 108,682 flip-flops, 571 18x18
+multipliers and 325 block RAMs (its 32,768-word vector memory alone ~128) -- three times an
+ECP5-85F, ~4.8x the 12-tile card's logic: on the FPGA boards the host keeps the layer math.
+
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
 under 1 mm^2 -- small against the main card's 400-500 mm^2 of weight SRAM.

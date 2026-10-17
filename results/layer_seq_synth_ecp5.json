@@ -1,0 +1,70 @@
+{
+ "description": "What the layer sequencer and its float64 units cost in FPGA logic (Yosys, ECP5).",
+ "measured": "2026-10-17",
+ "evidence_tier": "SYNTHESIZED (Yosys synth_ecp5; no placement, routing or timing)",
+ "design": {
+  "hidden": 1152,
+  "inter": 6912,
+  "heads": 4,
+  "kv_heads": 1,
+  "head_dim": 256,
+  "kv_slots": 1,
+  "n_max": 2,
+  "vdepth": 32768,
+  "wdepth": 1024
+ },
+ "yosys_exit": 0,
+ "cells": {
+  "LUT4": 253973,
+  "TRELLIS_FF": 108682,
+  "MULT18X18D": 571,
+  "DP16KD": 325,
+  "CCU2C": 41354,
+  "PFUMX": 13898,
+  "L6MUX21": 45,
+  "TRELLIS_DPR16X4": 304
+ },
+ "ecp5_85f": {
+  "LUT4": 83640,
+  "TRELLIS_FF": 83640,
+  "MULT18X18D": 156,
+  "DP16KD": 208
+ },
+ "fraction_of_ecp5_85f": {
+  "LUT4": 3.037,
+  "TRELLIS_FF": 1.299,
+  "MULT18X18D": 3.66,
+  "DP16KD": 1.562
+ },
+ "card12_placed": {
+  "LUT4": 52596,
+  "DP16KD": 167,
+  "MULT18X18D": 37,
+  "source": "results/fpga_railnet_card12_bf16w_fp16_cbshare_code10_cg3_railshare_treg_rmwreg_abort_r256_l3_s1_router2_50mhz_pnr.json"
+ },
+ "synth_wall_s": 2858.7,
+ "yosys_stat": [
+  "4. Printing statistics.",
+  "",
+  "=== layer_seq ===",
+  "",
+  "        +----------Local Count, excluding submodules.",
+  "        | ",
+  "   281593 wires",
+  "   985639 wire bits",
+  "   281593 public wires",
+  "   985639 public wire bits",
+  "       32 ports",
+  "      689 port bits",
+  "   419314 cells",
+  "      162   $scopeinfo",
+  "    41354   CCU2C",
+  "      325   DP16KD",
+  "       45   L6MUX21",
+  "   253973   LUT4",
+  "      571   MULT18X18D",
+  "    13898   PFUMX",
+  "      304   TRELLIS_DPR16X4",
+  "   108682   TRELLIS_FF"
+ ]
+}
