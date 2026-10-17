@@ -1,0 +1,74 @@
+{
+ "description": "Gemma3 1B decode steps run wholly by the card RTL: the layer sequencer's program.",
+ "measured": "2026-10-17",
+ "evidence_tier": "SIMULATED (card RTL with the layer sequencer, Verilator)",
+ "prompt_ids": [
+  2,
+  9259
+ ],
+ "topk": 8,
+ "host_s": 33.6,
+ "verilator_build_s": 334.1,
+ "sequencer": {
+  "hidden": 1152,
+  "inter": 6912,
+  "heads": 4,
+  "kv_heads": 1,
+  "head_dim": 256,
+  "layers": 26,
+  "n_max": 2,
+  "vdepth": 32768,
+  "wdepth": 262144,
+  "pdepth": 1024,
+  "ldepth": 256,
+  "program_instructions": 523
+ },
+ "load": {
+  "linears": 183,
+  "card_memory_words": 73072510,
+  "dispatch_writes": 1648,
+  "bubbles": 0,
+  "s": 155.7,
+  "host_peak_rss_gb": 5.21
+ },
+ "steps": [
+  {
+   "pos": 0,
+   "token_in": 2,
+   "card_cycles": 103537408,
+   "linear_cycles": 102419292,
+   "layer_math_cycles": 1118116,
+   "sim_s": 3411.0,
+   "sim_kcycles_per_s": 30.4,
+   "host_interface_quiet": true,
+   "hidden_bits_equal": 1152,
+   "final_norm_bits_equal": 1152,
+   "of": 1152,
+   "topk_ids_equal": true,
+   "topk_values_equal": true,
+   "token_certified": 1106,
+   "host_token": 1106,
+   "token_equal": true
+  },
+  {
+   "pos": 1,
+   "token_in": 9259,
+   "card_cycles": 103537827,
+   "linear_cycles": 102419087,
+   "layer_math_cycles": 1118740,
+   "sim_s": 3361.5,
+   "sim_kcycles_per_s": 30.8,
+   "host_interface_quiet": true,
+   "hidden_bits_equal": 1152,
+   "final_norm_bits_equal": 1152,
+   "of": 1152,
+   "topk_ids_equal": true,
+   "topk_values_equal": true,
+   "token_certified": 607,
+   "host_token": 607,
+   "token_equal": true
+  }
+ ],
+ "all_exact": true,
+ "rtl": "commit 97c468a (the AttnHead fix), before the sequencer speedups of 624ec50 and 2b8d071"
+}
