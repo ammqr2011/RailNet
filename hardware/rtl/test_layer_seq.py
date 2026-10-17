@@ -164,7 +164,7 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
     sim.run()
     for pos in range(len(tokens)):
         np.testing.assert_array_equal(got[pos], want[pos].view(np.uint64), err_msg=f"pos {pos}")
-    assert INSTR_W == 180 and len(prog) == 1 + 20 * L
+    assert INSTR_W == 188 and len(prog) == 1 + 20 * L
     print("cycles a token (both layers, linears answered at once):", cycles)
 
 
