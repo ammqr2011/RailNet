@@ -297,7 +297,8 @@ class RtlSimBridge:
         return self._call("seq_read", [int(a) for a in addrs])
 
     def seq_perf(self) -> dict:
-        """The last run's cycles (``run``) and of them those in its linears (``lin``)."""
+        """The last run's cycles (``run``), of them those in its linears (``lin``), and the
+        instruction it is on (``pc``)."""
         return self._call("seq_perf")
 
     def seq_run(self, pos: int, max_cycles: int = 2_000_000) -> int:
@@ -415,6 +416,7 @@ class RtlSimBridge:
                     perf = {
                         "run": int(ctx.get(dut.seq_perf_run)),
                         "lin": int(ctx.get(dut.seq_perf_lin)),
+                        "pc": int(ctx.get(dut.seq_perf_pc)),
                     }
                     self._replies.put(("ok", perf))
                 else:

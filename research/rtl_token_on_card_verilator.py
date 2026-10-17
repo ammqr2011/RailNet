@@ -221,7 +221,11 @@ def main() -> int:
             bridge.seq_write("host", vec)
             host_io = bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out
             t1 = time.perf_counter()
-            cycles = bridge.seq_run(pos)
+            cycles = bridge.seq_run(
+                pos,
+                progress=lambda p, pos=pos: print(json.dumps({"pos": pos, "at": p}), flush=True),
+                every=20_000_000,
+            )  # where a step is, every 20 M cycles (about ten minutes)
             run_s = time.perf_counter() - t1
             perf = bridge.seq_perf()
             quiet = (

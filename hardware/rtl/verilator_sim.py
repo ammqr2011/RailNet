@@ -340,12 +340,37 @@ void sim_seq_read(void* p, const uint64_t* addrs, uint64_t* out, uint64_t n) {
     }
 }
 
-// the last run's cycles and of them those in its linears
+// the run's cycles, of them those in its linears, and the instruction it is on
 void sim_seq_perf(void* p, uint64_t* out) {
     Sim* s = (Sim*)p;
     s->t->eval();
     out[0] = (uint64_t)s->t->seq_perf_run;
     out[1] = (uint64_t)s->t->seq_perf_lin;
+    out[2] = (uint64_t)s->t->seq_perf_pc;
+}
+
+// the program for position pos started (sim_seq_wait runs it)
+void sim_seq_go(void* p, uint32_t pos) {
+    Sim* s = (Sim*)p;
+    s->t->seq_pos = pos;
+    s->t->seq_start = 1;
+    tick(s);
+    s->t->seq_start = 0;
+}
+
+// up to max_wait cycles of the running program: the cycles to its END if it got there,
+// else 0 (call again to go on)
+uint64_t sim_seq_wait(void* p, uint64_t max_wait) {
+    Sim* s = (Sim*)p;
+    for (uint64_t n = 1; n <= max_wait; n++) {
+        s->t->eval();
+        if (s->t->seq_done) {
+            tick(s);
+            return n;
+        }
+        tick(s);
+    }
+    return 0;
 }
 
 // the program for position pos: the cycles to its END (RtlSimBridge._seq_run), or 0
@@ -611,6 +636,9 @@ class VerilatorBridge:
             L.sim_seq_perf.argtypes = [ctypes.c_void_p, u64p]
             L.sim_seq_run.restype = ctypes.c_uint64
             L.sim_seq_run.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64]
+            L.sim_seq_go.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            L.sim_seq_wait.restype = ctypes.c_uint64
+            L.sim_seq_wait.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
         self._sim = L.sim_new(int(dram_latency), int(dram_interval))
         self._ww = -(-self.dut.word_w // 32)
         self.max_wait_cycles = int(max_wait_cycles)
@@ -678,14 +706,30 @@ class VerilatorBridge:
         return [int(v) for v in out]
 
     def seq_perf(self) -> dict:
-        """The last run's cycles (``run``) and of them those in its linears (``lin``)."""
-        out = np.zeros(2, dtype=np.uint64)
+        """The last run's cycles (``run``), of them those in its linears (``lin``), and the
+        instruction it is on (``pc``) -- during a run too."""
+        out = np.zeros(3, dtype=np.uint64)
         self._lib.sim_seq_perf(self._sim, out.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)))
-        return {"run": int(out[0]), "lin": int(out[1])}
+        return {"run": int(out[0]), "lin": int(out[1]), "pc": int(out[2])}
 
-    def seq_run(self, pos: int, max_cycles: int = 2_000_000_000) -> int:
-        """Run the program for position ``pos``; the cycles to its END."""
-        n = int(self._lib.sim_seq_run(self._sim, int(pos), int(max_cycles)))
+    def seq_run(
+        self, pos: int, max_cycles: int = 2_000_000_000, progress=None, every: int = 10_000_000
+    ) -> int:
+        """Run the program for position ``pos``; the cycles to its END. ``progress``: called
+        with ``seq_perf()`` every ``every`` cycles of the run (a long one shows where it is,
+        and a hang shows at once)."""
+        if progress is None:
+            n = int(self._lib.sim_seq_run(self._sim, int(pos), int(max_cycles)))
+        else:
+            self._lib.sim_seq_go(self._sim, int(pos))
+            n, ran = 0, 0  # the cycles counted as sim_seq_run counts them
+            while not n and ran < max_cycles - 1:
+                k = min(int(every), int(max_cycles) - 1 - ran)
+                done = int(self._lib.sim_seq_wait(self._sim, k))
+                n = ran + done if done else 0
+                ran += k
+                if not n:
+                    progress(self.seq_perf())
         if not n:
             raise TimeoutError(f"the layer sequencer did not finish within {max_cycles} cycles")
         return n

@@ -147,6 +147,7 @@ class LayerSeq(wiring.Component):
                 # largest magnitude, the input out, the results back)
                 "perf_run": Out(48),
                 "perf_lin": Out(48),
+                "perf_pc": Out(16),  # the instruction being run
             }
         )
 
@@ -539,7 +540,7 @@ class LayerSeq(wiring.Component):
                     m.next = "FETCH"
         # performance counters: cleared when a run starts
         run_c, lin_c = Signal(48), Signal(48)
-        m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c)]
+        m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c), self.perf_pc.eq(pc)]
         in_lin = (
             fsm.ongoing("LIN_MAX")
             | fsm.ongoing("LIN_SEND")

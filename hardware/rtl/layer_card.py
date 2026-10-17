@@ -230,7 +230,7 @@ class LayerCardTop(wiring.Component):
 
     _SEQ_PORTS = ("host_we", "host_addr", "host_wdata", "host_rdata", "w_we", "w_addr",
                   "w_data", "p_we", "p_addr", "p_data", "pos", "start", "busy", "done",
-                  "l_we", "l_addr", "l_data", "perf_run", "perf_lin")  # fmt: skip
+                  "l_we", "l_addr", "l_data", "perf_run", "perf_lin", "perf_pc")  # fmt: skip
     # the resident top's ports the dispatcher takes over while it runs a linear
     _OWNED = ("s_axi_awaddr", "s_axi_awvalid", "s_axi_awready", "s_axi_wdata", "s_axi_wstrb",
               "s_axi_wvalid", "s_axi_wready", "s_axi_bvalid", "s_axi_bready", "s_axis_tdata",

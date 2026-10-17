@@ -154,6 +154,16 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
             perfs.append(perf)
             # nothing went over the host's interface during the token
             assert bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out == w0
+            if sim == "verilator" and pos == 0:
+                # the step again (its embedding again; the same key and value rewritten), a
+                # thousand cycles at a time: the same count, and where it was each time
+                bridge.seq_write("host", vec)
+                seen: list = []
+                assert bridge.seq_run(pos, progress=seen.append, every=1000) == cycles[-1]
+                assert len(seen) == (cycles[-1] - 1) // 1000
+                assert all(a["run"] < b["run"] for a, b in zip(seen, seen[1:]))
+                assert all(0 <= p["pc"] < len(prog) for p in seen)
+                assert bridge.seq_perf() == perf
             h = bridge.seq_read([lay.v["h"] + k for k in range(ctx.hidden)])
             got.append(np.array(h, dtype=np.uint64))
             hf = bridge.seq_read([lay.v["hf"] + k for k in range(ctx.hidden)])
