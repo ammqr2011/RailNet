@@ -194,8 +194,22 @@ nothing over the host interface during a token, ~8,600 cycles a token
 (`tests/hardware/test_layer_card.py`). **The rest of the step** (CLM-88): the program ends with
 the final norm and the LM head through the top-k unit, its words left raw with their power of
 two; the host takes its own greedy token from them (CardArgmax) -- certified at every step,
-~9,200 cycles a token for the small model. What is left: a Gemma3 1B token on this path, and
-overlap.
+~9,200 cycles a token for the small model. **A Gemma3 1B decode step on this path** (CLM-89,
+`research/rtl_token_on_card_verilator.py`): the 12-tile exact card as placed, all 183 linears
+resident, the 523-instruction program -- the hidden state and the final norm's output the host's
+bits, the top-8 words the emulator's, the host's token certified, nothing over the host interface
+during the step; 103.5 M cycles a step, 98.9 % of them in the linears on 12 tiles. **Where the
+layer math's cycles go** (`research/layer_seq_cycles.py`, one Gemma3 1B layer, linears answered at
+once): 42,782 cycles a layer, 62 % in RMSNorm (each copied its scale into the unit first and
+summed the squares only after the row was in); now 29,155 -- the scale read from wmem as needed,
+the squares summed as the row arrives (a 1,152-wide row in under 2 n + 300 cycles), the bits
+unchanged. What bounds it now is one element a cycle: NORM 13,031, GELU 7,054, ATTN 3,463, ROPE
+2,582 (two cycles an element), ADD 2,317 a layer -- 0.76 M cycles a token, 0.76 ms at 1 GHz against
+the ~0.43 ms a token section 2's 2,300 tokens a second leave, so the main card needs the layer unit
+eight elements wide (the attention's units already are; the norm, GELU, rotary and adds take one
+element a cycle) and its instructions overlapped. The sequencer's own side of a linear -- the input's largest magnitude, the input out,
+the results back, a word a cycle each -- is another 41,636 cycles a layer: at thousands of tiles
+it wants the input's magnitude taken while the vector is written and a wider port.
 
 Cost: a layer unit of 256 multiply-adds a cycle (the model's assumption) is 32 `AttnDot8`s,
 ~41 mm^2 of sky130 cells -- a modern node's logic is roughly two orders of magnitude denser,
@@ -251,7 +265,7 @@ before leaves):
 | # | Change | Gain where it binds | State |
 |---|---|---|---|
 | 1 | LM head on the card (one codebook of 6,094 values; argmax on the card) | host 26.3 -> 10.5 ms | **built, simulated**: the card's top-k unit on its results (`REG_TOPK`), the driver's `dispatch_linear_topk`, the host's exact token from the top-k and an error bound (section 5c); the LM head compiled with the model (`railnet compile --lm-head`) and run on the card top's RTL -- the host's greedy tokens |
-| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **units and sequencer built, simulated**: every float64 step in RTL with the host's bits, and `LayerSeq` runs a Gemma3 model's layers from a program, its KV cache on the card -- the host's hidden state bit for bit (section 5b); its linear port now dispatched on the card's own tiles (CLM-87); its speed still to come |
+| 2 | Layer math on the card (norms, rotary, attention, GELU): one dispatch a token | host 10.5 ms -> 0; 104 -> 1 round trip | **built, simulated on Gemma3 1B**: every float64 step in RTL with the host's bits, `LayerSeq` runs the layers from a program with the KV cache on the card, dispatching every linear on the card's own tiles, then the final norm and the LM head -- a whole Gemma3 1B decode step on the card RTL, the host's bits and token (CLM-89, section 5b); 29,155 cycles of layer math a layer (42,782 before), one element a cycle: wider and overlapped still to come |
 | 3 | Codebooks written 8 entries a cycle | card 2.0x at 4,096 tiles | **done** (RTL, engine, driver; simulated) |
 | 3b | ... and loaded under the previous linear (a second codebook bank) | card 1.18x more | to do |
 | 4 | Linears that share an input in one dispatch | card 1.23x | to do |
