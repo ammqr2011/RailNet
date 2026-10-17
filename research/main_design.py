@@ -221,6 +221,7 @@ BASE = {
     "lanes": 3,
     "stage_b_rate": 1,  # rails a cycle
     "act_words": 1,  # activation words a cycle into the tiles
+    "layer_unit_as_built": False,  # the layer math at the sequencer's measured cycles
 }
 STEPS = [
     ("1 as built", {}),
@@ -318,12 +319,30 @@ def layer_unit_cycles(context: int, batch: int) -> float:
     return LAYERS * batch * (attention + elementwise) / ASSUMED["layer_unit_flops_per_cycle"]
 
 
+WINDOW, GLOBAL_EVERY = 512, 6  # Gemma3 1B: a sliding window of 512, every sixth layer global
+
+
+def layer_unit_cycles_as_built(context: int, batch: int) -> float:
+    """A token's layer math on the layer sequencer as built (hardware/rtl/layer_seq.py),
+    from its measured cycles (results/layer_seq_cycles_context.json, SIMULATED): per layer
+    the norms, rotary, GELU and adds, an element a cycle, and the attention's intercept plus
+    its cycles a key over the layer's keys (the window's in a local layer) -- one sequence
+    after another. Its linears' port (a word a cycle) is not counted here."""
+    fit = load("layer_seq_cycles_context.json")
+    per_key = fit["attention_fit"]["cycles_per_key_a_layer"]
+    fixed = fit["other_layer_math_a_layer"] + fit["attention_fit"]["intercept"]
+    keys = [context if (b + 1) % GLOBAL_EVERY == 0 else min(context, WINDOW)
+            for b in range(LAYERS)]  # fmt: skip
+    return batch * sum(fixed + per_key * k for k in keys)
+
+
 def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tiles, batch=1,
              resident=False) -> dict:  # fmt: skip
     cyc = token_cycles(linears, lm_head, tiles, opts, batch)
     parts = cyc["parts"]
     if opts["layer_on_card"]:
-        parts["layer_unit"] = layer_unit_cycles(host_row["context"], batch)
+        unit = layer_unit_cycles_as_built if opts.get("layer_unit_as_built") else layer_unit_cycles
+        parts["layer_unit"] = unit(host_row["context"], batch)
     cycles = sum(parts.values())
     card_s = cycles / clock_hz
     memory_s = 0.0 if resident else cyc["weights"] * bits / 8 / (memory_GBps * 1e9)
@@ -500,6 +519,20 @@ def main() -> int:
         )["single_stream_tok_s"],
     }
 
+    # 5. the layer unit as built (measured cycles) against the assumed one, one sequence
+    as_built = []
+    for n in TILES:
+        for resident_w in (True, False):
+            for built in (False, True):
+                r = run(options(LAYER_ON_CARD_STEP, layer_unit_as_built=built), n,
+                        resident=resident_w)  # fmt: skip
+                r["weights"] = "resident" if resident_w else "streamed from one HBM3 stack"
+                r["layer_unit"] = "as built (measured)" if built else "assumed (256 a cycle)"
+                as_built.append(r)
+    print("layer unit as built:", [(r["tiles"], r["weights"][:3], r["layer_unit"][:8],
+                                    r["single_stream_tok_s"]) for r in as_built
+                                   if r["tiles"] in (12, 4096)], flush=True)  # fmt: skip
+
     report = {
         "description": __doc__.split("\n\n")[0],
         "computed": time.strftime("%Y-%m-%d"),
@@ -530,6 +563,12 @@ def main() -> int:
         "memories_4096_tiles": mem_rows,
         "resident_weights": resident,
         "sky130_card": sky130_card,
+        "layer_unit_as_built": {
+            "context": host_row["context"],
+            "cycles_a_token": round(layer_unit_cycles_as_built(host_row["context"], 1)),
+            "assumed_cycles_a_token": round(layer_unit_cycles(host_row["context"], 1)),
+            "rows": as_built,
+        },
         "linears": linears,
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

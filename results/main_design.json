@@ -1,6 +1,6 @@
 {
  "description": "The main card: a few thousand exact tiles, and what bounds a token on them.",
- "computed": "2026-10-08",
+ "computed": "2026-10-17",
  "evidence_tier": "MODELLED (measured RTL cycles per pass, model shapes, routes and route terms, host work, sky130 tile area; assumed clocks, memory bandwidth, dispatch cost, the layer unit's rate, SRAM density at other nodes)",
  "assumed": {
   "asic_clock_GHz": 1.0,
@@ -5269,6 +5269,697 @@
   "clock_MHz": 50.0,
   "power_W_4096_tiles": 84.0,
   "single_stream_tok_s_4096_tiles_resident_layer_on_card": 115.6
+ },
+ "layer_unit_as_built": {
+  "context": 256,
+  "cycles_a_token": 2513030,
+  "assumed_cycles_a_token": 67340,
+  "rows": [
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 84086807,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 84.0868,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.9,
+    "aggregate_tok_s": 11.9,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 86532497,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 86.5325,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.6,
+    "aggregate_tok_s": 11.6,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 84086807,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 84.0868,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.9,
+    "aggregate_tok_s": 11.9,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 86532497,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 86.5325,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.6,
+    "aggregate_tok_s": 11.6,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 4069353,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 4.0694,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 245.6,
+    "aggregate_tok_s": 245.6,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 6515043,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 6.515,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 153.4,
+    "aggregate_tok_s": 153.4,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 4069353,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 4.0694,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 245.6,
+    "aggregate_tok_s": 245.6,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 6515043,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 6.515,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 153.4,
+    "aggregate_tok_s": 153.4,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 1165227,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 1.1652,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 856.0,
+    "aggregate_tok_s": 856.0,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 3610917,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 3.6109,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 276.7,
+    "aggregate_tok_s": 276.7,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 1165227,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 1.1652,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 3610917,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 3.6109,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 276.7,
+    "aggregate_tok_s": 276.7,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 657715,
+    "card_cycle_parts": {
+     "passes": 537698,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.6577,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 1513.5,
+    "aggregate_tok_s": 1513.5,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 3103405,
+    "card_cycle_parts": {
+     "passes": 537698,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 3.1034,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 321.9,
+    "aggregate_tok_s": 321.9,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 657715,
+    "card_cycle_parts": {
+     "passes": 537698,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.6577,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 3103405,
+    "card_cycle_parts": {
+     "passes": 537698,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 3.1034,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 321.9,
+    "aggregate_tok_s": 321.9,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 432481,
+    "card_cycle_parts": {
+     "passes": 312464,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.4325,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 2296.3,
+    "aggregate_tok_s": 2296.3,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 2878171,
+    "card_cycle_parts": {
+     "passes": 312464,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 2.8782,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 347.1,
+    "aggregate_tok_s": 347.1,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 432481,
+    "card_cycle_parts": {
+     "passes": 312464,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.4325,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 2878171,
+    "card_cycle_parts": {
+     "passes": 312464,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 2.8782,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 347.1,
+    "aggregate_tok_s": 347.1,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 304771,
+    "card_cycle_parts": {
+     "passes": 184754,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.3048,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 3249.2,
+    "aggregate_tok_s": 3249.2,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 2750461,
+    "card_cycle_parts": {
+     "passes": 184754,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 2.7505,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 363.2,
+    "aggregate_tok_s": 363.2,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "as built (measured)"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 304771,
+    "card_cycle_parts": {
+     "passes": 184754,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.3048,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "assumed (256 a cycle)"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "layer_unit_as_built": true
+    },
+    "card_cycles_per_pass": 2750461,
+    "card_cycle_parts": {
+     "passes": 184754,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 2513030
+    },
+    "card_ms_per_pass": 2.7505,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 363.2,
+    "aggregate_tok_s": 363.2,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "as built (measured)"
+   }
+  ]
  },
  "linears": [
   {

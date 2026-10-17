@@ -208,8 +208,16 @@ unchanged. What bounds it now is one element a cycle: NORM 13,031, GELU 7,054, A
 the ~0.43 ms a token section 2's 2,300 tokens a second leave, so the main card needs the layer unit
 eight elements wide (the attention's units already are; the norm, GELU, rotary and adds take one
 element a cycle) and its instructions overlapped. The sequencer's own side of a linear -- the input's largest magnitude, the input out,
-the results back, a word a cycle each -- is another 41,636 cycles a layer: at thousands of tiles
-it wants the input's magnitude taken while the vector is written and a wider port.
+the results back, a word a cycle each -- was another 41,636 cycles a layer; the magnitude now
+comes from the vector's writes (31,388), and at thousands of tiles the port wants to be wider.
+**The layer unit as built in the model** (`research/main_design.py`, section `layer_unit_as_built`,
+MODELLED on the measured cycles of `results/layer_seq_cycles_context.json`): attention costs ~268
+cycles a key a layer (four heads, the dot product and the mix at eight multiply-adds a cycle), the
+rest 25,692 a layer, so at 256 tokens of context a token's layer math is 2.51 M cycles against
+the 67 k the assumed unit (256 multiply-adds a cycle) takes. One sequence on 4,096 tiles with
+resident weights: **347 tokens a second as built, 2,296 with the assumed unit**; streamed from
+one HBM3 stack 347 against 460 -- the layer unit, not the memory, would bound it. On 12 tiles it
+does not matter (11.6 against 11.9).
 
 Cost as built (`results/layer_seq_synth_ecp5.json`, Yosys for an ECP5, SYNTHESIZED): the
 sequencer with its units at Gemma3 1B's widths is 253,973 LUT4, 108,682 flip-flops, 571 18x18
