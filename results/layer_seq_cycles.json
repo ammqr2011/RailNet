@@ -11,11 +11,11 @@
   "pos": 0,
   "n_max": 2
  },
- "cycles_a_layer": 70791,
+ "cycles_a_layer": 60543,
  "layer_math_cycles_a_layer": 29155,
  "by_op": {
   "NORM": 13031,
-  "LIN": 41636,
+  "LIN": 31388,
   "ROPE": 2582,
   "KVW": 706,
   "ATTN": 3463,
@@ -36,7 +36,7 @@
    "op": "LIN",
    "n": 1152,
    "m": 1024,
-   "cycles": 3334
+   "cycles": 2180
   },
   {
    "pc": 2,
@@ -99,7 +99,7 @@
    "op": "LIN",
    "n": 1024,
    "m": 1152,
-   "cycles": 3206
+   "cycles": 2180
   },
   {
    "pc": 11,
@@ -127,7 +127,7 @@
    "op": "LIN",
    "n": 1152,
    "m": 6912,
-   "cycles": 9222
+   "cycles": 8068
   },
   {
    "pc": 15,
@@ -148,7 +148,7 @@
    "op": "LIN",
    "n": 6912,
    "m": 1152,
-   "cycles": 14982
+   "cycles": 8068
   },
   {
    "pc": 18,
@@ -165,7 +165,7 @@
    "cycles": 1158
   }
  ],
- "sim_wall_s": 320.2,
+ "sim_wall_s": 568.4,
  "before": {
   "rtl": "commit a3a5ad6 (each NORM copied its scale into RmsNorm; LIN_SEND a word every other cycle; every LIN scanned its input for the largest magnitude)",
   "cycles_a_layer": 101571,
@@ -337,5 +337,20 @@
    "fetch": 2
   }
  },
- "after_rtl": "RmsNorm's sum of squares accumulated as the row arrives (two lane banks, a leaf combined by its own adder while the next fills), on top of step_1"
+ "step_2": {
+  "rtl": "commit 2b8d071: RmsNorm's sum of squares as the row arrives",
+  "cycles_a_layer": 70791,
+  "layer_math_cycles_a_layer": 29155,
+  "by_op": {
+   "NORM": 13031,
+   "LIN": 41636,
+   "ROPE": 2582,
+   "KVW": 706,
+   "ATTN": 3463,
+   "ADD": 2317,
+   "GELU": 7054,
+   "fetch": 2
+  }
+ },
+ "after_rtl": "commit ea83e83: a LIN on the vector the previous instruction wrote takes its largest magnitude from the writes (no LIN_MAX), on top of step_2"
 }
