@@ -43,7 +43,7 @@ import numpy as np
 
 from railnet.runtime.card_caps import check_caps, decode_caps
 from railnet.runtime.defer_plan import plan_bubbles
-from railnet.runtime.route_code import encode_groups, encode_stream, pack_beats
+from railnet.runtime.route_code import encode_groups_words, encode_stream_words, pack_beats_words
 
 # AXI-Lite Register Offsets (hardware/rtl/axi.py:16)
 REG_CTRL = 0x00
@@ -904,6 +904,51 @@ def _pack_entries(values: list, per: int, slot: int) -> list:
             w |= (int(v) & ((1 << slot) - 1)) << (k * slot)
         words.append(w)
     return words
+
+
+_LOOKUP_CHUNK = 1 << 22  # weights looked up at a time (an LM head has 302 M)
+
+
+def _take(table: np.ndarray, index: np.ndarray) -> np.ndarray:
+    """``table[index]`` a chunk at a time: never a full-size copy of ``index`` widened to
+    intp, which numpy's fancy indexing makes."""
+    flat = np.ascontiguousarray(index).reshape(-1)
+    out = np.empty(flat.size, dtype=table.dtype)
+    for s in range(0, flat.size, _LOOKUP_CHUNK):
+        out[s : s + _LOOKUP_CHUNK] = table[flat[s : s + _LOOKUP_CHUNK]]
+    return out.reshape(np.shape(index))
+
+
+def _codebook_index(route_ids: np.ndarray, frequent_first: bool) -> tuple:
+    """A layer's distinct routes and each weight's index among them --
+    ``np.unique(route_ids, return_inverse=True)`` -- by counting and a table lookup instead
+    of a sort, the index in the smallest unsigned type that also holds one entry more (the
+    empty entry of a two-lane card's bubbles). ``frequent_first``: the routes in order of
+    frequency instead, ties in route order."""
+    flat = np.ascontiguousarray(route_ids).reshape(-1)
+    integer = np.issubdtype(flat.dtype, np.integer)
+    if not flat.size or not integer or int(flat.min()) < 0 or int(flat.max()) >= 1 << 24:
+        used, inverse = np.unique(flat, return_inverse=True)
+        counts = np.bincount(inverse.reshape(-1), minlength=used.size)
+        top = None
+    else:
+        top = int(flat.max()) + 1
+        counts = np.zeros(top, dtype=np.int64)
+        for s in range(0, flat.size, _LOOKUP_CHUNK):
+            counts += np.bincount(flat[s : s + _LOOKUP_CHUNK], minlength=top)
+        used = np.flatnonzero(counts)
+        counts = counts[used]
+    order = np.argsort(-counts, kind="stable") if frequent_first else np.arange(used.size)
+    dtype = np.uint16 if used.size < 1 << 16 else np.uint32
+    rank = np.empty(used.size, dtype=dtype)
+    rank[order] = np.arange(used.size)
+    if top is None:
+        local = _take(rank, inverse)
+    else:
+        lut = np.zeros(top, dtype=dtype)
+        lut[used] = rank
+        local = _take(lut, flat)
+    return used[order], local.reshape(np.shape(route_ids))
 
 
 class RailNetPCIeDriver:
@@ -1901,16 +1946,10 @@ class RailNetPCIeDriver:
             rails = self._hw_rails(compiled, caps)
         out_f = int(compiled.out_features)
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
-        used, local = np.unique(route_ids, return_inverse=True)
-        local = local.reshape(route_ids.shape)
-        if int(caps.get("route_code_short", 0)):
-            # A coded weight stream gives the codebook's lowest addresses the short codes:
-            # put the layer's most frequent routes there (a stable order, so ties keep
-            # route order).
-            order = np.argsort(-np.bincount(local.reshape(-1), minlength=used.size), kind="stable")
-            rank = np.empty_like(order)
-            rank[order] = np.arange(order.size)
-            used, local = used[order], rank[local]
+        # A coded weight stream gives the codebook's lowest addresses the short codes: the
+        # layer's most frequent routes go there (a stable order, so ties keep route order).
+        used, local = _codebook_index(route_ids, bool(int(caps.get("route_code_short", 0))))
+        del route_ids
         entries = [self._cb_entry(compiled, int(r), caps) for r in used]
         in_f = int(compiled.in_features)
         bubbles = None
@@ -1920,7 +1959,7 @@ class RailNetPCIeDriver:
             # an empty codebook entry -- go where some row's FIFO would overflow and at the
             # end of the pass, the same in every row (railnet/runtime/defer_plan.py).
             n_terms = np.asarray(compiled.term_active, dtype=bool)[used].sum(axis=1)
-            bubbles = plan_bubbles(n_terms[local], int(caps["defer_depth"]))
+            bubbles = plan_bubbles(_take(n_terms.astype(np.int8), local), int(caps["defer_depth"]))
             entries.append(0)
             local = np.insert(local, bubbles, len(entries) - 1, axis=1)
             in_f += len(bubbles)
@@ -1979,7 +2018,10 @@ class RailNetPCIeDriver:
             raise ValueError(
                 f"{in_f} inputs exceed the {caps.get('x_depth')}-entry activation buffer"
             )
-        local = np.asarray(local, dtype=np.int64).reshape(out_f, in_f)
+        local = np.asarray(local)
+        if not np.issubdtype(local.dtype, np.integer):
+            local = local.astype(np.int64)
+        local = local.reshape(out_f, in_f)
         tiles = caps["num_tiles"]
         rw = int(caps.get("route_w", 16))  # bits per route id in a weight word
         if len(entries) > 1 << rw:
@@ -1992,7 +2034,11 @@ class RailNetPCIeDriver:
         sequencer = bool(caps.get("layer_sequencer")) and self._bridge_dma
         # the stream's beats: group by group, input by input, every tile's codebook address
         # (rows past the tensor's end send address pad_id)
-        beats = np.full((groups * in_f, tiles), int(pad_id), dtype=np.int64)
+        beats = np.full(
+            (groups * in_f, tiles),
+            int(pad_id),
+            dtype=np.result_type(local.dtype, np.min_scalar_type(int(pad_id))),
+        )
         for g in range(groups):
             rows = local[g * tiles : (g + 1) * tiles]
             beats[g * in_f : (g + 1) * in_f, : rows.shape[0]] = rows.T
@@ -2004,16 +2050,18 @@ class RailNetPCIeDriver:
             # decoder per group of tiles, each on its own stream, stored one after another.
             code_groups = int(caps.get("route_code_groups") or 1)
             if code_groups > 1:
-                streams = encode_groups(beats, tiles, code_groups, rw, code_short, rw * tiles)
+                streams = encode_groups_words(beats, tiles, code_groups, rw, code_short, rw * tiles)
             else:
-                streams = [encode_stream(beats, tiles, rw, code_short, rw * tiles)]
+                streams = [encode_stream_words(beats, tiles, rw, code_short, rw * tiles)]
             code_lens = [len(st) for st in streams]
-            words = [w for st in streams for w in st]
+            words = np.concatenate(streams)  # (words, 32-bit parts), what load_words takes
+            del streams
         else:
             # one word per beat: tile t's address at bits [t * rw, (t + 1) * rw)
             code_short = 0
             code_lens = []
-            words = pack_beats(beats, tiles, rw)
+            words = pack_beats_words(beats, tiles, rw)
+        del beats, local
         if base + len(words) > capacity:
             raise MemoryError(
                 f"layer needs {len(words)} weight words, {capacity - base} left of {capacity}"

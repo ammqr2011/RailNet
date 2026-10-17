@@ -30,6 +30,7 @@ from typing import Any, Dict, Optional, Protocol
 import numpy as np
 
 from railnet.runtime.card_caps import decode_caps
+from railnet.runtime.route_code import word_ints
 
 REG_LOAD_ADDR = 0x44  # hardware/rtl/resident.py
 REG_LOAD_TARGET = 0x4C
@@ -151,7 +152,7 @@ class CardDmaBridge:
     def load_words(self, words, timeout: Optional[float] = None) -> None:
         """Model load at REG_LOAD_ADDR: into card DRAM by host DMA (weights, and programs on a
         card that reads them from DRAM), or on H2C channel 1 into the on-chip program memory."""
-        words = list(words)
+        words = word_ints(words)
         if self.hw_caps.get("weight_port") == "external" and self._load_target == 0:
             data = pack_words(words, self.hw_caps["word_w"])
             self.transport.card_mem_write(

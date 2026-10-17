@@ -42,6 +42,7 @@ _HARNESS = r"""
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <vector>
 
 static inline void setw(CData& p, const uint32_t* w) { p = (CData)w[0]; }
@@ -59,7 +60,9 @@ struct Sim {
     VerilatedContext* ctx;
     V__TOP__* t;
     uint64_t cycles = 0;
-    std::vector<uint32_t> dram;               // WW words per card-memory address
+    // card memory in pages of PAGE addresses (WW words each), allocated as written: a
+    // gigabyte-sized model never sits in memory twice while a single array grows
+    std::vector<std::unique_ptr<uint32_t[]>> dram;
     std::deque<std::pair<uint64_t, uint64_t>> q;  // (cycle the response is due, address)
     int latency = 12, interval = 1;
     int64_t last_accept = -1000000000;
@@ -69,10 +72,12 @@ struct Sim {
     uint32_t zero[WW > LW ? WW : LW] = {0};
 };
 
+static const uint64_t PAGE = 1 << 20;  // card-memory addresses per page
+
 static const uint32_t* dram_word(Sim* s, uint64_t addr) {
-    uint64_t need = (addr + 1) * WW;
-    if (need > s->dram.size()) return s->zero;
-    return &s->dram[addr * WW];
+    uint64_t page = addr / PAGE;
+    if (page >= s->dram.size() || !s->dram[page]) return s->zero;
+    return &s->dram[page][(addr % PAGE) * WW];
 }
 
 // The card-memory port for the coming edge of its clock (RtlSimBridge._dram_edge): true if
@@ -198,9 +203,16 @@ uint64_t sim_beats_in(void* p) { return ((Sim*)p)->beats_in; }
 // Card memory, written by the host (a DMA into DRAM): n words of WW 32-bit words each.
 void sim_dram_write(void* p, uint64_t addr, const uint32_t* w, uint64_t n) {
     Sim* s = (Sim*)p;
-    uint64_t need = (addr + n) * WW;
-    if (need > s->dram.size()) s->dram.resize(need, 0);
-    std::memcpy(&s->dram[addr * WW], w, n * WW * sizeof(uint32_t));
+    while (n) {
+        uint64_t page = addr / PAGE, at = addr % PAGE;
+        uint64_t k = PAGE - at < n ? PAGE - at : n;
+        if (page >= s->dram.size()) s->dram.resize(page + 1);
+        if (!s->dram[page]) s->dram[page].reset(new uint32_t[PAGE * WW]());
+        std::memcpy(&s->dram[page][at * WW], w, k * WW * sizeof(uint32_t));
+        addr += k;
+        w += k * WW;
+        n -= k;
+    }
 }
 
 static int wait_for(Sim* s, uint64_t max_wait, bool (*cond)(Sim*)) {
@@ -720,10 +732,18 @@ class VerilatorBridge:
         if self._load_target:
             raise RuntimeError("this card keeps its programs in card memory (prog_port external)")
         n = len(words)
-        packed = np.zeros((n, self._ww), dtype=np.uint32)
-        nbytes = 4 * self._ww
-        raw = b"".join(int(w).to_bytes(nbytes, "little") for w in words)
-        packed[:] = np.frombuffer(raw, dtype="<u4").reshape(n, self._ww)
+        if isinstance(words, np.ndarray) and words.ndim == 2:
+            # the driver's (words, 32-bit parts) array, least significant part first
+            if words.shape[1] > self._ww and np.any(words[:, self._ww :]):
+                raise ValueError(f"words wider than the card memory's {32 * self._ww} bits")
+            packed = np.zeros((n, self._ww), dtype=np.uint32)
+            k = min(self._ww, words.shape[1])
+            packed[:, :k] = words[:, :k]
+        else:
+            packed = np.zeros((n, self._ww), dtype=np.uint32)
+            nbytes = 4 * self._ww
+            raw = b"".join(int(w).to_bytes(nbytes, "little") for w in words)
+            packed[:] = np.frombuffer(raw, dtype="<u4").reshape(n, self._ww)
         self._lib.sim_dram_write(self._sim, self._load_addr, self._u32(packed), n)
         self._load_addr += n
         self.words_loaded += n

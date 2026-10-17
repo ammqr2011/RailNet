@@ -36,21 +36,92 @@ def _bits(values: np.ndarray, width: int) -> np.ndarray:
     return np.unpackbits(le.view(np.uint8).reshape(values.size, -1), axis=1, bitorder="little")
 
 
-def _words(bits: np.ndarray, word_w: int) -> list[int]:
-    """A flat bit array, LSB first, as ``word_w``-bit words (the last one zero-padded)."""
-    words_n = -(-bits.size // word_w)
-    padded = np.zeros(words_n * word_w, dtype=np.uint8)
-    padded[: bits.size] = bits
-    rows = np.packbits(padded.reshape(words_n, word_w), axis=1, bitorder="little")
-    return [int.from_bytes(r.tobytes(), "little") for r in rows]
+_CHUNK_BEATS = 1 << 18  # beats coded at a time: a layer's stream never sits in memory as bits
+
+
+def _rows_u32(bits: np.ndarray, width: int) -> np.ndarray:
+    """(k, width) bit rows, LSB first, as (k, ceil(width / 32)) uint32 words."""
+    nu = -(-width // 32)
+    padded = np.zeros((bits.shape[0], nu * 32), dtype=np.uint8)
+    padded[:, :width] = bits
+    return np.packbits(padded, axis=1, bitorder="little").view("<u4").astype(np.uint32)
+
+
+def word_ints(words) -> list[int]:
+    """A stream's words as Python ints: a (k, n) uint32 array (word ``i`` = row ``i``, its
+    least significant 32 bits first) or anything already iterable as ints."""
+    if isinstance(words, np.ndarray) and words.ndim == 2:
+        return [int.from_bytes(r.tobytes(), "little") for r in words.astype("<u4")]
+    return [int(w) for w in words]
+
+
+def _stream_rows(a: np.ndarray, tiles: int, route_w: int, short_w: int, word_w: int):
+    """The coded stream of ``a`` as (k, word_w) bit rows, a chunk of beats at a time; the
+    last row zero-padded."""
+    carry = np.zeros(0, dtype=np.uint8)
+    for s in range(0, a.shape[0], _CHUNK_BEATS):
+        values, lengths = _beat_items(a[s : s + _CHUNK_BEATS], tiles, route_w, short_w)
+        bits = _bits(values, route_w)
+        bits = np.concatenate([carry, bits[np.arange(bits.shape[1]) < lengths[:, None]]])
+        full = bits.size - bits.size % word_w
+        if full:
+            yield bits[:full].reshape(-1, word_w)
+        carry = bits[full:]
+    if carry.size:
+        row = np.zeros((1, word_w), dtype=np.uint8)
+        row[0, : carry.size] = carry
+        yield row
+
+
+def _check(a: np.ndarray, tiles: int) -> None:
+    if a.ndim != 2 or a.shape[1] != tiles:
+        raise ValueError(f"addresses must be (beats, {tiles}), got {a.shape}")
+
+
+def encode_stream_words(
+    addresses, tiles: int, route_w: int, short_w: int, word_w: int
+) -> np.ndarray:
+    """``encode_stream``'s words as a (k, ceil(word_w / 32)) uint32 array."""
+    a = np.asarray(addresses)
+    _check(a, tiles)
+    rows = [_rows_u32(r, word_w) for r in _stream_rows(a, tiles, route_w, short_w, word_w)]
+    return np.concatenate(rows) if rows else np.zeros((0, -(-word_w // 32)), dtype=np.uint32)
 
 
 def encode_stream(addresses, tiles: int, route_w: int, short_w: int, word_w: int) -> list[int]:
     """Pack ``addresses`` (inputs x tiles, codebook addresses, in stream order) into
     ``word_w``-bit words, LSB first: the golden encoder the driver uses."""
-    values, lengths = _beat_items(addresses, tiles, route_w, short_w)
-    bits = _bits(values, route_w)
-    return _words(bits[np.arange(bits.shape[1]) < lengths[:, None]], word_w)
+    return word_ints(encode_stream_words(addresses, tiles, route_w, short_w, word_w))
+
+
+def encode_groups_words(
+    addresses, tiles: int, groups: int, route_w: int, short_w: int, word_w: int
+) -> list[np.ndarray]:
+    """``encode_groups``' streams, each as a (k, ceil(word_w / 32)) uint32 array."""
+    a = np.asarray(addresses)
+    if tiles % groups or word_w % groups:
+        raise ValueError(f"{tiles} tiles / {word_w}-bit words do not split into {groups} groups")
+    _check(a, tiles)
+    gsize, lane_w = tiles // groups, word_w // groups
+    out = []
+    for g in range(groups):
+        # ``groups`` lanes after one another are one card word's bits, lane 0 lowest
+        carry = np.zeros((0, lane_w), dtype=np.uint8)
+        words = []
+        for rows in _stream_rows(a[:, g * gsize : (g + 1) * gsize], gsize, route_w, short_w,
+                                 lane_w):  # fmt: skip
+            rows = np.concatenate([carry, rows])
+            full = rows.shape[0] - rows.shape[0] % groups
+            words.append(_rows_u32(rows[:full].reshape(-1, word_w), word_w))
+            carry = rows[full:]
+        if carry.shape[0]:
+            last = np.zeros((groups, lane_w), dtype=np.uint8)
+            last[: carry.shape[0]] = carry
+            words.append(_rows_u32(last.reshape(1, word_w), word_w))
+        out.append(
+            np.concatenate(words) if words else np.zeros((0, -(-word_w // 32)), dtype=np.uint32)
+        )
+    return out
 
 
 def encode_groups(
@@ -61,33 +132,29 @@ def encode_groups(
     ``word_w // groups`` bits, ``groups`` lanes per card word (lane c at bits
     [c * lane_w, (c + 1) * lane_w)). Returns each group's card words; the card fetches the
     groups' streams independently, so each is only as long as its own ids need."""
-    a = np.asarray(addresses, dtype=np.int64)
-    if tiles % groups or word_w % groups:
-        raise ValueError(f"{tiles} tiles / {word_w}-bit words do not split into {groups} groups")
-    if a.ndim != 2 or a.shape[1] != tiles:
-        raise ValueError(f"addresses must be (beats, {tiles}), got {a.shape}")
-    gsize, lane_w = tiles // groups, word_w // groups
-    out = []
-    for g in range(groups):
-        lanes = encode_stream(a[:, g * gsize : (g + 1) * gsize], gsize, route_w, short_w, lane_w)
-        lanes += [0] * (-len(lanes) % groups)
-        out.append(
-            [
-                sum(lanes[i + c] << (c * lane_w) for c in range(groups))
-                for i in range(0, len(lanes), groups)
-            ]
-        )
-    return out
+    return [
+        word_ints(w)
+        for w in encode_groups_words(addresses, tiles, groups, route_w, short_w, word_w)
+    ]
+
+
+def pack_beats_words(addresses, tiles: int, route_w: int) -> np.ndarray:
+    """``pack_beats``' words as a (beats, ceil(tiles * route_w / 32)) uint32 array."""
+    a = np.asarray(addresses)
+    _check(a, tiles)
+    if a.size and (a.min() < 0 or a.max() >= (1 << route_w)):
+        raise ValueError(f"addresses must be in [0, 2^{route_w})")
+    width = tiles * route_w
+    rows = [
+        _rows_u32(_bits(c.reshape(-1), route_w)[:, :route_w].reshape(c.shape[0], width), width)
+        for c in (a[s : s + _CHUNK_BEATS] for s in range(0, a.shape[0], _CHUNK_BEATS))
+    ]
+    return np.concatenate(rows) if rows else np.zeros((0, -(-width // 32)), dtype=np.uint32)
 
 
 def pack_beats(addresses, tiles: int, route_w: int) -> list[int]:
     """The uncoded stream: one word per beat, tile t's address at bits [t*route_w, ...)."""
-    a = np.asarray(addresses, dtype=np.int64)
-    if a.ndim != 2 or a.shape[1] != tiles:
-        raise ValueError(f"addresses must be (beats, {tiles}), got {a.shape}")
-    if a.size and (a.min() < 0 or a.max() >= (1 << route_w)):
-        raise ValueError(f"addresses must be in [0, 2^{route_w})")
-    return _words(_bits(a.reshape(-1), route_w)[:, :route_w].reshape(-1), tiles * route_w)
+    return word_ints(pack_beats_words(addresses, tiles, route_w))
 
 
 def stream_bits(addresses, short_w: int, route_w: int) -> int:
@@ -96,4 +163,13 @@ def stream_bits(addresses, short_w: int, route_w: int) -> int:
     return int(a.size + np.where(a < (1 << short_w), short_w, route_w).sum())
 
 
-__all__ = ["encode_groups", "encode_stream", "pack_beats", "stream_bits"]
+__all__ = [
+    "encode_groups",
+    "encode_groups_words",
+    "encode_stream",
+    "encode_stream_words",
+    "pack_beats",
+    "pack_beats_words",
+    "stream_bits",
+    "word_ints",
+]

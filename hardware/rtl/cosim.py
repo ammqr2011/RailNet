@@ -29,6 +29,7 @@ import numpy as np
 from amaranth.sim import Simulator
 
 from hardware.rtl.top import RailNetTop
+from railnet.runtime.route_code import word_ints
 
 _STOP = object()
 
@@ -260,13 +261,14 @@ class RtlSimBridge:
     def load_words(self, words, timeout: float | None = None) -> None:
         """Weight words into card memory over the load stream (a host DMA into
         card DRAM at model load, on a real card)."""
+        words = word_ints(words)
         if self.external and self._load_target == 0:
             # weights go to card DRAM by host DMA, not through the card's load stream
             for i, w in enumerate(words):
-                self.dram[self._load_addr + i] = int(w)
+                self.dram[self._load_addr + i] = w
             self._load_addr += len(words)
         else:
-            self._call("load", [int(w) for w in words])
+            self._call("load", words)
         self.words_loaded += len(words)
 
     def read_results(

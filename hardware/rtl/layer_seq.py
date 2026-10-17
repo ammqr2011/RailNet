@@ -52,11 +52,11 @@ _FIELDS = {
     "c": (36, 16),
     "n": (52, 16),
     "m": (68, 16),
-    "w": (84, 16),
-    "aux": (100, 16),
-    "imm": (116, 64),
+    "w": (84, 24),  # wmem addresses: Gemma3 1B's norm scales take 134,272 words
+    "aux": (108, 16),
+    "imm": (124, 64),
 }
-INSTR_W = 180
+INSTR_W = 188
 
 
 @dataclass

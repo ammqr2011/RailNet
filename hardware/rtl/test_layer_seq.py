@@ -243,3 +243,15 @@ def test_the_linear_port_speaks_the_tile_grids_format():
         assert 2.0**exp == scale, (exp, scale)
         want = f32.astype(np.float64) * 2.0 ** (exp - 133)
         np.testing.assert_array_equal(back, want.view(np.uint64))
+
+
+def test_gemma3_1b_program_fits_the_instruction_word():
+    """Gemma3 1B's whole decode step, LM head and top-k included: every field of every
+    instruction fits its width (its 26 layers' norm scales alone are 134,272 wmem words)."""
+    L, K = 26, 8
+    lay = Gemma3Layout(1152, 6912, 4, 1, 256, L, topk=K)
+    windows = [None if (b + 1) % 6 == 0 else 512 for b in range(L)]
+    prog = gemma3_program(lay, 256**-0.5, windows, head_id=L * len(ROLES))
+    words = [op.word() for op in prog]
+    assert lay.wwords == 134_272 and len(words) == 523
+    assert all(0 <= w < 1 << INSTR_W for w in words)

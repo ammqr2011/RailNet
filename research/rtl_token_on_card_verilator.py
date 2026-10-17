@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import resource
 import sys
 import time
 from pathlib import Path
@@ -168,6 +169,7 @@ def main() -> int:
         def add(compiled, topk=False):
             drv.load_resident(compiled)
             d = drv.resident_dispatch(compiled, topk=topk)
+            compiled.release_route_ids()  # in card memory now; the host needs them no more
             tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
                                 len(d["bubbles"]), d["beats"]))  # fmt: skip
             writes.extend(dispatch_word(o, v) for o, v in d["writes"])
@@ -201,6 +203,9 @@ def main() -> int:
             "dispatch_writes": len(writes),
             "bubbles": len(bubbles),
             "s": round(time.perf_counter() - t0, 1),
+            "host_peak_rss_gb": round(
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 2
+            ),
         }
         save()
 
