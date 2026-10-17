@@ -138,7 +138,7 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
         bridge.seq_write("w", norms)
         bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
 
-        got, got_hn, got_top, cycles = [], [], [], []
+        got, got_hn, got_top, cycles, perfs = [], [], [], [], []
         for pos, t in enumerate(tokens):
             vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([t])[0])]
             for key, base in (("rope_local", ctx.rope_local_base),
@@ -149,6 +149,9 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
             bridge.seq_write("host", vec)
             w0 = bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out
             cycles.append(bridge.seq_run(pos))
+            perf = bridge.seq_perf()  # the step's cycles and of them those in its linears
+            assert 0 < perf["lin"] < perf["run"] <= cycles[-1]
+            perfs.append(perf)
             # nothing went over the host's interface during the token
             assert bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out == w0
             h = bridge.seq_read([lay.v["h"] + k for k in range(ctx.hidden)])
@@ -174,3 +177,4 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
         tok = argmax.token(want_hn[pos], ids, vals)
         assert tok == want_tok[pos], (pos, tok, want_tok[pos])  # certified: the host's token
     print("cycles a token, both layers, their 14 linears and the LM head on the card:", cycles)
+    print("of them in the linears:", [p["lin"] for p in perfs])

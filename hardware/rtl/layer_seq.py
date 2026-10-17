@@ -143,6 +143,10 @@ class LayerSeq(wiring.Component):
                 "res_data": In(32),
                 "res_valid": In(1),
                 "res_ready": Out(1),
+                # the last run's cycles, start to END, and of them those in LIN (the input's
+                # largest magnitude, the input out, the results back)
+                "perf_run": Out(48),
+                "perf_lin": Out(48),
             }
         )
 
@@ -271,7 +275,7 @@ class LayerSeq(wiring.Component):
                 Cat(Const(0, 29), r_m23, r_e[0:11], rs[31]))
         )  # fmt: skip
 
-        with m.FSM():
+        with m.FSM() as fsm:
             with m.State("IDLE"):
                 m.d.comb += [
                     w_en.eq(self.host_we),
@@ -533,6 +537,22 @@ class LayerSeq(wiring.Component):
                 m.d.comb += [self.busy.eq(1), yq.r_en.eq(1)]
                 with m.If(~attn.busy & ~yq.r_rdy):
                     m.next = "FETCH"
+        # performance counters: cleared when a run starts
+        run_c, lin_c = Signal(48), Signal(48)
+        m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c)]
+        in_lin = (
+            fsm.ongoing("LIN_MAX")
+            | fsm.ongoing("LIN_SEND")
+            | fsm.ongoing("LIN_RECV")
+            | fsm.ongoing("LIN_EXP")
+        )
+        with m.If(fsm.ongoing("IDLE")):
+            with m.If(self.start):
+                m.d.sync += [run_c.eq(0), lin_c.eq(0)]
+        with m.Else():
+            m.d.sync += run_c.eq(run_c + 1)
+            with m.If(in_lin):
+                m.d.sync += lin_c.eq(lin_c + 1)
         return m
 
 

@@ -294,6 +294,10 @@ class RtlSimBridge:
         """vmem words."""
         return self._call("seq_read", [int(a) for a in addrs])
 
+    def seq_perf(self) -> dict:
+        """The last run's cycles (``run``) and of them those in its linears (``lin``)."""
+        return self._call("seq_perf")
+
     def seq_run(self, pos: int, max_cycles: int = 2_000_000) -> int:
         """Run the program for position ``pos``; the cycles to its END."""
         return self._call("seq_run", int(pos), int(max_cycles))
@@ -405,6 +409,12 @@ class RtlSimBridge:
                     self._replies.put(("ok", await self._seq_read(ctx, req[1])))
                 elif kind == "seq_run":
                     self._replies.put(("ok", await self._seq_run(ctx, req[1], req[2])))
+                elif kind == "seq_perf":
+                    perf = {
+                        "run": int(ctx.get(dut.seq_perf_run)),
+                        "lin": int(ctx.get(dut.seq_perf_lin)),
+                    }
+                    self._replies.put(("ok", perf))
                 else:
                     raise ValueError(f"unknown request {kind!r}")
             except Exception as exc:  # report, keep the simulation alive

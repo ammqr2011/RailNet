@@ -328,6 +328,14 @@ void sim_seq_read(void* p, const uint64_t* addrs, uint64_t* out, uint64_t n) {
     }
 }
 
+// the last run's cycles and of them those in its linears
+void sim_seq_perf(void* p, uint64_t* out) {
+    Sim* s = (Sim*)p;
+    s->t->eval();
+    out[0] = (uint64_t)s->t->seq_perf_run;
+    out[1] = (uint64_t)s->t->seq_perf_lin;
+}
+
 // the program for position pos: the cycles to its END (RtlSimBridge._seq_run), or 0
 uint64_t sim_seq_run(void* p, uint32_t pos, uint64_t max_wait) {
     Sim* s = (Sim*)p;
@@ -588,6 +596,7 @@ class VerilatorBridge:
                 ctypes.c_uint64,
             ]
             L.sim_seq_read.argtypes = [ctypes.c_void_p, u64p, u64p, ctypes.c_uint64]
+            L.sim_seq_perf.argtypes = [ctypes.c_void_p, u64p]
             L.sim_seq_run.restype = ctypes.c_uint64
             L.sim_seq_run.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64]
         self._sim = L.sim_new(int(dram_latency), int(dram_interval))
@@ -655,6 +664,12 @@ class VerilatorBridge:
         u64p = ctypes.POINTER(ctypes.c_uint64)
         self._lib.sim_seq_read(self._sim, a.ctypes.data_as(u64p), out.ctypes.data_as(u64p), len(a))
         return [int(v) for v in out]
+
+    def seq_perf(self) -> dict:
+        """The last run's cycles (``run``) and of them those in its linears (``lin``)."""
+        out = np.zeros(2, dtype=np.uint64)
+        self._lib.sim_seq_perf(self._sim, out.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)))
+        return {"run": int(out[0]), "lin": int(out[1])}
 
     def seq_run(self, pos: int, max_cycles: int = 2_000_000_000) -> int:
         """Run the program for position ``pos``; the cycles to its END."""

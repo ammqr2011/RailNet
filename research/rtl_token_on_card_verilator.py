@@ -218,6 +218,7 @@ def main() -> int:
             t1 = time.perf_counter()
             cycles = bridge.seq_run(pos)
             run_s = time.perf_counter() - t1
+            perf = bridge.seq_perf()
             quiet = (
                 bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out == host_io
             )
@@ -235,6 +236,8 @@ def main() -> int:
                 "pos": pos,
                 "token_in": t,
                 "card_cycles": int(cycles),
+                "linear_cycles": perf["lin"],
+                "layer_math_cycles": perf["run"] - perf["lin"],
                 "sim_s": round(run_s, 1),
                 "sim_kcycles_per_s": round(cycles / run_s / 1e3, 1),
                 "host_interface_quiet": bool(quiet),
