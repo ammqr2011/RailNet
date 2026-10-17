@@ -1,0 +1,52 @@
+{
+ "description": "A Gemma3 1B layer's cycles on the layer sequencer as the KV cache grows: research/layer_seq_cycles.py --pos 0 / 63 / 255 (the RTL of ea83e83, linears answered at once)",
+ "measured": "2026-10-17",
+ "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator)",
+ "points": [
+  {
+   "keys": 1,
+   "cycles_a_layer": 60543,
+   "layer_math_cycles_a_layer": 29155,
+   "attn_cycles_a_layer": 3463
+  },
+  {
+   "keys": 64,
+   "cycles_a_layer": 76587,
+   "layer_math_cycles_a_layer": 45199,
+   "attn_cycles_a_layer": 19507,
+   "by_op": {
+    "NORM": 13031,
+    "LIN": 31388,
+    "ROPE": 2582,
+    "KVW": 706,
+    "ATTN": 19507,
+    "ADD": 2317,
+    "GELU": 7054,
+    "fetch": 2
+   }
+  },
+  {
+   "keys": 256,
+   "cycles_a_layer": 128043,
+   "layer_math_cycles_a_layer": 96655,
+   "attn_cycles_a_layer": 70963,
+   "by_op": {
+    "NORM": 13031,
+    "LIN": 31388,
+    "ROPE": 2582,
+    "KVW": 706,
+    "ATTN": 70963,
+    "ADD": 2317,
+    "GELU": 7054,
+    "fetch": 2
+   }
+  }
+ ],
+ "attention_fit": {
+  "cycles_per_key_a_layer": 268.0,
+  "intercept": 2355.0,
+  "note": "four heads x ~67 cycles a key: the dot product and the mix at eight multiply-adds a cycle each (AttnDot8, AttnMix8)"
+ },
+ "other_layer_math_a_layer": 25692,
+ "linear_side_a_layer": 31388
+}
