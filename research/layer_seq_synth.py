@@ -61,7 +61,10 @@ def main() -> int:
     cells = {}
     for name in ("LUT4", "TRELLIS_FF", "MULT18X18D", "DP16KD", "CCU2C", "PFUMX", "L6MUX21",
                  "TRELLIS_DPR16X4", "ALU54B"):  # fmt: skip
-        m = re.findall(rf"^\s*{name}\s+(\d+)", text, flags=re.M)
+        # "<count>   <cell>" (Yosys 0.4x) or "<cell>   <count>" (older)
+        m = re.findall(rf"^\s*(\d+)\s+{name}\s*$", text, flags=re.M) or re.findall(
+            rf"^\s*{name}\s+(\d+)\s*$", text, flags=re.M
+        )
         if m:
             cells[name] = int(m[-1])
     report = {
@@ -94,6 +97,7 @@ def main() -> int:
         },
         "synth_wall_s": round(wall, 1),
     }
+    report["yosys_stat"] = text.strip().splitlines()[-40:]
     if rc:
         report["yosys_log_tail"] = log_tail
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
