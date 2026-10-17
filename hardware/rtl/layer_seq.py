@@ -281,6 +281,12 @@ class LayerSeq(wiring.Component):
         # a linear whose input is the one before's (q, k, v; gate, up): the vector's largest
         # magnitude is already in mx -- nothing wrote it in between
         same_in, last_a, last_n = Signal(), Signal(16), Signal(16)
+        # what the instruction running has written to vmem: from o_lo, o_cnt words one after
+        # another (o_ok while they are), their largest magnitude o_max -- a linear on exactly
+        # that vector (q on the norm's output, o on the attention's, down on GELU's) takes it
+        # instead of scanning its input again
+        o_lo, o_cnt = Signal(16), Signal(17)
+        o_max, o_ok = Signal(63), Signal()
 
         def field(word, name):
             lo, width = _FIELDS[name]
@@ -295,7 +301,7 @@ class LayerSeq(wiring.Component):
                     ra.addr.eq(self.host_addr),
                 ]
                 with m.If(self.start):
-                    m.d.sync += [pc.eq(0), same_in.eq(0)]
+                    m.d.sync += [pc.eq(0), same_in.eq(0), o_cnt.eq(0), o_ok.eq(0)]
                     m.next = "FETCH"
             with m.State("FETCH"):
                 m.d.comb += [self.busy.eq(1), pr.addr.eq(pc)]
@@ -306,6 +312,7 @@ class LayerSeq(wiring.Component):
                     m.d.sync += f[name].eq(pr.data[lo : lo + width])
                 m.d.sync += [pc.eq(pc + 1), i.eq(0), j.eq(0), r.eq(0), phase.eq(0)]
                 m.d.sync += same_in.eq(0)  # any other instruction may write the vector
+                m.d.sync += [o_cnt.eq(0), o_ok.eq(1)]  # this one's writes from here
                 with m.Switch(pr.data[0:4]):
                     with m.Case(END):
                         m.d.comb += self.done.eq(1)
@@ -322,6 +329,9 @@ class LayerSeq(wiring.Component):
                             same_in.eq((d_c >= d_a + d_n) | (d_c + d_m < d_a)),
                         ]
                         with m.If(same_in & (d_a == last_a) & (d_n == last_n)):
+                            m.next = "LIN_PRIME"
+                        with m.Elif(o_ok & (o_cnt != 0) & (d_a == o_lo) & (d_n == o_cnt)):
+                            m.d.sync += mx.eq(o_max)  # the vector the last instruction wrote
                             m.next = "LIN_PRIME"
                         with m.Else():
                             m.d.sync += mx.eq(0)
@@ -549,6 +559,16 @@ class LayerSeq(wiring.Component):
                 m.d.comb += [self.busy.eq(1), yq.r_en.eq(1)]
                 with m.If(~attn.busy & ~yq.r_rdy):
                     m.next = "FETCH"
+        # the running instruction's writes (the host's, while idle, are not an instruction's)
+        with m.If(w_en & ~fsm.ongoing("IDLE")):
+            with m.If(o_cnt == 0):
+                m.d.sync += [o_lo.eq(w_addr), o_cnt.eq(1), o_max.eq(w_data[0:63])]
+            with m.Elif(w_addr == o_lo + o_cnt):
+                m.d.sync += o_cnt.eq(o_cnt + 1)
+                with m.If(w_data[0:63] > o_max):
+                    m.d.sync += o_max.eq(w_data[0:63])
+            with m.Else():
+                m.d.sync += o_ok.eq(0)
         # performance counters: cleared when a run starts
         run_c, lin_c = Signal(48), Signal(48)
         m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c), self.perf_pc.eq(pc)]
