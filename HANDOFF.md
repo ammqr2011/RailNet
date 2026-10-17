@@ -275,8 +275,10 @@
    42.782 → 29.155 çevrim/katman (aynı bitler). 16 karo ECP5 yönlenmedi (kayıtlı). Uzun Verilator koşusu takılırsa:
    `seq_run(progress=...)` pc'yi gösterir; çalışan süreçte gdb + `offsetof` ile Verilated sinyaller okunabilir
    (kök işaretçi `Vrailnet_resident+496`, bkz. PROGRESS). Bir Gemma adımı Verilator'da ~57 dk (30 kcycle/s).
-   Sıradaki: katman biriminin 8 eleman genişliğinde akması (NORM/GELU/ROPE/ADD), LIN_MAX'ın vektör yazılırken
-   alınması, codebook çift tamponu (adım 3b), tam test paketi + main ileri sarma.
+   Sonra: LIN_MAX artık vektör yazılırken alınıyor (ea83e83); sıralayıcı sentezi ECP5'in ~3 katı; modelde
+   katman birimi "olduğu gibi" 347 tok/s (4.096 karo) — sınır o. Tam paket yeşil, main = 93ea2cb.
+   Sıradaki: katman biriminin 8 eleman genişliğinde akması (önce RmsNorm: 3 yaprak dönüşümlü, AttnDot8 gibi;
+   sonra GELU/ADD/ROPE), dikkatin daha geniş (anahtar başına 268 çevrim), codebook çift tamponu (adım 3b).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 

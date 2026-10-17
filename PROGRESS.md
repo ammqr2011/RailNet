@@ -24,8 +24,17 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **İzlenebilirlik:** `seq_run(progress=...)` uzun adımda nerede olduğunu (çevrim, doğrusal çevrimi, pc) bildiriyor.
 - **16 karo ECP5:** yerleşti (LUT %79, EBR 189/208, tahmin 43,6 MHz < 50), router2 iterasyon 13'ten sonra ıraksadı →
   yönlendirilemedi; kayıt `results/fpga_railnet_card16_two_lane_pnr_attempts.json`. 14 karo hâlâ en büyük yönlenen.
-- Makale (paper/railnet_ieee.pdf) ve docs/MAIN_DESIGN.md güncellendi; hızlandırılmış sıralayıcıyla Gemma3 1B
-  koşusu yeniden başlatıldı (`results/rtl_token_on_card_verilator_fastseq.json`).
+- Makale (paper/railnet_ieee.pdf, 8 sayfa) ve docs/MAIN_DESIGN.md güncellendi.
+- **Hızlı sıralayıcıyla yeniden koşu** (RTL 2b8d071): iki adım yine tam kesin (1106, 607); 102,73 M çevrim/adım,
+  katman matematiği 0,76 M (`results/rtl_token_on_card_verilator_fastseq.json`).
+- **Girdinin büyüklüğü yazılırken** (ea83e83): önceki komutun yazdığı vektör tam bir LIN'in girdisiyse LIN_MAX yok →
+  sıralayıcının doğrusal tarafı 31.388 çevrim/katman; katman tümüyle 60.543 (başta 101.571). Testler geçti.
+- **Sıralayıcının sentezi** (ÖLÇÜLDÜ-SENTEZ, `results/layer_seq_synth_ecp5.json`): 253.973 LUT4, 108.682 FF,
+  571 MULT18, 325 DP16KD — ECP5-85F'in ~3 katı; FPGA kartlarında katman matematiği host'ta kalır.
+- **Bağlamla büyüme** (`results/layer_seq_cycles_context.json`): dikkat ~268 çevrim/anahtar/katman (8 MAC/çevrim),
+  geri kalan 25.692. **Model** (MODELLENDİ, `main_design.py` `layer_unit_as_built`): 256 bağlamda 2,51 M çevrim/token
+  (varsayılan birim 67 k); 4.096 karoda tek dizi 347 tok/s (varsayılan 2.296; HBM'de 460) — sınır katman birimi.
+- Tam test paketi: 1.515 geçti, 10 atlandı (tests + hardware/rtl); ruff/mypy temiz; `main` ileri sarıldı (93ea2cb).
 
 ## YENİ: Bir decode adımının tamamı kartta; main güncel; makalede yazar (2026-10-16)
 
