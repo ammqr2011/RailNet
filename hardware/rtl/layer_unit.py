@@ -461,12 +461,22 @@ class RmsNorm(wiring.Component):
     ``last``, ``ready``), its normed values stream out (``y``, ``valid_out``,
     ``last_out``). One unit of each operation; the sum's leaves and its tree, and the
     scalar steps, run one operation at a time -- a row's few hundred cycles of serial work
-    against the thousands its linears take on the tiles."""
+    against the thousands its linears take on the tiles.
 
-    def __init__(self, n: int = 1152, eps: float = 1e-6):
-        self.n, self.eps = n, eps
+    ``external_scale``: no scale memory of its own -- the unit reads element ``w_raddr``'s
+    scale from the caller's memory, its data on ``w_rdata`` a cycle later (a synchronous
+    read port's timing), so a caller that keeps every norm's scale (the layer sequencer's
+    wmem) does not copy one in before each row."""
+
+    def __init__(self, n: int = 1152, eps: float = 1e-6, external_scale: bool = False):
+        self.n, self.eps, self.external_scale = n, eps, external_scale
         self.leaf = pairwise_leaves(n)
         self.leaves = n // self.leaf
+        scale_ports = (
+            {"w_raddr": Out(range(n)), "w_rdata": In(64)}
+            if external_scale
+            else {"w_en": In(1), "w_addr": In(range(n)), "w_data": In(64)}
+        )
         super().__init__(
             {
                 "x": In(64),
@@ -476,9 +486,7 @@ class RmsNorm(wiring.Component):
                 "y": Out(64),
                 "valid_out": Out(1),
                 "last_out": Out(1),
-                "w_en": In(1),
-                "w_addr": In(range(n)),
-                "w_data": In(64),
+                **scale_ports,
             }
         )
 
@@ -487,12 +495,18 @@ class RmsNorm(wiring.Component):
         n, leaf, n_leaves = self.n, self.leaf, self.leaves
         xbuf = Memory(shape=64, depth=n, init=[])
         sqbuf = Memory(shape=64, depth=n, init=[])
-        wbuf = Memory(shape=64, depth=n, init=[])
-        m.submodules.xbuf, m.submodules.sqbuf, m.submodules.wbuf = xbuf, sqbuf, wbuf
+        m.submodules.xbuf, m.submodules.sqbuf = xbuf, sqbuf
         xw, xr = xbuf.write_port(), xbuf.read_port(domain="sync")
         qw, qr = sqbuf.write_port(), sqbuf.read_port(domain="sync")
-        ww, wr = wbuf.write_port(), wbuf.read_port(domain="sync")
-        m.d.comb += [ww.en.eq(self.w_en), ww.addr.eq(self.w_addr), ww.data.eq(self.w_data)]
+        w_addr, w_data = Signal(range(n)), Signal(64)  # the scale read: address, then data
+        if self.external_scale:
+            m.d.comb += [self.w_raddr.eq(w_addr), w_data.eq(self.w_rdata)]
+        else:
+            wbuf = Memory(shape=64, depth=n, init=[])
+            m.submodules.wbuf = wbuf
+            ww, wr = wbuf.write_port(), wbuf.read_port(domain="sync")
+            m.d.comb += [ww.en.eq(self.w_en), ww.addr.eq(self.w_addr), ww.data.eq(self.w_data)]
+            m.d.comb += [wr.addr.eq(w_addr), w_data.eq(wr.data)]
         sq, lane_add = Fp64Mul(), Fp64Add()
         sadd, smul, sdiv = Fp64Add(), Fp64Mul(), Fp64Div()
         from hardware.rtl.fp64 import Fp64Sqrt
@@ -571,12 +585,12 @@ class RmsNorm(wiring.Component):
         o_v, o_last = Signal(), Signal()
         m.d.comb += [
             xr.addr.eq(cnt),
-            wr.addr.eq(cnt),
+            w_addr.eq(cnt),
             out1.a.eq(xr.data),
             out1.b.eq(inv),
             out1.valid_in.eq(o_v),
             out2.a.eq(out1.y),
-            out2.b.eq(_delay(m, wr.data, 3, "w")),
+            out2.b.eq(_delay(m, w_data, 3, "w")),
             out2.valid_in.eq(out1.valid_out),
             self.y.eq(out2.y),
             self.valid_out.eq(out2.valid_out),

@@ -77,7 +77,9 @@ def main() -> int:
         ctx.set(dut.start, 0)
         ctx.set(dut.lin_ready, 1)
         while not ctx.get(dut.done):
-            pc = ctx.get(dut.perf_pc)
+            # DECODE has moved the program counter on: the instruction running is pc - 1
+            # (the next one's two fetch cycles count to it too)
+            pc = ctx.get(dut.perf_pc) - 1
             valid, last = ctx.get(dut.lin_valid), ctx.get(dut.lin_last)
             rows = ctx.get(dut.lin_rows)
             await ctx.tick()
@@ -101,11 +103,12 @@ def main() -> int:
 
     rows = []
     by_op: dict = defaultdict(int)
-    for k, op in enumerate(prog):
+    for k, op in enumerate(prog[:-1]):  # END ends the run
         name = OPS[op.op]
         c = per_pc.get(k, 0)
         by_op[name] += c
         rows.append({"pc": k, "op": name, "n": op.n, "m": op.m, "cycles": c})
+    by_op["fetch"] = per_pc.get(-1, 0)  # the first instruction's fetch
     math = sum(c for name, c in by_op.items() if name != "LIN")
     report = {
         "description": __doc__.split("\n\n")[0],

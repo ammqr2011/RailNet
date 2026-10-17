@@ -167,7 +167,9 @@ class LayerSeq(wiring.Component):
         m.submodules.ltab = ltab
         lw, lr = ltab.write_port(), ltab.read_port(domain="sync")
         m.d.comb += [lw.en.eq(self.l_we), lw.addr.eq(self.l_addr), lw.data.eq(self.l_data)]
-        norm_h, norm_d = RmsNorm(self.hidden, self.eps), RmsNorm(hd, self.eps)
+        # the norms read their scales from wmem as they need them (no copy before a row)
+        norm_h = RmsNorm(self.hidden, self.eps, external_scale=True)
+        norm_d = RmsNorm(hd, self.eps, external_scale=True)
         rope, gelu, add = Rope(), GeluTanh(), Fp64Add()
         attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads)
         for name, u in (("norm_h", norm_h), ("norm_d", norm_d), ("rope", rope),
@@ -276,6 +278,14 @@ class LayerSeq(wiring.Component):
                 Cat(Const(0, 29), r_m23, r_e[0:11], rs[31]))
         )  # fmt: skip
 
+        # a linear whose input is the one before's (q, k, v; gate, up): the vector's largest
+        # magnitude is already in mx -- nothing wrote it in between
+        same_in, last_a, last_n = Signal(), Signal(16), Signal(16)
+
+        def field(word, name):
+            lo, width = _FIELDS[name]
+            return word[lo : lo + width]
+
         with m.FSM() as fsm:
             with m.State("IDLE"):
                 m.d.comb += [
@@ -285,7 +295,7 @@ class LayerSeq(wiring.Component):
                     ra.addr.eq(self.host_addr),
                 ]
                 with m.If(self.start):
-                    m.d.sync += pc.eq(0)
+                    m.d.sync += [pc.eq(0), same_in.eq(0)]
                     m.next = "FETCH"
             with m.State("FETCH"):
                 m.d.comb += [self.busy.eq(1), pr.addr.eq(pc)]
@@ -295,14 +305,27 @@ class LayerSeq(wiring.Component):
                 for name, (lo, width) in _FIELDS.items():
                     m.d.sync += f[name].eq(pr.data[lo : lo + width])
                 m.d.sync += [pc.eq(pc + 1), i.eq(0), j.eq(0), r.eq(0), phase.eq(0)]
+                m.d.sync += same_in.eq(0)  # any other instruction may write the vector
                 with m.Switch(pr.data[0:4]):
                     with m.Case(END):
                         m.d.comb += self.done.eq(1)
                         m.next = "IDLE"
                     with m.Case(NORM):
-                        m.next = "NORM_W"
+                        m.next = "NORM_X"
                     with m.Case(LIN):
-                        m.next = "LIN_MAX"
+                        d_a, d_n = field(pr.data, "a"), field(pr.data, "n")
+                        d_c, d_m = field(pr.data, "c"), field(pr.data, "m")
+                        # its results (and a raw one's power of two, at c + m) not on its input
+                        m.d.sync += [
+                            last_a.eq(d_a),
+                            last_n.eq(d_n),
+                            same_in.eq((d_c >= d_a + d_n) | (d_c + d_m < d_a)),
+                        ]
+                        with m.If(same_in & (d_a == last_a) & (d_n == last_n)):
+                            m.next = "LIN_PRIME"
+                        with m.Else():
+                            m.d.sync += mx.eq(0)
+                            m.next = "LIN_MAX"
                     with m.Case(ROPE):
                         m.next = "ROPE"
                     with m.Case(KVW):
@@ -356,27 +379,15 @@ class LayerSeq(wiring.Component):
                 with m.If((j == total) & (i == total)):
                     m.next = "FETCH"
 
-            # -- NORM: the scale into the unit, then each row through it --
-            with m.State("NORM_W"):
-                m.d.comb += self.busy.eq(1)
-                width = Mux(f["n"][0], hd, self.hidden)
-                m.d.comb += wr.addr.eq(f["w"] + i)
-                with m.If(i < width):
-                    m.d.sync += [i.eq(i + 1), v_iss.eq(1)]
-                widx = Signal(16)
-                m.d.sync += widx.eq(i)
-                for u, sel in ((norm_h, ~f["n"][0]), (norm_d, f["n"][0])):
-                    m.d.comb += [
-                        u.w_en.eq(v_iss & sel),
-                        u.w_addr.eq(widx),
-                        u.w_data.eq(wr.data),
-                    ]
-                with m.If((i == width) & ~v_iss):
-                    m.d.sync += [i.eq(0), j.eq(0)]
-                    m.next = "NORM_X"
+            # -- NORM: each row through the unit, its scale read from wmem as it goes --
             with m.State("NORM_X"):
                 m.d.comb += self.busy.eq(1)
                 width = Mux(f["n"][0], hd, self.hidden)
+                m.d.comb += [
+                    wr.addr.eq(f["w"] + Mux(f["n"][0], norm_d.w_raddr, norm_h.w_raddr)),
+                    norm_h.w_rdata.eq(wr.data),
+                    norm_d.w_rdata.eq(wr.data),
+                ]
                 base = r * width
                 m.d.comb += ra.addr.eq(f["a"] + base + i)
                 ready = Mux(f["n"][0], norm_d.ready, norm_h.ready)
@@ -410,24 +421,26 @@ class LayerSeq(wiring.Component):
                 with m.If(v_iss & (ra.data[0:63] > mx)):
                     m.d.sync += mx.eq(ra.data[0:63])
                 with m.If((i == f["n"]) & ~v_iss):
-                    m.d.sync += [i.eq(0), phase.eq(0), l_off.eq(lr.data)]
-                    m.next = "LIN_SEND"
-            with m.State("LIN_SEND"):
+                    m.d.sync += i.eq(0)
+                    m.next = "LIN_PRIME"
+            with m.State("LIN_PRIME"):  # the first word's read, the linear's exponent offset's
+                m.d.comb += [self.busy.eq(1), ra.addr.eq(f["a"]), lr.addr.eq(f["w"])]
+                m.next = "LIN_SEND"
+            with m.State("LIN_SEND"):  # a word a cycle: word i on the port, the next one read
                 m.d.comb += [self.busy.eq(1), self.lin_id.eq(f["w"]), self.lin_rows.eq(f["m"]),
-                             self.lin_exp.eq(lin_e)]  # fmt: skip
-                m.d.comb += ra.addr.eq(f["a"] + i)
-                with m.If(phase == 0):  # the read
-                    m.d.sync += phase.eq(1)
-                with m.Else():  # the word on the port until taken
-                    m.d.comb += [
-                        self.lin_data.eq(q_word),
-                        self.lin_valid.eq(1),
-                        self.lin_last.eq(i == f["n"] - 1),
-                    ]
-                    with m.If(self.lin_ready):
-                        m.d.sync += [i.eq(i + 1), phase.eq(0)]
-                        with m.If(i == f["n"] - 1):
-                            m.next = "LIN_RECV"
+                             self.lin_exp.eq(lin_e), lr.addr.eq(f["w"])]  # fmt: skip
+                m.d.sync += l_off.eq(lr.data)
+                m.d.comb += [
+                    ra.addr.eq(f["a"] + i),
+                    self.lin_data.eq(q_word),
+                    self.lin_valid.eq(1),
+                    self.lin_last.eq(i == f["n"] - 1),
+                ]
+                with m.If(self.lin_ready):
+                    m.d.comb += ra.addr.eq(f["a"] + i + 1)
+                    m.d.sync += i.eq(i + 1)
+                    with m.If(i == f["n"] - 1):
+                        m.next = "LIN_RECV"
             with m.State("LIN_RECV"):
                 m.d.comb += [self.busy.eq(1), self.res_ready.eq(1), self.lin_id.eq(f["w"]),
                              self.lin_rows.eq(f["m"]), self.lin_exp.eq(lin_e)]  # fmt: skip
@@ -437,16 +450,14 @@ class LayerSeq(wiring.Component):
                     with m.If(raw):
                         m.next = "LIN_EXP"
                     with m.Else():
-                        m.d.sync += mx.eq(0)
                         m.next = "FETCH"
             with m.State("LIN_EXP"):  # raw: the results' power of two after them (lin_e is
-                m.d.comb += [  # the input's: mx is cleared only now)
+                m.d.comb += [  # the input's, mx kept until the next input's LIN_MAX)
                     self.busy.eq(1),
                     w_en.eq(1),
                     w_addr.eq(f["c"] + f["m"]),
                     w_data.eq(lin_e + l_off),  # sign-extended
                 ]
-                m.d.sync += mx.eq(0)
                 m.next = "FETCH"
 
             # -- KVW / ATTN: a head's chunks of eight words gathered from vmem --
@@ -543,6 +554,7 @@ class LayerSeq(wiring.Component):
         m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c), self.perf_pc.eq(pc)]
         in_lin = (
             fsm.ongoing("LIN_MAX")
+            | fsm.ongoing("LIN_PRIME")
             | fsm.ongoing("LIN_SEND")
             | fsm.ongoing("LIN_RECV")
             | fsm.ongoing("LIN_EXP")
