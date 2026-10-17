@@ -363,13 +363,23 @@ def test_rope_is_the_hosts(head_dim, base):
 
 
 @pytest.mark.parametrize(
-    "d,n,lo,seed", [(64, 13, 0, 1), (24, 5, 0, 2), (64, 40, 9, 3), (256, 4, 0, 4)]
+    "d,n,lo,seed,n_max",
+    [
+        (64, 13, 0, 1, 64),
+        (24, 5, 0, 2, 64),
+        (64, 40, 9, 3, 64),
+        (256, 4, 0, 4, 64),
+        (256, 1, 0, 5, 2),
+        (256, 2, 0, 6, 2),
+    ],  # fmt: skip
 )
-def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed):
+def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed, n_max):
     """A decode step's attention for one query head through AttnHead -- scores, the query
     scale, a sliding window's masked keys (those before ``lo``), softmax, the mix -- against
     the host's attend() steps (hostmath.attn_scores, * q_scale, causal_mask, softmax_last,
-    hostmath.attn_mix), bit for bit."""
+    hostmath.attn_mix), bit for bit. ``n_max`` 2 with a 256-wide head: far more column
+    groups than keys (Gemma3 1B's heads at the first positions; the group counter once held
+    only n_max + 3 and the mix never ended)."""
     from hardware.rtl.layer_unit import AttnHead
     from railnet import hostmath
     from railnet.transformer import causal_mask, softmax_last
@@ -387,7 +397,7 @@ def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed):
     if lo:
         assert np.isinf(scores[0, 0, :lo]).all() and np.isfinite(scores[0, 0, lo:]).all()
 
-    dut = AttnHead(d, n_max=64)
+    dut = AttnHead(d, n_max=n_max)
     out = {}
 
     def word(vals):

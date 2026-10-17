@@ -936,7 +936,9 @@ class AttnHead(wiring.Component):
         lo = Signal(range(n_max + 1))
         scale = Signal(64)
         slot = Signal(range(max(2, self.slots)))
-        base = Signal(range(n_max + INTERLEAVE + 1))  # first key (scores) / column group (mix)
+        # first key (scores) / column group (mix): as many groups as a head's columns need,
+        # whatever n_max (a 256-wide head has 33 groups, and a cache may hold 2 keys)
+        base = Signal(range(max(n_max, groups) + INTERLEAVE + 1))
         sub = Signal(range(INTERLEAVE))  # key / column group within the triple
         step = Signal(range(max(ch, n_max) + 1))  # chunk (scores) / key (mix)
         # what the memories read this cycle is for: their data arrive next cycle
