@@ -273,6 +273,18 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   attention's products are `railnet/hostmath.py`'s, in a defined order -- numpy's own and
   OpenBLAS's changed the last bits of 98 % of Gemma3 1B's hidden states between this CPU
   and an emulated AVX2-only or SSE-only one; now one hash on all three.
+* **A whole Gemma3 1B decode step run by the card RTL** (CLM-89, SIMULATED,
+  `results/rtl_token_on_card_verilator.json`): the 12-tile exact card with its layer
+  sequencer, dispatcher and top-8 unit in Verilator runs the step from its own 523-instruction
+  program -- every float64 operation of the 26 layers, all 183 linears (LM head included) on its
+  tiles, the final norm and the top-k. Two steps: the hidden state and the final norm's output
+  the host's bits (1,152 / 1,152), the top-8 words the emulator's, the host's greedy token
+  certified from them (1106, 607), nothing over the host interface during a step; 103.5 M
+  cycles a step, 98.9 % in the linears on 12 tiles. Running it at full size found three faults
+  the small models had not (the LM head's load overflowing host memory, a 16-bit instruction
+  field, an attention counter sized by the cache instead of the head width), all fixed; and the
+  layer math, measured per instruction, went from 42,782 to 29,155 cycles a layer with the same
+  bits (`results/layer_seq_cycles.json`).
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

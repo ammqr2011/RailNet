@@ -1293,7 +1293,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (RTL)",
         "hardware_verified": False,
         "status": "PARTIAL",
-        "notes": "Small model only; the host still writes each token's embedding and rotary tables and checks the certificate (a few exact rows); a Gemma3 1B decode step on this path is not simulated.",
+        "notes": "Small model in this test; the host still writes each token's embedding and rotary tables and checks the certificate (a few exact rows). A Gemma3 1B decode step on this path: CLM-89.",
+    },
+    {
+        "claim_id": "CLM-89",
+        "category": "Main card: a Gemma3 1B decode step run wholly by the card RTL -- the host's bits and token",
+        "claim": "On the 12-tile exact card as placed with the layer sequencer, its dispatcher and a top-8 unit, compiled by Verilator, a Gemma3 1B decode step runs from the card's own program: every float64 operation of the 26 layers, all 183 linears (the LM head included) on the card's tiles, the final norm, the top-k -- and the hidden state, the final norm's output and the top-8 words are the host's, its greedy token certified from them, with nothing over the host interface during the step.",
+        "claimed_value": "Prompt ids 2, 9259, one step each: hidden state 1,152 / 1,152 bits and final norm 1,152 / 1,152 bits equal to RailNetModel.run_layers(..., backend='card') at both; the top-8 ids and values = Bf16wCardEmulator.lm_head_topk's; the certified tokens 1106 and 607 = the host's next_token (607 is also the greedy token of the whole-model runs, CLM-61 / CLM-77); 103.5 M card cycles a step, 102.4 M in the linears and 1.12 M (1.1 %) in the layer math. 183 linears resident: 73.1 M card-memory words loaded in 156 s at 5.2 GB host peak RSS; 523 instructions. Per Gemma3 1B layer on the sequencer with the linears answered at once (results/layer_seq_cycles.json): 42,782 -> 29,155 cycles of layer math after this round's changes, the bits unchanged.",
+        "source": "research/rtl_token_on_card_verilator.py, research/layer_seq_cycles.py, hardware/rtl/layer_seq.py, hardware/rtl/layer_card.py, hardware/rtl/layer_unit.py (AttnHead, RmsNorm), railnet/runtime/pcie.py (load_resident), railnet/runtime/route_code.py; results/rtl_token_on_card_verilator.json, results/layer_seq_cycles.json",
+        "reproduction_command": "python research/rtl_token_on_card_verilator.py --ids 2,9259 --k 8",
+        "reproduction_timeout_s": 14400,
+        "expected_result": "all_exact true",
+        "actual_result": "CONFIRMED 2026-10-17 on the RTL of 97c468a (30 kcycles/s, 57 minutes a step). Found on the way: the LM head's load ran the host out of memory (13.7 GB; now 2.8 GB: a lookup instead of np.unique, the stream coded in chunks into word arrays, card memory in pages), the instruction word's 16-bit w field could not address 134,272 norm-scale words (24 bits now), and the attention unit hung on 256-wide heads with a 2-key cache (its column-group counter was sized from the cache: AttnHead fixed and tested)",
+        "evidence_tier": "SIMULATED (RTL, Verilator)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "Two positions of one prompt; the host still writes each token's embedding and the position's rotary tables and computes the certificate's few exact rows. The sequencer and its float64 units are not placed and routed (they would not fit the ECP5-85F beside 12 tiles): cycles, not seconds. On 12 tiles the linears are 98.9 % of the step; at thousands of tiles the layer math, one element a cycle, would bound it (docs/MAIN_DESIGN.md, section 5b).",
     },
 ]
 

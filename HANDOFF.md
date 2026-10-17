@@ -270,6 +270,14 @@
    LM head sıralayıcı programında (LIN aux=1 ham sonuç + üs; Gemma3Layout topk; resident_dispatch(topk=True)).
    Sıradaki: bu yolda bir Gemma3 1B token'ı (Verilator ile LayerCardTop), codebook ön yükleme (adım 3), 16 karo P&R.
 
+3x. **2026-10-17 — Gemma3 1B adımı kartta (CLM-89):** iki adım tam kesin (gizli durum, son norm, top-8, token).
+   Yolda: LM head yükleme OOM'u (2,78 GB'a indi), `w` alanı 24 bit, `AttnHead` sayaç hatası. Katman matematiği
+   42.782 → 29.155 çevrim/katman (aynı bitler). 16 karo ECP5 yönlenmedi (kayıtlı). Uzun Verilator koşusu takılırsa:
+   `seq_run(progress=...)` pc'yi gösterir; çalışan süreçte gdb + `offsetof` ile Verilated sinyaller okunabilir
+   (kök işaretçi `Vrailnet_resident+496`, bkz. PROGRESS). Bir Gemma adımı Verilator'da ~57 dk (30 kcycle/s).
+   Sıradaki: katman biriminin 8 eleman genişliğinde akması (NORM/GELU/ROPE/ADD), LIN_MAX'ın vektör yazılırken
+   alınması, codebook çift tamponu (adım 3b), tam test paketi + main ileri sarma.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

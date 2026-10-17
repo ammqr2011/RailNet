@@ -1,7 +1,31 @@
-# RailNet — İlerleme Durumu (2026-10-12)
+# RailNet — İlerleme Durumu (2026-10-17)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Gemma3 1B'nin decode adımının tamamı kart RTL'inde, host'un bitleri ve token'ı (2026-10-17)
+
+- **CLM-89 (SİMÜLE, Verilator):** 12 karolu kesin kart + katman sıralayıcısı + dağıtıcı + top-8 birimi; 183 doğrusal
+  (LM head dahil) kart belleğinde (73,1 M sözcük, 156 s, host tepe RSS 5,2 GB), 523 komutluk program. İki adım
+  (token 2, 9259): gizli durum ve son norm 1.152/1.152 bit host'unki, top-8 emülatörünki, sertifikalı token host'unki
+  (1106, 607), adım sırasında host arayüzünde hiçbir şey yok. 103,5 M çevrim/adım: %98,9 doğrusallar, 1,12 M katman
+  matematiği. RTL: 97c468a.
+- **Tam boyutta çıkan üç hata, düzeltildi:** (1) LM head yüklemesi host belleğini taşırıyordu (13,7 GB'ta OOM) —
+  `np.unique` yerine sayım + tablo, akış parça parça uint32 sözcük dizisine, Verilator kart belleği sayfalı:
+  tepe 2,78 GB; (2) komut sözcüğünün `w` alanı 16 bitti, 134.272 norm ölçeği sözcüğünü adresleyemiyordu → 24 bit
+  (INSTR_W 188); (3) `AttnHead`'in sütun grubu sayacı önbellek uzunluğundan boyutlanmıştı: 256 genişlikli kafa
+  (33 grup) + 2 anahtar → 3 bit, sarıyor, karışım hiç bitmiyordu (ilk koşu 70 dakika katman 0'ın dikkatinde
+  takıldı; gdb ile Verilator modelinin durumu okunarak bulundu).
+- **Katman matematiği nereye gidiyor** (`research/layer_seq_cycles.py`, ÖLÇÜLDÜ-SİMÜLE): katman başına 42.782 çevrim,
+  %62'si RMSNorm. Değişiklikler (bitler aynı): NORM ölçeği wmem'den okuyor (kopya yok), RmsNorm kareler toplamını
+  satır gelirken biriktiriyor (iki şerit bankası, yaprak kendi toplayıcısıyla), LIN_SEND her çevrim bir sözcük,
+  aynı girdili doğrusal (k/v, up) büyüklüğü yeniden taramıyor → **29.155** (katman tümüyle 101.571 → 70.791).
+  Kalan sınır: çevrim başına bir eleman (NORM 13.031, GELU 7.054, ATTN 3.463, ROPE 2.582, ADD 2.317).
+- **İzlenebilirlik:** `seq_run(progress=...)` uzun adımda nerede olduğunu (çevrim, doğrusal çevrimi, pc) bildiriyor.
+- **16 karo ECP5:** yerleşti (LUT %79, EBR 189/208, tahmin 43,6 MHz < 50), router2 iterasyon 13'ten sonra ıraksadı →
+  yönlendirilemedi; kayıt `results/fpga_railnet_card16_two_lane_pnr_attempts.json`. 14 karo hâlâ en büyük yönlenen.
+- Makale (paper/railnet_ieee.pdf) ve docs/MAIN_DESIGN.md güncellendi; hızlandırılmış sıralayıcıyla Gemma3 1B
+  koşusu yeniden başlatıldı (`results/rtl_token_on_card_verilator_fastseq.json`).
 
 ## YENİ: Bir decode adımının tamamı kartta; main güncel; makalede yazar (2026-10-16)
 
