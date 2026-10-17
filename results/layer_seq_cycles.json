@@ -11,10 +11,10 @@
   "pos": 0,
   "n_max": 2
  },
- "cycles_a_layer": 79288,
- "layer_math_cycles_a_layer": 37652,
+ "cycles_a_layer": 70791,
+ "layer_math_cycles_a_layer": 29155,
  "by_op": {
-  "NORM": 21528,
+  "NORM": 13031,
   "LIN": 41636,
   "ROPE": 2582,
   "KVW": 706,
@@ -29,7 +29,7 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 4236
+   "cycles": 2483
   },
   {
    "pc": 1,
@@ -57,14 +57,14 @@
    "op": "NORM",
    "n": 1,
    "m": 4,
-   "cycles": 3666
+   "cycles": 2478
   },
   {
    "pc": 5,
    "op": "NORM",
    "n": 1,
    "m": 1,
-   "cycles": 918
+   "cycles": 621
   },
   {
    "pc": 6,
@@ -106,7 +106,7 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 4236
+   "cycles": 2483
   },
   {
    "pc": 12,
@@ -120,7 +120,7 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 4236
+   "cycles": 2483
   },
   {
    "pc": 14,
@@ -155,7 +155,7 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 4236
+   "cycles": 2483
   },
   {
    "pc": 19,
@@ -165,7 +165,7 @@
    "cycles": 1158
   }
  ],
- "sim_wall_s": 358.3,
+ "sim_wall_s": 320.2,
  "before": {
   "rtl": "commit a3a5ad6 (each NORM copied its scale into RmsNorm; LIN_SEND a word every other cycle; every LIN scanned its input for the largest magnitude)",
   "cycles_a_layer": 101571,
@@ -322,5 +322,20 @@
    }
   ]
  },
- "after_rtl": "commit 624ec50: scales read from wmem, a word a cycle, the input's largest magnitude kept for a linear on the same input"
+ "step_1": {
+  "rtl": "commit 624ec50: scales read from wmem, a word a cycle, the input's largest magnitude kept for a linear on the same input",
+  "cycles_a_layer": 79288,
+  "layer_math_cycles_a_layer": 37652,
+  "by_op": {
+   "NORM": 21528,
+   "LIN": 41636,
+   "ROPE": 2582,
+   "KVW": 706,
+   "ATTN": 3463,
+   "ADD": 2317,
+   "GELU": 7054,
+   "fetch": 2
+  }
+ },
+ "after_rtl": "RmsNorm's sum of squares accumulated as the row arrives (two lane banks, a leaf combined by its own adder while the next fills), on top of step_1"
 }

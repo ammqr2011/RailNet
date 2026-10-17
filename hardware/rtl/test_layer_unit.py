@@ -172,21 +172,24 @@ def test_softmax_is_the_hosts():
         np.testing.assert_array_equal(np.array(got, dtype=np.uint64), want)
 
 
-@pytest.mark.parametrize("n", [256, 1152])
-def test_rms_norm_is_the_hosts(n):
+@pytest.mark.parametrize("n,gaps", [(256, False), (1152, False), (8, False), (24, True),
+                                    (1152, True)])  # fmt: skip
+def test_rms_norm_is_the_hosts(n, gaps):
     """Gemma3's two norm widths (a head: 256 = two leaves of 128; the hidden state: 1,152 =
     16 leaves of 72) through RmsNorm: railnet/transformer.py rms_norm's bits, numpy's
-    pairwise sum of squares included."""
+    pairwise sum of squares included; also one leaf of 8 (every value starts its lane) and
+    of 24, and rows that arrive with gaps. A row takes about n cycles in, n out and a few
+    hundred between (the sum accumulates as it arrives)."""
     from hardware.rtl.layer_unit import RmsNorm, pairwise_leaves
 
-    assert pairwise_leaves(n) == {256: 128, 1152: 72}[n]
-    rng = np.random.default_rng(n)
+    assert pairwise_leaves(n) == {8: 8, 24: 24, 256: 128, 1152: 72}[n]
+    rng = np.random.default_rng(n + gaps)
     rows = [rng.standard_normal(n) * 2.0 ** rng.integers(-6, 6, n) for _ in range(2)]
     w = rng.standard_normal(n) * 0.1
     scale = 1.0 + w  # Gemma's (1 + w), as rms_norm computes it
     eps = 1e-6
     dut = RmsNorm(n=n, eps=eps)
-    out = []
+    out, cycles = [], []
 
     async def tb(ctx):
         for i, v in enumerate(scale.view(np.uint64)):
@@ -198,20 +201,28 @@ def test_rms_norm_is_the_hosts(n):
         for row in rows:
             while not ctx.get(dut.ready):
                 await ctx.tick()
+            c = 0
             for j, v in enumerate(row.view(np.uint64)):
+                if gaps and j % 5 == 3:  # a cycle without a value
+                    ctx.set(dut.valid_in, 0)
+                    await ctx.tick()
+                    c += 1
                 ctx.set(dut.x, int(v))
                 ctx.set(dut.valid_in, 1)
                 ctx.set(dut.last, int(j == n - 1))
                 await ctx.tick()
+                c += 1
             ctx.set(dut.valid_in, 0)
             got = []
-            for _ in range(20 * n):
+            for _ in range(20 * n + 400):
                 await ctx.tick()
+                c += 1
                 if ctx.get(dut.valid_out):
                     got.append(ctx.get(dut.y))
                     if ctx.get(dut.last_out):
                         break
             out.append(got)
+            cycles.append(c)
 
     sim = Simulator(dut)
     sim.add_clock(1e-6)
@@ -221,6 +232,8 @@ def test_rms_norm_is_the_hosts(n):
         var = np.add.reduce((row * row)[None, :], axis=-1, keepdims=True) / n
         want = (row * (1.0 / np.sqrt(var + eps)) * scale)[0]
         np.testing.assert_array_equal(np.array(got, dtype=np.uint64), want.view(np.uint64))
+    if not gaps:  # in, the leaves' tree and the scalars, out (it was ~3.7 n at 1,152)
+        assert max(cycles) < 2 * n + 300, cycles
 
 
 def test_gelu_tanh_is_the_hosts():
