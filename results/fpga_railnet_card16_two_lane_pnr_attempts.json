@@ -1,0 +1,52 @@
+{
+  "description": "Place and route of the 16-tile two-lane exact card on the ECP5-85F (LFE5U-85K-8CABGA381) with open tools: hardware.fpga.pnr_harness --card --tiles 16 --acc-lanes 2 --defer-depth 16 --route-code-groups 8 --term-reg --rmw-reg --core-freq 50 --seed 1 --router router2",
+  "measured": "2026-10-17",
+  "flow": "Yosys synth_ecp5 + nextpnr-ecp5 (yowasp), router2",
+  "routed": false,
+  "utilisation_after_placement": {
+    "TRELLIS_COMB": [
+      66533,
+      83640
+    ],
+    "TRELLIS_FF": [
+      30500,
+      83640
+    ],
+    "DP16KD": [
+      189,
+      208
+    ],
+    "MULT18X18D": [
+      49,
+      156
+    ]
+  },
+  "core_clk_post_placement_estimate_mhz": 43.63,
+  "router2_overused_wires_per_iteration": [
+    89323,
+    54448,
+    34178,
+    23471,
+    17242,
+    13671,
+    11676,
+    10014,
+    8968,
+    8339,
+    7547,
+    7200,
+    6810,
+    7123,
+    7090,
+    7123,
+    7426,
+    7553,
+    8081,
+    9207,
+    10344,
+    11556
+  ],
+  "outcome": "placed; routing diverged: overused wires fell to 6,810 at iteration 13 and rose every iteration after, to 11,556 at iteration 22; stopped after about 50 minutes of routing. Earlier attempts (2026-10-12 to 10-15) were cut by container restarts; the last of them had placed with the same utilisation",
+  "compared_with": "the 14-tile three-lane card routes at 50 MHz (63.01 MHz, 61,874 LUT4, 194 EBR: fpga_railnet_card14_bf16w_fp16_cbshare_code10_cg7_railshare_treg_rmwreg_abort_r256_l3_s1_router2_50mhz_pnr.json); the 16-tile two-lane card fills 79 % of the LUTs and 189 / 208 EBR, and its post-placement estimate (43.6 MHz) is already below the 50 MHz target",
+  "evidence_tier": "PLACED (not routed); nextpnr-ecp5 post-placement timing estimate"
+}
