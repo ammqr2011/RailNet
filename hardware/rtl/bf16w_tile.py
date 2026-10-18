@@ -313,17 +313,24 @@ class RouteDecoderPair(wiring.Component):
     tiles' reads every cycle, so a pair of tiles holds one copy of the codebook, not two.
 
     Port A reads tile A's route id and, when ``prog_en``, writes the codebook: one
-    read/write port, its address the programming address while writing (the grid only
-    programs while no pass runs -- codebook_banks=1). Port B reads tile B's route id. The
-    outputs are RouteDecoderN's, one set per tile (``a_t{k}_*``, ``b_t{k}_*``), one cycle
-    after the route id. ``prog_entries`` > 1: that many entries written a cycle, as in
-    RouteDecoderN -- each interleaved bank a true dual-port block RAM of its own.
+    read/write port, its address the programming address while writing. Port B reads tile
+    B's route id. The outputs are RouteDecoderN's, one set per tile (``a_t{k}_*``,
+    ``b_t{k}_*``), one cycle after the route id. ``prog_entries`` > 1: that many entries
+    written a cycle, as in RouteDecoderN -- each interleaved bank a true dual-port block RAM
+    of its own.
+
+    ``banks=1``: programming only while no pass runs (a write takes tile A's port).
+    ``banks=2``: two codebooks, each its own dual-port memories -- the tiles read the
+    ``active_bank``'s through both its ports while the other one's port A takes the next
+    layer's codebook (``prog_bank``), so a codebook loads under the pass before.
     """
 
-    def __init__(self, rails: int, depth: int, lanes: int, prog_entries: int = 1):
+    def __init__(self, rails: int, depth: int, lanes: int, prog_entries: int = 1, banks: int = 1):
         if prog_entries < 1 or prog_entries & (prog_entries - 1):
             raise ValueError("prog_entries must be a power of two")
-        self.rails, self.depth, self.lanes = rails, depth, lanes
+        if banks not in (1, 2):
+            raise ValueError("banks must be 1 or 2")
+        self.rails, self.depth, self.lanes, self.banks = rails, depth, lanes, banks
         self.prog_entries = prog_entries
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
@@ -336,6 +343,8 @@ class RouteDecoderPair(wiring.Component):
             "prog_addr": In(16),
             "prog_data": In(self.term_w * lanes * prog_entries),
             "prog_mask": In(prog_entries, init=(1 << prog_entries) - 1),
+            "active_bank": In(1),
+            "prog_bank": In(1),
         }
         for side in "ab":
             for k in range(lanes):
@@ -353,25 +362,37 @@ class RouteDecoderPair(wiring.Component):
         cb_depth = 1 << cb_addr_w
         n = self.prog_entries
         sel_w = (n - 1).bit_length()
-        write, read = _wide_codebook(m, "cb", tw * self.lanes, cb_depth, n)
-        # Port A: one address for tile A's read and the programming write, so synthesis
-        # makes it a single read/write port of the block RAM; port B is tile B's read.
-        # (Wide: the programming address is a word, shifted up past the bank-select bits.)
-        addr_a = Signal(cb_addr_w)
-        m.d.comb += addr_a.eq(
-            Mux(
-                self.prog_en,
-                Cat(Const(0, sel_w), self.prog_addr[: cb_addr_w - sel_w]),
-                self.route_id_a[:cb_addr_w],
+        rds_a, rds_b = [], []
+        for b in range(self.banks):
+            name = "cb" if b == 0 else f"cb_bank{b}"
+            write, read = _wide_codebook(m, name, tw * self.lanes, cb_depth, n)
+            # this bank's writes: all of them with one bank, else those for prog_bank
+            prog = self.prog_en if self.banks == 1 else self.prog_en & (self.prog_bank == b)
+            # Port A: one address for tile A's read and the programming write, so synthesis
+            # makes it a single read/write port of the block RAM; port B is tile B's read.
+            # (Wide: the programming address is a word, shifted up past the bank-select bits.)
+            addr_a = Signal(cb_addr_w, name=f"{name}_addr_a")
+            m.d.comb += addr_a.eq(
+                Mux(
+                    prog,
+                    Cat(Const(0, sel_w), self.prog_addr[: cb_addr_w - sel_w]),
+                    self.route_id_a[:cb_addr_w],
+                )
             )
-        )
-        write(self.prog_en, addr_a[sel_w:], self.prog_data, self.prog_mask)
-        rd_a = read(addr_a, "a")
-        # Port B is transparent to the write: synthesis (yosys memory_libmap) keeps the two
-        # tiles on one true dual-port block RAM only if B need not return the old value when
-        # A writes its address in the same cycle -- DP16KD does not order its two ports --
-        # and adds a small bypass instead. The grid never writes while a pass reads.
-        rd_b = read(self.route_id_b[:cb_addr_w], "b", transparent=True)
+            write(prog, addr_a[sel_w:], self.prog_data, self.prog_mask)
+            rds_a.append(read(addr_a, "a"))
+            # Port B is transparent to the write: synthesis (yosys memory_libmap) keeps the
+            # two tiles on one true dual-port block RAM only if B need not return the old
+            # value when A writes its address in the same cycle -- DP16KD does not order its
+            # two ports -- and adds a small bypass instead. No pass reads a bank being
+            # written (one bank: the grid programs between passes; two: the other bank).
+            rds_b.append(read(self.route_id_b[:cb_addr_w], "b", transparent=True))
+        if self.banks == 1:
+            rd_a, rd_b = rds_a[0], rds_b[0]
+        else:  # the bank the reads were issued on, a cycle ago
+            act = Signal()
+            m.d.sync += act.eq(self.active_bank)
+            rd_a, rd_b = Mux(act, rds_a[1], rds_a[0]), Mux(act, rds_b[1], rds_b[0])
         for side, rd, valid_in in (("a", rd_a, self.valid_in_a), ("b", rd_b, self.valid_in_b)):
             v_in = Signal(name=f"v_in_{side}")
             m.d.sync += v_in.eq(valid_in)

@@ -93,6 +93,9 @@ REG_CARD_STATE = 0xA0
 REG_CARD_PROGRESS = 0xA4
 # a card with a top-k unit (caps "topk"): the next layer returns its k largest results
 REG_TOPK = 0xAC
+# REG_CTRL bits of a card that loads codebooks under the layer before (caps prog_overlap)
+CTRL_AUTO_SWAP = 1 << 5  # the core programs the codebook bank its tiles do not read
+CTRL_SWAP = 1 << 6  # the banks swap: the tiles read the one just loaded
 TOPK_ID_W = 20
 CARD_STATE_BITS = (
     "layer_running",
@@ -2163,7 +2166,7 @@ class RailNetPCIeDriver:
         tiles = caps["num_tiles"]
         prog = handle.get("prog")
         if prog is not None:
-            for offset, value in self._player_writes(handle):
+            for offset, value in self._load_writes(handle, caps, getattr(self, "_next_up", None)):
                 self.write_csr(offset, value)
         else:
             self._write_prog_block(None, 1, 0, handle["entries"], caps)
@@ -2229,6 +2232,23 @@ class RailNetPCIeDriver:
         }
         return (y if batch > 1 else y[0]) * scale
 
+    def _load_writes(
+        self, handle: Dict[str, Any], caps: Dict[str, Any], next_compiled: Any
+    ) -> list:
+        """A resident layer's programming-engine writes: its own load -- or, given the layer
+        that runs next on a card with ``prog_overlap``, the bank swap to this one's
+        (loaded under the layer before) and the next one's load into the other bank."""
+        if next_compiled is not None:
+            if not caps.get("prog_overlap"):
+                raise RuntimeError("this card loads codebooks between layers (prog_overlap 0)")
+            nxt = getattr(self, "_resident", {}).get(id(next_compiled))
+            if nxt is None or nxt.get("prog") is None:
+                raise RuntimeError("load_resident(next_compiled) first")
+            return [(REG_CTRL, CTRL_AUTO_SWAP | CTRL_SWAP), *self._player_writes(nxt)]
+        if caps.get("prog_overlap"):  # auto-swap off: loaded into the bank the tiles read
+            return [(REG_CTRL, 0), *self._player_writes(handle)]
+        return self._player_writes(handle)
+
     @staticmethod
     def _player_writes(handle: Dict[str, Any]) -> list:
         """The programming engine's two writes: it copies a resident layer's rails and
@@ -2267,7 +2287,9 @@ class RailNetPCIeDriver:
         writes.append((REG_SEQ_GO, lens[0] if coded else 1))
         return writes
 
-    def resident_dispatch(self, compiled: Any, topk: bool = False) -> Dict[str, Any]:
+    def resident_dispatch(
+        self, compiled: Any, topk: bool = False, next_compiled: Any = None
+    ) -> Dict[str, Any]:
         """What the card's own layer sequencer needs to run a resident layer as
         ``dispatch_linear`` does (hardware/rtl/layer_card.py): the register writes in order
         -- the rail format, the programming engine's two, the sequencer's -- then a stream of
@@ -2275,7 +2297,15 @@ class RailNetPCIeDriver:
         at each of ``bubbles``, ``np.insert`` positions) and ``rows`` results back, float32
         times 2^(the activations' exponent + ``exp_offset``). ``topk``: through the card's
         top-k unit, whose 2k words (row id, value) come back instead
-        (``dispatch_linear_topk``)."""
+        (``dispatch_linear_topk``).
+
+        ``next_compiled`` (a card with ``prog_overlap``): the layer run after this one,
+        whose rails and codebook the engine loads into the other bank while this one runs
+        -- this layer's were loaded under the one before (or by ``resident_preload``), so
+        its writes swap the banks (CTRL, held until that load is done) instead of loading
+        them, then start the next one's load. Every layer of a cycle of them (a token's
+        layers, the last one's next the first) dispatched so, after ``resident_preload``
+        of the first, runs with no codebook load between layers."""
         from railnet.runtime.bf16_tile_model import rail_scale_exp
 
         caps = self.hw_caps()
@@ -2294,7 +2324,7 @@ class RailNetPCIeDriver:
             )
         base, fmt = int(handle["rail_exp_base"]), handle.get("rail_format", "bf16")
         writes = [(REG_RAIL_EXP_BASE, (base & 0xFF) | (int(fmt == "fp16") << 8))]
-        writes += self._player_writes(handle)
+        writes += self._load_writes(handle, caps, next_compiled)
         out_f = int(compiled.out_features)
         if topk and not int(caps.get("topk") or 0):
             raise RuntimeError("this card has no top-k unit (caps topk = 0)")
@@ -2307,6 +2337,22 @@ class RailNetPCIeDriver:
             "rows": 2 * int(caps["topk"]) if topk else out_f,
             "exp_offset": base - rail_scale_exp(fmt),
         }
+
+    def resident_preload(self, compiled: Any) -> list:
+        """The register writes that load ``compiled``'s rails and codebook into the bank the
+        tiles do not read (a card with ``prog_overlap``): before the first layer of a cycle
+        dispatched with ``resident_dispatch(..., next_compiled=)``, and again after an
+        abort. The last, a CTRL write, is held until the load is done."""
+        if not self.hw_caps().get("prog_overlap"):
+            raise RuntimeError("this card loads codebooks between layers (prog_overlap 0)")
+        handle = getattr(self, "_resident", {}).get(id(compiled))
+        if handle is None or handle.get("prog") is None:
+            raise RuntimeError("load_resident(compiled) first")
+        return [
+            (REG_CTRL, CTRL_AUTO_SWAP),
+            *self._player_writes(handle),
+            (REG_CTRL, CTRL_AUTO_SWAP),
+        ]
 
     @staticmethod
     def _unbatch(y: np.ndarray, out_f: int, tiles: int, batch: int) -> np.ndarray:
@@ -2525,7 +2571,9 @@ class RailNetPCIeDriver:
         vals = val_words.view(np.float32).astype(np.float64)[filled]
         return ids, vals * 2.0 ** (base - rail_scale_exp(fmt)) * x_scale
 
-    def dispatch_linear(self, x: np.ndarray, compiled: Any) -> np.ndarray:
+    def dispatch_linear(
+        self, x: np.ndarray, compiled: Any, next_compiled: Any = None
+    ) -> np.ndarray:
         """Execute linear projection on the hardware accelerator.
 
         Supports both 1D (in_features,) and 2D (batch, in_features) activations.
@@ -2533,10 +2581,21 @@ class RailNetPCIeDriver:
         Args:
             x: Input activation tensor.
             compiled: CompiledTensor instance.
+            next_compiled: a card with ``prog_overlap``, both resident: the layer
+                dispatched next, whose codebook loads while this one runs
+                (``resident_dispatch``; ``resident_preload`` the first of a cycle).
 
         Returns:
             Output tensor matching input batch shape.
         """
+        if next_compiled is not None:
+            if np.ndim(x) != 1:
+                raise ValueError("a codebook loads under one vector's dispatch at a time")
+            self._next_up = next_compiled
+            try:
+                return self.dispatch_linear(x, compiled)
+            finally:
+                self._next_up = None
         x_arr = np.asarray(x)
         if x_arr.ndim == 2:
             out = np.empty((x_arr.shape[0], compiled.out_features), dtype=np.float64)

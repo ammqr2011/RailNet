@@ -55,7 +55,17 @@ memory read per entry.
 
 With ``weight_port="onchip"`` the memories are on-chip ``Memory`` blocks,
 standing in for card DRAM and its controller, which are board-dependent and not
-designed (docs/HARDWARE.md). Evidence tier: SIMULATED.
+designed (docs/HARDWARE.md).
+
+``prog_overlap=True`` (the exact card, two codebook banks) loads the next layer's codebook
+under the current one: with CTRL bit 5 set (auto-swap: the core programs the bank its
+tiles do not read) the engine's writes go to the other bank and only the writes that need
+the load done wait for it -- CTRL (bit 6 swaps the banks, and with them the rail exponent
+base REG_PLAYER_GO gave) and the engine's own two. Its card-memory reads share the port
+with the weight fetch, the fetch first; an owner FIFO says whose each in-order response
+is. A layer's writes are then: its rail format, CTRL = swap, the next layer's
+REG_PLAYER_BASE / _GO, its sequencer writes (``RailNetPCIeDriver.resident_dispatch``).
+Evidence tier: SIMULATED.
 """
 
 from __future__ import annotations
@@ -157,7 +167,12 @@ class ResidentWeightTop(wiring.Component):
         defer_depth: int = 32,
         prog_entries: int = 1,
         topk: int = 0,
+        prog_overlap: bool = False,
     ):
+        if prog_overlap and (datapath != "bf16w" or codebook_banks != 2):
+            raise ValueError("loading a codebook under a pass needs the exact card (bf16w) "
+                             "and two codebook banks")  # fmt: skip
+        self.prog_overlap = bool(prog_overlap)
         if topk and (batch != 1 or datapath != "bf16w"):
             raise ValueError("the top-k unit takes one token's float32 results (bf16w, batch 1)")
         self.topk = topk
@@ -187,6 +202,8 @@ class ResidentWeightTop(wiring.Component):
         # without one (REG_CARD_STATE bit 11 then says so)
         self.mem_limit = max(2, int(mem_limit))
         self.fifo_depth = fifo_depth
+        # prog_overlap: the engine's card-memory reads in flight at most (beside the fetch's)
+        self.eng_window = 2 * fifo_depth
         self.num_tiles = num_tiles
         self.prog_words = prog_words
         self.weight_words = weight_words
@@ -304,6 +321,7 @@ class ResidentWeightTop(wiring.Component):
             "batch": self.batch,
             "abort": self.abort,  # CTRL bit 1 aborts a layer; REG_CARD_STATE / _PROGRESS
             "topk": self.topk,
+            "prog_overlap": self.prog_overlap,  # a codebook loads under the pass before
         }
 
     def elaborate(self, platform):
@@ -315,8 +333,24 @@ class ResidentWeightTop(wiring.Component):
 
         eng_busy = Signal()
         aborting = Signal()  # CTRL bit 1: the engine is aborting whatever it was doing
-        hold = Signal()  # register writes wait: the programming engine or an abort runs
-        m.d.comb += hold.eq(eng_busy | aborting)
+        # register writes wait while the programming engine or an abort runs -- with
+        # prog_overlap and the core's auto-swap on (swap_on: CTRL bit 5, as last written),
+        # only those that need the engine done: CTRL (a bank swap) and the engine's own
+        swap_on = Signal()
+        background = Signal()  # the engine writes the bank the tiles do not read
+        m.d.comb += background.eq(swap_on if self.prog_overlap else 0)
+        eng_reg = Signal()
+        m.d.comb += eng_reg.eq(
+            (self.s_axi_awaddr[0:8] == REG_CTRL)
+            | (self.s_axi_awaddr[0:8] == REG_PLAYER_BASE)
+            | (self.s_axi_awaddr[0:8] == REG_PLAYER_GO)
+        )
+        hold_aw, hold_w = Signal(), Signal()
+        m.d.comb += [
+            hold_aw.eq(aborting | (eng_busy & (~background | eng_reg))),
+            # a data beat without its address may be an engine register's: it waits too
+            hold_w.eq(aborting | (eng_busy & (~background | eng_reg | ~self.s_axi_awvalid))),
+        ]
 
         # ---- AXI-Lite pass-through + snooping of the engine's registers.
         # Write address/data handshakes are held off while the programming
@@ -331,10 +365,10 @@ class ResidentWeightTop(wiring.Component):
             else:
                 m.d.comb += getattr(self, name).eq(getattr(core, name))
         m.d.comb += [
-            core.s_axi_awvalid.eq(self.s_axi_awvalid & ~hold),
-            self.s_axi_awready.eq(core.s_axi_awready & ~hold),
-            core.s_axi_wvalid.eq(self.s_axi_wvalid & ~hold),
-            self.s_axi_wready.eq(core.s_axi_wready & ~hold),
+            core.s_axi_awvalid.eq(self.s_axi_awvalid & ~hold_aw),
+            self.s_axi_awready.eq(core.s_axi_awready & ~hold_aw),
+            core.s_axi_wvalid.eq(self.s_axi_wvalid & ~hold_w),
+            self.s_axi_wready.eq(core.s_axi_wready & ~hold_w),
         ]
         # REG_CARD_STATE / REG_CARD_PROGRESS: the core answers the read (0, an address it
         # does not decode) with its usual handshake; the data comes from here
@@ -371,6 +405,7 @@ class ResidentWeightTop(wiring.Component):
         p_req_addr = Signal(32)
         p_resp_valid = Signal()
         p_owns_resp = Signal()
+        owner_clear = Signal()  # responses owed written off: whose they were, forgotten
 
         # ---- weight fetch: request/response port + prefetch FIFO ----
         # A fetch stream is a contiguous run of weight words: one pass (per-group
@@ -492,6 +527,26 @@ class ResidentWeightTop(wiring.Component):
                 resp_valid.eq(resp_q),
                 resp_data.eq(w_rd.data),
             ]
+        elif self.prog_overlap:
+            # The programming engine shares the port with the fetch, which goes first: the
+            # engine asks in the cycles the fetch does not. Responses are in order; the
+            # owner FIFO holds, per request, whether it was the engine's.
+            own = SyncFIFO(width=1, depth=G * (self.fifo_depth + 2) + self.eng_window + 2)
+            m.submodules.wowner = ResetInserter(owner_clear)(own)
+            room = own.w_rdy
+            m.d.comb += [
+                self.w_req_addr.eq(Mux(req_valid, req_addr, p_req_addr)),
+                self.w_req_valid.eq((req_valid | p_req_valid) & room),
+                req_ready.eq(self.w_req_ready & room),
+                p_req_ready.eq(self.w_req_ready & room & ~req_valid),
+                own.w_en.eq(self.w_req_valid & self.w_req_ready),
+                own.w_data.eq(~req_valid),
+                own.r_en.eq(self.w_resp_valid),
+                p_owns_resp.eq(own.r_rdy & own.r_data),
+                p_resp_valid.eq(self.w_resp_valid & p_owns_resp),
+                resp_valid.eq(self.w_resp_valid & ~p_owns_resp),
+                resp_data.eq(self.w_resp_data),
+            ]
         else:
             # The programming engine may share the port (prog_port="external"): it
             # only issues while the fetch is disarmed with nothing outstanding, and
@@ -558,11 +613,15 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += eng_busy.eq(0)
         else:
             p_outstanding = Signal(16)
+            if self.prog_overlap:  # beside the fetch, at most eng_window reads in flight
+                p_may = p_outstanding < self.eng_window
+            else:  # the fetch must be idle: disarmed, with no response still owed to it
+                p_may = fetch_idle
+            if not self.prog_overlap:  # (overlapped: the owner FIFO says)
+                m.d.comb += p_owns_resp.eq(p_outstanding != 0)
             m.d.comb += [
-                # the fetch must be idle: disarmed, with no response still owed to it
-                p_req_valid.eq(eng_busy & (eng_idx < eng_total) & fetch_idle),
+                p_req_valid.eq(eng_busy & (eng_idx < eng_total) & p_may),
                 p_req_addr.eq(player_base + eng_idx),
-                p_owns_resp.eq(p_outstanding != 0),
                 q_valid.eq(p_resp_valid),
                 q_data.eq(self.w_resp_data[: self.prog_w]),
             ]
@@ -580,6 +639,7 @@ class ResidentWeightTop(wiring.Component):
                 m.d.sync += eng_busy.eq(0)
             with m.If(eng_busy & give_up & prog_owed):  # its memory stopped answering
                 m.d.sync += [eng_busy.eq(0), p_outstanding.eq(0), mem_lost.eq(1)]
+                m.d.comb += owner_clear.eq(1)
         # The entries reach the tiles a cycle later, from registers: the engine's response
         # logic (the port's valid, the outstanding count) and the broadcast into every
         # tile's rail and codebook memories are not one path -- on the 12-tile card they
@@ -621,6 +681,7 @@ class ResidentWeightTop(wiring.Component):
             ),
         ]
         exp_base = Signal(8)  # BF16-weight grids: the layer's rail exponent base
+        exp_next = Signal(8)  # prog_overlap: the next layer's, the bank swap's to take
         m.d.comb += [
             core.ext_rail_exp_base_en.eq(1 if self.datapath == "bf16w" else 0),
             core.ext_rail_exp_base.eq(exp_base),
@@ -869,12 +930,17 @@ class ResidentWeightTop(wiring.Component):
                 with m.If(owed_r):  # responses that will not come: written off
                     m.d.sync += [o.eq(0) for o in outstanding]
                     m.d.sync += mem_lost.eq(1)
+                    m.d.comb += owner_clear.eq(1)
 
         # Register writes land after the core's own (at the response handshake)
         # and win over the counter updates above.
         with m.If(commit):
             with m.Switch(snoop_addr[0:8]):
                 with m.Case(REG_CTRL):
+                    m.d.sync += swap_on.eq(snoop_data[5])  # the core's auto-swap, mirrored
+                    if self.prog_overlap:
+                        with m.If(snoop_data[6]):  # the banks swapped: the loaded layer's base
+                            m.d.sync += exp_base.eq(exp_next)
                     with m.If(snoop_data[1] & int(self.abort)):
                         m.d.sync += [
                             aborting.eq(1),
@@ -940,8 +1006,11 @@ class ResidentWeightTop(wiring.Component):
                     sh = (self.prog_entries - 1).bit_length()
                     n_rail_w = (snoop_data[0:PLAYER_RAILS_W] + (self.prog_entries - 1)) >> sh
                     n_cb_w = (snoop_data[PLAYER_RAILS_W:24] + (self.prog_entries - 1)) >> sh
+                    with m.If(background):  # the next layer's: the swap takes it
+                        m.d.sync += exp_next.eq(snoop_data[24:32])
+                    with m.Else():
+                        m.d.sync += exp_base.eq(snoop_data[24:32])
                     m.d.sync += [
-                        exp_base.eq(snoop_data[24:32]),
                         eng_rails.eq(n_rail_w),
                         eng_total.eq(n_rail_w + n_cb_w),
                         eng_idx.eq(0),

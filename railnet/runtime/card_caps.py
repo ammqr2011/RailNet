@@ -26,7 +26,9 @@ configuration in read-only registers of BAR0, fixed at synthesis:
 0xA8       prog_entries [0:5] (codebook entries or rails the programming engine writes a
            cycle, packed that many to a program word; 0 on a card built before: one),
            topk [5:11] (entries of the top-k unit on the results: REG_TOPK makes a
-           layer's dispatch return its k largest results and their rows; 0: none)
+           layer's dispatch return its k largest results and their rows; 0: none),
+           prog_overlap [11] (the programming engine loads a layer's codebook into the
+           bank the tiles do not read while the layer before runs; CTRL bit 6 swaps)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -82,6 +84,7 @@ _FIELDS: Dict[str, tuple] = {
     "defer_depth": (0x7C, 29, 3, "log2"),
     "prog_entries": (0xA8, 0, 5, "int"),
     "topk": (0xA8, 5, 6, "int"),
+    "prog_overlap": (0xA8, 11, 1, "bool"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -112,6 +115,7 @@ _FEATURES = (
     "layer_sequencer",
     "rail_share",
     "abort",
+    "prog_overlap",
 )
 _AT_MOST = (
     "topk",

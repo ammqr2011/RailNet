@@ -88,14 +88,12 @@ class RailNetGrid(wiring.Component):
         # rmw_reg: each lane writes its accumulator a cycle after computing it (a cycle more
         # of Stage A, which the top's drain waits for)
         self.rmw_reg = rmw_reg
-        if codebook_share == 2 and (datapath != "bf16w" or codebook_banks != 1 or num_tiles % 2):
-            raise ValueError(
-                "shared codebooks need BF16-weight tiles, codebook_banks=1 (programming only "
-                "while no pass runs) and an even tile count"
-            )
+        if codebook_share == 2 and (datapath != "bf16w" or num_tiles % 2):
+            raise ValueError("shared codebooks need BF16-weight tiles and an even tile count")
         # codebook_share=2: tiles 2p and 2p+1 read one codebook through the two ports of a
         # true dual-port block RAM (RouteDecoderPair): half the codebook memory. A codebook
-        # write to either tile of a pair writes the pair's.
+        # write to either tile of a pair writes the pair's. codebook_banks=2: two of them,
+        # the next layer's written while the tiles read the active one
         self.codebook_share = codebook_share
         if overlap and datapath != "bf16w":
             raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
@@ -433,9 +431,12 @@ class RailNetGrid(wiring.Component):
                 depth=self.codebook_depth,
                 lanes=self.lanes,
                 prog_entries=self.prog_entries,
+                banks=self.codebook_banks,
             )
             setattr(m.submodules, f"codebook_{p}", dec)
             m.d.comb += [
+                dec.active_bank.eq(self.active_bank),
+                dec.prog_bank.eq(self.prog_bank),
                 dec.route_id_a.eq(ra),
                 dec.valid_in_a.eq(va),
                 dec.route_id_b.eq(rb),
