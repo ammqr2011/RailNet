@@ -33,7 +33,7 @@ streamed from one HBM3 stack (819 GB/s peak, 80 % usable). Each step keeps the o
 |---|---:|---:|---:|---:|---:|---|
 | 1 as built | 1,258,754 (codebook loads 733,969) | 34.9 | 35.6 | 35.7 | 35.3 | host work |
 | 2 + codebooks written 8 entries a cycle (**built**: `prog_entries`) | 616,610 (codebook loads 91,825) | 35.8 | 36.4 | 36.5 | 35.3 | host work |
-| 3 + codebooks loaded under the previous linear | 524,785 | 35.9 | 36.5 | 36.6 | 35.3 | host work |
+| 3 + codebooks loaded under the previous linear (**built**: `prog_overlap`, CLM-91) | 524,785 | 35.9 | 36.5 | 36.6 | 35.3 | host work |
 | 4 + linears sharing an input in one dispatch | 425,032 | 36.3 | 37.0 | 37.1 | 35.6 | host work |
 | 5 + rows over 1,152 inputs split across tiles (K-split) | 290,332 | 36.5 | 37.2 | 37.3 | 35.6 | host work |
 | 6 + LM head on the card | 365,141 | 84.0 | 89.5 | 90.6 | 77.1 | host work |
@@ -52,7 +52,12 @@ What the table says:
    loads each linear's rails and codebook (~3,800 entries) one entry a cycle *between*
    linears, 733,969 cycles a token -- 58 % of the card's time at 4,096 tiles. Writing 8
    entries a cycle (step 2, now in the RTL) takes that to 91,825 (2.0x on the card's part);
-   a second codebook bank filled while the current linear runs would hide the rest (step 3).
+   a second codebook bank filled while the current linear runs hides the rest (step 3, now
+   in the RTL too: `ResidentWeightTop(prog_overlap=True)` -- the engine writes the bank the
+   tiles do not read, its card-memory reads beside the weight fetch, and the next linear's
+   bank swap waits only for the load; simulated on a 4-tile card, a layer that took
+   1,182-1,200 cycles with its codebook loaded between layers takes 864 whatever the load,
+   the bits unchanged).
 3. **Streaming the weights caps one sequence at ~460 tokens a second** from one HBM3 stack:
    a token reads all 1.0 G weights (1.42 GB at 11.39 bits). Faster single-stream needs the
    weights **resident** on the card -- 11.4 Gbit of SRAM -- or many sequences sharing each

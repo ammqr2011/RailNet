@@ -1325,6 +1325,21 @@ CLAIMS_DATABASE = [
         "status": "MODELLED_ONLY",
         "notes": "Assumed: the 32B weights' statistics are the 0.5B / 1B models' (route terms, bits a weight, codebook growth), a 1 GHz clock, memory bandwidths at 80 % of their peaks, a layer unit per sequence for the batched rows. Not modelled: the sequencer's linear port at a word a cycle in the main design (counted only in the 'as built + K-split' rows), the KV cache's memory.",
     },
+    {
+        "claim_id": "CLM-91",
+        "category": "Card: a layer's codebook loaded under the layer before (double-buffered codebooks)",
+        "claim": "With two banks of the paired codebooks and the shared rail memory (RouteDecoderPair(banks=2)) and ResidentWeightTop(prog_overlap=True), the programming engine loads the next layer's rails and codebook into the bank the tiles do not read while the current layer runs, its card-memory reads beside the weight fetch (the fetch first; an owner FIFO routes the in-order responses); the next layer's CTRL bank swap waits for the load. Every result stays the golden model's, and the load leaves the time between layers.",
+        "claimed_value": "4-tile exact card, 256 rails, 20-cycle card memory: a cycle of three layers (different rails, codebooks and rail exponent bases) run twice, at 1 and 2 entries a cycle, bit-identical to the golden model, and back to loading between layers afterwards; per layer 864 cycles overlapped against 1,182-1,200 loaded between layers, the saving at least each layer's load (296-314 entries) and the same 864 whatever the load. A shared double-banked codebook reads the active bank through both ports while the other takes a whole codebook.",
+        "source": "hardware/rtl/bf16w_tile.py (RouteDecoderPair banks), hardware/rtl/grid.py, hardware/rtl/resident.py (prog_overlap), railnet/runtime/card_caps.py (prog_overlap, 0xA8 bit 11), railnet/runtime/pcie.py (resident_dispatch / dispatch_linear next_compiled, resident_preload); tests/hardware/test_codebook_overlap.py, tests/hardware/test_shared_codebook.py",
+        "reproduction_command": "python -m pytest -q -W ignore tests/hardware/test_codebook_overlap.py tests/hardware/test_shared_codebook.py",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "all passed",
+        "actual_result": "CONFIRMED 2026-10-18 (Amaranth simulation). Found on the way: the engine's old response rule (its responses are those while it has requests out) still drove the ownership after the FIFO's and gave the fetch's words to the engine -- one assignment, now only without prog_overlap",
+        "evidence_tier": "SIMULATED (RTL, Amaranth)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "The second bank doubles the codebook memory (the paired codebooks were 15 of a tile's ~23 block RAMs at 256 rails): not placed and routed. The 12/14-tile FPGA builds keep one bank. In the main-design model this is step 3 (results/main_design.json), now built; the on-card dispatcher's tables take the overlapped writes from resident_dispatch(next_compiled=).",
+    },
 ]
 
 
