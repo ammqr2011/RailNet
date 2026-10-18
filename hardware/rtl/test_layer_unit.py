@@ -236,6 +236,87 @@ def test_rms_norm_is_the_hosts(n, gaps):
         assert max(cycles) < 2 * n + 300, cycles
 
 
+@pytest.mark.parametrize("n", [8, 24, 256, 1152])
+def test_rms_norm8_is_the_hosts(n):
+    """RmsNorm8, eight values a cycle, reading its row and scale itself as a banked memory's
+    chunks: rms_norm's bits at Gemma3's widths (two leaves of 128; 16 leaves of 72, read
+    three leaves at a time) and one leaf of 8 and of 24; a row in about n / 4 + 130 cycles."""
+    from hardware.rtl.layer_unit import LANES, RmsNorm8
+
+    from hardware.rtl.layer_unit import pairwise_leaves
+
+    rng = np.random.default_rng(100 + n)
+
+    def other_orders(x):
+        """The sum of squares paired otherwise in the lanes' tree, and summed in order."""
+        sq, leaf = x * x, pairwise_leaves(n)
+        leaves = []
+        for b in range(n // leaf):
+            ln = [0.0] * LANES
+            for e in range(leaf):
+                ln[e % LANES] += sq[b * leaf + e]
+            leaves.append(((ln[0] + ln[2]) + (ln[1] + ln[3])) + ((ln[4] + ln[6]) + (ln[5] + ln[7])))
+        while len(leaves) > 1:
+            leaves = [leaves[2 * i] + leaves[2 * i + 1] for i in range(len(leaves) // 2)]
+        return leaves[0], float(np.cumsum(sq)[-1])
+
+    scale = 1.0 + rng.standard_normal(n) * 0.1
+    eps = 1e-6
+
+    def normed(x, total):
+        return (x * (1.0 / np.sqrt(total / n + eps))) * scale
+
+    def telling(x):  # a row whose normed bits differ were its squares summed in those orders
+        want = normed(x, np.add.reduce(x * x))
+        return all((normed(x, o) != want).any() for o in other_orders(x))
+
+    # mixed scales, and a row of one size picked so the order of the adds shows in its bits
+    sensitive = next(x for x in (rng.uniform(1, 2, n) for _ in range(2000)) if telling(x))
+    rows = [rng.standard_normal(n) * 2.0 ** rng.integers(-6, 6, n), sensitive]
+    dut = RmsNorm8(n=n, eps=eps)
+    out, cycles = [], []
+
+    def chunk(vec, k):
+        k = min(int(k), n // LANES - 1)
+        bits = np.asarray(vec, np.float64)[k * LANES : (k + 1) * LANES].view(np.uint64)
+        return sum(int(b) << (64 * j) for j, b in enumerate(bits))
+
+    async def tb(ctx):
+        for row in rows:
+            while ctx.get(dut.busy):  # the last row's done: idle from the next cycle
+                await ctx.tick()
+            ctx.set(dut.start, 1)
+            await ctx.tick()
+            ctx.set(dut.start, 0)
+            got, c = {}, 0
+            while True:
+                xa, wa = ctx.get(dut.x_addr), ctx.get(dut.w_addr)
+                await ctx.tick()
+                c += 1
+                ctx.set(dut.x_data, chunk(row, xa))  # a synchronous read: next cycle
+                ctx.set(dut.w_data, chunk(scale, wa))
+                if ctx.get(dut.y_valid):
+                    got[ctx.get(dut.y_chunk)] = ctx.get(dut.y)
+                if ctx.get(dut.done):
+                    break
+                assert c < 20 * n + 2000
+            out.append(got)
+            cycles.append(c)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    for row, got in zip(rows, out):
+        var = np.add.reduce((row * row)[None, :], axis=-1, keepdims=True) / n
+        want = (row * (1.0 / np.sqrt(var + eps)) * scale)[0].view(np.uint64)
+        words = [
+            (got[k] >> (64 * j)) & (2**64 - 1) for k in range(n // LANES) for j in range(LANES)
+        ]
+        np.testing.assert_array_equal(np.array(words, dtype=np.uint64), want)
+    assert max(cycles) < n // 4 + 200, cycles  # RmsNorm: ~2 n + 140
+
+
 def test_gelu_tanh_is_the_hosts():
     """GELU (tanh form) times the up projection: hostmath.gelu_tanh_reference's bits over
     the MLP's range, tiny values, both signs, and past tanh's saturation at 22."""

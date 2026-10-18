@@ -681,6 +681,206 @@ class RmsNorm(wiring.Component):
         return m
 
 
+class RmsNorm8(wiring.Component):
+    """``RmsNorm`` eight values a cycle, the same bits. The unit reads its row itself through
+    a port of eight-value chunks (``x_en`` / ``x_addr``, the chunk on ``x_data`` a cycle
+    later -- a synchronous read of the caller's banked vector memory), and the scale the same
+    way (``w_addr`` / ``w_data``), and writes the normed row a chunk at a time (``y``,
+    ``y_chunk``, ``y_valid``); ``start`` begins a row, ``done`` pulses with its last chunk.
+
+    The sum of squares is numpy's: each leaf's eight lanes, a lane's values in element order,
+    then ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7)), then the leaves' balanced tree.
+    A lane's adds depend on each other (three cycles apart), so the row is read three leaves
+    at a time, a chunk of each in turn -- every cycle a chunk of eight values into the
+    lanes, the leaves finishing into their own pipelined combining tree (``AttnDot8``'s three
+    interleaved dot products, for squares). Then var = sum / n, + eps, sqrt, 1 / s (one
+    operation at a time), and the row read again: (x * inv) * scale, eight a cycle. A row of
+    n: about n / 8 cycles in, n / 8 out and ~130 between."""
+
+    def __init__(self, n: int = 1152, eps: float = 1e-6):
+        assert n % LANES == 0
+        self.n, self.eps = n, eps
+        self.leaf = pairwise_leaves(n)
+        self.leaves = n // self.leaf
+        self.chunks = n // LANES
+        super().__init__(
+            {
+                "start": In(1),
+                "busy": Out(1),
+                "done": Out(1),
+                "x_en": Out(1),
+                "x_addr": Out(range(max(2, self.chunks))),
+                "x_data": In(64 * LANES),
+                "w_addr": Out(range(max(2, self.chunks))),
+                "w_data": In(64 * LANES),
+                "y": Out(64 * LANES),
+                "y_chunk": Out(range(max(2, self.chunks))),
+                "y_valid": Out(1),
+            }
+        )
+
+    def elaborate(self, platform):
+        assert ADD_LAT == INTERLEAVE  # a lane's next add finds its last sum leaving the adder
+        m = Module()
+        n, n_leaves, cpl = self.n, self.leaves, self.leaf // LANES
+        triples = -(-n_leaves // INTERLEAVE)
+
+        def lane(v, j):
+            return v[64 * j : 64 * (j + 1)]
+
+        # ---- the sum of squares: chunk c of leaves 3t, 3t + 1, 3t + 2 in turn ----
+        tri = Signal(range(triples + 1))
+        c = Signal(range(cpl + 1))
+        s = Signal(range(INTERLEAVE))
+        leaf = Signal(range(n_leaves + INTERLEAVE + 1))
+        m.d.comb += leaf.eq(tri * INTERLEAVE + s)
+        issue = Signal()  # this cycle reads a chunk for the sum
+        tag = Cat(issue & (leaf < n_leaves), c == 0, c == cpl - 1, leaf)
+        rd_tag = _delay(m, tag, 1, "rd_tag")  # with the chunk's data
+        sqs = []
+        for j in range(LANES):
+            mul = Fp64Mul()
+            m.submodules[f"sq{j}"] = mul
+            x_j = lane(self.x_data, j)
+            m.d.comb += [mul.a.eq(x_j), mul.b.eq(x_j), mul.valid_in.eq(rd_tag[0])]
+            sqs.append(mul)
+        sq_tag = _delay(m, rd_tag, MUL_LAT, "sq_tag")
+        sq_v, sq_first, sq_last = sq_tag[0], sq_tag[1], sq_tag[2]
+        adds = []
+        for j in range(LANES):
+            add = Fp64Add()
+            m.submodules[f"lane{j}"] = add
+            m.d.comb += [
+                # a lane starts from +0.0 (+0.0 + a square is the square: squares are >= +0)
+                add.a.eq(Mux(sq_first, 0, add.y)),
+                add.b.eq(sqs[j].y),
+                add.sub.eq(0),
+                add.valid_in.eq(sq_v),
+            ]
+            adds.append(add)
+        add_tag = _delay(m, Cat(sq_v & sq_last, sq_tag[3:]), ADD_LAT, "add_tag")
+        # a leaf's lanes, finished: ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7))
+        level, valid, nt = [a.y for a in adds], add_tag[0], 0
+        while len(level) > 1:
+            nxt = []
+            for k in range(0, len(level), 2):
+                a = Fp64Add()
+                m.submodules[f"comb{nt}"] = a
+                nt += 1
+                m.d.comb += [a.a.eq(level[k]), a.b.eq(level[k + 1]), a.sub.eq(0),
+                             a.valid_in.eq(valid)]  # fmt: skip
+                nxt.append(a)
+            valid, level = nxt[0].valid_out, [a.y for a in nxt]
+        comb_leaf = _delay(m, add_tag[1:], 3 * ADD_LAT, "comb_leaf")
+        leaves = Array(Signal(64, name=f"leaf{k}") for k in range(n_leaves))
+        leaves_done = Signal(range(n_leaves + 1))
+        with m.If(valid):
+            m.d.sync += [leaves[comb_leaf].eq(level[0]), leaves_done.eq(leaves_done + 1)]
+
+        # ---- the leaves' tree and the scalars: one operation at a time ----
+        sadd, sdiv = Fp64Add(), Fp64Div()
+        from hardware.rtl.fp64 import Fp64Sqrt
+
+        ssqrt = Fp64Sqrt()
+        m.submodules.sadd, m.submodules.sdiv, m.submodules.ssqrt = sadd, sdiv, ssqrt
+        op_a, op_b, go = Signal(64), Signal(64), Signal(3)
+        m.d.comb += [
+            sadd.a.eq(op_a), sadd.b.eq(op_b), sadd.sub.eq(0), sadd.valid_in.eq(go[0]),
+            sdiv.a.eq(op_a), sdiv.b.eq(op_b), sdiv.valid_in.eq(go[1]),
+            ssqrt.a.eq(op_a), ssqrt.valid_in.eq(go[2]),
+        ]  # fmt: skip
+        m.d.sync += go.eq(0)
+        res_v = sadd.valid_out | sdiv.valid_out | ssqrt.valid_out
+        result = Mux(sadd.valid_out, sadd.y, Mux(sdiv.valid_out, sdiv.y, ssqrt.y))
+        tmp = [Signal(64, name=f"t{k}") for k in range(3)]
+        inv = Signal(64)
+        codes = {"add": 1, "div": 2, "sqrt": 4}
+
+        # ---- the output: (x * inv) * scale, a chunk a cycle ----
+        k_out = Signal(range(self.chunks + 1))
+        out_iss = Signal()
+        o_tag = _delay(m, Cat(out_iss, k_out), 1, "o_tag")  # with the chunk's x and scale
+        m1, m2 = [], []
+        w_d = _delay(m, self.w_data, MUL_LAT, "w_d")  # the scale beside x * inv
+        for j in range(LANES):
+            a, b = Fp64Mul(), Fp64Mul()
+            m.submodules[f"out1_{j}"], m.submodules[f"out2_{j}"] = a, b
+            m.d.comb += [
+                a.a.eq(lane(self.x_data, j)),
+                a.b.eq(inv),
+                a.valid_in.eq(o_tag[0]),
+                b.a.eq(a.y),
+                b.b.eq(lane(w_d, j)),
+                b.valid_in.eq(a.valid_out),
+            ]
+            m1.append(a)
+            m2.append(b)
+        y_tag = _delay(m, o_tag[1:], 2 * MUL_LAT, "y_tag")
+        m.d.comb += [
+            self.y.eq(Cat(*[b.y for b in m2])),
+            self.y_valid.eq(m2[0].valid_out),
+            self.y_chunk.eq(y_tag),
+            self.done.eq(m2[0].valid_out & (y_tag == self.chunks - 1)),
+        ]
+
+        with m.FSM():
+            with m.State("IDLE"):
+                with m.If(self.start):
+                    m.d.sync += [tri.eq(0), c.eq(0), s.eq(0), leaves_done.eq(0)]
+                    m.next = "SUM"
+            with m.State("SUM"):
+                m.d.comb += [self.busy.eq(1), issue.eq(1),
+                             self.x_en.eq(leaf < n_leaves),
+                             self.x_addr.eq(leaf * cpl + c)]  # fmt: skip
+                m.d.sync += s.eq(s + 1)
+                with m.If(s == INTERLEAVE - 1):
+                    m.d.sync += [s.eq(0), c.eq(c + 1)]
+                    with m.If(c == cpl - 1):
+                        m.d.sync += [c.eq(0), tri.eq(tri + 1)]
+                        with m.If(tri == triples - 1):
+                            m.next = "LEAVES"
+            with m.State("LEAVES"):  # the last leaves through the lanes and their tree
+                m.d.comb += self.busy.eq(1)
+                with m.If(leaves_done == n_leaves):
+                    m.next = "T0"
+            tree = []
+            width = n_leaves
+            while width > 1:
+                for k in range(width // 2):
+                    tree.append(("add", leaves[k], leaves[2 * k], leaves[2 * k + 1]))
+                width //= 2
+            scalar = [
+                ("div", tmp[0], leaves[0], Const(_bits(float(n)), 64)),  # var
+                ("add", tmp[1], tmp[0], Const(_bits(self.eps), 64)),
+                ("sqrt", tmp[2], tmp[1], Const(0, 64)),
+                ("div", inv, Const(_bits(1.0), 64), tmp[2]),
+            ]
+            ops = tree + scalar
+            for idx, (op, dst, a, bb) in enumerate(ops):
+                name = f"T{idx}"
+                nxt = f"T{idx + 1}" if idx + 1 < len(ops) else "OUT"
+                with m.State(name):
+                    m.d.comb += self.busy.eq(1)
+                    m.d.sync += [op_a.eq(a), op_b.eq(bb), go.eq(codes[op])]
+                    m.next = f"{name}_w"
+                with m.State(f"{name}_w"):
+                    m.d.comb += self.busy.eq(1)
+                    with m.If(res_v):
+                        m.d.sync += dst.eq(result)
+                        m.next = nxt
+                        if nxt == "OUT":
+                            m.d.sync += k_out.eq(0)
+            with m.State("OUT"):
+                m.d.comb += [self.busy.eq(1), self.x_en.eq(k_out < self.chunks),
+                             self.x_addr.eq(k_out), self.w_addr.eq(k_out),
+                             out_iss.eq(k_out < self.chunks)]  # fmt: skip
+                with m.If(k_out < self.chunks):
+                    m.d.sync += k_out.eq(k_out + 1)
+                with m.If(self.done):
+                    m.next = "IDLE"
+        return m
+
+
 class AttnMix8(wiring.Component):
     """The attention's weighted sum of values, ``hostmath.attn_mix_reference``'s bits:
     out[d] = sum_t p[t] v[t, d], each column from +0.0 in increasing t (a product rounded,
@@ -1078,6 +1278,7 @@ __all__ = [
     "Fp64Rint",
     "GeluTanh",
     "RmsNorm",
+    "RmsNorm8",
     "Rope",
     "Softmax",
 ]

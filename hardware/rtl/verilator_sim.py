@@ -441,11 +441,17 @@ def _verilog(dut, top: str = TOP) -> str:
 
 
 def build_library(
-    dut, jobs: int | None = None, clocks: tuple[int, int] | None = None, seq: bool = False
+    dut,
+    jobs: int | None = None,
+    clocks: tuple[int, int] | None = None,
+    seq: bool = False,
+    threads: int | None = None,
 ) -> Path:
     """Compile ``dut`` (a ResidentWeightTop with external ports, or with ``clocks`` -- the
     host and core clocks' periods -- a RailNetCardTop) and the C++ bench into a shared
-    library; cached by a hash of the Verilog and the bench."""
+    library; cached by a hash of the Verilog, the bench and the build's options.
+    ``threads``: a model evaluated by that many threads (Verilator ``--threads``; default
+    ``RAILNET_VERILATOR_THREADS`` or 1)."""
     if shutil.which("verilator") is None:
         raise RuntimeError("verilator is not installed")
     top = TOP if clocks is None else TOP_CARD
@@ -462,7 +468,9 @@ def build_library(
         .replace("__CORE_P__", str(int(core_p)))
         .replace("__SEQ__", "1" if seq else "0")
     )
-    key = hashlib.sha1((verilog + harness).encode()).hexdigest()[:16]
+    threads = int(threads or os.environ.get("RAILNET_VERILATOR_THREADS") or 1)
+    flags = ["--threads", str(threads)] if threads > 1 else []
+    key = hashlib.sha1((verilog + harness + " ".join(flags)).encode()).hexdigest()[:16]
     out = BUILD / key
     lib = out / "librailnet_sim.so"
     if lib.exists():
@@ -486,6 +494,7 @@ def build_library(
             "--x-initial",
             "0",
             "--noassert",
+            *flags,
             "-Wno-fatal",
             "-Wno-lint",
             "-Wno-style",
@@ -551,6 +560,7 @@ class VerilatorBridge:
         clocks: tuple[int, int] = (10, 13),
         layer_seq: dict | None = None,
         layer_tables: dict | None = None,
+        threads: int | None = None,
         **card_kwargs: Any,
     ):
         """``card_top``: the board's card (``RailNetCardTop``: the core behind the PCIe-side
@@ -592,6 +602,7 @@ class VerilatorBridge:
                     self.dut,
                     clocks=tuple(clocks) if card_top else None,
                     seq=layer_seq is not None,
+                    threads=threads,
                 )
             )
         )

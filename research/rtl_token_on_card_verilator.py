@@ -62,6 +62,43 @@ def _load_head(directory: Path):
     raise FileNotFoundError(f"no compiled LM head in {directory}")
 
 
+class _Stop(Exception):
+    pass
+
+
+def _bench(bridge, lay, model, ctx, args, report, save) -> int:
+    """Time ``--bench-cycles`` cycles of position 0's step, after its first million (its
+    first norm and the start of its linears), in chunks of a million."""
+    from railnet.transformer import rope_cos_sin
+
+    vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([2])[0])]
+    for key, base in (("rope_local", ctx.rope_local_base), ("rope_global", ctx.rope_global_base)):
+        cos, sin = rope_cos_sin(np.array([0]), ctx, base=base)
+        vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(np.concatenate([cos[0], sin[0]]))]
+    bridge.seq_write("host", vec)
+    marks = []
+
+    def tick(perf):
+        marks.append((time.perf_counter(), perf["run"]))
+        if perf["run"] >= 1_000_000 + args.bench_cycles:
+            raise _Stop
+
+    try:
+        bridge.seq_run(0, progress=tick, every=1_000_000)
+    except _Stop:
+        pass
+    (t_a, c_a), (t_b, c_b) = marks[0], marks[-1]
+    report["bench"] = {
+        "threads": args.threads or 1,
+        "cycles": c_b - c_a,
+        "s": round(t_b - t_a, 1),
+        "kcycles_per_s": round((c_b - c_a) / (t_b - t_a) / 1e3, 1),
+    }
+    save()
+    print(json.dumps(report["bench"]), flush=True)
+    return 0  # the caller's finally closes the bridge
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
@@ -71,6 +108,9 @@ def main() -> int:
     ap.add_argument("--k", type=int, default=8, help="the card's top-k unit")
     ap.add_argument("--tiles", type=int, default=12)
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_token_on_card_verilator.json"))
+    ap.add_argument("--threads", type=int, default=None, help="the Verilated model's threads")
+    ap.add_argument("--bench-cycles", type=int, default=0,
+                    help="only time this many cycles of the first step (no host reference)")  # fmt: skip
     args = ap.parse_args()
     ids = [int(t) for t in args.ids.split(",")]
     K = int(args.k)
@@ -108,7 +148,7 @@ def main() -> int:
     t0 = time.perf_counter()
     caches: list = [None] * L
     want = []
-    for pos, t in enumerate(ids):
+    for pos, t in enumerate(ids if not args.bench_cycles else []):
         h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
         hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
         top_ids, top_vals = emu.lm_head_topk(head_name, hn[None], K)
@@ -157,6 +197,7 @@ def main() -> int:
         resident_words=1 << 27,
         layer_seq=seq,
         layer_tables=dict(ldepth=256, ddepth=4096, bdepth=1024),
+        threads=args.threads,
         **card,
     )
     report["verilator_build_s"] = round(time.perf_counter() - t0, 1)
@@ -209,6 +250,8 @@ def main() -> int:
         }
         save()
 
+        if args.bench_cycles:  # the simulation's speed: a step's first cycles, its linears
+            return _bench(bridge, lay, model, ctx, args, report, save)
         argmax = CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=K)
         steps = []
         for pos, t in enumerate(ids):
