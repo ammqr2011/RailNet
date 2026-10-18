@@ -289,3 +289,44 @@ before leaves):
 Until 1 and 2 are done, the host's own work bounds one sequence at ~38 tokens a second,
 whatever the card; a faster host (fused native host steps) moves that wall but does not
 remove it.
+
+## 7. A 32B model (Qwen2.5-32B): the speeds it would reach -- MODELLED
+
+`research/scale_32b.py` -> `results/scale_32b.json`. No 32B checkpoint has been compiled or run
+(none is reachable offline; its coded indices alone, 45.5 GB, are three times this machine's
+memory). The model is Qwen2.5-32B's shape -- also QwQ-32B's and DeepSeek-R1-Distill-Qwen-32B's:
+64 layers, hidden 5,120, intermediate 27,648, 40 query heads on 8 key-value heads of 128, an
+untied 152,064 x 5,120 LM head; 32.76 G parameters, 31.98 G weights read a token. Carried over,
+measured: 256 rails and the route-term shares of the compiled Qwen2.5-0.5B (12.8 / 86.4 / 0.81 %,
+the same family; `results/qwen2_5_0_5b_linear_stats.json`), the coded stream's 11.39 bits a
+weight, the codebook's growth with a linear's size (~874 distinct routes a decade, fitted on 21
+measured linears and the 302 M-weight LM head: the largest 32B codebook 6,514, under the 8,192
+entries), the card's pass and dispatch cycles, and the layer unit's instruction costs. The same
+code on Gemma3 1B's shapes gives section 2's numbers exactly (2,296.3 and 347.1 tok/s).
+
+One sequence, 1 GHz, 4,096 tiles, 1,024 tokens of context:
+
+| card | weights from | tok/s | bound |
+|---|---|---|---|
+| layer unit as built (an element a cycle, attention 8 multiply-adds a cycle) | HBM3, 1 or 4 stacks | 9.9 | layer unit |
+| same, 8,192 tokens of context | | 1.4 | layer unit (attention) |
+| main design, layer unit of 256 multiply-adds a cycle | one HBM3 stack (655 GB/s usable) | 14.4 | weight memory (45.5 GB a token) |
+| | four HBM3 stacks (2.6 TB/s) | 57.6 | weight memory |
+| | four stacks, 8,192 of context | 32.8 | layer unit |
+
+Many sequences (B tokens a weight pass, a layer unit per sequence): 115 tok/s at B = 8 from one
+stack (memory), 432 at B = 32 (the tiles); 8,192 tiles and four stacks 809 at B = 32. With one
+shared layer unit the aggregate stays at ~195 (assumed unit) or ~10 (as built): the layer math
+of every sequence runs on it in turn.
+
+What it says: at 32B the tiles are not the problem -- 4,096 of them take a token's 32 G weights
+in ~11 ms -- the weight memory is for one sequence (14-58 tok/s; BF16 weights would read 64 GB a
+token, 1.4x more), and the layer unit is as soon as the context grows or several sequences
+share it: the unit as built would cap a 32B model at ~10 tok/s at 1 k of context, so the
+eight-wide (and wider attention) layer unit of section 5b is what a 32B card needs first.
+Resident weights are out of reach on one die (373 Gbit: ~12,700 mm^2 of SRAM at N5). The FPGA
+cards cannot hold it (at most 1 GB of DDR3, and the layer unit does not fit them); their 14 tiles
+would take ~36 s a token. The CPU exact path ran Gemma3 1B's linears at 3.5 G weights a second
+on this 4-vCPU host: a 32B token would be ~9 s of its compute, but its plan (5.5 bytes a weight,
+176 GB) does not fit here; on a server it is memory-bound, ~0.9 / 0.4 / 0.2 s a token at
+200 / 400 / 800 GB/s.

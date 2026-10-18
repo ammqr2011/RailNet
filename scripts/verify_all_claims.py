@@ -1310,6 +1310,21 @@ CLAIMS_DATABASE = [
         "status": "PARTIAL",
         "notes": "Two positions of one prompt; the host still writes each token's embedding and the position's rotary tables and computes the certificate's few exact rows. The sequencer and its float64 units are not placed and routed (they would not fit the ECP5-85F beside 12 tiles): cycles, not seconds. On 12 tiles the linears are 98.9 % of the step; at thousands of tiles the layer math, one element a cycle, would bound it (docs/MAIN_DESIGN.md, section 5b).",
     },
+    {
+        "claim_id": "CLM-90",
+        "category": "Scaling: a 32B model's speeds on the main card (modelled)",
+        "claim": "With Qwen2.5-32B's shapes and the per-weight statistics, card cycles and layer-unit costs measured on the compiled Qwen2.5-0.5B and Gemma3 1B, a 4,096-tile RailNet card at 1 GHz would run one sequence at 9.9 tok/s with the layer unit as built, and at 14.4 / 57.6 tok/s from one / four HBM3 stacks with the main design's layer unit; the projection code reproduces the main-design model on Gemma3 1B's shapes.",
+        "claimed_value": "32.76 G parameters, 31.98 G weights a token, 45.5 GB coded (11.39 bits a weight); largest codebook 6,514 of 8,192; one sequence at 1,024 of context: 9.9 tok/s (layer unit as built; 1.4 at 8,192), 14.4 (one HBM3 stack, weight memory bound) and 57.6 (four stacks); many sequences: 115 (B = 8, one stack), 432 (B = 32, 4,096 tiles), 809 (B = 32, 8,192 tiles, four stacks) tok/s with a layer unit per sequence. CPU exact path: plan 176 GB (does not fit 15 GB), ~0.9 / 0.4 / 0.2 s a token memory-bound at 200 / 400 / 800 GB/s. Calibration on Gemma3 1B: 2,296.3 and 347.1 tok/s = main_design's.",
+        "source": "research/scale_32b.py, research/main_design.py; results/scale_32b.json, results/qwen2_5_0_5b_linear_stats.json, results/main_design.json, results/layer_seq_cycles_context.json; tests/unit/test_scale_32b.py",
+        "reproduction_command": "python -m pytest -q -W ignore tests/unit/test_scale_32b.py && python research/scale_32b.py",
+        "reproduction_timeout_s": 600,
+        "expected_result": "2 passed; results/scale_32b.json written",
+        "actual_result": "MODELLED 2026-10-18 (no 32B model compiled or run)",
+        "evidence_tier": "MODELLED",
+        "hardware_verified": False,
+        "status": "MODELLED_ONLY",
+        "notes": "Assumed: the 32B weights' statistics are the 0.5B / 1B models' (route terms, bits a weight, codebook growth), a 1 GHz clock, memory bandwidths at 80 % of their peaks, a layer unit per sequence for the batched rows. Not modelled: the sequencer's linear port at a word a cycle in the main design (counted only in the 'as built + K-split' rows), the KV cache's memory.",
+    },
 ]
 
 

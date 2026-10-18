@@ -1,0 +1,79 @@
+{
+ "description": "Qwen2.5-0.5B-Instruct compiled at 256 rails (compiled_qwen): per-role shapes, distinct routes, 3-term weights a row (research/scale_32b.py --qwen-artifact)",
+ "measured": "2026-10-18",
+ "evidence_tier": "MEASURED (the compiled artifact)",
+ "linears": 168,
+ "rails": [
+  256
+ ],
+ "terms_share": [
+  0.12784,
+  0.86405,
+  0.00811
+ ],
+ "roles": {
+  "q_proj": {
+   "out": 896,
+   "in": 896,
+   "weights": 802816,
+   "routes_max": 4209,
+   "routes_mean": 3904.1,
+   "three_term_per_row_max": 56,
+   "three_term_per_row_mean": 5.05
+  },
+  "k_proj": {
+   "out": 128,
+   "in": 896,
+   "weights": 114688,
+   "routes_max": 3269,
+   "routes_mean": 3018.1,
+   "three_term_per_row_max": 84,
+   "three_term_per_row_mean": 4.7
+  },
+  "v_proj": {
+   "out": 128,
+   "in": 896,
+   "weights": 114688,
+   "routes_max": 3244,
+   "routes_mean": 2950.8,
+   "three_term_per_row_max": 50,
+   "three_term_per_row_mean": 2.87
+  },
+  "o_proj": {
+   "out": 896,
+   "in": 896,
+   "weights": 802816,
+   "routes_max": 4074,
+   "routes_mean": 3874.9,
+   "three_term_per_row_max": 78,
+   "three_term_per_row_mean": 4.98
+  },
+  "gate_proj": {
+   "out": 4864,
+   "in": 896,
+   "weights": 4358144,
+   "routes_max": 4615,
+   "routes_mean": 4497.5,
+   "three_term_per_row_max": 51,
+   "three_term_per_row_mean": 6.97
+  },
+  "up_proj": {
+   "out": 4864,
+   "in": 896,
+   "weights": 4358144,
+   "routes_max": 4643,
+   "routes_mean": 4447.6,
+   "three_term_per_row_max": 61,
+   "three_term_per_row_mean": 8.06
+  },
+  "down_proj": {
+   "out": 896,
+   "in": 4864,
+   "weights": 4358144,
+   "routes_max": 4632,
+   "routes_mean": 4501.8,
+   "three_term_per_row_max": 233,
+   "three_term_per_row_mean": 42.34
+  }
+ }
+}

@@ -1,7 +1,19 @@
-# RailNet — İlerleme Durumu (2026-10-17)
+# RailNet — İlerleme Durumu (2026-10-18)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: 32B modelin hızları (MODELLENDİ, 2026-10-18)
+
+- `research/scale_32b.py` → `results/scale_32b.json`, docs/MAIN_DESIGN.md bölüm 7, CLM-90. Qwen2.5-32B şekli
+  (32,76 G parametre; QwQ-32B ve R1-Distill-32B aynı); ağırlık istatistikleri derlenmiş Qwen2.5-0.5B ve Gemma3 1B'den
+  (terim payları, 11,39 bit/ağırlık, codebook büyümesi ~874/onlu: en büyük 6.514 < 8.192). Aynı kod Gemma3 1B'de
+  main_design'ın sayılarını birebir veriyor (kalibrasyon).
+- 4.096 karo, 1 GHz, 1.024 bağlam, tek dizi: katman birimi olduğu gibi **9,9 tok/s** (8.192 bağlamda 1,4);
+  ana tasarımın birimiyle **14,4** (1 HBM3) / **57,6** (4 HBM3) — sınır ağırlık belleği (token başına 45,5 GB).
+  Çok dizi: B=32'de 432 (4.096 karo), 809 (8.192 karo, 4 HBM3) tok/s.
+- CPU kesin yol: plan 176 GB (bu makineye sığmaz); sunucuda bellek sınırlı ~0,9/0,4/0,2 s/token. FPGA kartları
+  modeli taşıyamaz (≤1 GB DDR3).
 
 ## YENİ: Gemma3 1B'nin decode adımının tamamı kart RTL'inde, host'un bitleri ve token'ı (2026-10-17)
 
