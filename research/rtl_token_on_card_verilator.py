@@ -109,6 +109,12 @@ def main() -> int:
     ap.add_argument("--tiles", type=int, default=12)
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_token_on_card_verilator.json"))
     ap.add_argument("--threads", type=int, default=None, help="the Verilated model's threads")
+    ap.add_argument("--attn-lanes", type=int, default=1, help="the attention's lanes a head")
+    ap.add_argument(
+        "--prog-overlap",
+        action="store_true",
+        help="two codebook banks: each linear's loaded under the one before",
+    )
     ap.add_argument("--bench-cycles", type=int, default=0,
                     help="only time this many cycles of the first step (no host reference)")  # fmt: skip
     args = ap.parse_args()
@@ -173,14 +179,15 @@ def main() -> int:
     pdepth = 1 << max(6, (len(prog) - 1).bit_length())
     seq = dict(hidden=ctx.hidden, inter=inter, heads=ctx.heads, kv_heads=ctx.kv_heads,
                head_dim=ctx.head_dim, layers=L, n_max=max(2, len(ids)), vdepth=vdepth,
-               wdepth=wdepth, pdepth=pdepth, ldepth=256)  # fmt: skip
+               wdepth=wdepth, pdepth=pdepth, ldepth=256,
+               attn_lanes=args.attn_lanes)  # fmt: skip
     card = dict(
         num_tiles=args.tiles,
         rails=256,
         datapath="bf16w",
         lanes=3,
         codebook_depth=8192,
-        codebook_banks=1,
+        codebook_banks=2 if args.prog_overlap else 1,
         codebook_share=2,
         rail_share=True,
         route_w=13,
@@ -191,6 +198,7 @@ def main() -> int:
         fp16_rails=True,
         x_depth=8192,
         topk=K,
+        prog_overlap=args.prog_overlap,
     )
     t0 = time.perf_counter()
     bridge = VerilatorBridge(
@@ -206,21 +214,24 @@ def main() -> int:
         drv = RailNetPCIeDriver(bridge=bridge)
         t0 = time.perf_counter()
         writes, bubbles, tab, offsets = [], [], [], []
-
-        def add(compiled, topk=False):
+        linears = [(model._linears[b][role], False) for b in range(L) for role in ROLES]
+        linears.append((head, True))
+        for compiled, _ in linears:
             drv.load_resident(compiled)
-            d = drv.resident_dispatch(compiled, topk=topk)
             compiled.release_route_ids()  # in card memory now; the host needs them no more
+        for i, (compiled, topk) in enumerate(linears):
+            # prog_overlap: the next linear's codebook loads under this one (after the LM
+            # head, the next step's first linear)
+            nxt = linears[(i + 1) % len(linears)][0] if args.prog_overlap else None
+            d = drv.resident_dispatch(compiled, topk=topk, next_compiled=nxt)
             tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
                                 len(d["bubbles"]), d["beats"]))  # fmt: skip
             writes.extend(dispatch_word(o, v) for o, v in d["writes"])
             bubbles.extend(d["bubbles"])
             offsets.append(d["exp_offset"] & 0xFFFF)
-
-        for b in range(L):
-            for role in ROLES:
-                add(model._linears[b][role])
-        add(head, topk=True)
+        if args.prog_overlap:  # the first linear's codebook, before the first step
+            for offset, value in drv.resident_preload(linears[0][0]):
+                drv.write_csr(offset, value)
         words = sum(h["words"] for h in drv._resident.values())
         bridge.seq_write("t0", enumerate(tab))
         bridge.seq_write("t1", enumerate(writes))
@@ -238,6 +249,7 @@ def main() -> int:
                   for k, s in enumerate(np.asarray(final, dtype=np.float64))]  # fmt: skip
         bridge.seq_write("w", norms)
         bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
+        report["prog_overlap"] = bool(args.prog_overlap)
         report["load"] = {
             "linears": len(tab),
             "card_memory_words": int(words),

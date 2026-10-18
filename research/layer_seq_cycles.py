@@ -35,6 +35,7 @@ OPS = ("END", "NORM", "LIN", "ROPE", "KVW", "ATTN", "GELU", "ADD")
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--pos", type=int, default=0, help="the decode step's position (keys - 1)")
+    ap.add_argument("--lanes", type=int, default=1, help="the attention's lanes a head")
     ap.add_argument("--out", default=str(ROOT / "results" / "layer_seq_cycles.json"))
     args = ap.parse_args()
 
@@ -47,7 +48,7 @@ def main() -> int:
     prog = gemma3_program(lay, hd**-0.5, [512])
     n_max = max(2, args.pos + 1)
     dut = LayerSeq(hidden, inter, heads, kv, hd, 1, n_max=n_max, vdepth=1 << 15,
-                   wdepth=1 << 13, pdepth=64)  # fmt: skip
+                   wdepth=1 << 13, pdepth=64, attn_lanes=args.lanes)  # fmt: skip
     rng = np.random.default_rng(0)
     per_pc: dict = defaultdict(int)
     total = [0]
@@ -122,6 +123,7 @@ def main() -> int:
             "head_dim": hd,
             "pos": args.pos,
             "n_max": n_max,
+            "attn_lanes": args.lanes,
         },  # fmt: skip
         "cycles_a_layer": total[0],
         "layer_math_cycles_a_layer": math,

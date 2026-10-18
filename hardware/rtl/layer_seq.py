@@ -102,10 +102,12 @@ class LayerSeq(wiring.Component):
     query and ``kv_heads`` key-value heads of ``head_dim``, ``layers`` layers and up to
     ``n_max`` positions (see the module docstring). The host writes vmem, wmem and the
     program (``host_*``, ``w_*``, ``p_*``), sets ``pos`` and pulses ``start``; ``done``
-    pulses at the program's END."""
+    pulses at the program's END. ``attn_lanes``: the attention's dot products and mixes a
+    head (``AttnHead(lanes=)``, at most a head's chunks), its scores and mix that many times
+    faster."""
 
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
-                 wdepth=1024, pdepth=256, ldepth=256, eps=1e-6):  # fmt: skip
+                 wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -113,6 +115,7 @@ class LayerSeq(wiring.Component):
         self.vdepth, self.wdepth, self.pdepth, self.ldepth = vdepth, wdepth, pdepth, ldepth
         self.d_pad = -(-head_dim // LANES) * LANES
         self.chunks = self.d_pad // LANES
+        self.attn_lanes = attn_lanes
         super().__init__(
             {
                 "host_we": In(1),
@@ -254,7 +257,8 @@ class LayerSeq(wiring.Component):
         gelus = [GeluTanh() for _ in range(W)]
         ropes = [Rope() for _ in range(W)]
         # the query heads of a key-value head together, sharing its keys' and values' reads
-        attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads, heads=group)
+        attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads, heads=group,
+                        lanes=self.attn_lanes)  # fmt: skip
         m.submodules.norm_h, m.submodules.norm_d, m.submodules.attn = norm_h, norm_d, attn
         for u in (norm_h, norm_d):  # their row and scale reads, a cycle after the address
             m.d.comb += [u.x_data.eq(ra_data), u.w_data.eq(wr_data)]

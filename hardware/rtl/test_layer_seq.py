@@ -26,13 +26,17 @@ def _bits(x) -> int:
     return int(np.float64(x).view(np.uint64))
 
 
-@pytest.fixture(scope="module")
-def tiny(tmp_path_factory):
+# four query heads of 16 on two key-value heads: two groups of two, a head two chunks wide
+WIDE_HEADS = TINY | {"hidden_size": 32, "num_attention_heads": 4, "num_key_value_heads": 2,
+                     "head_dim": 16, "query_pre_attn_scalar": 16}  # fmt: skip
+
+
+def _compiled(tmp_path_factory, cfg, name):
     from railnet.compiler.model import compile_model
 
-    root = tmp_path_factory.mktemp("layer_seq")
+    root = tmp_path_factory.mktemp(name)
     saved = dict(e2e.CFG)
-    e2e.CFG.update(TINY)
+    e2e.CFG.update(cfg)
     try:
         src, _ = e2e._build_model(np.random.default_rng(3), root)
     finally:
@@ -46,7 +50,29 @@ def tiny(tmp_path_factory):
     return src, out
 
 
+@pytest.fixture(scope="module")
+def tiny(tmp_path_factory):
+    return _compiled(tmp_path_factory, TINY, "layer_seq")
+
+
+@pytest.fixture(scope="module")
+def wide_heads(tmp_path_factory):
+    return _compiled(tmp_path_factory, WIDE_HEADS, "layer_seq_wide")
+
+
 def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
+    cycles = _layers_on_the_sequencer(tiny, TINY, [3, 1, 4, 1, 5, 9])
+    print("cycles a token (both layers, linears answered at once):", cycles)
+
+
+def test_grouped_heads_and_attention_lanes_on_the_sequencer_are_the_hosts(wide_heads):
+    """Two key-value heads of two query heads each (the second group's queries, keys and
+    output rows offset in vmem and the cache), each head of two chunks on two attention
+    lanes: still the host's bits, past the local layer's window."""
+    _layers_on_the_sequencer(wide_heads, WIDE_HEADS, [3, 1, 4, 1], attn_lanes=2)
+
+
+def _layers_on_the_sequencer(compiled, cfg, tokens, attn_lanes=1):
     from railnet.runtime.bf16_tile_model import rail_scale_exp
     from railnet.runtime.bf16w_card_emulator import (
         Bf16wCardEmulator,
@@ -56,7 +82,7 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
     from railnet.runtime.transformer import RailNetModel, _weight_name
     from railnet.transformer import rope_cos_sin
 
-    src, out = tiny
+    src, out = compiled
     model = RailNetModel.load(str(out))
     emu = Bf16wCardEmulator(str(src))
     model.attach_card(emu)
@@ -64,12 +90,14 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
     L = model.n_layers
     windows = [ctx.attn_window(b) for b in range(L)]
     assert windows == [3, None]
-    lay = Gemma3Layout(ctx.hidden, TINY["intermediate_size"], ctx.heads, ctx.kv_heads,
+    lay = Gemma3Layout(ctx.hidden, cfg["intermediate_size"], ctx.heads, ctx.kv_heads,
                        ctx.head_dim, L)  # fmt: skip
     prog = gemma3_program(lay, ctx.q_scale, windows)
-    tokens = [3, 1, 4, 1, 5, 9]
-    dut = LayerSeq(ctx.hidden, TINY["intermediate_size"], ctx.heads, ctx.kv_heads,
-                   ctx.head_dim, L, n_max=8, vdepth=512, wdepth=256, pdepth=64)  # fmt: skip
+    vdepth = max(512, 1 << (lay.vwords - 1).bit_length())
+    wdepth = max(256, 1 << (lay.wwords - 1).bit_length())
+    dut = LayerSeq(ctx.hidden, cfg["intermediate_size"], ctx.heads, ctx.kv_heads,
+                   ctx.head_dim, L, n_max=8, vdepth=vdepth, wdepth=wdepth, pdepth=64,
+                   attn_lanes=attn_lanes)  # fmt: skip
     assert lay.vwords <= dut.vdepth and lay.wwords <= dut.wdepth and len(prog) <= dut.pdepth
     # the host, token by token
     caches: list = [None] * L
@@ -165,7 +193,7 @@ def test_the_layers_on_the_sequencer_are_the_hosts(tiny):
     for pos in range(len(tokens)):
         np.testing.assert_array_equal(got[pos], want[pos].view(np.uint64), err_msg=f"pos {pos}")
     assert INSTR_W == 188 and len(prog) == 1 + 20 * L
-    print("cycles a token (both layers, linears answered at once):", cycles)
+    return cycles
 
 
 def test_the_linear_port_speaks_the_tile_grids_format():
