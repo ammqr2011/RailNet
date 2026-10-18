@@ -22,6 +22,7 @@ them (``_pad_lanes``: a padded product is +0.0 and leaves a lane as it was).
 
 from amaranth import Array, Cat, Const, Module, Mux, Signal, signed
 from amaranth.lib import wiring
+from amaranth.lib.fifo import SyncFIFOBuffered
 from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
@@ -1071,24 +1072,41 @@ class Rope(wiring.Component):
 
 
 class AttnHead(wiring.Component):
-    """One query head's attention over the cached keys and values, the host's ``attend``
-    for a decode step, bit for bit: scores = q . k (``AttnDot8``) times ``scale``, keys
-    before ``lo`` masked (-inf: a sliding window's), ``Softmax``, the weighted sum of the
-    values (``AttnMix8``).
+    """The attention of ``heads`` query heads over one key-value head's cached keys and
+    values -- the host's ``attend`` for a decode step, each head bit for bit: scores = q . k
+    (``AttnDot8``) times ``scale``, keys before ``lo`` masked (-inf: a sliding window's),
+    ``Softmax``, the weighted sum of the values (``AttnMix8``).
 
     The caller writes the keys and values (``kv_we`` bit 0 / bit 1, a key's ``kv_chunk`` of
-    eight dimensions at a time), the query (``q_we``), then pulses ``start`` with ``n`` keys,
-    ``lo`` and ``scale``. Scores take three keys at a time, a chunk of each in turn; the mix
-    three column groups at a time, a key's three chunks in turn -- eight multiply-adds a
-    cycle in both. The output leaves a column group at a time (``y``, ``y_group``,
-    ``y_valid``); ``done`` pulses after the last. Head widths are multiples of eight (the
-    host pads with +0.0; so would the caller)."""
+    eight dimensions at a time), each head's query (``q_we``, ``q_head``), then pulses
+    ``start`` with ``n`` keys, ``lo`` and ``scale``. Scores take three keys at a time, a chunk
+    of each in turn; the mix three column groups at a time, a key's three chunks in turn --
+    eight multiply-adds a cycle in both, for every head at once: the heads of a key-value
+    head (grouped-query attention) share each key and value read, each with its own dot
+    product, softmax and mix, so ``heads`` of them cost the time of one.
 
-    def __init__(self, d: int, n_max: int, slots: int = 1):
+    ``lanes`` = D > 1 (a power of two, at most a head's chunks): D dot products and D mixes
+    a head, the keys and the value columns split between them -- key k is lane k mod D's,
+    column group g lane g mod D's, each lane reading its own bank of the cache -- so the
+    scores and the mix take 1/D of the cycles. A dot product's three keys are D apart, so
+    the D lanes' scores of a cycle are D consecutive keys; they reach the softmax in key
+    order, one a cycle, through a small FIFO (D <= chunks keeps up with it). The mixes'
+    groups leave the same way, one a cycle.
+
+    The output leaves a column group at a time, every head's (``y``: head h's eight values
+    at bits [512 h, 512 (h + 1)), ``y_group``, ``y_valid``); ``done`` pulses after the last
+    (padding groups, past the head's width, count but are not valid). Head widths are
+    multiples of eight (the host pads with +0.0; so would the caller)."""
+
+    def __init__(self, d: int, n_max: int, slots: int = 1, heads: int = 1, lanes: int = 1):
         assert d % LANES == 0
-        self.d, self.n_max, self.slots = d, n_max, slots
+        self.d, self.n_max, self.slots, self.heads = d, n_max, slots, heads
         self.chunks = d // LANES
-        self.groups = -(-self.chunks // INTERLEAVE) * INTERLEAVE  # padded to whole triples
+        if lanes < 1 or lanes & (lanes - 1) or (lanes > 1 and lanes > self.chunks):
+            raise ValueError("lanes must be a power of two, at most the head's chunks")
+        self.lanes = lanes
+        self.step = INTERLEAVE * lanes  # keys / column groups a round
+        self.groups = -(-self.chunks // self.step) * self.step  # padded to whole rounds
         super().__init__(
             {
                 # slots: caches of several layers / key-value heads; kv_slot is the one
@@ -1100,6 +1118,7 @@ class AttnHead(wiring.Component):
                 "kv_chunk": In(range(self.chunks)),
                 "kv_data": In(64 * LANES),
                 "q_we": In(1),
+                "q_head": In(range(max(2, heads))),
                 "q_chunk": In(range(self.chunks)),
                 "q_data": In(64 * LANES),
                 "scale": In(64),
@@ -1107,7 +1126,7 @@ class AttnHead(wiring.Component):
                 "lo": In(range(n_max + 1)),
                 "start": In(1),
                 "busy": Out(1),
-                "y": Out(64 * LANES),
+                "y": Out(64 * LANES * heads),
                 "y_group": Out(range(self.groups)),
                 "y_valid": Out(1),
                 "done": Out(1),
@@ -1116,99 +1135,177 @@ class AttnHead(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        ch, n_max, groups = self.chunks, self.n_max, self.groups
+        ch, n_max, groups, P, D = self.chunks, self.n_max, self.groups, self.heads, self.lanes
+        R = self.step  # noqa: N806
+        sh = (D - 1).bit_length()
         width = 64 * LANES
-        depth = self.slots * n_max * ch
-        kmem = Memory(shape=width, depth=depth, init=[])
-        vmem = Memory(shape=width, depth=depth, init=[])
-        qmem = Memory(shape=width, depth=ch, init=[])
-        pmem = Memory(shape=64, depth=n_max, init=[])
-        m.submodules.kmem, m.submodules.vmem = kmem, vmem
-        m.submodules.qmem, m.submodules.pmem = qmem, pmem
-        kw, kr = kmem.write_port(), kmem.read_port(domain="sync")
-        vw, vr = vmem.write_port(), vmem.read_port(domain="sync")
-        qw, qr = qmem.write_port(), qmem.read_port(domain="sync")
-        pw, pr = pmem.write_port(), pmem.read_port(domain="sync")
-        dot, sm, mix, mul = AttnDot8(), Softmax(n_max), AttnMix8(), Fp64Mul()
-        m.submodules.dot, m.submodules.softmax = dot, sm
-        m.submodules.mix, m.submodules.scale_mul = mix, mul
+        nl = -(-n_max // D)  # a lane's keys
+        chl = groups // D  # a lane's column groups
+        # lane u's banks: keys k = u (mod D) at k // D, value chunks c = u (mod D) at c // D
+        kr, vr = [], []
+        kv_slot_key = self.kv_slot * nl + (self.kv_key >> sh)
+        kv_vrow = (self.kv_slot * n_max + self.kv_key) * chl + (self.kv_chunk >> sh)
+        for u in range(D):
+            sfx = "" if D == 1 else str(u)
+            kmem = Memory(shape=width, depth=self.slots * nl * ch, init=[])
+            vmem = Memory(shape=width, depth=self.slots * n_max * chl, init=[])
+            m.submodules[f"kmem{sfx}"], m.submodules[f"vmem{sfx}"] = kmem, vmem
+            kw, vw = kmem.write_port(), vmem.write_port()
+            k_mine = (self.kv_key % D == u) if D > 1 else 1
+            v_mine = (self.kv_chunk % D == u) if D > 1 else 1
+            m.d.comb += [
+                kw.addr.eq(kv_slot_key * ch + self.kv_chunk),
+                kw.data.eq(self.kv_data),
+                kw.en.eq(self.kv_we[0] & k_mine),
+                vw.addr.eq(kv_vrow),
+                vw.data.eq(self.kv_data),
+                vw.en.eq(self.kv_we[1] & v_mine),
+            ]
+            kr.append(kmem.read_port(domain="sync"))
+            vr.append(vmem.read_port(domain="sync"))
+        qr, pr, dots, sms, mixes, muls = [], [], [], [], [], []
+        for h in range(P):  # a query, its probabilities, its dot products, softmax and mixes
+            qmem = Memory(shape=width, depth=ch, init=[])
+            pmem = Memory(shape=64, depth=n_max, init=[])
+            m.submodules[f"qmem{h}"], m.submodules[f"pmem{h}"] = qmem, pmem
+            qw = qmem.write_port()
+            m.d.comb += [qw.addr.eq(self.q_chunk), qw.data.eq(self.q_data),
+                         qw.en.eq(self.q_we & (self.q_head == h))]  # fmt: skip
+            qr.append(qmem.read_port(domain="sync"))
+            pw = pmem.write_port()
+            pr.append((pmem.read_port(domain="sync"), pw))
+            sm, mul = Softmax(n_max), Fp64Mul()
+            hs = "" if P == 1 else str(h)
+            m.submodules[f"softmax{hs}"], m.submodules[f"scale_mul{hs}"] = sm, mul
+            sms.append(sm)
+            muls.append(mul)
+            dots.append([])
+            mixes.append([])
+            for u in range(D):
+                dot, mix = AttnDot8(), AttnMix8()
+                us = hs if D == 1 else f"{hs}_{u}"
+                m.submodules[f"dot{us}"], m.submodules[f"mix{us}"] = dot, mix
+                dots[h].append(dot)
+                mixes[h].append(mix)
 
-        kv_addr = (self.kv_slot * n_max + self.kv_key) * ch + self.kv_chunk
-        m.d.comb += [
-            kw.addr.eq(kv_addr),
-            kw.data.eq(self.kv_data),
-            kw.en.eq(self.kv_we[0]),
-            vw.addr.eq(kv_addr),
-            vw.data.eq(self.kv_data),
-            vw.en.eq(self.kv_we[1]),
-            qw.addr.eq(self.q_chunk),
-            qw.data.eq(self.q_data),
-            qw.en.eq(self.q_we),
-        ]
         n = Signal(range(n_max + 1))
         lo = Signal(range(n_max + 1))
         scale = Signal(64)
         slot = Signal(range(max(2, self.slots)))
-        # first key (scores) / column group (mix): as many groups as a head's columns need,
-        # whatever n_max (a 256-wide head has 33 groups, and a cache may hold 2 keys)
-        base = Signal(range(max(n_max, groups) + INTERLEAVE + 1))
-        sub = Signal(range(INTERLEAVE))  # key / column group within the triple
+        # a round's first key (scores) / column group (mix), a multiple of R: as many groups
+        # as a head's columns need, whatever n_max (a 256-wide head has 33 groups, and a
+        # cache may hold 2 keys)
+        base = Signal(range(max(n_max, groups) + R + 1))
+        sub = Signal(range(INTERLEAVE))  # lane u's key / group in the round: base + u + D sub
         step = Signal(range(max(ch, n_max) + 1))  # chunk (scores) / key (mix)
         # what the memories read this cycle is for: their data arrive next cycle
-        s_valid, s_first, s_last, s_zero = Signal(), Signal(), Signal(), Signal()
-        m_valid, m_first, m_last, m_zero = Signal(), Signal(), Signal(), Signal()
+        s_valid, s_first, s_last = Signal(), Signal(), Signal()
+        m_valid, m_first, m_last = Signal(), Signal(), Signal()
+        s_zero, m_zero = Signal(D), Signal(D)  # a lane's key past n / group past the width
         m.d.sync += [s_valid.eq(0), m_valid.eq(0)]
-        m.d.comb += [
-            dot.q.eq(qr.data),
-            dot.k.eq(Mux(s_zero, 0, kr.data)),
-            dot.first.eq(s_first),
-            dot.last.eq(s_last),
-            dot.valid_in.eq(s_valid),
-            mix.p.eq(pr.data),
-            mix.v.eq(Mux(m_zero, 0, vr.data)),
-            mix.first.eq(m_first),
-            mix.last.eq(m_last),
-            mix.valid_in.eq(m_valid),
-        ]
-        # scores leave AttnDot8 in key order: scale, mask, into the softmax
-        j = Signal(range(n_max + INTERLEAVE + 1))
+        for h in range(P):
+            for u in range(D):
+                m.d.comb += [
+                    dots[h][u].q.eq(qr[h].data),
+                    dots[h][u].k.eq(Mux(s_zero[u], 0, kr[u].data)),
+                    dots[h][u].first.eq(s_first),
+                    dots[h][u].last.eq(s_last),
+                    dots[h][u].valid_in.eq(s_valid),
+                    mixes[h][u].p.eq(pr[h][0].data),
+                    mixes[h][u].v.eq(Mux(m_zero[u], 0, vr[u].data)),
+                    mixes[h][u].first.eq(m_first),
+                    mixes[h][u].last.eq(m_last),
+                    mixes[h][u].valid_in.eq(m_valid),
+                ]
+
+        # the scores, in key order, one a cycle: lane u's score of a cycle is key
+        # base + u + D sub, so a cycle's D lanes are D consecutive keys
+        sc_valid = Signal()
+        sc = [Signal(64, name=f"score{h}") for h in range(P)]
+        if D == 1:
+            m.d.comb += sc_valid.eq(dots[0][0].valid_out)
+            m.d.comb += [sc[h].eq(dots[h][0].y) for h in range(P)]
+        else:
+            sd = Signal(range(D))  # the lane whose score leaves next
+            sqs = []
+            for u in range(D):  # lane u's scores, every head's
+                sq = SyncFIFOBuffered(width=64 * P, depth=8)
+                m.submodules[f"score_q{u}"] = sq
+                m.d.comb += [
+                    sq.w_data.eq(Cat(*[dots[h][u].y for h in range(P)])),
+                    sq.w_en.eq(dots[0][u].valid_out),
+                    sq.r_en.eq(sd == u),
+                ]
+                sqs.append(sq)
+            with m.Switch(sd):
+                for u, sq in enumerate(sqs):
+                    with m.Case(u):
+                        m.d.comb += sc_valid.eq(sq.r_rdy)
+                        m.d.comb += [sc[h].eq(sq.r_data[64 * h : 64 * (h + 1)]) for h in range(P)]
+            with m.If(sc_valid):
+                m.d.sync += sd.eq(sd + 1)
+        # scale, mask, softmax
+        j = Signal(range(n_max + R + 1))
         keep = Signal()
-        m.d.comb += [
-            keep.eq(dot.valid_out & (j < n)),
-            mul.a.eq(dot.y),
-            mul.b.eq(scale),
-            mul.valid_in.eq(keep),
-        ]
-        with m.If(dot.valid_out):
+        m.d.comb += keep.eq(sc_valid & (j < n))
+        with m.If(sc_valid):
             m.d.sync += j.eq(j + 1)
         tag = _delay(m, Cat(j < lo, j == n - 1), MUL_LAT, "score_tag")
-        m.d.comb += [
-            sm.x.eq(Mux(tag[0], NEG_INF, mul.y)),
-            sm.last.eq(tag[1]),
-            sm.valid_in.eq(mul.valid_out),
-        ]
-        # the probabilities, in key order, kept for the mix
         pi = Signal(range(n_max + 1))
-        m.d.comb += [pw.addr.eq(pi), pw.data.eq(sm.y), pw.en.eq(sm.valid_out)]
-        with m.If(sm.valid_out):
+        for h in range(P):
+            m.d.comb += [
+                muls[h].a.eq(sc[h]),
+                muls[h].b.eq(scale),
+                muls[h].valid_in.eq(keep),
+                sms[h].x.eq(Mux(tag[0], NEG_INF, muls[h].y)),
+                sms[h].last.eq(tag[1]),
+                sms[h].valid_in.eq(muls[h].valid_out),
+            ]
+            # the probabilities, in key order, kept for the mix
+            pw = pr[h][1]
+            m.d.comb += [pw.addr.eq(pi), pw.data.eq(sms[h].y), pw.en.eq(sms[h].valid_out)]
+        with m.If(sms[0].valid_out):
             m.d.sync += pi.eq(pi + 1)
-        # the mix's column groups, in the order they finish
+
+        # the mixes' column groups, one a cycle in group order (every head's together)
         yo = Signal(range(groups + 1))
-        m.d.comb += [
-            self.y.eq(mix.y),
-            self.y_group.eq(yo),
-            self.y_valid.eq(mix.valid_out & (yo < ch)),
-        ]
-        with m.If(mix.valid_out):
+        out_valid = Signal()
+        if D == 1:
+            m.d.comb += [
+                out_valid.eq(mixes[0][0].valid_out),
+                self.y.eq(Cat(*[mixes[h][0].y for h in range(P)])),
+            ]
+        else:
+            md = Signal(range(D))  # the lane whose group leaves next
+            yqs = []
+            for u in range(D):  # lane u's groups (few keys: the mix outpaces one a cycle)
+                yq = SyncFIFOBuffered(width=width * P, depth=chl + 1)
+                m.submodules[f"mix_q{u}"] = yq
+                m.d.comb += [
+                    yq.w_data.eq(Cat(*[mixes[h][u].y for h in range(P)])),
+                    yq.w_en.eq(mixes[0][u].valid_out),
+                    yq.r_en.eq(md == u),
+                ]
+                yqs.append(yq)
+            with m.Switch(md):
+                for u, yq in enumerate(yqs):
+                    with m.Case(u):
+                        m.d.comb += [out_valid.eq(yq.r_rdy), self.y.eq(yq.r_data)]
+            with m.If(out_valid):
+                m.d.sync += md.eq(md + 1)
+        m.d.comb += [self.y_group.eq(yo), self.y_valid.eq(out_valid & (yo < ch))]
+        with m.If(out_valid):
             m.d.sync += yo.eq(yo + 1)
 
-        key = base + sub
-        m.d.comb += [
-            kr.addr.eq((slot * n_max + key) * ch + step),
-            qr.addr.eq(step),
-            vr.addr.eq((slot * n_max + step) * ch + key),
-            pr.addr.eq(step),
-        ]
+        rnd = (base >> sh) + sub  # a lane's key (scores) / group (mix) within its bank
+        for u in range(D):
+            m.d.comb += [
+                kr[u].addr.eq((slot * nl + rnd) * ch + step),
+                vr[u].addr.eq((slot * n_max + step) * chl + rnd),
+            ]
+        for h in range(P):
+            m.d.comb += [qr[h].addr.eq(step), pr[h][0].addr.eq(step)]
+        lane_item = [base + u + D * sub for u in range(D)]
         with m.FSM():
             with m.State("IDLE"):
                 with m.If(self.start):
@@ -1231,18 +1328,18 @@ class AttnHead(wiring.Component):
                     s_valid.eq(1),
                     s_first.eq(step == 0),
                     s_last.eq(step == ch - 1),
-                    s_zero.eq(key >= n),
+                    s_zero.eq(Cat(*[k >= n for k in lane_item])),
                     sub.eq(sub + 1),
                 ]
                 with m.If(sub == INTERLEAVE - 1):
                     m.d.sync += [sub.eq(0), step.eq(step + 1)]
                     with m.If(step == ch - 1):
-                        m.d.sync += [step.eq(0), base.eq(base + INTERLEAVE)]
-                        with m.If(base + INTERLEAVE >= n):
+                        m.d.sync += [step.eq(0), base.eq(base + R)]
+                        with m.If(base + R >= n):
                             m.next = "SOFTMAX"
             with m.State("SOFTMAX"):
                 m.d.comb += self.busy.eq(1)
-                with m.If(sm.last_out):
+                with m.If(sms[0].last_out):
                     m.d.sync += [base.eq(0), sub.eq(0), step.eq(0)]
                     m.next = "MIX"
             with m.State("MIX"):
@@ -1251,18 +1348,18 @@ class AttnHead(wiring.Component):
                     m_valid.eq(1),
                     m_first.eq(step == 0),
                     m_last.eq(step == n - 1),
-                    m_zero.eq(key >= ch),
+                    m_zero.eq(Cat(*[g >= ch for g in lane_item])),
                     sub.eq(sub + 1),
                 ]
                 with m.If(sub == INTERLEAVE - 1):
                     m.d.sync += [sub.eq(0), step.eq(step + 1)]
                     with m.If(step == n - 1):
-                        m.d.sync += [step.eq(0), base.eq(base + INTERLEAVE)]
-                        with m.If(base + INTERLEAVE >= groups):
+                        m.d.sync += [step.eq(0), base.eq(base + R)]
+                        with m.If(base + R >= groups):
                             m.next = "DRAIN"
             with m.State("DRAIN"):
                 m.d.comb += self.busy.eq(1)
-                with m.If(mix.valid_out & (yo == groups - 1)):
+                with m.If(out_valid & (yo == groups - 1)):
                     m.d.comb += self.done.eq(1)
                     m.next = "IDLE"
         return m

@@ -40,7 +40,7 @@ from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.fp64 import Fp64Add
-from hardware.rtl.layer_unit import LANES, AttnHead, GeluTanh, RmsNorm, Rope
+from hardware.rtl.layer_unit import LANES, AttnHead, GeluTanh, RmsNorm8, Rope
 
 # operations
 END, NORM, LIN, ROPE, KVW, ATTN, GELU, ADD = range(8)
@@ -155,79 +155,161 @@ class LayerSeq(wiring.Component):
         m = Module()
         hd, ch = self.head_dim, self.chunks
         group = self.heads // self.kv_heads
-        vmem = Memory(shape=64, depth=self.vdepth, init=[])
-        wmem = Memory(shape=64, depth=self.wdepth, init=[])
+        W = LANES  # words a row of the banked memories; values a cycle in the units
+        assert self.vdepth % W == 0 and self.wdepth % W == 0 and hd % W == 0
+        half = hd // 2
+        assert half % W == 0 or hd == W, "rotary partners a whole chunk apart, or in a chunk"
+        vrows, wrows = self.vdepth // W, self.wdepth // W
+
+        # ---- vmem and wmem: eight banks, word a in bank a % 8 at row a // 8 ----
+        vbanks = [Memory(shape=64, depth=vrows, init=[]) for _ in range(W)]
+        wbanks = [Memory(shape=64, depth=wrows, init=[]) for _ in range(W)]
+        for k in range(W):
+            m.submodules[f"vmem{k}"], m.submodules[f"wmem{k}"] = vbanks[k], wbanks[k]
+        vwp = [b.write_port() for b in vbanks]
+        rap = [b.read_port(domain="sync") for b in vbanks]
+        rbp = [b.read_port(domain="sync") for b in vbanks]
+        wwp = [b.write_port() for b in wbanks]
+        wrp = [b.read_port(domain="sync") for b in wbanks]
         pmem = Memory(shape=INSTR_W, depth=self.pdepth, init=[])
-        m.submodules.vmem, m.submodules.wmem, m.submodules.pmem = vmem, wmem, pmem
-        vw = vmem.write_port()
-        ra, rb = vmem.read_port(domain="sync"), vmem.read_port(domain="sync")
-        ww, wr = wmem.write_port(), wmem.read_port(domain="sync")
+        m.submodules.pmem = pmem
         pw, pr = pmem.write_port(), pmem.read_port(domain="sync")
         ltab = Memory(shape=signed(16), depth=self.ldepth, init=[])
         m.submodules.ltab = ltab
         lw, lr = ltab.write_port(), ltab.read_port(domain="sync")
         m.d.comb += [lw.en.eq(self.l_we), lw.addr.eq(self.l_addr), lw.data.eq(self.l_data)]
-        # the norms read their scales from wmem as they need them (no copy before a row)
-        norm_h = RmsNorm(self.hidden, self.eps, external_scale=True)
-        norm_d = RmsNorm(hd, self.eps, external_scale=True)
-        rope, gelu, add = Rope(), GeluTanh(), Fp64Add()
-        attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads)
-        for name, u in (("norm_h", norm_h), ("norm_d", norm_d), ("rope", rope),
-                        ("gelu", gelu), ("add", add), ("attn", attn)):  # fmt: skip
-            m.submodules[name] = u
+
+        # two row-wide read ports on vmem (A, B), one on wmem; a single word's read picks
+        # its word from the row a cycle later
+        ra_row, rb_row = Signal(range(vrows)), Signal(range(vrows))
+        wr_row = Signal(range(wrows))
+        ra_sel, rb_sel = Signal(3), Signal(3)
+        ra_sel_d, rb_sel_d = Signal(3), Signal(3)
+        m.d.sync += [ra_sel_d.eq(ra_sel), rb_sel_d.eq(rb_sel)]
+        for k in range(W):
+            m.d.comb += [rap[k].addr.eq(ra_row), rbp[k].addr.eq(rb_row), wrp[k].addr.eq(wr_row)]
+        ra_data = Cat(*[p.data for p in rap])
+        rb_data = Cat(*[p.data for p in rbp])
+        wr_data = Cat(*[p.data for p in wrp])
+        ra_word = ra_data.word_select(ra_sel_d, 64)
+
+        def lane(v, k):
+            return v[64 * k : 64 * (k + 1)]
+
+        def read_a(addr):  # a word: its row now, the word itself on ra_word next cycle
+            m.d.comb += [ra_row.eq(addr >> 3), ra_sel.eq(addr[0:3])]
+
+        # one writer of vmem at a time: the host when idle, else the state's own -- a word
+        # (one bank) or a row (eight)
+        w_en, w_row, w_mask = Signal(), Signal(range(vrows)), Signal(W)
+        w_data, w_full, w_sel = Signal(64 * W), Signal(), Signal(3)
+        for k in range(W):
+            m.d.comb += [
+                vwp[k].en.eq(w_en & w_mask[k]),
+                vwp[k].addr.eq(w_row),
+                vwp[k].data.eq(lane(w_data, k)),
+            ]
+
+        def write_word(addr, data):
+            m.d.comb += [
+                w_en.eq(1),
+                w_row.eq(addr >> 3),
+                w_sel.eq(addr[0:3]),
+                w_mask.eq(Const(1, W) << addr[0:3]),
+                w_data.eq(data.replicate(W)),
+            ]
+
+        def write_row(row, data):
+            m.d.comb += [w_en.eq(1), w_full.eq(1), w_row.eq(row), w_mask.eq((1 << W) - 1),
+                         w_data.eq(data)]  # fmt: skip
+
+        for k in range(W):  # the host's scales, a word at a time
+            m.d.comb += [
+                wwp[k].en.eq(self.w_we & (self.w_addr[0:3] == k)),
+                wwp[k].addr.eq(self.w_addr >> 3),
+                wwp[k].data.eq(self.w_data),
+            ]
         m.d.comb += [
-            ww.en.eq(self.w_we),
-            ww.addr.eq(self.w_addr),
-            ww.data.eq(self.w_data),
             pw.en.eq(self.p_we),
             pw.addr.eq(self.p_addr),
             pw.data.eq(self.p_data),
-            self.host_rdata.eq(ra.data),
+            self.host_rdata.eq(ra_word),
         ]
+
+        def max_mag(words):
+            """The largest magnitude (float64 bits without the sign) of ``words``."""
+            level = [w[0:63] for w in words]
+            while len(level) > 1:
+                nxt = []
+                for k in range(0, len(level), 2):
+                    v = Signal(63)
+                    m.d.comb += v.eq(Mux(level[k + 1] > level[k], level[k + 1], level[k]))
+                    nxt.append(v)
+                level = nxt
+            return level[0]
+
+        # ---- the units, eight of each element-wise one ----
+        norm_h, norm_d = RmsNorm8(self.hidden, self.eps), RmsNorm8(hd, self.eps)
+        adds = [Fp64Add() for _ in range(W)]
+        gelus = [GeluTanh() for _ in range(W)]
+        ropes = [Rope() for _ in range(W)]
+        # the query heads of a key-value head together, sharing its keys' and values' reads
+        attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads, heads=group)
+        m.submodules.norm_h, m.submodules.norm_d, m.submodules.attn = norm_h, norm_d, attn
+        for u in (norm_h, norm_d):  # their row and scale reads, a cycle after the address
+            m.d.comb += [u.x_data.eq(ra_data), u.w_data.eq(wr_data)]
+        for k in range(W):
+            m.submodules[f"add{k}"], m.submodules[f"gelu{k}"] = adds[k], gelus[k]
+            m.submodules[f"rope{k}"] = ropes[k]
 
         # the instruction being run
         f = {name: Signal(width, name=f"i_{name}") for name, (_, width) in _FIELDS.items()}
         pc = Signal(range(self.pdepth))
-        i = Signal(16)  # element / word index
-        j = Signal(16)  # results written
+        i = Signal(16)  # element / chunk index
+        j = Signal(16)  # results written (rows, or words)
         r = Signal(16)  # row / head
         phase = Signal(4)
-        v_iss = Signal()  # the read ports' data are an issued element's
+        qh = Signal(range(max(2, group)))  # query head within its key-value head's group
+        v_iss = Signal()  # the read ports' data are an issued chunk's
         m.d.sync += v_iss.eq(0)
 
-        # one writer of vmem at a time: the host when idle, else the state's own
-        w_en, w_addr, w_data = Signal(), Signal(16), Signal(64)
-        m.d.comb += [vw.en.eq(w_en), vw.addr.eq(w_addr), vw.data.eq(w_data)]
+        # ---- ADD / GELU: eight elements a cycle ----
+        is_add = f["op"] == ADD
+        for k in range(W):
+            m.d.comb += [
+                adds[k].a.eq(lane(ra_data, k)),
+                adds[k].b.eq(lane(rb_data, k)),
+                adds[k].sub.eq(0),
+                adds[k].valid_in.eq(v_iss & is_add),
+                gelus[k].x.eq(lane(ra_data, k)),
+                gelus[k].mul.eq(lane(rb_data, k)),
+                gelus[k].valid_in.eq(v_iss & ~is_add),
+            ]
+        ew_v = Mux(is_add, adds[0].valid_out, gelus[0].valid_out)
+        ew_y = Mux(is_add, Cat(*[a.y for a in adds]), Cat(*[g.y for g in gelus]))
 
-        # ---- element-wise units: results in order, to c + j ----
-        def take_results(valid, data):
-            with m.If(valid):
-                m.d.comb += [w_en.eq(1), w_addr.eq(f["c"] + j), w_data.eq(data)]
-                m.d.sync += j.eq(j + 1)
+        # ---- the rotary: (x, partner) chunks, then (cos, sin): eight values per two cycles ----
+        rx, ro = Signal(64 * W), Signal(64 * W)
+        r_first = Signal(W)
+        for k in range(W):
+            m.d.comb += [
+                ropes[k].x.eq(lane(rx, k)),
+                ropes[k].other.eq(lane(ro, k)),
+                ropes[k].cos.eq(lane(ra_data, k)),
+                ropes[k].sin.eq(lane(rb_data, k)),
+                ropes[k].first_half.eq(r_first[k]),
+                ropes[k].valid_in.eq(v_iss),
+            ]
+        if hd == W:  # a head of eight: lane k's partner is lane k +- 4 of the same chunk
+            partner = Cat(*[lane(rb_data, (k + half) % W) for k in range(W)])
+            first_lanes = Const(sum(1 << k for k in range(half)), W)
+        else:
+            partner = rb_data
 
-        # ---- the rotary's operands: (x, partner), then (cos, sin) ----
-        rx, ro = Signal(64), Signal(64)
-        rope_first = Signal()
-        m.d.comb += [
-            rope.x.eq(rx),
-            rope.other.eq(ro),
-            rope.cos.eq(ra.data),
-            rope.sin.eq(rb.data),
-            rope.first_half.eq(rope_first),
-        ]
-
-        # ---- gathering a head's eight-wide chunk (keys, values, queries) ----
-        chunk = Signal(64 * LANES)
-        gat_l = Signal(4)  # word of the chunk the data now on port A is
-
-        # ---- the attention's output groups, buffered and written a word a cycle ----
-        yq = SyncFIFOBuffered(width=64 * LANES + 8, depth=max(4, attn.groups + 1))
+        # ---- the attention's output groups, buffered and written a row a cycle ----
+        yq = SyncFIFOBuffered(width=64 * W * group + 8, depth=max(4, attn.groups + 1))
         m.submodules.yq = yq
-        m.d.comb += [
-            yq.w_data.eq(Cat(attn.y, attn.y_group)),
-            yq.w_en.eq(attn.y_valid),
-        ]
-        y_word = Signal(4)
+        m.d.comb += [yq.w_data.eq(Cat(attn.y, attn.y_group)), yq.w_en.eq(attn.y_valid)]
 
         # ---- block-fixed integers (bf16_tile_model.block_fixed) and float32 results back ----
         mx = Signal(63)  # the input's largest magnitude (float64 bits without the sign)
@@ -242,7 +324,7 @@ class LayerSeq(wiring.Component):
         zero_vec = mx == 0
         lin_e = Signal(signed(12))  # the scale's power of two: em + 1 - 31 (0: all zero)
         m.d.comb += lin_e.eq(Mux(zero_vec, 0, em - 30))
-        x = ra.data
+        x = ra_word
         x_ef, x_mt = x[52:63], x[0:52]
         x_m = Cat(x_mt, x_ef != 0)  # the 53-bit significand
         x_e = Signal(signed(13))
@@ -281,11 +363,13 @@ class LayerSeq(wiring.Component):
         # a linear whose input is the one before's (q, k, v; gate, up): the vector's largest
         # magnitude is already in mx -- nothing wrote it in between
         same_in, last_a, last_n = Signal(), Signal(16), Signal(16)
-        # what the instruction running has written to vmem: from o_lo, o_cnt words one after
-        # another (o_ok while they are), their largest magnitude o_max -- a linear on exactly
-        # that vector (q on the norm's output, o on the attention's, down on GELU's) takes it
-        # instead of scanning its input again
-        o_lo, o_cnt = Signal(16), Signal(17)
+        # what the instruction running has written to vmem: o_cnt words, the lowest at o_lo,
+        # the highest below o_hi, their largest magnitude o_max -- no instruction writes a
+        # word twice, so o_hi - o_lo == o_cnt says they are every word of [o_lo, o_hi), in
+        # whatever order (grouped attention writes its heads' rows interleaved). A linear on
+        # exactly that vector (q on the norm's output, o on the attention's, down on GELU's)
+        # takes its maximum instead of scanning its input again
+        o_lo, o_hi, o_cnt = Signal(16), Signal(17), Signal(17)
         o_max, o_ok = Signal(63), Signal()
 
         def field(word, name):
@@ -294,12 +378,9 @@ class LayerSeq(wiring.Component):
 
         with m.FSM() as fsm:
             with m.State("IDLE"):
-                m.d.comb += [
-                    w_en.eq(self.host_we),
-                    w_addr.eq(self.host_addr),
-                    w_data.eq(self.host_wdata),
-                    ra.addr.eq(self.host_addr),
-                ]
+                with m.If(self.host_we):
+                    write_word(self.host_addr, self.host_wdata)
+                read_a(self.host_addr)
                 with m.If(self.start):
                     m.d.sync += [pc.eq(0), same_in.eq(0), o_cnt.eq(0), o_ok.eq(0)]
                     m.next = "FETCH"
@@ -310,7 +391,7 @@ class LayerSeq(wiring.Component):
                 m.d.comb += self.busy.eq(1)
                 for name, (lo, width) in _FIELDS.items():
                     m.d.sync += f[name].eq(pr.data[lo : lo + width])
-                m.d.sync += [pc.eq(pc + 1), i.eq(0), j.eq(0), r.eq(0), phase.eq(0)]
+                m.d.sync += [pc.eq(pc + 1), i.eq(0), j.eq(0), r.eq(0), phase.eq(0), qh.eq(0)]
                 m.d.sync += same_in.eq(0)  # any other instruction may write the vector
                 m.d.sync += [o_cnt.eq(0), o_ok.eq(1)]  # this one's writes from here
                 with m.Switch(pr.data[0:4]):
@@ -330,7 +411,13 @@ class LayerSeq(wiring.Component):
                         ]
                         with m.If(same_in & (d_a == last_a) & (d_n == last_n)):
                             m.next = "LIN_PRIME"
-                        with m.Elif(o_ok & (o_cnt != 0) & (d_a == o_lo) & (d_n == o_cnt)):
+                        with m.Elif(
+                            o_ok
+                            & (o_cnt != 0)
+                            & (d_a == o_lo)
+                            & (d_n == o_cnt)
+                            & (o_hi - o_lo == o_cnt)
+                        ):
                             m.d.sync += mx.eq(o_max)  # the vector the last instruction wrote
                             m.next = "LIN_PRIME"
                         with m.Else():
@@ -345,177 +432,172 @@ class LayerSeq(wiring.Component):
                     with m.Case(GELU, ADD):
                         m.next = "EW"
 
-            # -- ADD / GELU: an element a cycle --
+            # -- ADD / GELU: a row of each operand a cycle, a row of results a cycle --
             with m.State("EW"):
-                m.d.comb += [self.busy.eq(1), ra.addr.eq(f["a"] + i), rb.addr.eq(f["b"] + i)]
-                with m.If(i < f["n"]):
+                m.d.comb += self.busy.eq(1)
+                rows = f["n"] >> 3
+                m.d.comb += [ra_row.eq((f["a"] >> 3) + i), rb_row.eq((f["b"] >> 3) + i)]
+                with m.If(i < rows):
                     m.d.sync += [i.eq(i + 1), v_iss.eq(1)]
-                is_add = f["op"] == ADD
-                m.d.comb += [
-                    add.a.eq(ra.data),
-                    add.b.eq(rb.data),
-                    add.sub.eq(0),
-                    add.valid_in.eq(v_iss & is_add),
-                    gelu.x.eq(ra.data),
-                    gelu.mul.eq(rb.data),
-                    gelu.valid_in.eq(v_iss & ~is_add),
-                ]
-                take_results(Mux(is_add, add.valid_out, gelu.valid_out),
-                             Mux(is_add, add.y, gelu.y))  # fmt: skip
-                with m.If((j == f["n"]) & (i == f["n"])):
+                with m.If(ew_v):
+                    write_row((f["c"] >> 3) + j, ew_y)
+                    m.d.sync += j.eq(j + 1)
+                with m.If((j == rows) & (i == rows)):
                     m.next = "FETCH"
 
-            # -- ROPE: (x, partner) then (cos, sin), an element every two cycles --
+            # -- ROPE: (x, partner), then (cos, sin), a chunk per two cycles --
             with m.State("ROPE"):
                 m.d.comb += self.busy.eq(1)
-                total = f["m"] * hd
-                e = Signal(16)  # the element within its head
+                total = (f["m"] * hd) >> 3  # chunks over the heads
+                e0 = Signal(16)  # the chunk's first element within its head
                 h0 = Signal(16)  # its head's first word
-                m.d.comb += [e.eq(i % hd), h0.eq(i - e)]
+                m.d.comb += [e0.eq((i << 3) % hd), h0.eq((i << 3) - e0)]
                 with m.If(phase == 0):
                     with m.If(i < total):
-                        half = hd // 2
-                        m.d.comb += [
-                            ra.addr.eq(f["a"] + i),
-                            rb.addr.eq(f["a"] + h0 + Mux(e < half, e + half, e - half)),
-                        ]
-                        m.d.sync += [phase.eq(1), rope_first.eq(e < half)]
+                        m.d.comb += ra_row.eq((f["a"] >> 3) + i)
+                        if hd == W:
+                            m.d.comb += rb_row.eq((f["a"] >> 3) + i)
+                        else:
+                            part = Mux(e0 < half, e0 + half, e0 - half)
+                            m.d.comb += rb_row.eq((f["a"] + h0 + part) >> 3)
+                        m.d.sync += phase.eq(1)
                 with m.Else():
-                    m.d.comb += [ra.addr.eq(f["b"] + e), rb.addr.eq(f["b"] + hd + e)]
-                    m.d.sync += [rx.eq(ra.data), ro.eq(rb.data), phase.eq(0), i.eq(i + 1),
-                                 v_iss.eq(1)]  # fmt: skip
-                m.d.comb += rope.valid_in.eq(v_iss)  # cos / sin on the ports now
-                take_results(rope.valid_out, rope.y)
+                    m.d.comb += [ra_row.eq((f["b"] + e0) >> 3), rb_row.eq((f["b"] + hd + e0) >> 3)]
+                    first = first_lanes if hd == W else Mux(e0 < half, (1 << W) - 1, 0)
+                    m.d.sync += [rx.eq(ra_data), ro.eq(partner), r_first.eq(first), phase.eq(0),
+                                 i.eq(i + 1), v_iss.eq(1)]  # fmt: skip
+                with m.If(ropes[0].valid_out):
+                    write_row((f["c"] >> 3) + j, Cat(*[u.y for u in ropes]))
+                    m.d.sync += j.eq(j + 1)
                 with m.If((j == total) & (i == total)):
                     m.next = "FETCH"
 
-            # -- NORM: each row through the unit, its scale read from wmem as it goes --
-            with m.State("NORM_X"):
+            # -- NORM: each row through RmsNorm8, which reads its row and scale itself --
+            with m.State("NORM_X"):  # the row's start, once the unit is free
                 m.d.comb += self.busy.eq(1)
-                width = Mux(f["n"][0], hd, self.hidden)
-                m.d.comb += [
-                    wr.addr.eq(f["w"] + Mux(f["n"][0], norm_d.w_raddr, norm_h.w_raddr)),
-                    norm_h.w_rdata.eq(wr.data),
-                    norm_d.w_rdata.eq(wr.data),
-                ]
+                with m.If(f["n"][0]):
+                    with m.If(~norm_d.busy):
+                        m.d.comb += norm_d.start.eq(1)
+                        m.next = "NORM_RUN"
+                with m.Else():
+                    with m.If(~norm_h.busy):
+                        m.d.comb += norm_h.start.eq(1)
+                        m.next = "NORM_RUN"
+            with m.State("NORM_RUN"):
+                m.d.comb += self.busy.eq(1)
+                head = f["n"][0]
+                width = Mux(head, hd, self.hidden)
                 base = r * width
-                m.d.comb += ra.addr.eq(f["a"] + base + i)
-                ready = Mux(f["n"][0], norm_d.ready, norm_h.ready)
-                with m.If((i < width) & ready):
-                    m.d.sync += [i.eq(i + 1), v_iss.eq(1)]
-                last_in = Signal()
-                m.d.sync += last_in.eq(i == width - 1)
-                for u, sel in ((norm_h, ~f["n"][0]), (norm_d, f["n"][0])):
-                    m.d.comb += [
-                        u.x.eq(ra.data),
-                        u.valid_in.eq(v_iss & sel),
-                        u.last.eq(last_in),
-                    ]
-                y_v = Mux(f["n"][0], norm_d.valid_out, norm_h.valid_out)
-                y_d = Mux(f["n"][0], norm_d.y, norm_h.y)
-                y_last = Mux(f["n"][0], norm_d.last_out, norm_h.last_out)
+                x_addr = Mux(head, norm_d.x_addr, norm_h.x_addr)
+                s_addr = Mux(head, norm_d.w_addr, norm_h.w_addr)
+                m.d.comb += [
+                    ra_row.eq(((f["a"] + base) >> 3) + x_addr),
+                    wr_row.eq((f["w"] >> 3) + s_addr),
+                ]
+                y_v = Mux(head, norm_d.y_valid, norm_h.y_valid)
                 with m.If(y_v):
-                    m.d.comb += [w_en.eq(1), w_addr.eq(f["c"] + base + j), w_data.eq(y_d)]
-                    m.d.sync += j.eq(j + 1)
-                with m.If(y_last):
-                    m.d.sync += [r.eq(r + 1), i.eq(0), j.eq(0)]
+                    write_row(((f["c"] + base) >> 3) + Mux(head, norm_d.y_chunk, norm_h.y_chunk),
+                              Mux(head, norm_d.y, norm_h.y))  # fmt: skip
+                with m.If(Mux(head, norm_d.done, norm_h.done)):
+                    m.d.sync += r.eq(r + 1)
                     with m.If(r + 1 == f["m"]):
                         m.next = "FETCH"
+                    with m.Else():
+                        m.next = "NORM_X"
 
             # -- LIN: the input's largest magnitude, the input out of the port as block-fixed
             # integers, the float32 results back --
-            with m.State("LIN_MAX"):
-                m.d.comb += [self.busy.eq(1), ra.addr.eq(f["a"] + i), lr.addr.eq(f["w"])]
-                with m.If(i < f["n"]):
+            with m.State("LIN_MAX"):  # a row of the input a cycle
+                m.d.comb += [self.busy.eq(1), ra_row.eq((f["a"] >> 3) + i), lr.addr.eq(f["w"])]
+                rows = f["n"] >> 3
+                with m.If(i < rows):
                     m.d.sync += [i.eq(i + 1), v_iss.eq(1)]
-                with m.If(v_iss & (ra.data[0:63] > mx)):
-                    m.d.sync += mx.eq(ra.data[0:63])
-                with m.If((i == f["n"]) & ~v_iss):
+                row_max = max_mag([lane(ra_data, k) for k in range(W)])
+                with m.If(v_iss & (row_max > mx)):
+                    m.d.sync += mx.eq(row_max)
+                with m.If((i == rows) & ~v_iss):
                     m.d.sync += i.eq(0)
                     m.next = "LIN_PRIME"
             with m.State("LIN_PRIME"):  # the first word's read, the linear's exponent offset's
-                m.d.comb += [self.busy.eq(1), ra.addr.eq(f["a"]), lr.addr.eq(f["w"])]
+                m.d.comb += [self.busy.eq(1), lr.addr.eq(f["w"])]
+                read_a(f["a"])
                 m.next = "LIN_SEND"
             with m.State("LIN_SEND"):  # a word a cycle: word i on the port, the next one read
                 m.d.comb += [self.busy.eq(1), self.lin_id.eq(f["w"]), self.lin_rows.eq(f["m"]),
                              self.lin_exp.eq(lin_e), lr.addr.eq(f["w"])]  # fmt: skip
                 m.d.sync += l_off.eq(lr.data)
                 m.d.comb += [
-                    ra.addr.eq(f["a"] + i),
                     self.lin_data.eq(q_word),
                     self.lin_valid.eq(1),
                     self.lin_last.eq(i == f["n"] - 1),
                 ]
                 with m.If(self.lin_ready):
-                    m.d.comb += ra.addr.eq(f["a"] + i + 1)
+                    read_a(f["a"] + i + 1)
                     m.d.sync += i.eq(i + 1)
                     with m.If(i == f["n"] - 1):
                         m.next = "LIN_RECV"
+                with m.Else():
+                    read_a(f["a"] + i)
             with m.State("LIN_RECV"):
                 m.d.comb += [self.busy.eq(1), self.res_ready.eq(1), self.lin_id.eq(f["w"]),
                              self.lin_rows.eq(f["m"]), self.lin_exp.eq(lin_e)]  # fmt: skip
                 raw = f["aux"][0]
-                take_results(self.res_valid, Mux(raw, Cat(self.res_data, Const(0, 32)), res_f64))
+                with m.If(self.res_valid):
+                    write_word(f["c"] + j, Mux(raw, Cat(self.res_data, Const(0, 32)), res_f64))
+                    m.d.sync += j.eq(j + 1)
                 with m.If(j == f["m"]):
                     with m.If(raw):
                         m.next = "LIN_EXP"
                     with m.Else():
                         m.next = "FETCH"
             with m.State("LIN_EXP"):  # raw: the results' power of two after them (lin_e is
-                m.d.comb += [  # the input's, mx kept until the next input's LIN_MAX)
-                    self.busy.eq(1),
-                    w_en.eq(1),
-                    w_addr.eq(f["c"] + f["m"]),
-                    w_data.eq(lin_e + l_off),  # sign-extended
-                ]
+                m.d.comb += self.busy.eq(1)  # the input's, mx kept until the next LIN_MAX)
+                write_word(f["c"] + f["m"], (lin_e + l_off).as_signed())
                 m.next = "FETCH"
 
-            # -- KVW / ATTN: a head's chunks of eight words gathered from vmem --
+            # -- KVW / ATTN: a head's chunks, a row a cycle --
             # KVW: for each key-value head r, its keys' chunks then its values' (phase 0 / 1);
-            # ATTN: head r's query chunks, then the head run and its output written
-            with m.State("GATHER"):
-                m.d.comb += self.busy.eq(1)
-                is_kv = f["op"] == KVW
-                src = Mux(is_kv & phase[0], f["b"], f["a"])
-                word = i * LANES + gat_l  # the chunk's word being read
-                m.d.comb += ra.addr.eq(src + r * hd + word)
-                gl_d, gz_d = Signal(4), Signal()
-                m.d.sync += [gl_d.eq(gat_l), gz_d.eq(word >= hd), v_iss.eq(gat_l < LANES)]
-                with m.If(gat_l < LANES):
-                    m.d.sync += gat_l.eq(gat_l + 1)
-                with m.If(v_iss):
-                    for lane in range(LANES):
-                        with m.If(gl_d == lane):
-                            m.d.sync += chunk[64 * lane : 64 * (lane + 1)].eq(Mux(gz_d, 0, ra.data))
-                with m.If((gat_l == LANES) & ~v_iss):  # the chunk is whole
-                    m.next = "PUT"
-            with m.State("PUT"):
-                m.d.comb += self.busy.eq(1)
-                is_kv = f["op"] == KVW
+            # ATTN: for each key-value head r, its query heads' chunks (head qh of the group,
+            # the group's heads one after another in vmem), then their run and outputs written
+            is_kv = f["op"] == KVW
+            src = Mux(is_kv & phase[0], f["b"], f["a"])
+            head_row = (src + Mux(is_kv, r * hd, r * (group * hd))) >> 3
+            with m.State("GATHER"):  # the head's first chunk read
+                m.d.comb += [self.busy.eq(1), ra_row.eq(head_row)]
+                m.next = "PUT"
+            with m.State("PUT"):  # chunk i on port A; chunk i + 1 read
                 m.d.comb += [
+                    self.busy.eq(1),
+                    ra_row.eq(head_row + qh * ch + i + 1),
                     attn.kv_slot.eq(f["w"] + r),
                     attn.kv_key.eq(self.pos),
                     attn.kv_chunk.eq(i),
-                    attn.kv_data.eq(chunk),
+                    attn.kv_data.eq(ra_data),
                     attn.kv_we.eq(Mux(is_kv, Mux(phase[0], 2, 1), 0)),
+                    attn.q_head.eq(qh),
                     attn.q_chunk.eq(i),
-                    attn.q_data.eq(chunk),
+                    attn.q_data.eq(ra_data),
                     attn.q_we.eq(~is_kv),
                 ]
-                m.d.sync += [gat_l.eq(0), i.eq(i + 1)]
-                m.next = "GATHER"
+                m.d.sync += i.eq(i + 1)
                 with m.If(i == ch - 1):
                     m.d.sync += i.eq(0)
-                    with m.If(is_kv):
+                    with m.If(~is_kv & (qh != group - 1)):
+                        m.d.sync += qh.eq(qh + 1)  # the group's next query head
+                    with m.Elif(is_kv):
                         with m.If(phase == 0):
                             m.d.sync += phase.eq(1)  # the values next
+                            m.next = "GATHER"
                         with m.Else():
                             m.d.sync += [phase.eq(0), r.eq(r + 1)]
                             with m.If(r + 1 == f["m"]):
                                 m.next = "FETCH"
+                            with m.Else():
+                                m.next = "GATHER"
                     with m.Else():
+                        m.d.sync += qh.eq(0)
                         m.next = "ATTN_GO"
-            with m.State("ATTN_GO"):  # once the previous head's run is over
+            with m.State("ATTN_GO"):  # once the previous group's run is over
                 m.d.comb += self.busy.eq(1)
                 n_keys = self.pos + 1
                 window = f["aux"]
@@ -523,35 +605,31 @@ class LayerSeq(wiring.Component):
                     attn.n.eq(n_keys),
                     attn.lo.eq(Mux((window != 0) & (n_keys > window), n_keys - window, 0)),
                     attn.scale.eq(f["imm"]),
-                    attn.slot.eq(f["w"] + r // group),
+                    attn.slot.eq(f["w"] + r),
                 ]
                 with m.If(~attn.busy & ~yq.r_rdy):
                     m.d.comb += attn.start.eq(1)
-                    m.d.sync += [y_word.eq(0), j.eq(0)]
+                    m.d.sync += j.eq(0)
                     m.next = "ATTN_RUN"
-                with m.Elif(yq.r_rdy):  # the previous head's padding groups
+                with m.Elif(yq.r_rdy):  # the previous group's padding groups
                     m.d.comb += yq.r_en.eq(1)
-            with m.State("ATTN_RUN"):
+            with m.State("ATTN_RUN"):  # each output group's rows, head qh's a cycle
                 m.d.comb += self.busy.eq(1)
-                # write the buffered groups' words that are inside the head
-                y = yq.r_data[: 64 * LANES]
-                yg = yq.r_data[64 * LANES :]
-                col = yg * LANES + y_word
+                y = yq.r_data[: 64 * W * group].word_select(qh, 64 * W)
+                yg = yq.r_data[64 * W * group :]
                 with m.If(yq.r_rdy):
-                    with m.If(col < hd):
-                        m.d.comb += [
-                            w_en.eq(1),
-                            w_addr.eq(f["c"] + r * hd + col),
-                            w_data.eq(y.word_select(y_word, 64)),
-                        ]
-                        m.d.sync += j.eq(j + 1)
-                    m.d.sync += y_word.eq(y_word + 1)
-                    with m.If(y_word == LANES - 1):
+                    with m.If(yg < ch):
+                        write_row(((f["c"] + r * (group * hd)) >> 3) + qh * ch + yg, y)
+                        with m.If(qh == group - 1):
+                            m.d.comb += yq.r_en.eq(1)
+                            m.d.sync += [qh.eq(0), j.eq(j + W)]
+                        with m.Else():
+                            m.d.sync += qh.eq(qh + 1)
+                    with m.Else():
                         m.d.comb += yq.r_en.eq(1)
-                        m.d.sync += y_word.eq(0)
                 with m.If(j == hd):
-                    m.d.sync += [r.eq(r + 1), i.eq(0), gat_l.eq(0), j.eq(0)]
-                    with m.If(r + 1 == f["m"]):
+                    m.d.sync += [r.eq(r + 1), i.eq(0), j.eq(0)]
+                    with m.If((r + 1) * group == f["m"]):
                         m.next = "ATTN_DRAIN"
                     with m.Else():
                         m.next = "GATHER"
@@ -560,15 +638,22 @@ class LayerSeq(wiring.Component):
                 with m.If(~attn.busy & ~yq.r_rdy):
                     m.next = "FETCH"
         # the running instruction's writes (the host's, while idle, are not an instruction's)
+        w_first = Mux(w_full, w_row << 3, Cat(w_sel, w_row))
+        w_count = Mux(w_full, W, 1)
+        w_mag = Mux(w_full, max_mag([lane(w_data, k) for k in range(W)]), w_data[0:63])
         with m.If(w_en & ~fsm.ongoing("IDLE")):
+            w_end = w_first + w_count
             with m.If(o_cnt == 0):
-                m.d.sync += [o_lo.eq(w_addr), o_cnt.eq(1), o_max.eq(w_data[0:63])]
-            with m.Elif(w_addr == o_lo + o_cnt):
-                m.d.sync += o_cnt.eq(o_cnt + 1)
-                with m.If(w_data[0:63] > o_max):
-                    m.d.sync += o_max.eq(w_data[0:63])
+                m.d.sync += [o_lo.eq(w_first), o_hi.eq(w_end), o_cnt.eq(w_count),
+                             o_max.eq(w_mag)]  # fmt: skip
             with m.Else():
-                m.d.sync += o_ok.eq(0)
+                m.d.sync += o_cnt.eq(o_cnt + w_count)
+                with m.If(w_first < o_lo):
+                    m.d.sync += o_lo.eq(w_first)
+                with m.If(w_end > o_hi):
+                    m.d.sync += o_hi.eq(w_end)
+                with m.If(w_mag > o_max):
+                    m.d.sync += o_max.eq(w_mag)
         # performance counters: cleared when a run starts
         run_c, lin_c = Signal(48), Signal(48)
         m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c), self.perf_pc.eq(pc)]
@@ -616,6 +701,10 @@ class Gemma3Layout:
             self.v[name] = at
             at += size
         self.vwords = at
+        # the banked memories read a row of eight words: every vector starts on a row (the
+        # LM head's top-k words, last, are written a word at a time)
+        if any(size % LANES for name, size in sizes if name != "top"):
+            raise ValueError(f"the layer unit's vectors are multiples of {LANES} words")
         self.norms = ("input_layernorm", "post_attention_layernorm",
                       "pre_feedforward_layernorm", "post_feedforward_layernorm")  # fmt: skip
         per = 4 * self.hidden + 2 * self.head_dim

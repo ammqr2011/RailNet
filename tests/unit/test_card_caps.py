@@ -45,6 +45,7 @@ EXACT_CARD = {
     "defer_depth": 16,
     "prog_entries": 4,  # the programming engine writes four entries a cycle
     "topk": 16,  # a top-k unit on the results (the LM head on the card)
+    "prog_overlap": True,  # codebooks load under the layer before
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -79,6 +80,7 @@ GRID = EXACT_CARD | {
     "defer_depth": 0,
     "prog_entries": 0,  # built before wide programming: one entry a cycle
     "topk": 0,  # no top-k unit
+    "prog_overlap": False,  # codebooks load between layers
     "word_w": None,
     "load_w": None,
 }

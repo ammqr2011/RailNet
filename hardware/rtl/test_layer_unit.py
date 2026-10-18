@@ -541,3 +541,117 @@ def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed, n_max):
         np.uint64,
     )
     np.testing.assert_array_equal(got, want)
+
+
+def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16):
+    """AttnHead(heads = len(q), lanes) on one key-value head's keys and values: each head's
+    output bits and the run's cycles."""
+    from hardware.rtl.layer_unit import AttnHead
+
+    heads, d = q.shape
+    n = len(k)
+    dut = AttnHead(d, n_max=n_max, heads=heads, lanes=lanes)
+    out = {}
+
+    def word(vals):
+        return sum(
+            int(b) << (64 * j) for j, b in enumerate(np.asarray(vals, np.float64).view(np.uint64))
+        )
+
+    async def tb(ctx):
+        for t in range(n):
+            for c in range(dut.chunks):
+                for we, mat in ((1, k), (2, v)):
+                    ctx.set(dut.kv_we, we)
+                    ctx.set(dut.kv_key, t)
+                    ctx.set(dut.kv_chunk, c)
+                    ctx.set(dut.kv_data, word(mat[t, c * LANES : (c + 1) * LANES]))
+                    await ctx.tick()
+        ctx.set(dut.kv_we, 0)
+        for h in range(heads):
+            for c in range(dut.chunks):
+                ctx.set(dut.q_we, 1)
+                ctx.set(dut.q_head, h)
+                ctx.set(dut.q_chunk, c)
+                ctx.set(dut.q_data, word(q[h, c * LANES : (c + 1) * LANES]))
+                await ctx.tick()
+        ctx.set(dut.q_we, 0)
+        ctx.set(dut.n, n)
+        ctx.set(dut.lo, lo)
+        ctx.set(dut.scale, int(np.float64(q_scale).view(np.uint64)))
+        ctx.set(dut.start, 1)
+        await ctx.tick()
+        ctx.set(dut.start, 0)
+        cycles = 0
+        while True:
+            await ctx.tick()
+            cycles += 1
+            if ctx.get(dut.y_valid):
+                g = ctx.get(dut.y_group)
+                assert g not in out, f"group {g} twice"
+                out[g] = ctx.get(dut.y)
+            if ctx.get(dut.done):
+                break
+            assert cycles < 20000
+        out["cycles"] = cycles
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    mask = 2**64 - 1
+    got = np.array(
+        [
+            [
+                (out[g] >> (64 * (LANES * h + j))) & mask
+                for g in range(dut.chunks)
+                for j in range(LANES)
+            ]
+            for h in range(heads)
+        ],
+        np.uint64,
+    )
+    return got, out["cycles"]
+
+
+@pytest.mark.parametrize(
+    "heads,lanes,d,n,lo,seed",
+    [
+        (2, 1, 64, 13, 0, 7),
+        (4, 1, 24, 7, 3, 8),
+        (1, 2, 64, 13, 0, 9),
+        (2, 4, 64, 40, 9, 10),
+        (4, 2, 24, 7, 3, 11),
+        (1, 8, 64, 1, 0, 12),
+    ],
+)
+def test_grouped_attention_heads_are_the_hosts(heads, lanes, d, n, lo, seed):
+    """Grouped-query attention: ``heads`` query heads on one key-value head through one
+    AttnHead, sharing each key and value read, with ``lanes`` dot products and mixes a head
+    splitting the keys and the value columns -- every head's output the host's attend() for
+    that head, bit for bit; the heads in the cycles one head takes, and D lanes in about
+    1/D of one lane's scores and mix."""
+    from railnet import hostmath
+    from railnet.transformer import causal_mask, softmax_last
+
+    rng = np.random.default_rng(seed)
+    q = rng.standard_normal((heads, d)) * 3.0
+    k = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-3, 3, (n, 1))
+    v = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-6, 6, (n, d))
+    q_scale = float(d**-0.5)
+    window = n - lo if lo else None
+    scores = hostmath.attn_scores(q[:, None, :], np.broadcast_to(k, (heads, n, d))) * q_scale
+    scores = causal_mask(scores, 1, n, n - 1, sliding_window=window)
+    want = hostmath.attn_mix(softmax_last(scores), np.broadcast_to(v, (heads, n, d)))[:, 0]
+    want = want.view(np.uint64)
+
+    got, cycles = _attend_rtl(q, k, v, lo, q_scale, lanes=lanes, n_max=max(16, n))
+    for h in range(heads):
+        np.testing.assert_array_equal(got[h], want[h], err_msg=f"head {h}")
+    _, one = _attend_rtl(q[:1], k, v, lo, q_scale, lanes=1, n_max=max(16, n))
+    if lanes == 1:
+        assert cycles == one
+    else:  # the scores and the mix, D x fewer; the softmax and the pipelines' fill stay
+        ch = d // LANES
+        lane_part = 2 * ch * n * (1 - 1 / lanes)
+        assert cycles <= one - 0.7 * lane_part + 40, (cycles, one)
