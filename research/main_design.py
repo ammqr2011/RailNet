@@ -237,7 +237,10 @@ STEPS = [
     ("5 + rows longer than 1,152 inputs split across tiles", {"pass_max": 1152}),
     ("6 + LM head on the card", {"lm_head_on_card": True}),
     ("7 + the layer's own math on the card", {"layer_on_card": True}),
-    ("8 + results out of the tile array 8 words a cycle", {"result_words": 8}),
+    (
+        "8 + results out of the tile array 8 words a cycle (built: result_words)",
+        {"result_words": 8},
+    ),
     (
         "9 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
         {"pass_max": 288, "stage_b_rate": 4, "merge_words": 4},

@@ -1355,6 +1355,21 @@ CLAIMS_DATABASE = [
         "status": "PARTIAL",
         "notes": "Cycles with the linears answered at once (the sequencer's linear port, a word a cycle each way, is 31,388 of a layer's 36,247 at position 0 and is the next bound at thousands of tiles). Eight lanes pad a 256-wide head's 32 chunks to 48 column groups (a third of the mix's slots). Not synthesized at this width: the eight-wide units are ~8x the element-wise logic of results/layer_seq_synth_ecp5.json. The 12-tile Verilator Gemma run (CLM-89) was on the one-element sequencer.",
     },
+    {
+        "claim_id": "CLM-93",
+        "category": "Card: the tile array's results out eight a beat to the layer sequencer",
+        "claim": "The card's results leave the tile array result_words a beat (the gather, an R-lane top-k unit merged at the end, the dispatcher, the sequencer's port and its vmem write), the host's path still a word a beat -- and a token on the card still gives the host's hidden state, final norm, top-k and greedy token. In the main-design model this is step 8: without it a pass of 4,096 rows takes 4,096 cycles to empty and bounds 4,096 tiles at 1,062 tok/s (929 with the layer unit as built); with it 2,296 (1,753).",
+        "claimed_value": "TopKLanes = card_topk at 1-8 lanes (ties across lanes to the earlier row); the resident card's top-k at result_words 1 and 8 = card_topk of dispatch_linear's results; the two-layer Gemma3 model on a 4-tile card with results 8 a beat and each linear's codebook loaded under the one before (prog_overlap, the dispatcher's tables swapping and loading): hidden state, final norm, top-4 and the certified token the host's at every step; R results a beat land across two vmem rows (a raw linear's words and its power of two too).",
+        "source": "hardware/rtl/noc.py (ResultGatherConcentrator words), hardware/rtl/topk.py (TopKLanes), hardware/rtl/top.py, hardware/rtl/resident.py (result_words, r_axis), hardware/rtl/layer_card.py, hardware/rtl/layer_seq.py (res_words), railnet/runtime/card_caps.py (0xA8 bits 12-15), research/main_design.py (result_words); hardware/rtl/test_topk.py, tests/hardware/test_bf16w_card_cosim.py, tests/hardware/test_layer_card.py, hardware/rtl/test_layer_seq.py",
+        "reproduction_command": "python -m pytest -q -W ignore hardware/rtl/test_topk.py tests/hardware/test_layer_card.py -k 'lanes or amaranth-wide'",
+        "reproduction_timeout_s": 7200,
+        "expected_result": "all passed",
+        "actual_result": "CONFIRMED 2026-10-20 (Amaranth simulation). Found on the way: the eight-wide sequencer's word write replicated a narrow signed value instead of sign-extending it, so a raw linear's power of two (the LM head's top-k scale) came out wrong since 4abfd6c -- fixed, with a test that fails without it; and the host serializer first took beats meant for the wide port or the top-k unit -- fixed before any run",
+        "evidence_tier": "SIMULATED (RTL, Amaranth)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "Exercised at 4 tiles (one beat a pass) and in unit tests at 8 lanes; a pass of thousands of tiles has not been simulated. The modelled numbers are MODELLED. Batched passes (B > 1) keep one result a beat.",
+    },
 ]
 
 

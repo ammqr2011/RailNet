@@ -38,15 +38,18 @@ streamed from one HBM3 stack (819 GB/s peak, 80 % usable). Each step keeps the o
 | 5 + rows over 1,152 inputs split across tiles (K-split) | 608,572 | 36.5 | 36.7 | 36.8 | 35.6 | host work |
 | 6 + LM head on the card | 871,285 | 84.0 | 85.6 | 85.9 | 77.1 | host work |
 | 7 + the layer's own math on the card | 938,625 | 856 | 1,062 | 1,097 | 460 | card: results out, a word a cycle |
-| 8 + results out of the tile array 8 words a cycle (8 B for B tokens a pass) | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
+| 8 + results out of the tile array 8 words a cycle (**built**: `result_words`, CLM-93; 8 B for B tokens a pass) | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
 | 9 + short passes (288 inputs, Stage B 4 rails a cycle, 4-word merge) | 385,165 | 889 | 2,576 | 3,759 | 460 | card / weight memory |
 
 The tile array's results leave it a word a cycle as built (the gather, and the top-k unit's one
 insertion a cycle): a pass of thousands of rows then takes thousands of cycles to empty --
 longer than its 1,152 inputs. On 12 tiles that is 12 cycles a pass, nothing; from ~2,000 tiles
-it is the card's bound (step 7), and a gather (and top-k) of 8 words a cycle, assumed in step
-8, hides it again. The model counted none of it before this term (section 2's and the paper's
-2,296 then needed it implicitly).
+it is the card's bound (step 7), and a gather (and top-k) of 8 words a cycle (step 8) hides it
+again. The model counted none of it before this term (section 2's and the paper's 2,296 then
+needed it implicitly). Step 8 is now RTL (`result_words`): the gather sends 8 tiles' results a
+beat, the top-k unit takes them in 8 lanes merged at the end, the dispatcher and the sequencer
+take 8 a beat and write them into vmem the same cycle, and the host's path stays a word a beat
+-- simulated with the host's bits on the two-layer model's card (CLM-93).
 
 What the table says:
 

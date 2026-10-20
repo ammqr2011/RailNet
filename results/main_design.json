@@ -64,7 +64,7 @@
    }
   },
   {
-   "step": "8 + results out of the tile array 8 words a cycle",
+   "step": "8 + results out of the tile array 8 words a cycle (built: result_words)",
    "changes": {
     "result_words": 8
    }
@@ -2115,7 +2115,7 @@
     "weights": "streamed from one HBM3 stack"
    }
   ],
-  "8 + results out of the tile array 8 words a cycle": [
+  "8 + results out of the tile array 8 words a cycle (built: result_words)": [
    {
     "tiles": 12,
     "tokens_per_pass": 1,
