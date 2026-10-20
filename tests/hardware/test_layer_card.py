@@ -46,10 +46,13 @@ def tiny(tmp_path_factory):
     return src, out, max(int(e["rails"]) for e in report["tensors"].values())
 
 
-@pytest.mark.parametrize("sim", ["amaranth", "verilator"])
+@pytest.mark.parametrize("sim", ["amaranth", "verilator", "amaranth-wide"])
 def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
     """``sim``: the card in Amaranth's simulator (on-chip card memory) or compiled by Verilator
-    (card memory behind its external port, 12 cycles away) -- the same host bits either way."""
+    (card memory behind its external port, 12 cycles away) -- the same host bits either way.
+    ``amaranth-wide``: the card's results eight a beat to the sequencer (and the LM head's
+    into an eight-lane top-k unit), and each linear's codebook loaded under the one before
+    (two banks; the dispatcher's tables swap and load, the first preloaded)."""
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.card_lm_head import CardArgmax
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
@@ -86,6 +89,9 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
     card = dict(datapath="bf16w", lanes=3, acc_lanes=2, defer_depth=2, num_tiles=4,
                 rails=rails, codebook_depth=512, resident_words=4096, x_depth=128,
                 prog_words=8192, topk=K)  # fmt: skip
+    wide = sim == "amaranth-wide"
+    if wide:
+        card |= dict(result_words=8, prog_overlap=True, codebook_banks=2)
     if sim == "verilator":
         if shutil.which("verilator") is None:
             pytest.skip("verilator is not installed")
@@ -101,19 +107,20 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
         # load every linear resident, as for the host's own dispatch; then the card's tables:
         # each linear's writes, bubbles and stream length, and its exponent offset
         writes, bubbles, tab, offsets = [], [], [], []
-        for b in range(L):
-            for role in ROLES:
-                compiled = model._linears[b][role]
-                drv.load_resident(compiled)
-                d = drv.resident_dispatch(compiled)
-                assert d["beats"] == int(compiled.in_features) + len(d["bubbles"])
-                tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
-                                    len(d["bubbles"]), d["beats"]))  # fmt: skip
-                writes += [dispatch_word(o, v) for o, v in d["writes"]]
-                bubbles += d["bubbles"]
-                offsets.append(d["exp_offset"] & 0xFFFF)
-        drv.load_resident(head)  # the LM head, its results through the top-k unit
-        d = drv.resident_dispatch(head, topk=True)
+        order = [model._linears[b][role] for b in range(L) for role in ROLES] + [head]
+        for compiled in order:  # the LM head's results go through the top-k unit
+            drv.load_resident(compiled)
+        for n, compiled in enumerate(order[:-1]):
+            nxt = order[n + 1] if wide else None  # its codebook loads under this one
+            d = drv.resident_dispatch(compiled, next_compiled=nxt)
+            assert d["beats"] == int(compiled.in_features) + len(d["bubbles"])
+            tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
+                                len(d["bubbles"]), d["beats"]))  # fmt: skip
+            writes += [dispatch_word(o, v) for o, v in d["writes"]]
+            bubbles += d["bubbles"]
+            offsets.append(d["exp_offset"] & 0xFFFF)
+        # (after the LM head, the next token's first linear)
+        d = drv.resident_dispatch(head, topk=True, next_compiled=order[0] if wide else None)
         assert d["rows"] == 2 * K
         tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles), len(d["bubbles"]),
                             d["beats"]))  # fmt: skip
@@ -137,6 +144,10 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
                   for k, s in enumerate(np.asarray(final, dtype=np.float64))]  # fmt: skip
         bridge.seq_write("w", norms)
         bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
+        if wide:  # the first linear's codebook, before the first token
+            for offset, value in drv.resident_preload(order[0]):
+                drv.write_csr(offset, value)
+            assert caps["result_words"] == 8 and caps["prog_overlap"]
 
         got, got_hn, got_top, cycles, perfs = [], [], [], [], []
         for pos, t in enumerate(tokens):

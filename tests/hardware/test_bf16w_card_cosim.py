@@ -349,11 +349,14 @@ def test_two_lane_resident_card_real_gemma_slice():
     assert writes == 6
 
 
-def test_the_top_k_unit_returns_the_layers_largest_results():
+@pytest.mark.parametrize("result_words", [1, 8])
+def test_the_top_k_unit_returns_the_layers_largest_results(result_words):
     """REG_TOPK: a resident layer's results go into the card's top-k unit, which returns
     the k largest and their rows -- card_topk of what dispatch_linear returns, value for
     value -- for one layer, after which results pass through again; fewer rows than k
-    come back as just those rows."""
+    come back as just those rows. ``result_words`` 8: the tiles' results leave eight a beat
+    (here a beat of four tiles), the unit's eight lanes merge at the end, and the host still
+    reads a word a beat."""
     from railnet.runtime.card_lm_head import card_topk
 
     rng = np.random.default_rng(23)
@@ -369,6 +372,7 @@ def test_the_top_k_unit_returns_the_layers_largest_results():
         x_depth=64,
         prog_words=512,
         topk=8,
+        result_words=result_words,
     )
     try:
         drv = RailNetPCIeDriver(bridge=bridge)

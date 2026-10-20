@@ -55,7 +55,13 @@ class RailNetTop(wiring.Component):
         acc_lanes: int | None = None,
         defer_depth: int = 32,
         prog_entries: int = 1,
+        result_words: int = 1,
     ):
+        # result_words = R > 1: the results leave R tiles' a beat (m_axis_tkeep marks the
+        # active ones) -- a pass of N tiles empties in N / R cycles (ResultGatherConcentrator)
+        if result_words > 1 and batch > 1:
+            raise ValueError("a wide result stream takes one token a pass")
+        self.result_words = result_words
         if batch > 1 and (datapath != "bf16w" or not weight_stream):
             raise ValueError("batched passes need BF16-weight tiles and the weight stream")
         # batch = B > 1: a beat carries B activations (token b at bits [b * act_w, ...)) and
@@ -155,10 +161,11 @@ class RailNetTop(wiring.Component):
                 # -----------------------------------------------------
                 # AXI4-Stream Master Interface (Output Results)
                 # -----------------------------------------------------
-                "m_axis_tdata": Out(signed(ACC_W)),
+                "m_axis_tdata": Out(signed(ACC_W) if result_words == 1 else ACC_W * result_words),
                 "m_axis_tvalid": Out(1),
                 "m_axis_tready": In(1),
                 "m_axis_tlast": Out(1),
+                **({"m_axis_tkeep": Out(result_words)} if result_words > 1 else {}),
                 # -----------------------------------------------------
                 # Direct Weight/Route Programming Interface
                 # -----------------------------------------------------
@@ -244,6 +251,7 @@ class RailNetTop(wiring.Component):
             "prog_entries": int(self.prog_entries),
             "topk": 0,  # the top-k unit sits on the resident card's results
             "prog_overlap": False,  # codebooks load between layers (ResidentWeightTop)
+            "result_words": int(self.result_words),
         }
 
     def elaborate(self, platform):
@@ -295,7 +303,9 @@ class RailNetTop(wiring.Component):
         broadcaster = PipelinedBroadcaster(num_tiles=self.num_tiles, act_w=self.x_w)
         m.submodules.broadcaster = broadcaster
 
-        gather = ResultGatherConcentrator(num_tiles=self.num_tiles, batch=self.batch)
+        gather = ResultGatherConcentrator(
+            num_tiles=self.num_tiles, batch=self.batch, words=self.result_words
+        )
         m.submodules.gather = gather
 
         m.d.comb += self.grid_idle.eq(
@@ -418,6 +428,7 @@ class RailNetTop(wiring.Component):
             self.m_axis_tvalid.eq(gather.m_axis_tvalid),
             self.m_axis_tlast.eq(gather.m_axis_tlast),
             gather.m_axis_tready.eq(self.m_axis_tready),
+            *([self.m_axis_tkeep.eq(gather.m_axis_tkeep)] if self.result_words > 1 else []),
         ]
         mask_now = Mux(self.seq_mask_en, self.seq_tile_mask, csr.tile_mask)
 

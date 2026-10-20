@@ -81,7 +81,7 @@ from hardware.rtl.axi import REG_CTRL, REG_IN_FEATURES
 from hardware.rtl.int8_tile import ACC_W
 from hardware.rtl.route_code import RouteCodeDecoder
 from hardware.rtl.top import STREAM_FIELD_W, RailNetTop
-from hardware.rtl.topk import TopK
+from hardware.rtl.topk import TopKLanes
 
 REG_WEIGHT_BASE = 0x40
 REG_LOAD_ADDR = 0x44
@@ -168,11 +168,16 @@ class ResidentWeightTop(wiring.Component):
         prog_entries: int = 1,
         topk: int = 0,
         prog_overlap: bool = False,
+        result_words: int = 1,
     ):
         if prog_overlap and (datapath != "bf16w" or codebook_banks != 2):
             raise ValueError("loading a codebook under a pass needs the exact card (bf16w) "
                              "and two codebook banks")  # fmt: skip
         self.prog_overlap = bool(prog_overlap)
+        # result_words = R > 1: the core's results leave R a beat; the host still reads a word
+        # a beat, the card's own consumer (the layer sequencer's dispatcher) takes them R a
+        # beat on r_axis while r_axis_sel
+        self.result_words = result_words
         if topk and (batch != 1 or datapath != "bf16w"):
             raise ValueError("the top-k unit takes one token's float32 results (bf16w, batch 1)")
         self.topk = topk
@@ -245,6 +250,7 @@ class ResidentWeightTop(wiring.Component):
             defer_depth=defer_depth,
             # the engine writes prog_entries codebook entries (or rails) a cycle
             prog_entries=prog_entries,
+            result_words=result_words,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails
@@ -287,6 +293,17 @@ class ResidentWeightTop(wiring.Component):
                 "s_axis_load_tready": Out(1),
             }
         )
+        if result_words > 1:
+            ports.update(
+                {
+                    "r_axis_sel": In(1),
+                    "r_axis_tdata": Out(ACC_W * result_words),
+                    "r_axis_tkeep": Out(result_words),
+                    "r_axis_tvalid": Out(1),
+                    "r_axis_tready": In(1),
+                    "r_axis_tlast": Out(1),
+                }
+            )
         if weight_port == "external":
             ports.update(
                 {
@@ -322,6 +339,7 @@ class ResidentWeightTop(wiring.Component):
             "abort": self.abort,  # CTRL bit 1 aborts a layer; REG_CARD_STATE / _PROGRESS
             "topk": self.topk,
             "prog_overlap": self.prog_overlap,  # a codebook loads under the pass before
+            "result_words": self.result_words,
         }
 
     def elaborate(self, platform):
@@ -1043,33 +1061,101 @@ class ResidentWeightTop(wiring.Component):
                     with m.Case(REG_CODE_LEN + 4 * (g - 1)):
                         m.d.sync += code_len[g - 1].eq(snoop_data)
 
-        # ---- results pass straight through (an abort drops them) ----
-        if not self.topk:
+        # ---- results: to the host (a word a beat), into the top-k unit, or -- R a beat --
+        # to the card's own consumer on r_axis (an abort drops them) ----
+        R = self.result_words  # noqa: N806
+        c_data, c_valid, c_last = core.m_axis_tdata, core.m_axis_tvalid, core.m_axis_tlast
+        c_keep = core.m_axis_tkeep if R > 1 else Const(1, 1)
+        c_ready = Signal()
+        m.d.comb += core.m_axis_tready.eq(c_ready | aborting)
+        c_count = Signal(range(R + 1))  # the beat's results (a prefix of its words)
+        for n in range(R):
+            with m.If(c_keep[n]):
+                m.d.comb += c_count.eq(n + 1)
+        # the host's path: a word a beat (R > 1: each beat's results one after another)
+        h_data, h_valid, h_last, h_ready = Signal(ACC_W), Signal(), Signal(), Signal()
+        h_take = Signal()  # the host path takes the core's beat now
+        if R == 1:
             m.d.comb += [
-                self.m_axis_tdata.eq(core.m_axis_tdata),
-                self.m_axis_tvalid.eq(core.m_axis_tvalid & ~aborting),
-                self.m_axis_tlast.eq(core.m_axis_tlast),
-                core.m_axis_tready.eq(self.m_axis_tready | aborting),
-            ]
+                h_data.eq(c_data), h_valid.eq(c_valid), h_last.eq(c_last),
+                h_take.eq(h_ready),
+            ]  # fmt: skip
         else:
-            # ... or, armed by REG_TOPK, into the top-k unit, which then sends its entries
+            sbuf, scount = Signal(ACC_W * R), Signal(range(R + 1))
+            spos, slast, sfull = Signal(range(R)), Signal(), Signal()
+            m.d.comb += [
+                h_data.eq(sbuf.word_select(spos, ACC_W)),
+                h_valid.eq(sfull),
+                h_last.eq(slast & (spos == scount - 1)),
+                h_take.eq(~sfull),
+            ]
+            with m.If(sfull & h_ready):
+                m.d.sync += spos.eq(spos + 1)
+                with m.If(spos == scount - 1):
+                    m.d.sync += sfull.eq(0)
+        to_host = Signal()  # the host's path is the core's results' consumer now
+        if R > 1:
+            take_host = to_host & h_take & c_valid & ~aborting
+            with m.If(take_host):
+                m.d.sync += [sbuf.eq(c_data), scount.eq(c_count), spos.eq(0), slast.eq(c_last),
+                             sfull.eq(1)]  # fmt: skip
+            with m.If(aborting):
+                m.d.sync += sfull.eq(0)
+        wide = self.r_axis_sel if R > 1 else Const(0, 1)
+        if R > 1:
+            m.d.comb += [
+                self.r_axis_tdata.eq(c_data),
+                self.r_axis_tkeep.eq(c_keep),
+                self.r_axis_tlast.eq(c_last),
+            ]
+        out_data = Signal(ACC_W)
+        out_valid, out_last = Signal(), Signal()
+        m.d.comb += [
+            self.m_axis_tdata.eq(out_data),
+            self.m_axis_tvalid.eq(out_valid & ~aborting),
+            self.m_axis_tlast.eq(out_last),
+        ]
+        if not self.topk:
+            m.d.comb += [out_data.eq(h_data), out_valid.eq(h_valid), out_last.eq(h_last),
+                         h_ready.eq(self.m_axis_tready), to_host.eq(~wide)]  # fmt: skip
+            if R > 1:
+                with m.If(wide):
+                    m.d.comb += [
+                        self.r_axis_tvalid.eq(c_valid & ~aborting),
+                        c_ready.eq(self.r_axis_tready),
+                    ]
+                with m.Else():
+                    m.d.comb += c_ready.eq(h_take)
+            else:
+                m.d.comb += c_ready.eq(self.m_axis_tready)
+        else:
+            # ... or, armed by REG_TOPK, into the top-k unit (R lanes, merged at the end),
+            # which then sends its entries
             kk = self.topk
-            topk = TopK(k=kk, id_w=TOPK_ID_W)
+            topk = TopKLanes(k=kk, id_w=TOPK_ID_W, lanes=R)
             m.submodules.topk = topk
             rows = Signal(TOPK_ID_W + 1)  # armed: the layer's rows; 0: results pass through
             seen = Signal(TOPK_ID_W + 1)
+            merging = Signal()  # every row in: the lanes merge, then the entries go out
             emitting = Signal()
             e = Signal(range(2 * kk))
-            take = core.m_axis_tvalid & (rows != 0) & ~emitting & ~aborting
+            take = c_valid & (rows != 0) & ~merging & ~emitting & ~aborting
             m.d.comb += [
-                topk.value.eq(core.m_axis_tdata),
+                topk.value.eq(c_data),
                 topk.id.eq(seen),
+                topk.keep.eq(c_keep),
                 topk.valid.eq(take),
             ]
             with m.If(take):
-                m.d.sync += seen.eq(seen + 1)
-                with m.If(seen == rows - 1):
-                    m.d.sync += [emitting.eq(1), e.eq(0)]
+                m.d.sync += seen.eq(seen + c_count)
+                with m.If(seen + c_count >= rows):
+                    if R == 1:  # one lane: its entries are the k largest already
+                        m.d.sync += [emitting.eq(1), e.eq(0)]
+                    else:
+                        m.d.sync += merging.eq(1)
+                        m.d.comb += topk.merge.eq(1)
+            with m.If(merging & topk.merged):
+                m.d.sync += [merging.eq(0), emitting.eq(1), e.eq(0)]
             entry = e >> 1
             ids = [topk.ids[TOPK_ID_W * j : TOPK_ID_W * (j + 1)] for j in range(kk)]
             vals = [topk.vals[32 * j : 32 * (j + 1)] for j in range(kk)]
@@ -1084,30 +1170,36 @@ class ResidentWeightTop(wiring.Component):
                         ]
             with m.If(emitting):
                 m.d.comb += [
-                    self.m_axis_tdata.eq(Mux(e[0], val_word, id_word)),
-                    self.m_axis_tvalid.eq(~aborting),
-                    self.m_axis_tlast.eq(e == 2 * kk - 1),
+                    out_data.eq(Mux(e[0], val_word, id_word)),
+                    out_valid.eq(1),
+                    out_last.eq(e == 2 * kk - 1),
                 ]
                 with m.If(self.m_axis_tready & ~aborting):
                     m.d.sync += e.eq(e + 1)
                     with m.If(e == 2 * kk - 1):  # sent: disarmed, emptied
                         m.d.sync += [emitting.eq(0), rows.eq(0), seen.eq(0)]
                         m.d.comb += topk.clear.eq(1)
-            with m.Elif(rows != 0):
-                m.d.comb += core.m_axis_tready.eq(1)  # one result a cycle into the unit
-            with m.Else():
-                m.d.comb += [
-                    self.m_axis_tdata.eq(core.m_axis_tdata),
-                    self.m_axis_tvalid.eq(core.m_axis_tvalid & ~aborting),
-                    self.m_axis_tlast.eq(core.m_axis_tlast),
-                    core.m_axis_tready.eq(self.m_axis_tready | aborting),
-                ]
+            with m.Elif((rows != 0) & ~merging):
+                m.d.comb += c_ready.eq(1)  # a beat a cycle into the unit
+            with m.Elif(rows == 0):
+                m.d.comb += [out_data.eq(h_data), out_valid.eq(h_valid), out_last.eq(h_last),
+                             h_ready.eq(self.m_axis_tready), to_host.eq(~wide)]  # fmt: skip
+                if R > 1:
+                    with m.If(wide):
+                        m.d.comb += [
+                            self.r_axis_tvalid.eq(c_valid & ~aborting),
+                            c_ready.eq(self.r_axis_tready),
+                        ]
+                    with m.Else():
+                        m.d.comb += c_ready.eq(h_take)
+                else:
+                    m.d.comb += c_ready.eq(self.m_axis_tready)
             with m.If(aborting):
-                m.d.comb += core.m_axis_tready.eq(1)
-                m.d.sync += [emitting.eq(0), rows.eq(0), seen.eq(0)]
+                m.d.sync += [emitting.eq(0), merging.eq(0), rows.eq(0), seen.eq(0)]
                 m.d.comb += topk.clear.eq(1)
             with m.If(commit & (snoop_addr[0:8] == REG_TOPK)):
-                m.d.sync += [rows.eq(snoop_data[0 : TOPK_ID_W + 1]), seen.eq(0), emitting.eq(0)]
+                m.d.sync += [rows.eq(snoop_data[0 : TOPK_ID_W + 1]), seen.eq(0), emitting.eq(0),
+                             merging.eq(0)]  # fmt: skip
                 m.d.comb += topk.clear.eq(1)
 
         # ---- what the engine is doing (REG_CARD_STATE, REG_CARD_PROGRESS) ----

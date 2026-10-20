@@ -59,8 +59,10 @@ def dispatch_word(offset: int, value: int) -> int:
 class LinDispatch(wiring.Component):
     """The sequencer's linear port driven onto the resident top (module docstring)."""
 
-    def __init__(self, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024):
+    def __init__(self, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024, words: int = 1):
         self.ldepth, self.ddepth, self.bdepth = ldepth, ddepth, bdepth
+        # words = R: the card's results come R a beat (y_keep / res_keep: a prefix of them)
+        self.words = words
         super().__init__(
             {
                 # the tables: t_sel 0 the per-linear entries, 1 the writes, 2 the bubbles
@@ -75,7 +77,8 @@ class LinDispatch(wiring.Component):
                 "lin_last": In(1),
                 "lin_id": In(16),
                 "lin_rows": In(16),
-                "res_data": Out(32),
+                "res_data": Out(32 * words),
+                "res_keep": Out(words),
                 "res_valid": Out(1),
                 "res_ready": In(1),
                 # the card's side: an AXI-Lite master (writes), the activation stream, results
@@ -91,7 +94,8 @@ class LinDispatch(wiring.Component):
                 "x_valid": Out(1),
                 "x_ready": In(1),
                 "x_last": Out(1),
-                "y_data": In(32),
+                "y_data": In(32 * words),
+                "y_keep": In(words, init=(1 << words) - 1),
                 "y_valid": In(1),
                 "y_ready": Out(1),
                 "busy": Out(1),
@@ -213,12 +217,17 @@ class LinDispatch(wiring.Component):
                 m.d.comb += [
                     self.busy.eq(1),
                     self.res_data.eq(self.y_data),
+                    self.res_keep.eq(self.y_keep),
                     self.res_valid.eq(self.y_valid),
                     self.y_ready.eq(self.res_ready),
                 ]
+                count = Signal(range(self.words + 1))  # the beat's results (a prefix)
+                for n in range(self.words):
+                    with m.If(self.y_keep[n]):
+                        m.d.comb += count.eq(n + 1)
                 with m.If(self.y_valid & self.res_ready):
-                    m.d.sync += got.eq(got + 1)
-                    with m.If(got + 1 == rows):
+                    m.d.sync += got.eq(got + count)
+                    with m.If(got + count >= rows):
                         m.next = "IDLE"
         return m
 
@@ -236,6 +245,9 @@ class LayerCardTop(wiring.Component):
               "s_axi_wvalid", "s_axi_wready", "s_axi_bvalid", "s_axi_bready", "s_axis_tdata",
               "s_axis_tvalid", "s_axis_tready", "s_axis_tlast", "m_axis_tvalid",
               "m_axis_tready")  # fmt: skip
+    # a card with results R a beat (result_words): its wide stream is the dispatcher's alone
+    _WIDE = ("r_axis_sel", "r_axis_tdata", "r_axis_tkeep", "r_axis_tvalid", "r_axis_tready",
+             "r_axis_tlast")  # fmt: skip
 
     def __init__(self, seq: dict, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024,
                  **card):  # fmt: skip
@@ -244,10 +256,13 @@ class LayerCardTop(wiring.Component):
         if card.get("datapath") != "bf16w":
             raise ValueError("the layer sequencer drives the exact (bf16w) card")
         self.card = ResidentWeightTop(**card)
-        self.seq = LayerSeq(**seq)
-        self.disp = LinDispatch(ldepth, ddepth, bdepth)
+        R = self.card.result_words  # noqa: N806
+        self.seq = LayerSeq(**(seq | {"res_words": R}))
+        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R)
         members = {}
         for name, mem in self.card.signature.members.items():
+            if name in self._WIDE:
+                continue
             members[name] = (In if mem.flow == wiring.In else Out)(mem.shape)
         for name in self._SEQ_PORTS:
             mem = self.seq.signature.members[name]
@@ -269,7 +284,7 @@ class LayerCardTop(wiring.Component):
         m.submodules.card, m.submodules.seq, m.submodules.disp = card, seq, disp
         own = disp.busy
         for name, mem in card.signature.members.items():
-            if name in self._OWNED:
+            if name in self._OWNED or name in self._WIDE:
                 continue
             if mem.flow == wiring.In:
                 m.d.comb += getattr(card, name).eq(getattr(self, name))
@@ -295,12 +310,26 @@ class LayerCardTop(wiring.Component):
             card.s_axis_tlast.eq(Mux(own, disp.x_last, self.s_axis_tlast)),
             self.s_axis_tready.eq(~own & card.s_axis_tready),
             disp.x_ready.eq(card.s_axis_tready),
-            # results: to the dispatcher while it runs a linear
-            disp.y_data.eq(card.m_axis_tdata[:32]),
-            disp.y_valid.eq(card.m_axis_tvalid),
-            card.m_axis_tready.eq(Mux(own, disp.y_ready, self.m_axis_tready)),
             self.m_axis_tvalid.eq(~own & card.m_axis_tvalid),
         ]
+        # results: to the dispatcher while it runs a linear -- R a beat on the card's wide
+        # stream, or (the top-k unit's entries) a word a beat
+        if card.result_words == 1:
+            m.d.comb += [
+                disp.y_data.eq(card.m_axis_tdata[:32]),
+                disp.y_valid.eq(card.m_axis_tvalid),
+                card.m_axis_tready.eq(Mux(own, disp.y_ready, self.m_axis_tready)),
+            ]
+        else:
+            r_valid = card.r_axis_tvalid
+            m.d.comb += [
+                card.r_axis_sel.eq(own),
+                disp.y_data.eq(Mux(r_valid, card.r_axis_tdata, card.m_axis_tdata[:32])),
+                disp.y_keep.eq(Mux(r_valid, card.r_axis_tkeep, 1)),
+                disp.y_valid.eq(r_valid | card.m_axis_tvalid),
+                card.r_axis_tready.eq(disp.y_ready),
+                card.m_axis_tready.eq(Mux(own, disp.y_ready & ~r_valid, self.m_axis_tready)),
+            ]
         # the sequencer: its host ports out, its linear port to the dispatcher
         for name in self._SEQ_PORTS:
             mem = seq.signature.members[name]
@@ -320,6 +349,7 @@ class LayerCardTop(wiring.Component):
             disp.lin_rows.eq(seq.lin_rows),
             seq.lin_ready.eq(disp.lin_ready),
             seq.res_data.eq(disp.res_data),
+            seq.res_keep.eq(disp.res_keep),
             seq.res_valid.eq(disp.res_valid),
             disp.res_ready.eq(seq.res_ready),
         ]

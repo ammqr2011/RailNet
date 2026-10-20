@@ -17,8 +17,17 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   ağırlık belleği), 8.192 bağlamda 27,7 (önce 9,9 ve 1,4).
 - **Codebook çift tamponu (CLM-91, SİMÜLE):** `ResidentWeightTop(prog_overlap=True)`; 4 karo: doğrusal başına
   1.182–1.200 → 864 çevrim, bitler aynı.
-- **Kalan sınır:** sıralayıcının doğrusal portu kelime/çevrim (katmanın 36.247 çevriminin 31.388'i); binlerce
-  karoda sonuçların dönüşü sınır olur → port genişletme sıradaki iş.
+- **Model dürüstlüğü (2026-10-20):** ana tasarım modeli karo dizisinden sonuçların çıkışını saymıyordu. RTL'de
+  sonuçlar çevrim başına 1 kelime toplanıyor (gather + top-k birimi). 4.096 karoda bir geçişin 4.096 sonucu
+  geçişten (1.152 giriş) uzun sürüyor: adım 7 artık 1.062 tok/s (katman birimi yerleşik: 929). Yeni adım 8
+  (sonuçlar 8 kelime/çevrim, VARSAYIM) 2.296'yı geri getiriyor. 12 karoda değişiklik yok.
+- **Verilator yavaşladı, düzeltme denendi:** 8 genişlikli birimlerle Gemma kartı Verilator'da 32,9 → 2,15
+  kçevrim/s (~15×). gdb örneklemesiyle sıcak fonksiyonların hepsi katman birimi (dikkat, GELU, RmsNorm8)
+  çıktı: doğrusallar sırasında boşta olsalar da her çevrim değerlendiriliyorlar. Çözüm: birimlere saat
+  etkinleştirme (`EnableInserter`, sıralayıcı boştayken ve doğrusal çalışırken kapalı; donanımda da güç
+  tasarrufu). Ölçüm sürüyor.
+- **Kalan sınır:** sıralayıcının doğrusal portu ve karo dizisinin sonuç toplama yolu kelime/çevrim → sıradaki
+  RTL işi: çevrim başına 8 sonuç (gather, top-k, LinDispatch, LIN_RECV).
 
 ## YENİ: 32B modelin hızları (MODELLENDİ, 2026-10-18)
 

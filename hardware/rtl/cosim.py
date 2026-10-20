@@ -80,6 +80,7 @@ class RtlSimBridge:
         topk: int = 0,
         layer_seq: dict | None = None,
         prog_overlap: bool = False,
+        result_words: int = 1,
     ):
         # layer_seq: LayerSeq's arguments -- the resident top with the layer sequencer, which
         # dispatches each linear itself (hardware/rtl/layer_card.py: LayerCardTop)
@@ -125,6 +126,7 @@ class RtlSimBridge:
                 prog_entries=prog_entries,
                 topk=topk,
                 prog_overlap=prog_overlap,
+                result_words=result_words,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -167,6 +169,7 @@ class RtlSimBridge:
                 prog_entries=prog_entries,
                 topk=topk,
                 prog_overlap=prog_overlap,
+                result_words=result_words,
             )
         else:
             if topk:

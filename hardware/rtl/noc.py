@@ -7,7 +7,7 @@ Provides:
   results from completed tiles and streams them sequentially onto AXI4-Stream.
 """
 
-from amaranth import Const, Module, Signal, signed, unsigned
+from amaranth import Cat, Const, Module, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -82,23 +82,31 @@ class ResultGatherConcentrator(wiring.Component):
         m_axis_tlast: AXI4-Stream last packet flag.
     """
 
-    def __init__(self, num_tiles: int = 4, batch: int = 1):
+    def __init__(self, num_tiles: int = 4, batch: int = 1, words: int = 1):
         self.num_tiles = num_tiles
         # batch = B > 1: each tile_y holds B results (token b at bits [32 b, 32 b + 32)); the
         # gather sends them token by token -- token 0 of every active tile, then token 1, ...
         # -- and tlast marks the last token's last tile
         self.batch = batch
+        # words = W > 1: W tiles' results a beat (tiles W g ... W g + W - 1 in beat g, word i
+        # at bits [32 i, 32 i + 32)), m_axis_tkeep marking the active ones -- a pass of N
+        # tiles empties in N / W cycles
+        if words > 1 and batch > 1:
+            raise ValueError("a wide gather takes one token a pass")
+        self.words = words
 
         ports = {
             "tile_mask": In(num_tiles),
             "start_gather": In(1),
             "busy": Out(1),
             "all_gathered": Out(1),
-            "m_axis_tdata": Out(signed(ACC_W)),
+            "m_axis_tdata": Out(signed(ACC_W) if words == 1 else unsigned(ACC_W * words)),
             "m_axis_tvalid": Out(1),
             "m_axis_tready": In(1),
             "m_axis_tlast": Out(1),
         }
+        if words > 1:
+            ports["m_axis_tkeep"] = Out(words)
         for i in range(num_tiles):
             ports[f"tile_done_{i}"] = In(1)
             ports[f"tile_y_{i}"] = In(signed(ACC_W) if batch == 1 else unsigned(ACC_W * batch))
@@ -106,6 +114,8 @@ class ResultGatherConcentrator(wiring.Component):
         super().__init__(ports)
 
     def elaborate(self, platform):
+        if self.words > 1:
+            return self._elaborate_wide()
         m = Module()
 
         idx = Signal(range(self.num_tiles + 1), reset=0)
@@ -185,4 +195,49 @@ class ResultGatherConcentrator(wiring.Component):
                         done_pulse.eq(1),
                     ]
 
+        return m
+
+    def _elaborate_wide(self):
+        m = Module()
+        W, N = self.words, self.num_tiles
+        beats = -(-N // W)
+        g = Signal(range(beats + 1))  # the beat whose tiles go out next
+        gathering, tvalid, tlast, done_pulse = Signal(), Signal(), Signal(), Signal()
+        tdata, tkeep = Signal(ACC_W * W), Signal(W)
+        m.d.comb += [
+            self.busy.eq(gathering),
+            self.m_axis_tvalid.eq(tvalid),
+            self.m_axis_tlast.eq(tlast),
+            self.m_axis_tdata.eq(tdata),
+            self.m_axis_tkeep.eq(tkeep),
+            self.all_gathered.eq(done_pulse),
+        ]
+        m.d.sync += done_pulse.eq(0)
+        last_beat = Signal(range(beats), reset=beats - 1)  # the beat of the last active tile
+        for i in range(N):
+            with m.If(self.tile_mask[i]):
+                m.d.comb += last_beat.eq(i // W)
+        beat_data, beat_keep = Signal(ACC_W * W), Signal(W)
+        with m.Switch(g):
+            for b in range(beats):
+                tiles = range(b * W, min(N, (b + 1) * W))
+                with m.Case(b):
+                    m.d.comb += [
+                        beat_data.eq(Cat(*[getattr(self, f"tile_y_{t}") for t in tiles])),
+                        beat_keep.eq(Cat(*[self.tile_mask[t] for t in tiles])),
+                    ]
+        with m.If(self.start_gather & ~gathering):
+            m.d.sync += [gathering.eq(1), g.eq(0), tvalid.eq(0), tlast.eq(0)]
+        with m.Elif(gathering):
+            with m.If(~tvalid | self.m_axis_tready):
+                with m.If(g < beats):
+                    m.d.sync += [
+                        tdata.eq(beat_data),
+                        tkeep.eq(beat_keep),
+                        tvalid.eq(beat_keep.any()),  # a beat of inactive tiles is skipped
+                        tlast.eq(g == last_beat),
+                        g.eq(g + 1),
+                    ]
+                with m.Else():
+                    m.d.sync += [gathering.eq(0), tvalid.eq(0), tlast.eq(0), done_pulse.eq(1)]
         return m

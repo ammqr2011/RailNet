@@ -34,6 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from amaranth import Cat, Const, Module, Mux, Signal, signed
+from amaranth.hdl import EnableInserter
 from amaranth.lib import wiring
 from amaranth.lib.fifo import SyncFIFOBuffered
 from amaranth.lib.memory import Memory
@@ -107,7 +108,8 @@ class LayerSeq(wiring.Component):
     faster."""
 
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
-                 wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1):  # fmt: skip
+                 wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1,
+                 res_words=1):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -116,6 +118,11 @@ class LayerSeq(wiring.Component):
         self.d_pad = -(-head_dim // LANES) * LANES
         self.chunks = self.d_pad // LANES
         self.attn_lanes = attn_lanes
+        # res_words = R: a linear's results come back R a beat (res_keep marks them, a prefix),
+        # written into vmem the same cycle -- a pass of thousands of tiles' rows at R a cycle
+        if res_words < 1 or res_words > LANES:
+            raise ValueError(f"res_words must be 1 to {LANES}")
+        self.res_words = res_words
         super().__init__(
             {
                 "host_we": In(1),
@@ -143,7 +150,8 @@ class LayerSeq(wiring.Component):
                 "lin_last": Out(1),
                 "lin_id": Out(16),
                 "lin_rows": Out(16),
-                "res_data": In(32),
+                "res_data": In(32 * res_words),
+                "res_keep": In(res_words, init=(1 << res_words) - 1),
                 "res_valid": In(1),
                 "res_ready": Out(1),
                 # the last run's cycles, start to END, and of them those in LIN (the input's
@@ -206,11 +214,43 @@ class LayerSeq(wiring.Component):
         # (one bank) or a row (eight)
         w_en, w_row, w_mask = Signal(), Signal(range(vrows)), Signal(W)
         w_data, w_full, w_sel = Signal(64 * W), Signal(), Signal(3)
+        # or up to eight consecutive words from any word on, across two rows (a linear's
+        # results, R a beat): bank k takes word (k - base) mod 8 at its own row
+        w_spread = Signal()
+        w_rows = [Signal(range(vrows), name=f"w_row{k}") for k in range(W)]
+        sp_first, sp_count, sp_mag = Signal(16), Signal(range(W + 1)), Signal(63)
         for k in range(W):
             m.d.comb += [
                 vwp[k].en.eq(w_en & w_mask[k]),
-                vwp[k].addr.eq(w_row),
+                vwp[k].addr.eq(Mux(w_spread, w_rows[k], w_row)),
                 vwp[k].data.eq(lane(w_data, k)),
+            ]
+
+        def write_spread(base, words, count):
+            """words[i] (float64 bits) to word base + i, for i < count (<= 8)."""
+            rot = base[0:3]
+            for k in range(W):
+                i = Signal(3, name=f"sp_i{k}")  # the word bank k takes
+                m.d.comb += i.eq(k - rot)
+                word = Signal(64, name=f"sp_w{k}")
+                with m.Switch(i):
+                    for n, wd in enumerate(words):
+                        with m.Case(n):
+                            m.d.comb += word.eq(wd)
+                m.d.comb += [
+                    w_rows[k].eq((base + i) >> 3),
+                    w_mask[k].eq(i < count),
+                    w_data[64 * k : 64 * (k + 1)].eq(word),
+                ]
+            mags = [Signal(63, name=f"sp_m{n}") for n in range(len(words))]
+            for n, wd in enumerate(words):
+                m.d.comb += mags[n].eq(Mux(n < count, wd[0:63], 0))
+            m.d.comb += [
+                w_en.eq(1),
+                w_spread.eq(1),
+                sp_first.eq(base),
+                sp_count.eq(count),
+                sp_mag.eq(max_mag_words(mags)),
             ]
 
         def write_word(addr, data):
@@ -239,6 +279,21 @@ class LayerSeq(wiring.Component):
             self.host_rdata.eq(ra_word),
         ]
 
+        def max_mag_words(level):
+            """The largest of 63-bit magnitudes."""
+            level = list(level)
+            while len(level) > 1:
+                nxt = []
+                for k in range(0, len(level), 2):
+                    if k + 1 == len(level):
+                        nxt.append(level[k])
+                        continue
+                    v = Signal(63)
+                    m.d.comb += v.eq(Mux(level[k + 1] > level[k], level[k + 1], level[k]))
+                    nxt.append(v)
+                level = nxt
+            return level[0]
+
         def max_mag(words):
             """The largest magnitude (float64 bits without the sign) of ``words``."""
             level = [w[0:63] for w in words]
@@ -259,12 +314,19 @@ class LayerSeq(wiring.Component):
         # the query heads of a key-value head together, sharing its keys' and values' reads
         attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads, heads=group,
                         lanes=self.attn_lanes)  # fmt: skip
-        m.submodules.norm_h, m.submodules.norm_d, m.submodules.attn = norm_h, norm_d, attn
+        # the units' clock enable: off while the sequencer is idle or a linear runs -- most of a
+        # token on a card of few tiles. No unit holds work across those states (every
+        # instruction waits for its units), so frozen they lose nothing; in silicon a gated
+        # clock saves their power, and a cycle-based simulator skips their logic.
+        units_on = Signal()
+        on = EnableInserter(units_on)
+        m.submodules.norm_h, m.submodules.norm_d = on(norm_h), on(norm_d)
+        m.submodules.attn = on(attn)
         for u in (norm_h, norm_d):  # their row and scale reads, a cycle after the address
             m.d.comb += [u.x_data.eq(ra_data), u.w_data.eq(wr_data)]
         for k in range(W):
-            m.submodules[f"add{k}"], m.submodules[f"gelu{k}"] = adds[k], gelus[k]
-            m.submodules[f"rope{k}"] = ropes[k]
+            m.submodules[f"add{k}"], m.submodules[f"gelu{k}"] = on(adds[k]), on(gelus[k])
+            m.submodules[f"rope{k}"] = on(ropes[k])
 
         # the instruction being run
         f = {name: Signal(width, name=f"i_{name}") for name, (_, width) in _FIELDS.items()}
@@ -353,16 +415,26 @@ class LayerSeq(wiring.Component):
         m.d.comb += mag_c.eq(Mux(mag >= (1 << 31), (1 << 31) - 1, mag))
         q_word = Signal(32)
         m.d.comb += q_word.eq(Mux(zero_vec, 0, Mux(x[63], -mag_c, mag_c)))
-        # a float32 result times 2^(lin_e + l_off), as float64 (the card's are never subnormal)
-        rs = self.res_data
-        r_e8, r_m23 = rs[23:31], rs[0:23]
-        r_e = Signal(signed(16))
-        m.d.comb += r_e.eq(r_e8 + (1023 - 127) + lin_e + l_off)
-        res_f64 = Signal(64)
-        m.d.comb += res_f64.eq(
-            Mux(r_e8 == 0, Cat(Const(0, 63), rs[31]),
-                Cat(Const(0, 29), r_m23, r_e[0:11], rs[31]))
-        )  # fmt: skip
+        # a float32 result times 2^(lin_e + l_off), as float64 (the card's are never subnormal);
+        # R of them a beat
+        R = self.res_words  # noqa: N806
+        res_f64, res_raw = [], []
+        for n in range(R):
+            rs = self.res_data[32 * n : 32 * (n + 1)]
+            r_e8, r_m23 = rs[23:31], rs[0:23]
+            r_e = Signal(signed(16), name=f"r_e{n}")
+            m.d.comb += r_e.eq(r_e8 + (1023 - 127) + lin_e + l_off)
+            f64 = Signal(64, name=f"res_f64_{n}")
+            m.d.comb += f64.eq(
+                Mux(r_e8 == 0, Cat(Const(0, 63), rs[31]),
+                    Cat(Const(0, 29), r_m23, r_e[0:11], rs[31]))
+            )  # fmt: skip
+            res_f64.append(f64)
+            res_raw.append(Cat(rs, Const(0, 32)))
+        res_count = Signal(range(R + 1))  # the beat's results (res_keep is a prefix)
+        for n in range(R):
+            with m.If(self.res_keep[n]):
+                m.d.comb += res_count.eq(n + 1)
 
         # a linear whose input is the one before's (q, k, v; gate, up): the vector's largest
         # magnitude is already in mx -- nothing wrote it in between
@@ -547,8 +619,9 @@ class LayerSeq(wiring.Component):
                              self.lin_rows.eq(f["m"]), self.lin_exp.eq(lin_e)]  # fmt: skip
                 raw = f["aux"][0]
                 with m.If(self.res_valid):
-                    write_word(f["c"] + j, Mux(raw, Cat(self.res_data, Const(0, 32)), res_f64))
-                    m.d.sync += j.eq(j + 1)
+                    words = [Mux(raw, res_raw[n], res_f64[n]) for n in range(R)]
+                    write_spread(f["c"] + j, words, res_count)
+                    m.d.sync += j.eq(j + res_count)
                 with m.If(j == f["m"]):
                     with m.If(raw):
                         m.next = "LIN_EXP"
@@ -642,9 +715,13 @@ class LayerSeq(wiring.Component):
                 with m.If(~attn.busy & ~yq.r_rdy):
                     m.next = "FETCH"
         # the running instruction's writes (the host's, while idle, are not an instruction's)
-        w_first = Mux(w_full, w_row << 3, Cat(w_sel, w_row))
-        w_count = Mux(w_full, W, 1)
-        w_mag = Mux(w_full, max_mag([lane(w_data, k) for k in range(W)]), w_data[0:63])
+        w_first = Mux(w_spread, sp_first, Mux(w_full, w_row << 3, Cat(w_sel, w_row)))
+        w_count = Mux(w_spread, sp_count, Mux(w_full, W, 1))
+        w_mag = Mux(
+            w_spread,
+            sp_mag,
+            Mux(w_full, max_mag([lane(w_data, k) for k in range(W)]), w_data[0:63]),
+        )
         with m.If(w_en & ~fsm.ongoing("IDLE")):
             w_end = w_first + w_count
             with m.If(o_cnt == 0):
@@ -668,6 +745,7 @@ class LayerSeq(wiring.Component):
             | fsm.ongoing("LIN_RECV")
             | fsm.ongoing("LIN_EXP")
         )
+        m.d.comb += units_on.eq(~fsm.ongoing("IDLE") & ~in_lin)
         with m.If(fsm.ongoing("IDLE")):
             with m.If(self.start):
                 m.d.sync += [run_c.eq(0), lin_c.eq(0)]
