@@ -13,8 +13,9 @@ and carried over:
   linears and the 302 M-weight LM head, and checked against the 8,192-entry codebook;
 * the card's cycles per pass and per dispatch (research/main_design.py's fits to the RTL);
 * the layer unit's cycles as built (results/layer_seq_cycles_context.json: each instruction
-  of a Gemma3 1B layer on LayerSeq), rescaled to Qwen2.5-32B's widths -- or the main design's
-  assumed unit of 256 multiply-adds a cycle;
+  of a Gemma3 1B layer on LayerSeq, eight elements a cycle, the attention's query heads of a
+  key-value head together on ``AS_BUILT_LANES`` lanes), rescaled to Qwen2.5-32B's widths --
+  or the main design's assumed unit of 256 multiply-adds a cycle;
 * the CPU exact path's measured speed on Gemma3 1B (this 4-vCPU host).
 
 The same code run on Gemma3 1B's shapes reproduces research/main_design.py's numbers for it
@@ -135,21 +136,48 @@ def keys_of(cfg: dict, layer: int, context: int) -> int:
     return min(context, cfg["window"]) if local else context
 
 
-def unit_as_built(cfg: dict, context: int) -> float:
+GEMMA_SHAPE = {"hidden": 1152, "inter": 6912, "heads": 4, "kv_heads": 1, "head_dim": 256}
+
+
+def norm_row(n: int) -> float:
+    """RmsNorm8 on a row of n (two passes of n / 8 and the scalar steps, whose tree grows
+    with the row's leaves): 161 cycles at 256 and 456 at 1,152, measured."""
+    return n / 4 + 64.3 + 32.7 * math.log2(n / 128)
+
+
+def attn_lanes_groups(head_dim: int, lanes: int) -> tuple[int, int]:
+    """A head's chunks of eight and its column groups padded to whole rounds (AttnHead)."""
+    ch = head_dim // 8
+    step = 3 * lanes
+    return ch, -(-ch // step) * step
+
+
+def unit_as_built(cfg: dict, context: int, lanes: int | None = None) -> float:
     """LayerSeq's measured instruction costs (results/layer_seq_cycles.json and _context.json,
-    Gemma3 1B), rescaled: a norm row 2 n + 139 cycles, GELU (or SiLU) n + 142, an add n + 6,
-    rotary 2.02 a value, writing the cache ~11 a chunk of eight, attention ~0.262 cycles a key
-    and dimension of every head (eight multiply-adds a cycle for q.k and for p.v) plus ~2.3 a
-    dimension of each head's query."""
-    ctx_fit = md.load("layer_seq_cycles_context.json")
-    per_key_dim = ctx_fit["attention_fit"]["cycles_per_key_a_layer"] / (4 * 256)
-    head_fixed = ctx_fit["attention_fit"]["intercept"] / (4 * 256)  # a head-dimension
+    Gemma3 1B, eight elements a cycle), rescaled to ``cfg``: a norm row ``norm_row(n)``, GELU
+    (or SiLU) n / 8 + 142, an add n / 8 + 7, rotary a quarter cycle a value + 11, writing the
+    cache 2 (chunks + 2) a key-value head. Attention runs a key-value head's query heads
+    together, ``lanes`` dot products and mixes a head: per group the queries' gather (heads x
+    chunks), a fixed part and per key (chunks + column groups) / lanes for the scores and the
+    mix plus the softmax's ~2 -- the fixed part and the softmax's share taken from Gemma3 1B's
+    measured fit."""
+    lanes = lanes or md.AS_BUILT_LANES
+    fit = md.layer_unit_fit(lanes)
+    g = GEMMA_SHAPE
+    g_ch, g_groups = attn_lanes_groups(g["head_dim"], lanes)
+    g_group = g["heads"] // g["kv_heads"]
+    softmax_a_key = (
+        fit["attention_fit"]["cycles_per_key_a_layer"] / g["kv_heads"] - (g_ch + g_groups) / lanes
+    )
+    fixed_a_group = fit["attention_fit"]["intercept"] / g["kv_heads"] - g_group * g_ch
     hd, H, KV, h = cfg["head_dim"], cfg["heads"], cfg["kv_heads"], cfg["hidden"]
+    ch, groups = attn_lanes_groups(hd, lanes)
     rows = [h] * cfg["norms"] + ([hd] * (H + KV) if cfg["qk_norm"] else [])
-    fixed = (sum(2 * n + 139 for n in rows) + cfg["inter"] + 142 + 2 * (h + 6)
-             + 2.02 * (H + KV) * hd + 11 * KV * (hd / 8) * 2 + head_fixed * H * hd)  # fmt: skip
-    return sum(fixed + per_key_dim * H * hd * keys_of(cfg, b, context)
-               for b in range(cfg["layers"]))  # fmt: skip
+    fixed = (sum(norm_row(n) for n in rows) + cfg["inter"] / 8 + 142 + 2 * (h / 8 + 7)
+             + (H * hd / 4 + 11) + (KV * hd / 4 + 11) + 2 * KV * (ch + 2)
+             + KV * ((H // KV) * ch + fixed_a_group))  # fmt: skip
+    per_key = KV * ((ch + groups) / lanes + softmax_a_key)
+    return sum(fixed + per_key * keys_of(cfg, b, context) for b in range(cfg["layers"]))
 
 
 def run(cfg, lins, head, *, tiles, context, batch, unit, port_as_built, design, bw_GBps,

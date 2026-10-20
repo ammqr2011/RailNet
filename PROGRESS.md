@@ -1,7 +1,24 @@
-# RailNet — İlerleme Durumu (2026-10-18)
+# RailNet — İlerleme Durumu (2026-10-20)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: katman birimi 8 genişlik, gruplu ve şeritli dikkat, codebook çift tamponu (2026-10-18/20)
+
+- **Katman birimi 8 eleman/çevrim (CLM-92, SİMÜLE):** LayerSeq vmem/wmem 8 bank; RmsNorm8; 8'er Fp64Add/GeluTanh/
+  Rope. Gemma3 1B katmanı (pos 0, doğrusallar anında yanıtlı): katman matematiği **29.155 → 4.859** çevrim
+  (NORM 13.031 → 2.623, GELU 7.054 → 1.006, ROPE 2.582 → 342, ADD 2.317 → 301, ATTN 3.463 → 517). Bitler aynı.
+- **Dikkatin paralelleşmesi:** `AttnHead(heads=P)` bir K/V başlığının sorgu başlıkları birlikte (okumalar paylaşılır);
+  `AttnHead(lanes=D)` anahtarlar ve değer sütunları D şeride bölünür. Anahtar başına çevrim/katman: 268 → 66,6
+  (gruplu) → 18,6 (4 şerit) → 11,5 (8 şerit); 256 anahtarda ATTN 70.963 → 3.443. 8 şeritte 32 parça 48 gruba
+  dolduruluyor (karışımın üçte biri dolgu; host sırası şeritler arası bölünemez).
+- **Model (MODELLENDİ):** token başına katman matematiği (256 bağlam) 2,51 M → 202 k çevrim; 4.096 karo tek dizi
+  **347 → 1.753 tok/s** (8.192 karo 2.258). 32B: tek dizi 1.024 bağlamda 14,4 / 57,6 tok/s (1 / 4 HBM3; sınır
+  ağırlık belleği), 8.192 bağlamda 27,7 (önce 9,9 ve 1,4).
+- **Codebook çift tamponu (CLM-91, SİMÜLE):** `ResidentWeightTop(prog_overlap=True)`; 4 karo: doğrusal başına
+  1.182–1.200 → 864 çevrim, bitler aynı.
+- **Kalan sınır:** sıralayıcının doğrusal portu kelime/çevrim (katmanın 36.247 çevriminin 31.388'i); binlerce
+  karoda sonuçların dönüşü sınır olur → port genişletme sıradaki iş.
 
 ## YENİ: 32B modelin hızları (MODELLENDİ, 2026-10-18)
 

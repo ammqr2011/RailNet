@@ -1313,8 +1313,8 @@ CLAIMS_DATABASE = [
     {
         "claim_id": "CLM-90",
         "category": "Scaling: a 32B model's speeds on the main card (modelled)",
-        "claim": "With Qwen2.5-32B's shapes and the per-weight statistics, card cycles and layer-unit costs measured on the compiled Qwen2.5-0.5B and Gemma3 1B, a 4,096-tile RailNet card at 1 GHz would run one sequence at 9.9 tok/s with the layer unit as built, and at 14.4 / 57.6 tok/s from one / four HBM3 stacks with the main design's layer unit; the projection code reproduces the main-design model on Gemma3 1B's shapes.",
-        "claimed_value": "32.76 G parameters, 31.98 G weights a token, 45.5 GB coded (11.39 bits a weight); largest codebook 6,514 of 8,192; one sequence at 1,024 of context: 9.9 tok/s (layer unit as built; 1.4 at 8,192), 14.4 (one HBM3 stack, weight memory bound) and 57.6 (four stacks); many sequences: 115 (B = 8, one stack), 432 (B = 32, 4,096 tiles), 809 (B = 32, 8,192 tiles, four stacks) tok/s with a layer unit per sequence. CPU exact path: plan 176 GB (does not fit 15 GB), ~0.9 / 0.4 / 0.2 s a token memory-bound at 200 / 400 / 800 GB/s. Calibration on Gemma3 1B: 2,296.3 and 347.1 tok/s = main_design's.",
+        "claim": "With Qwen2.5-32B's shapes and the per-weight statistics, card cycles and layer-unit costs measured on the compiled Qwen2.5-0.5B and Gemma3 1B, a 4,096-tile RailNet card at 1 GHz would run one sequence at 14.4 / 57.6 tok/s from one / four HBM3 stacks (the weight memory the bound) with the layer unit as built -- eight wide, its attention grouped on eight lanes (CLM-92) -- as with the main design's assumed unit; the projection code reproduces the main-design model on Gemma3 1B's shapes.",
+        "claimed_value": "32.76 G parameters, 31.98 G weights a token, 45.5 GB coded (11.39 bits a weight); largest codebook 6,514 of 8,192; one sequence at 1,024 of context: 14.4 (one HBM3 stack) and 57.6 (four stacks), weight memory bound, with the layer unit as built or assumed; at 8,192 of context 27.7 as built (32.8 assumed), the attention the bound (the unit one element a cycle, before CLM-92: 9.9 and 1.4); many sequences: 115 (B = 8, one stack), 424 (B = 32, 4,096 tiles; 432 assumed), 782 (B = 32, 8,192 tiles, four stacks) tok/s with a layer unit per sequence. CPU exact path: plan 176 GB (does not fit 15 GB), ~0.9 / 0.4 / 0.2 s a token memory-bound at 200 / 400 / 800 GB/s. Calibration on Gemma3 1B: 2,296.3 and 1,752.3 tok/s against main_design's 2,296.3 and 1,752.7.",
         "source": "research/scale_32b.py, research/main_design.py; results/scale_32b.json, results/qwen2_5_0_5b_linear_stats.json, results/main_design.json, results/layer_seq_cycles_context.json; tests/unit/test_scale_32b.py",
         "reproduction_command": "python -m pytest -q -W ignore tests/unit/test_scale_32b.py && python research/scale_32b.py",
         "reproduction_timeout_s": 600,
@@ -1339,6 +1339,21 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "PARTIAL",
         "notes": "The second bank doubles the codebook memory (the paired codebooks were 15 of a tile's ~23 block RAMs at 256 rails): not placed and routed. The 12/14-tile FPGA builds keep one bank. In the main-design model this is step 3 (results/main_design.json), now built; the on-card dispatcher's tables take the overlapped writes from resident_dispatch(next_compiled=).",
+    },
+    {
+        "claim_id": "CLM-92",
+        "category": "Layer unit: eight elements a cycle, the attention's query heads together and on lanes -- the host's bits",
+        "claim": "The layer sequencer moves eight float64 values a cycle (eight-bank vector and scale memories, RmsNorm8, eight adders, GELU and rotary units), runs a key-value head's query heads together through one AttnHead (each head its own dot product, softmax and mix, every key and value read shared) and splits each head's keys and value columns between D attention lanes -- and still gives the host's bits, layer after layer and token after token.",
+        "claimed_value": "One Gemma3 1B layer, linears answered at once: layer math 29,155 -> 4,859 cycles at position 0 (NORM 13,031 -> 2,623, GELU 7,054 -> 1,006, ROPE 2,582 -> 342, ADD 2,317 -> 301, ATTN 3,463 -> 517, KVW 706 -> 68); attention a key a layer 268 (one head at a time) -> 66.6 (four heads together) -> 18.6 (four lanes) -> 11.5 (eight lanes) cycles; at 256 keys ATTN 70,963 -> 3,443. In the main-design model (MODELLED on these): a token's layer math at 256 of context 2.51 M -> 202 k cycles, one sequence on 4,096 tiles 347 -> 1,753 tok/s (resident weights).",
+        "source": "hardware/rtl/layer_seq.py, hardware/rtl/layer_unit.py (RmsNorm8, AttnHead heads / lanes), research/layer_seq_cycles.py, research/layer_seq_context.py, research/main_design.py; results/layer_seq_cycles_context.json, results/main_design.json; hardware/rtl/test_layer_seq.py, hardware/rtl/test_layer_unit.py",
+        "reproduction_command": "python -m pytest -q -W ignore hardware/rtl/test_layer_unit.py -k 'grouped or rms_norm8 or attention_head'",
+        "reproduction_timeout_s": 7200,
+        "expected_result": "all passed",
+        "actual_result": "CONFIRMED 2026-10-18 (Amaranth simulation): test_layer_seq all 4 tests passed (two runs) -- the two-layer model six tokens, and four query heads of 16 on two key-value heads on two attention lanes four tokens past the local window, the host's hidden state bit for bit; grouped heads 1-4 on 1-8 lanes against the host's attend; RmsNorm8 at 8-1,152 with a row whose bits differ under any other pairing order",
+        "evidence_tier": "SIMULATED (RTL, Amaranth)",
+        "hardware_verified": False,
+        "status": "PARTIAL",
+        "notes": "Cycles with the linears answered at once (the sequencer's linear port, a word a cycle each way, is 31,388 of a layer's 36,247 at position 0 and is the next bound at thousands of tiles). Eight lanes pad a 256-wide head's 32 chunks to 48 column groups (a third of the mix's slots). Not synthesized at this width: the eight-wide units are ~8x the element-wise logic of results/layer_seq_synth_ecp5.json. The 12-tile Verilator Gemma run (CLM-89) was on the one-element sequencer.",
     },
 ]
 

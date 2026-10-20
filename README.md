@@ -285,6 +285,13 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
   field, an attention counter sized by the cache instead of the head width), all fixed; and the
   layer math, measured per instruction, went from 42,782 to 29,155 cycles a layer with the same
   bits (`results/layer_seq_cycles.json`).
+* **The layer unit eight wide, its attention grouped and on lanes** (CLM-92, SIMULATED): eight
+  float64 values a cycle through the norms, rotary, GELU and adds, a key-value head's query
+  heads run together, each head's keys and value columns split across attention lanes -- a
+  Gemma3 1B layer's math 29,155 -> 4,859 cycles, the attention 268 -> 11.5 cycles a key, the
+  host's bits. Modelled on 4,096 tiles: one sequence 347 -> 1,753 tok/s. And **a layer's
+  codebook loaded under the layer before** (CLM-91, SIMULATED): two codebook banks, the
+  programming engine beside the weight fetch -- the load leaves the time between layers.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
   memory densities, see `CLM-01`/`CLM-04`, both downgraded to modelled/unverified):
   - Modelled: RailNet ReRAM (Path B) fits Gemma3 1B on a single 169.3 mm² monolithic die at 0.28W.

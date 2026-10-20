@@ -45,10 +45,14 @@ def test_the_32b_model_its_codebooks_and_its_layer_unit():
     # every linear's routes fit the card's 8,192-entry codebook, the LM head's too
     assert max(lin["routes"] for lin in lins) < md.CODEBOOK_DEPTH
     assert head["distinct_values"] < md.CODEBOOK_DEPTH
-    # the layer unit as built: the Gemma3 1B costs it was measured on, rescaled back
-    g = sc.unit_as_built(sc.GEMMA3_1B, 256)
-    assert g == pytest.approx(md.layer_unit_cycles_as_built(256, 1), rel=0.01)
-    # attention grows with the context; the assumed unit is far faster than the built one
+    # the layer unit as built: the Gemma3 1B costs it was measured on, rescaled back, at
+    # every lane count measured
+    for lanes in (1, 4, 8):
+        g = sc.unit_as_built(sc.GEMMA3_1B, 256, lanes)
+        assert g == pytest.approx(md.layer_unit_cycles_as_built(256, 1, lanes), rel=0.01)
+    # attention grows with the context, and the lanes take most of it off; eight wide and on
+    # eight lanes the built unit is within 1.5x of the assumed one
     q1, q8 = sc.unit_as_built(sc.QWEN25_32B, 1024), sc.unit_as_built(sc.QWEN25_32B, 8192)
     assert q8 > 6 * q1
-    assert sc.unit_assumed(sc.QWEN25_32B, 1024) < q1 / 10
+    assert sc.unit_as_built(sc.QWEN25_32B, 8192, 1) > 3 * q8
+    assert q1 < 1.5 * sc.unit_assumed(sc.QWEN25_32B, 1024)

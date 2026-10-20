@@ -1,6 +1,6 @@
 {
  "description": "Where a Gemma3 1B layer's cycles go on the layer unit's sequencer, instruction by instruction.",
- "measured": "2026-10-17",
+ "measured": "2026-10-20",
  "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator; linears answered at once)",
  "model": {
   "hidden": 1152,
@@ -9,18 +9,19 @@
   "kv_heads": 1,
   "head_dim": 256,
   "pos": 0,
-  "n_max": 2
+  "n_max": 2,
+  "attn_lanes": 8
  },
- "cycles_a_layer": 60543,
- "layer_math_cycles_a_layer": 29155,
+ "cycles_a_layer": 36251,
+ "layer_math_cycles_a_layer": 4863,
  "by_op": {
-  "NORM": 13031,
+  "NORM": 2623,
   "LIN": 31388,
-  "ROPE": 2582,
-  "KVW": 706,
-  "ATTN": 3463,
-  "ADD": 2317,
-  "GELU": 7054,
+  "ROPE": 342,
+  "KVW": 68,
+  "ATTN": 521,
+  "ADD": 301,
+  "GELU": 1006,
   "fetch": 2
  },
  "instructions": [
@@ -29,7 +30,7 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 2483
+   "cycles": 456
   },
   {
    "pc": 1,
@@ -57,42 +58,42 @@
    "op": "NORM",
    "n": 1,
    "m": 4,
-   "cycles": 2478
+   "cycles": 638
   },
   {
    "pc": 5,
    "op": "NORM",
    "n": 1,
    "m": 1,
-   "cycles": 621
+   "cycles": 161
   },
   {
    "pc": 6,
    "op": "ROPE",
    "n": 0,
    "m": 4,
-   "cycles": 2059
+   "cycles": 267
   },
   {
    "pc": 7,
    "op": "ROPE",
    "n": 0,
    "m": 1,
-   "cycles": 523
+   "cycles": 75
   },
   {
    "pc": 8,
    "op": "KVW",
    "n": 0,
    "m": 1,
-   "cycles": 706
+   "cycles": 68
   },
   {
    "pc": 9,
    "op": "ATTN",
    "n": 0,
    "m": 4,
-   "cycles": 3463
+   "cycles": 521
   },
   {
    "pc": 10,
@@ -106,21 +107,21 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 2483
+   "cycles": 456
   },
   {
    "pc": 12,
    "op": "ADD",
    "n": 1152,
    "m": 0,
-   "cycles": 1159
+   "cycles": 151
   },
   {
    "pc": 13,
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 2483
+   "cycles": 456
   },
   {
    "pc": 14,
@@ -141,7 +142,7 @@
    "op": "GELU",
    "n": 6912,
    "m": 0,
-   "cycles": 7054
+   "cycles": 1006
   },
   {
    "pc": 17,
@@ -155,29 +156,42 @@
    "op": "NORM",
    "n": 0,
    "m": 1,
-   "cycles": 2483
+   "cycles": 456
   },
   {
    "pc": 19,
    "op": "ADD",
    "n": 1152,
    "m": 0,
-   "cycles": 1158
+   "cycles": 150
   }
  ],
- "sim_wall_s": 568.4,
- "before": {
-  "rtl": "commit a3a5ad6 (each NORM copied its scale into RmsNorm; LIN_SEND a word every other cycle; every LIN scanned its input for the largest magnitude)",
-  "cycles_a_layer": 101571,
-  "layer_math_cycles_a_layer": 42782,
+ "sim_wall_s": 3685.2,
+ "rtl": "4abfd6c: LayerSeq eight wide (RmsNorm8, eight adders / GELU / rotary units, banked memories), AttnHead's four heads together on eight lanes",
+ "one_element_a_cycle": {
+  "description": "Where a Gemma3 1B layer's cycles go on the layer unit's sequencer, instruction by instruction.",
+  "measured": "2026-10-17",
+  "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator; linears answered at once)",
+  "model": {
+   "hidden": 1152,
+   "inter": 6912,
+   "heads": 4,
+   "kv_heads": 1,
+   "head_dim": 256,
+   "pos": 0,
+   "n_max": 2
+  },
+  "cycles_a_layer": 60543,
+  "layer_math_cycles_a_layer": 29155,
   "by_op": {
-   "NORM": 26660,
-   "LIN": 58787,
+   "NORM": 13031,
+   "LIN": 31388,
    "ROPE": 2582,
    "KVW": 706,
    "ATTN": 3463,
    "ADD": 2317,
-   "GELU": 7054
+   "GELU": 7054,
+   "fetch": 2
   },
   "instructions": [
    {
@@ -185,42 +199,42 @@
     "op": "NORM",
     "n": 0,
     "m": 1,
-    "cycles": 5390
+    "cycles": 2483
    },
    {
     "pc": 1,
     "op": "LIN",
     "n": 1152,
     "m": 1024,
-    "cycles": 4485
+    "cycles": 2180
    },
    {
     "pc": 2,
     "op": "LIN",
     "n": 1152,
     "m": 256,
-    "cycles": 3717
+    "cycles": 1412
    },
    {
     "pc": 3,
     "op": "LIN",
     "n": 1152,
     "m": 256,
-    "cycles": 3717
+    "cycles": 1412
    },
    {
     "pc": 4,
     "op": "NORM",
     "n": 1,
     "m": 4,
-    "cycles": 3924
+    "cycles": 2478
    },
    {
     "pc": 5,
     "op": "NORM",
     "n": 1,
     "m": 1,
-    "cycles": 1176
+    "cycles": 621
    },
    {
     "pc": 6,
@@ -255,14 +269,14 @@
     "op": "LIN",
     "n": 1024,
     "m": 1152,
-    "cycles": 4229
+    "cycles": 2180
    },
    {
     "pc": 11,
     "op": "NORM",
     "n": 0,
     "m": 1,
-    "cycles": 5390
+    "cycles": 2483
    },
    {
     "pc": 12,
@@ -276,21 +290,21 @@
     "op": "NORM",
     "n": 0,
     "m": 1,
-    "cycles": 5390
+    "cycles": 2483
    },
    {
     "pc": 14,
     "op": "LIN",
     "n": 1152,
     "m": 6912,
-    "cycles": 10373
+    "cycles": 8068
    },
    {
     "pc": 15,
     "op": "LIN",
     "n": 1152,
     "m": 6912,
-    "cycles": 10373
+    "cycles": 8068
    },
    {
     "pc": 16,
@@ -304,14 +318,14 @@
     "op": "LIN",
     "n": 6912,
     "m": 1152,
-    "cycles": 21893
+    "cycles": 8068
    },
    {
     "pc": 18,
     "op": "NORM",
     "n": 0,
     "m": 1,
-    "cycles": 5390
+    "cycles": 2483
    },
    {
     "pc": 19,
@@ -320,37 +334,194 @@
     "m": 0,
     "cycles": 1158
    }
-  ]
- },
- "step_1": {
-  "rtl": "commit 624ec50: scales read from wmem, a word a cycle, the input's largest magnitude kept for a linear on the same input",
-  "cycles_a_layer": 79288,
-  "layer_math_cycles_a_layer": 37652,
-  "by_op": {
-   "NORM": 21528,
-   "LIN": 41636,
-   "ROPE": 2582,
-   "KVW": 706,
-   "ATTN": 3463,
-   "ADD": 2317,
-   "GELU": 7054,
-   "fetch": 2
-  }
- },
- "step_2": {
-  "rtl": "commit 2b8d071: RmsNorm's sum of squares as the row arrives",
-  "cycles_a_layer": 70791,
-  "layer_math_cycles_a_layer": 29155,
-  "by_op": {
-   "NORM": 13031,
-   "LIN": 41636,
-   "ROPE": 2582,
-   "KVW": 706,
-   "ATTN": 3463,
-   "ADD": 2317,
-   "GELU": 7054,
-   "fetch": 2
-  }
- },
- "after_rtl": "commit ea83e83: a LIN on the vector the previous instruction wrote takes its largest magnitude from the writes (no LIN_MAX), on top of step_2"
+  ],
+  "sim_wall_s": 568.4,
+  "before": {
+   "rtl": "commit a3a5ad6 (each NORM copied its scale into RmsNorm; LIN_SEND a word every other cycle; every LIN scanned its input for the largest magnitude)",
+   "cycles_a_layer": 101571,
+   "layer_math_cycles_a_layer": 42782,
+   "by_op": {
+    "NORM": 26660,
+    "LIN": 58787,
+    "ROPE": 2582,
+    "KVW": 706,
+    "ATTN": 3463,
+    "ADD": 2317,
+    "GELU": 7054
+   },
+   "instructions": [
+    {
+     "pc": 0,
+     "op": "NORM",
+     "n": 0,
+     "m": 1,
+     "cycles": 5390
+    },
+    {
+     "pc": 1,
+     "op": "LIN",
+     "n": 1152,
+     "m": 1024,
+     "cycles": 4485
+    },
+    {
+     "pc": 2,
+     "op": "LIN",
+     "n": 1152,
+     "m": 256,
+     "cycles": 3717
+    },
+    {
+     "pc": 3,
+     "op": "LIN",
+     "n": 1152,
+     "m": 256,
+     "cycles": 3717
+    },
+    {
+     "pc": 4,
+     "op": "NORM",
+     "n": 1,
+     "m": 4,
+     "cycles": 3924
+    },
+    {
+     "pc": 5,
+     "op": "NORM",
+     "n": 1,
+     "m": 1,
+     "cycles": 1176
+    },
+    {
+     "pc": 6,
+     "op": "ROPE",
+     "n": 0,
+     "m": 4,
+     "cycles": 2059
+    },
+    {
+     "pc": 7,
+     "op": "ROPE",
+     "n": 0,
+     "m": 1,
+     "cycles": 523
+    },
+    {
+     "pc": 8,
+     "op": "KVW",
+     "n": 0,
+     "m": 1,
+     "cycles": 706
+    },
+    {
+     "pc": 9,
+     "op": "ATTN",
+     "n": 0,
+     "m": 4,
+     "cycles": 3463
+    },
+    {
+     "pc": 10,
+     "op": "LIN",
+     "n": 1024,
+     "m": 1152,
+     "cycles": 4229
+    },
+    {
+     "pc": 11,
+     "op": "NORM",
+     "n": 0,
+     "m": 1,
+     "cycles": 5390
+    },
+    {
+     "pc": 12,
+     "op": "ADD",
+     "n": 1152,
+     "m": 0,
+     "cycles": 1159
+    },
+    {
+     "pc": 13,
+     "op": "NORM",
+     "n": 0,
+     "m": 1,
+     "cycles": 5390
+    },
+    {
+     "pc": 14,
+     "op": "LIN",
+     "n": 1152,
+     "m": 6912,
+     "cycles": 10373
+    },
+    {
+     "pc": 15,
+     "op": "LIN",
+     "n": 1152,
+     "m": 6912,
+     "cycles": 10373
+    },
+    {
+     "pc": 16,
+     "op": "GELU",
+     "n": 6912,
+     "m": 0,
+     "cycles": 7054
+    },
+    {
+     "pc": 17,
+     "op": "LIN",
+     "n": 6912,
+     "m": 1152,
+     "cycles": 21893
+    },
+    {
+     "pc": 18,
+     "op": "NORM",
+     "n": 0,
+     "m": 1,
+     "cycles": 5390
+    },
+    {
+     "pc": 19,
+     "op": "ADD",
+     "n": 1152,
+     "m": 0,
+     "cycles": 1158
+    }
+   ]
+  },
+  "step_1": {
+   "rtl": "commit 624ec50: scales read from wmem, a word a cycle, the input's largest magnitude kept for a linear on the same input",
+   "cycles_a_layer": 79288,
+   "layer_math_cycles_a_layer": 37652,
+   "by_op": {
+    "NORM": 21528,
+    "LIN": 41636,
+    "ROPE": 2582,
+    "KVW": 706,
+    "ATTN": 3463,
+    "ADD": 2317,
+    "GELU": 7054,
+    "fetch": 2
+   }
+  },
+  "step_2": {
+   "rtl": "commit 2b8d071: RmsNorm's sum of squares as the row arrives",
+   "cycles_a_layer": 70791,
+   "layer_math_cycles_a_layer": 29155,
+   "by_op": {
+    "NORM": 13031,
+    "LIN": 41636,
+    "ROPE": 2582,
+    "KVW": 706,
+    "ATTN": 3463,
+    "ADD": 2317,
+    "GELU": 7054,
+    "fetch": 2
+   }
+  },
+  "after_rtl": "commit ea83e83: a LIN on the vector the previous instruction wrote takes its largest magnitude from the writes (no LIN_MAX), on top of step_2"
+ }
 }

@@ -322,13 +322,27 @@ def layer_unit_cycles(context: int, batch: int) -> float:
 WINDOW, GLOBAL_EVERY = 512, 6  # Gemma3 1B: a sliding window of 512, every sixth layer global
 
 
-def layer_unit_cycles_as_built(context: int, batch: int) -> float:
+# the main design's attention lanes (AttnHead(lanes=)): Gemma3 1B's four heads on one
+# key-value head, eight lanes each, eight multiply-adds a lane -- the 256 multiply-adds a
+# cycle of the assumed unit, in the dot products and again in the mixes
+AS_BUILT_LANES = 8
+
+
+def layer_unit_fit(lanes: int | None = None) -> dict:
+    """The sequencer's measured costs a layer (results/layer_seq_cycles_context.json): the
+    attention's intercept and cycles a key, the rest of the layer math -- for ``lanes``
+    attention lanes (AS_BUILT_LANES by default)."""
+    fit = load("layer_seq_cycles_context.json")
+    return fit["lanes"][str(lanes or AS_BUILT_LANES)] if "lanes" in fit else fit
+
+
+def layer_unit_cycles_as_built(context: int, batch: int, lanes: int | None = None) -> float:
     """A token's layer math on the layer sequencer as built (hardware/rtl/layer_seq.py),
     from its measured cycles (results/layer_seq_cycles_context.json, SIMULATED): per layer
-    the norms, rotary, GELU and adds, an element a cycle, and the attention's intercept plus
-    its cycles a key over the layer's keys (the window's in a local layer) -- one sequence
-    after another. Its linears' port (a word a cycle) is not counted here."""
-    fit = load("layer_seq_cycles_context.json")
+    the norms, rotary, GELU and adds, eight elements a cycle, and the attention's intercept
+    plus its cycles a key over the layer's keys (the window's in a local layer) -- one
+    sequence after another. Its linears' port (a word a cycle) is not counted here."""
+    fit = layer_unit_fit(lanes)
     per_key = fit["attention_fit"]["cycles_per_key_a_layer"]
     fixed = fit["other_layer_math_a_layer"] + fit["attention_fit"]["intercept"]
     keys = [context if (b + 1) % GLOBAL_EVERY == 0 else min(context, WINDOW)
@@ -341,8 +355,12 @@ def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tile
     cyc = token_cycles(linears, lm_head, tiles, opts, batch)
     parts = cyc["parts"]
     if opts["layer_on_card"]:
-        unit = layer_unit_cycles_as_built if opts.get("layer_unit_as_built") else layer_unit_cycles
-        parts["layer_unit"] = unit(host_row["context"], batch)
+        built = opts.get("layer_unit_as_built")  # False, True (AS_BUILT_LANES) or lanes
+        parts["layer_unit"] = (
+            layer_unit_cycles_as_built(host_row["context"], batch, None if built is True else built)
+            if built
+            else layer_unit_cycles(host_row["context"], batch)
+        )
     cycles = sum(parts.values())
     card_s = cycles / clock_hz
     memory_s = 0.0 if resident else cyc["weights"] * bits / 8 / (memory_GBps * 1e9)
@@ -523,11 +541,13 @@ def main() -> int:
     as_built = []
     for n in TILES:
         for resident_w in (True, False):
-            for built in (False, True):
+            for built, label in ((False, "assumed (256 a cycle)"),
+                                 (1, "as built, one attention lane"),
+                                 (AS_BUILT_LANES, "as built (measured)")):  # fmt: skip
                 r = run(options(LAYER_ON_CARD_STEP, layer_unit_as_built=built), n,
                         resident=resident_w)  # fmt: skip
                 r["weights"] = "resident" if resident_w else "streamed from one HBM3 stack"
-                r["layer_unit"] = "as built (measured)" if built else "assumed (256 a cycle)"
+                r["layer_unit"] = label
                 as_built.append(r)
     print("layer unit as built:", [(r["tiles"], r["weights"][:3], r["layer_unit"][:8],
                                     r["single_stream_tok_s"]) for r in as_built
@@ -565,7 +585,9 @@ def main() -> int:
         "sky130_card": sky130_card,
         "layer_unit_as_built": {
             "context": host_row["context"],
+            "attention_lanes": AS_BUILT_LANES,
             "cycles_a_token": round(layer_unit_cycles_as_built(host_row["context"], 1)),
+            "cycles_a_token_one_lane": round(layer_unit_cycles_as_built(host_row["context"], 1, 1)),
             "assumed_cycles_a_token": round(layer_unit_cycles(host_row["context"], 1)),
             "rows": as_built,
         },
