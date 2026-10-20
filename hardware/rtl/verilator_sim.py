@@ -426,18 +426,22 @@ def _verilog(dut, top: str = TOP) -> str:
             ResetSignal(d) for d in ("host", "core")
         ]
         ports += [value for _path, _member, value in dut.signature.flatten(dut)]
-    (tmp / "top.il").write_text(
-        rtlil.convert(dut, name=top, ports=ports), encoding="utf-8", newline="\n"
-    )
-    (tmp / "top.ys").write_text(
-        f"read_rtlil top.il\nhierarchy -top {top}\nproc\nopt\nwrite_verilog -noattr top.v\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    il = rtlil.convert(dut, name=top, ports=ports)
+    script = f"read_rtlil top.il\nhierarchy -top {top}\nproc\nopt\nwrite_verilog -noattr top.v\n"
+    # yowasp-yosys (WebAssembly) takes over half an hour on the Gemma3 card with its layer
+    # unit: the same RTLIL's Verilog is kept by its hash
+    cached = BUILD / "verilog" / (hashlib.sha1((il + script).encode()).hexdigest()[:16] + ".v")
+    if cached.exists():
+        return cached.read_text(encoding="utf-8")
+    (tmp / "top.il").write_text(il, encoding="utf-8", newline="\n")
+    (tmp / "top.ys").write_text(script, encoding="utf-8", newline="\n")
     (tmp / "top.v").unlink(missing_ok=True)
     with contextlib.chdir(tmp):  # yowasp-yosys sees only the working directory
         run_yosys(["-q", "-s", "top.ys"])
-    return (tmp / "top.v").read_text(encoding="utf-8")
+    verilog = (tmp / "top.v").read_text(encoding="utf-8")
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_text(verilog, encoding="utf-8", newline="\n")
+    return verilog
 
 
 def build_library(
