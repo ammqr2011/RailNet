@@ -280,6 +280,19 @@
    Sıradaki: katman biriminin 8 eleman genişliğinde akması (önce RmsNorm: 3 yaprak dönüşümlü, AttnDot8 gibi;
    sonra GELU/ADD/ROPE), dikkatin daha geniş (anahtar başına 268 çevrim), codebook çift tamponu (adım 3b).
 
+3y. **2026-10-18/20 — kullanıcının dört isteği (katman birimi 8 genişlik, dikkatin paralelleşmesi, codebook çift
+   tamponu, çok iş parçacıklı Verilator) + acil makale PDF'i:** (1) Makale: yazar bloğunda bölüm/kurum/şehir/ülke
+   "to be determined"; 347 tok/s, 32B, çift tampon eklendi; PDF yeniden derlendi ve kullanıcıya gönderildi.
+   (2) Codebook çift tamponu (CLM-91, `prog_overlap`): RouteDecoderPair(banks=2), motor öteki banka yükler, bant
+   genişliğini ağırlık okumasıyla paylaşır (sahip FIFO'su); 4 karoda doğrusal başına 1.182–1.200 → 864 çevrim, bitler
+   aynı. Yolda bulunan hata: motorun eski "yanıtlar benim" kuralı FIFO'nun kararını eziyordu (tek atama).
+   (3) LayerSeq 8 bank / RmsNorm8 / 8'er GELU-ADD-ROPE; AttnHead(heads=P) gruplu, AttnHead(lanes=D) şeritli:
+   Gemma3 1B katman matematiği 29.155 → 4.859 çevrim (pos 0); dikkat anahtar başına 268 → 66,6 (gruplu) → 18,6
+   (4 şerit) → ~11,4 (8 şerit). (4) `--threads` derleme seçeneği hazır; ölçüm sürüyor (`bench_threads2.sh`).
+   Konteyner 2026-10-20'de yeniden başladı; kayıp ölçümler yeniden başlatıldı.
+   Sıradaki: sıralayıcının doğrusal portu kelime/çevrim (katmanın 31.388 çevrimi; ana tasarımda port sınır olur),
+   8 şeritte karışımın dolgu israfı (32 parça → 48 grup), yeni RTL ile Gemma adımı (Verilator, --prog-overlap).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
