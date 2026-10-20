@@ -185,7 +185,7 @@ def run(cfg, lins, head, *, tiles, context, batch, unit, port_as_built, design, 
     """One weight pass of ``batch`` tokens (one sequence each): its card cycles, by part.
     ``units``: layer units working side by side, each on its own sequences."""
     opts = (
-        md.options(md.LAYER_ON_CARD_STEP)
+        md.options(md.MAIN_STEP)
         if design == "main"
         else md.options(2, pass_max=1152, lm_head_on_card=True, layer_on_card=True)
     )

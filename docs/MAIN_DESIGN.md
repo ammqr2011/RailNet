@@ -31,23 +31,32 @@ streamed from one HBM3 stack (819 GB/s peak, 80 % usable). Each step keeps the o
 
 | Step | Card cycles a token at 4,096 tiles | 1,024 tiles | 4,096 tiles | 8,192 tiles | Streamed (any size) | Bound |
 |---|---:|---:|---:|---:|---:|---|
-| 1 as built | 1,258,754 (codebook loads 733,969) | 34.9 | 35.6 | 35.7 | 35.3 | host work |
-| 2 + codebooks written 8 entries a cycle (**built**: `prog_entries`) | 616,610 (codebook loads 91,825) | 35.8 | 36.4 | 36.5 | 35.3 | host work |
-| 3 + codebooks loaded under the previous linear (**built**: `prog_overlap`, CLM-91) | 524,785 | 35.9 | 36.5 | 36.6 | 35.3 | host work |
-| 4 + linears sharing an input in one dispatch | 425,032 | 36.3 | 37.0 | 37.1 | 35.6 | host work |
-| 5 + rows over 1,152 inputs split across tiles (K-split) | 290,332 | 36.5 | 37.2 | 37.3 | 35.6 | host work |
-| 6 + LM head on the card | 365,141 | 84.0 | 89.5 | 90.6 | 77.1 | host work |
-| 7 + the layer's own math on the card | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
-| 8 + short passes (288 inputs, Stage B 4 rails a cycle, 4-word merge) | 385,166 | 889 | 2,576 | 3,759 | 460 | card / weight memory |
+| 1 as built | 1,567,218 (codebook loads 733,969) | 34.9 | 35.2 | 35.3 | 35.3 | host work |
+| 2 + codebooks written 8 entries a cycle (**built**: `prog_entries`) | 925,074 (codebook loads 91,825) | 35.8 | 36.0 | 36.1 | 35.3 | host work |
+| 3 + codebooks loaded under the previous linear (**built**: `prog_overlap`, CLM-91) | 833,249 | 35.9 | 36.1 | 36.2 | 35.3 | host work |
+| 4 + linears sharing an input in one dispatch | 743,272 | 36.3 | 36.6 | 36.6 | 35.6 | host work |
+| 5 + rows over 1,152 inputs split across tiles (K-split) | 608,572 | 36.5 | 36.7 | 36.8 | 35.6 | host work |
+| 6 + LM head on the card | 871,285 | 84.0 | 85.6 | 85.9 | 77.1 | host work |
+| 7 + the layer's own math on the card | 938,625 | 856 | 1,062 | 1,097 | 460 | card: results out, a word a cycle |
+| 8 + results out of the tile array 8 words a cycle (8 B for B tokens a pass) | 432,481 | 856 | **2,296** | **3,249** | 460 | card / weight memory |
+| 9 + short passes (288 inputs, Stage B 4 rails a cycle, 4-word merge) | 385,165 | 889 | 2,576 | 3,759 | 460 | card / weight memory |
+
+The tile array's results leave it a word a cycle as built (the gather, and the top-k unit's one
+insertion a cycle): a pass of thousands of rows then takes thousands of cycles to empty --
+longer than its 1,152 inputs. On 12 tiles that is 12 cycles a pass, nothing; from ~2,000 tiles
+it is the card's bound (step 7), and a gather (and top-k) of 8 words a cycle, assumed in step
+8, hides it again. The model counted none of it before this term (section 2's and the paper's
+2,296 then needed it implicitly).
 
 What the table says:
 
 1. **The host is the wall, not the tiles.** As long as the host does 26.3 ms of work a token,
    no number of tiles gets one sequence past **38 tokens a second**. At 4,096 tiles the card's
-   own part of a token is 1.26 ms as built and 0.29 ms after steps 2-4 -- the host's 26.3 ms
-   is 20-90x that. The LM head (15.8 ms) and the layer math (10.5 ms) both have to leave the
-   host for thousands of tiles to matter; then one sequence runs at **~2,300 tokens a
-   second at 4,096 tiles** (resident weights), **~3,250 at 8,192**.
+   own part of a token is 1.57 ms as built and 0.61 ms after steps 2-5 -- the host's 26.3 ms
+   is 17-43x that. The LM head (15.8 ms) and the layer math (10.5 ms) both have to leave the
+   host for thousands of tiles to matter, and the results the tile array a pass (step 8);
+   then one sequence runs at **~2,300 tokens a second at 4,096 tiles** (resident weights),
+   **~3,250 at 8,192**.
 2. **At a thousand tiles and up the codebook engine is the card's largest cost** as built: it
    loads each linear's rails and codebook (~3,800 entries) one entry a cycle *between*
    linears, 733,969 cycles a token -- 58 % of the card's time at 4,096 tiles. Writing 8
@@ -240,10 +249,10 @@ at 256 tokens of context a token's layer math is **202 k cycles** (568 k on one 
 element a cycle) against the 67 k the assumed unit takes. One sequence on 4,096 tiles with
 resident weights: **1,753 tokens a second as built** (1,068 on one lane; 347 before; 2,296 with the
 assumed unit), 2,258 on 8,192 tiles; streamed from one HBM3 stack the memory bounds it at 460 again.
-Not counted: the sequencer's linear port, a word a cycle each way (31,388 cycles of a Gemma3 1B
-layer with the linears answered at once) -- in the card the input streams into the first pass as
-it is sent, but the results come back a word a cycle, which at thousands of tiles (6,912 rows of
-gate and up in two passes) is the next bound to widen.
+These rows take section 2's step 8, the results out of the tile array 8 words a cycle; with the
+RTL's one the card's results bound it first (section 2, step 7). The sequencer's own linear port
+moves a word a cycle each way too (31,388 cycles of a Gemma3 1B layer with the linears answered
+at once): the input streams into the first pass as it is sent, the results need the same width.
 
 Cost as built (`results/layer_seq_synth_ecp5.json`, Yosys for an ECP5, SYNTHESIZED): the
 sequencer with its units at Gemma3 1B's widths is 253,973 LUT4, 108,682 flip-flops, 571 18x18

@@ -361,7 +361,7 @@ Tile, 2 lanes & 1.605 & $+3.126$ & 0 / 0 & 8 & 22.0\,mW\\
 \end{table}
 
 \subsection{Scaling to thousands of tiles}
-Fig.~\ref{fig:scaling} shows a \tier{modelled} projection for a card of 4{,}096 tiles at an assumed 1\,GHz, built from the RTL's cycle counts, the model's shapes and route statistics, and the measured host work. As built, the host's 26.3\,ms of per-token work (10.5\,ms of layer arithmetic and 15.8\,ms for the LM head) caps a single sequence near 38 tokens/s regardless of tile count. Writing eight codebook entries per cycle (implemented), loading codebooks during the previous layer, merging layers that share an input and splitting long rows change little until the LM head and the layer arithmetic move to the card; then a single sequence is projected at about 2{,}300 tokens/s with weights resident on the card (about 3{,}250 at 8{,}192 tiles). Streaming weights from one HBM3 stack would cap a single sequence near 460 tokens/s, and 16 sequences per weight pass near 7{,}400 tokens/s. The 2{,}300 tokens/s assume a layer unit that does 256 multiply-adds per cycle; with the layer unit's own cycle counts from RTL simulation (0.20\,M cycles per token at a context of 256, eight lanes), a single sequence is projected at 1{,}753 tokens/s on 4{,}096 tiles and 2{,}258 on 8{,}192 (347 and 363 with the earlier unit that processed one element per cycle). These are projections, not measurements; the sequencer's port to the tile array, which returns one result per cycle, is not counted and is the next bound to widen.
+Fig.~\ref{fig:scaling} shows a \tier{modelled} projection for a card of 4{,}096 tiles at an assumed 1\,GHz, built from the RTL's cycle counts, the model's shapes and route statistics, and the measured host work. As built, the host's 26.3\,ms of per-token work (10.5\,ms of layer arithmetic and 15.8\,ms for the LM head) caps a single sequence near 38 tokens/s regardless of tile count. Writing eight codebook entries per cycle and loading codebooks during the previous layer (both implemented), merging layers that share an input and splitting long rows change little until the LM head and the layer arithmetic move to the card. The tile array's results then bound the card: as built they leave it one word per cycle, so a pass of 4{,}096 rows takes 4{,}096 cycles to empty (1{,}062 tokens/s); with eight words per cycle a single sequence is projected at about 2{,}300 tokens/s with weights resident on the card (about 3{,}250 at 8{,}192 tiles). Streaming weights from one HBM3 stack would cap a single sequence near 460 tokens/s, and 16 sequences per weight pass near 7{,}400 tokens/s. The 2{,}300 tokens/s assume a layer unit that does 256 multiply-adds per cycle; with the layer unit's own cycle counts from RTL simulation (0.20\,M cycles per token at a context of 256, eight lanes), a single sequence is projected at 1{,}753 tokens/s on 4{,}096 tiles and 2{,}258 on 8{,}192 (347 and 363 with the earlier unit that processed one element per cycle). These are projections, not measurements, and assume results leave the tile array eight words per cycle; the RTL returns one.
 
 \emph{Loading codebooks under the previous layer.} The third step of Fig.~\ref{fig:scaling} is implemented in RTL. In \tier{simulated} runs of a four-tile card against a card memory with 20 cycles of latency, results remain bit-identical to the golden model across a cycle of layers with different rails, codebooks and rail exponent bases, and a layer that took 1{,}182--1{,}200 cycles with the codebook loaded between layers took 864, independent of its codebook size: the load (296--314 entries, one card-memory read each) and its latency leave the time between layers.
 
@@ -376,9 +376,9 @@ Fig.~\ref{fig:scaling} shows a \tier{modelled} projection for a card of 4{,}096 
   ymode=log, log origin=infty,
   ymin=10, ymax=5000,
   ylabel={tokens/s (one sequence)},
-  symbolic x coords={1,2,3,4,5,6,7,8},
+  symbolic x coords={1,2,3,4,5,6,7,8,9},
   xtick=data,
-  xticklabels={as built,{$+$wide\\prog.},{$+$cb.\\prefetch},{$+$fused},{$+$K-split},{$+$LM\\head},{$+$layer\\unit},{$+$short\\passes}},
+  xticklabels={as built,{$+$wide\\prog.},{$+$cb.\\prefetch},{$+$fused},{$+$K-split},{$+$LM\\head},{$+$layer\\unit},{$+$wide\\results},{$+$short\\passes}},
   xticklabel style={font=\scriptsize,align=center},
   yticklabel style={font=\scriptsize},
   ylabel style={font=\footnotesize},
@@ -387,7 +387,7 @@ Fig.~\ref{fig:scaling} shows a \tier{modelled} projection for a card of 4{,}096 
   enlarge x limits=0.08,
 ]
 \addplot[fill=cyan!45!black!35,draw=cyan!40!black] coordinates {
- (1,35.6)[35.6] (2,36.4)[36.4] (3,36.5)[36.5] (4,37.0)[37.0] (5,37.2)[37.2] (6,89.5)[89.5] (7,2296)[2296] (8,2576)[2576]};
+ (1,35.2)[35.2] (2,36.0)[36.0] (3,36.1)[36.1] (4,36.6)[36.6] (5,36.7)[36.7] (6,85.6)[85.6] (7,1062)[1062] (8,2296)[2296] (9,2576)[2576]};
 \end{axis}
 \end{tikzpicture}
 \caption{\tier{Modelled} single-sequence throughput of Gemma 3 1B on 4{,}096 tiles at an assumed 1\,GHz with resident weights, as successive bottlenecks are removed. Not a measurement.}

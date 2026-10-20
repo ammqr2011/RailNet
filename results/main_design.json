@@ -34,7 +34,7 @@
    }
   },
   {
-   "step": "3 + codebooks loaded under the previous linear",
+   "step": "3 + codebooks loaded under the previous linear (built: prog_overlap)",
    "changes": {
     "engine": "overlapped"
    }
@@ -64,7 +64,13 @@
    }
   },
   {
-   "step": "8 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
+   "step": "8 + results out of the tile array 8 words a cycle",
+   "changes": {
+    "result_words": 8
+   }
+  },
+  {
+   "step": "9 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
    "changes": {
     "pass_max": 288,
     "stage_b_rate": 4,
@@ -282,18 +288,18 @@
     "tiles": 2048,
     "tokens_per_pass": 1,
     "options": {},
-    "card_cycles_per_pass": 1379498,
+    "card_cycles_per_pass": 1567322,
     "card_cycle_parts": {
-     "passes": 538850,
+     "passes": 726674,
      "fixed": 106679,
      "codebook_engine": 733969
     },
-    "card_ms_per_pass": 1.3795,
+    "card_ms_per_pass": 1.5673,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 35.4,
-    "aggregate_tok_s": 35.4,
+    "single_stream_tok_s": 35.2,
+    "aggregate_tok_s": 35.2,
     "bound": "host work",
     "weights": "resident"
    },
@@ -301,18 +307,18 @@
     "tiles": 2048,
     "tokens_per_pass": 1,
     "options": {},
-    "card_cycles_per_pass": 1379498,
+    "card_cycles_per_pass": 1567322,
     "card_cycle_parts": {
-     "passes": 538850,
+     "passes": 726674,
      "fixed": 106679,
      "codebook_engine": 733969
     },
-    "card_ms_per_pass": 1.3795,
+    "card_ms_per_pass": 1.5673,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 35.3,
-    "aggregate_tok_s": 35.3,
+    "single_stream_tok_s": 35.2,
+    "aggregate_tok_s": 35.2,
     "bound": "host work",
     "weights": "streamed from one HBM3 stack"
    },
@@ -320,18 +326,18 @@
     "tiles": 4096,
     "tokens_per_pass": 1,
     "options": {},
-    "card_cycles_per_pass": 1258754,
+    "card_cycles_per_pass": 1567218,
     "card_cycle_parts": {
-     "passes": 418106,
+     "passes": 726570,
      "fixed": 106679,
      "codebook_engine": 733969
     },
-    "card_ms_per_pass": 1.2588,
+    "card_ms_per_pass": 1.5672,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 35.6,
-    "aggregate_tok_s": 35.6,
+    "single_stream_tok_s": 35.2,
+    "aggregate_tok_s": 35.2,
     "bound": "host work",
     "weights": "resident"
    },
@@ -339,18 +345,18 @@
     "tiles": 4096,
     "tokens_per_pass": 1,
     "options": {},
-    "card_cycles_per_pass": 1258754,
+    "card_cycles_per_pass": 1567218,
     "card_cycle_parts": {
-     "passes": 418106,
+     "passes": 726570,
      "fixed": 106679,
      "codebook_engine": 733969
     },
-    "card_ms_per_pass": 1.2588,
+    "card_ms_per_pass": 1.5672,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 35.3,
-    "aggregate_tok_s": 35.3,
+    "single_stream_tok_s": 35.2,
+    "aggregate_tok_s": 35.2,
     "bound": "host work",
     "weights": "streamed from one HBM3 stack"
    },
@@ -358,18 +364,18 @@
     "tiles": 8192,
     "tokens_per_pass": 1,
     "options": {},
-    "card_cycles_per_pass": 1198382,
+    "card_cycles_per_pass": 1500606,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 659958,
      "fixed": 106679,
      "codebook_engine": 733969
     },
-    "card_ms_per_pass": 1.1984,
+    "card_ms_per_pass": 1.5006,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 35.7,
-    "aggregate_tok_s": 35.7,
+    "single_stream_tok_s": 35.3,
+    "aggregate_tok_s": 35.3,
     "bound": "host work",
     "weights": "resident"
    },
@@ -377,13 +383,13 @@
     "tiles": 8192,
     "tokens_per_pass": 1,
     "options": {},
-    "card_cycles_per_pass": 1198382,
+    "card_cycles_per_pass": 1500606,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 659958,
      "fixed": 106679,
      "codebook_engine": 733969
     },
-    "card_ms_per_pass": 1.1984,
+    "card_ms_per_pass": 1.5006,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -526,18 +532,18 @@
     "options": {
      "engine_w": 8
     },
-    "card_cycles_per_pass": 737354,
+    "card_cycles_per_pass": 925178,
     "card_cycle_parts": {
-     "passes": 538850,
+     "passes": 726674,
      "fixed": 106679,
      "codebook_engine": 91825
     },
-    "card_ms_per_pass": 0.7374,
+    "card_ms_per_pass": 0.9252,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 36.3,
-    "aggregate_tok_s": 36.3,
+    "single_stream_tok_s": 36.0,
+    "aggregate_tok_s": 36.0,
     "bound": "host work",
     "weights": "resident"
    },
@@ -547,13 +553,13 @@
     "options": {
      "engine_w": 8
     },
-    "card_cycles_per_pass": 737354,
+    "card_cycles_per_pass": 925178,
     "card_cycle_parts": {
-     "passes": 538850,
+     "passes": 726674,
      "fixed": 106679,
      "codebook_engine": 91825
     },
-    "card_ms_per_pass": 0.7374,
+    "card_ms_per_pass": 0.9252,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -568,18 +574,18 @@
     "options": {
      "engine_w": 8
     },
-    "card_cycles_per_pass": 616610,
+    "card_cycles_per_pass": 925074,
     "card_cycle_parts": {
-     "passes": 418106,
+     "passes": 726570,
      "fixed": 106679,
      "codebook_engine": 91825
     },
-    "card_ms_per_pass": 0.6166,
+    "card_ms_per_pass": 0.9251,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 36.4,
-    "aggregate_tok_s": 36.4,
+    "single_stream_tok_s": 36.0,
+    "aggregate_tok_s": 36.0,
     "bound": "host work",
     "weights": "resident"
    },
@@ -589,13 +595,13 @@
     "options": {
      "engine_w": 8
     },
-    "card_cycles_per_pass": 616610,
+    "card_cycles_per_pass": 925074,
     "card_cycle_parts": {
-     "passes": 418106,
+     "passes": 726570,
      "fixed": 106679,
      "codebook_engine": 91825
     },
-    "card_ms_per_pass": 0.6166,
+    "card_ms_per_pass": 0.9251,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -610,18 +616,18 @@
     "options": {
      "engine_w": 8
     },
-    "card_cycles_per_pass": 556238,
+    "card_cycles_per_pass": 858462,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 659958,
      "fixed": 106679,
      "codebook_engine": 91825
     },
-    "card_ms_per_pass": 0.5562,
+    "card_ms_per_pass": 0.8585,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 36.5,
-    "aggregate_tok_s": 36.5,
+    "single_stream_tok_s": 36.1,
+    "aggregate_tok_s": 36.1,
     "bound": "host work",
     "weights": "resident"
    },
@@ -631,13 +637,13 @@
     "options": {
      "engine_w": 8
     },
-    "card_cycles_per_pass": 556238,
+    "card_cycles_per_pass": 858462,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 659958,
      "fixed": 106679,
      "codebook_engine": 91825
     },
-    "card_ms_per_pass": 0.5562,
+    "card_ms_per_pass": 0.8585,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -647,7 +653,7 @@
     "weights": "streamed from one HBM3 stack"
    }
   ],
-  "3 + codebooks loaded under the previous linear": [
+  "3 + codebooks loaded under the previous linear (built: prog_overlap)": [
    {
     "tiles": 12,
     "tokens_per_pass": 1,
@@ -787,18 +793,18 @@
      "engine": "overlapped",
      "engine_w": 8
     },
-    "card_cycles_per_pass": 645529,
+    "card_cycles_per_pass": 833353,
     "card_cycle_parts": {
-     "passes": 538850,
+     "passes": 726674,
      "fixed": 106679,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.6455,
+    "card_ms_per_pass": 0.8334,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 36.4,
-    "aggregate_tok_s": 36.4,
+    "single_stream_tok_s": 36.1,
+    "aggregate_tok_s": 36.1,
     "bound": "host work",
     "weights": "resident"
    },
@@ -809,13 +815,13 @@
      "engine": "overlapped",
      "engine_w": 8
     },
-    "card_cycles_per_pass": 645529,
+    "card_cycles_per_pass": 833353,
     "card_cycle_parts": {
-     "passes": 538850,
+     "passes": 726674,
      "fixed": 106679,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.6455,
+    "card_ms_per_pass": 0.8334,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -831,18 +837,18 @@
      "engine": "overlapped",
      "engine_w": 8
     },
-    "card_cycles_per_pass": 524785,
+    "card_cycles_per_pass": 833249,
     "card_cycle_parts": {
-     "passes": 418106,
+     "passes": 726570,
      "fixed": 106679,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.5248,
+    "card_ms_per_pass": 0.8332,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 36.5,
-    "aggregate_tok_s": 36.5,
+    "single_stream_tok_s": 36.1,
+    "aggregate_tok_s": 36.1,
     "bound": "host work",
     "weights": "resident"
    },
@@ -853,13 +859,13 @@
      "engine": "overlapped",
      "engine_w": 8
     },
-    "card_cycles_per_pass": 524785,
+    "card_cycles_per_pass": 833249,
     "card_cycle_parts": {
-     "passes": 418106,
+     "passes": 726570,
      "fixed": 106679,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.5248,
+    "card_ms_per_pass": 0.8332,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -875,18 +881,18 @@
      "engine": "overlapped",
      "engine_w": 8
     },
-    "card_cycles_per_pass": 464413,
+    "card_cycles_per_pass": 766637,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 659958,
      "fixed": 106679,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.4644,
+    "card_ms_per_pass": 0.7666,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
-    "single_stream_tok_s": 36.6,
-    "aggregate_tok_s": 36.6,
+    "single_stream_tok_s": 36.2,
+    "aggregate_tok_s": 36.2,
     "bound": "host work",
     "weights": "resident"
    },
@@ -897,13 +903,13 @@
      "engine": "overlapped",
      "engine_w": 8
     },
-    "card_cycles_per_pass": 464413,
+    "card_cycles_per_pass": 766637,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 659958,
      "fixed": 106679,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.4644,
+    "card_ms_per_pass": 0.7666,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.546,
@@ -1060,18 +1066,18 @@
      "engine_w": 8,
      "fused": true
     },
-    "card_cycles_per_pass": 515590,
+    "card_cycles_per_pass": 690102,
     "card_cycle_parts": {
-     "passes": 448292,
+     "passes": 622804,
      "fixed": 67298,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.5156,
+    "card_ms_per_pass": 0.6901,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
-    "single_stream_tok_s": 36.9,
-    "aggregate_tok_s": 36.9,
+    "single_stream_tok_s": 36.6,
+    "aggregate_tok_s": 36.6,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1083,13 +1089,13 @@
      "engine_w": 8,
      "fused": true
     },
-    "card_cycles_per_pass": 515590,
+    "card_cycles_per_pass": 690102,
     "card_cycle_parts": {
-     "passes": 448292,
+     "passes": 622804,
      "fixed": 67298,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.5156,
+    "card_ms_per_pass": 0.6901,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
@@ -1106,18 +1112,18 @@
      "engine_w": 8,
      "fused": true
     },
-    "card_cycles_per_pass": 425032,
+    "card_cycles_per_pass": 743272,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 675974,
      "fixed": 67298,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.425,
+    "card_ms_per_pass": 0.7433,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
-    "single_stream_tok_s": 37.0,
-    "aggregate_tok_s": 37.0,
+    "single_stream_tok_s": 36.6,
+    "aggregate_tok_s": 36.6,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1129,13 +1135,13 @@
      "engine_w": 8,
      "fused": true
     },
-    "card_cycles_per_pass": 425032,
+    "card_cycles_per_pass": 743272,
     "card_cycle_parts": {
-     "passes": 357734,
+     "passes": 675974,
      "fixed": 67298,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.425,
+    "card_ms_per_pass": 0.7433,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
@@ -1152,18 +1158,18 @@
      "engine_w": 8,
      "fused": true
     },
-    "card_cycles_per_pass": 364660,
+    "card_cycles_per_pass": 743220,
     "card_cycle_parts": {
-     "passes": 297362,
+     "passes": 675922,
      "fixed": 67298,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.3647,
+    "card_ms_per_pass": 0.7432,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
-    "single_stream_tok_s": 37.1,
-    "aggregate_tok_s": 37.1,
+    "single_stream_tok_s": 36.6,
+    "aggregate_tok_s": 36.6,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1175,13 +1181,13 @@
      "engine_w": 8,
      "fused": true
     },
-    "card_cycles_per_pass": 364660,
+    "card_cycles_per_pass": 743220,
     "card_cycle_parts": {
-     "passes": 297362,
+     "passes": 675922,
      "fixed": 67298,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.3647,
+    "card_ms_per_pass": 0.7432,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
@@ -1345,18 +1351,18 @@
      "fused": true,
      "pass_max": 1152
     },
-    "card_cycles_per_pass": 441262,
+    "card_cycles_per_pass": 615774,
     "card_cycle_parts": {
-     "passes": 389090,
+     "passes": 563602,
      "fixed": 52172,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.4413,
+    "card_ms_per_pass": 0.6158,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
-    "single_stream_tok_s": 37.0,
-    "aggregate_tok_s": 37.0,
+    "single_stream_tok_s": 36.7,
+    "aggregate_tok_s": 36.7,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1369,13 +1375,13 @@
      "fused": true,
      "pass_max": 1152
     },
-    "card_cycles_per_pass": 441262,
+    "card_cycles_per_pass": 615774,
     "card_cycle_parts": {
-     "passes": 389090,
+     "passes": 563602,
      "fixed": 52172,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.4413,
+    "card_ms_per_pass": 0.6158,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
@@ -1393,18 +1399,18 @@
      "fused": true,
      "pass_max": 1152
     },
-    "card_cycles_per_pass": 290332,
+    "card_cycles_per_pass": 608572,
     "card_cycle_parts": {
-     "passes": 238160,
+     "passes": 556400,
      "fixed": 52172,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.2903,
+    "card_ms_per_pass": 0.6086,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
-    "single_stream_tok_s": 37.2,
-    "aggregate_tok_s": 37.2,
+    "single_stream_tok_s": 36.7,
+    "aggregate_tok_s": 36.7,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1417,13 +1423,13 @@
      "fused": true,
      "pass_max": 1152
     },
-    "card_cycles_per_pass": 290332,
+    "card_cycles_per_pass": 608572,
     "card_cycle_parts": {
-     "passes": 238160,
+     "passes": 556400,
      "fixed": 52172,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.2903,
+    "card_ms_per_pass": 0.6086,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
@@ -1441,18 +1447,18 @@
      "fused": true,
      "pass_max": 1152
     },
-    "card_cycles_per_pass": 199774,
+    "card_cycles_per_pass": 578334,
     "card_cycle_parts": {
-     "passes": 147602,
+     "passes": 526162,
      "fixed": 52172,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.1998,
+    "card_ms_per_pass": 0.5783,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
-    "single_stream_tok_s": 37.3,
-    "aggregate_tok_s": 37.3,
+    "single_stream_tok_s": 36.8,
+    "aggregate_tok_s": 36.8,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1465,13 +1471,13 @@
      "fused": true,
      "pass_max": 1152
     },
-    "card_cycles_per_pass": 199774,
+    "card_cycles_per_pass": 578334,
     "card_cycle_parts": {
-     "passes": 147602,
+     "passes": 526162,
      "fixed": 52172,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.1998,
+    "card_ms_per_pass": 0.5783,
     "weight_memory_ms_per_pass": 1.5158,
     "host_ms_per_token": 26.3,
     "round_trips_ms": 0.312,
@@ -1642,18 +1648,18 @@
      "pass_max": 1152,
      "lm_head_on_card": true
     },
-    "card_cycles_per_pass": 590375,
+    "card_cycles_per_pass": 878551,
     "card_cycle_parts": {
-     "passes": 537698,
+     "passes": 825874,
      "fixed": 52677,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.5904,
+    "card_ms_per_pass": 0.8786,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 10.49,
     "round_trips_ms": 0.315,
-    "single_stream_tok_s": 87.8,
-    "aggregate_tok_s": 87.8,
+    "single_stream_tok_s": 85.6,
+    "aggregate_tok_s": 85.6,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1667,13 +1673,13 @@
      "pass_max": 1152,
      "lm_head_on_card": true
     },
-    "card_cycles_per_pass": 590375,
+    "card_cycles_per_pass": 878551,
     "card_cycle_parts": {
-     "passes": 537698,
+     "passes": 825874,
      "fixed": 52677,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.5904,
+    "card_ms_per_pass": 0.8786,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 10.49,
     "round_trips_ms": 0.315,
@@ -1692,18 +1698,18 @@
      "pass_max": 1152,
      "lm_head_on_card": true
     },
-    "card_cycles_per_pass": 365141,
+    "card_cycles_per_pass": 871285,
     "card_cycle_parts": {
-     "passes": 312464,
+     "passes": 818608,
      "fixed": 52677,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.3651,
+    "card_ms_per_pass": 0.8713,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 10.49,
     "round_trips_ms": 0.315,
-    "single_stream_tok_s": 89.5,
-    "aggregate_tok_s": 89.5,
+    "single_stream_tok_s": 85.6,
+    "aggregate_tok_s": 85.6,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1717,13 +1723,13 @@
      "pass_max": 1152,
      "lm_head_on_card": true
     },
-    "card_cycles_per_pass": 365141,
+    "card_cycles_per_pass": 871285,
     "card_cycle_parts": {
-     "passes": 312464,
+     "passes": 818608,
      "fixed": 52677,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.3651,
+    "card_ms_per_pass": 0.8713,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 10.49,
     "round_trips_ms": 0.315,
@@ -1742,18 +1748,18 @@
      "pass_max": 1152,
      "lm_head_on_card": true
     },
-    "card_cycles_per_pass": 237431,
+    "card_cycles_per_pass": 841015,
     "card_cycle_parts": {
-     "passes": 184754,
+     "passes": 788338,
      "fixed": 52677,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.2374,
+    "card_ms_per_pass": 0.841,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 10.49,
     "round_trips_ms": 0.315,
-    "single_stream_tok_s": 90.6,
-    "aggregate_tok_s": 90.6,
+    "single_stream_tok_s": 85.9,
+    "aggregate_tok_s": 85.9,
     "bound": "host work",
     "weights": "resident"
    },
@@ -1767,13 +1773,13 @@
      "pass_max": 1152,
      "lm_head_on_card": true
     },
-    "card_cycles_per_pass": 237431,
+    "card_cycles_per_pass": 841015,
     "card_cycle_parts": {
-     "passes": 184754,
+     "passes": 788338,
      "fixed": 52677,
      "codebook_engine": 0
     },
-    "card_ms_per_pass": 0.2374,
+    "card_ms_per_pass": 0.841,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 10.49,
     "round_trips_ms": 0.315,
@@ -1957,6 +1963,339 @@
      "lm_head_on_card": true,
      "layer_on_card": true
     },
+    "card_cycles_per_pass": 945891,
+    "card_cycle_parts": {
+     "passes": 825874,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.9459,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 1053.9,
+    "aggregate_tok_s": 1053.9,
+    "bound": "card compute",
+    "weights": "resident"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 945891,
+    "card_cycle_parts": {
+     "passes": 825874,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.9459,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 938625,
+    "card_cycle_parts": {
+     "passes": 818608,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.9386,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 1062.0,
+    "aggregate_tok_s": 1062.0,
+    "bound": "card compute",
+    "weights": "resident"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 938625,
+    "card_cycle_parts": {
+     "passes": 818608,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.9386,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 908355,
+    "card_cycle_parts": {
+     "passes": 788338,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.9084,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 1097.3,
+    "aggregate_tok_s": 1097.3,
+    "bound": "card compute",
+    "weights": "resident"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true
+    },
+    "card_cycles_per_pass": 908355,
+    "card_cycle_parts": {
+     "passes": 788338,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 0.9084,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack"
+   }
+  ],
+  "8 + results out of the tile array 8 words a cycle": [
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 84086807,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 84.0868,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.9,
+    "aggregate_tok_s": 11.9,
+    "bound": "card compute",
+    "weights": "resident"
+   },
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 84086807,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 84.0868,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.9,
+    "aggregate_tok_s": 11.9,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 4069353,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 4.0694,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 245.6,
+    "aggregate_tok_s": 245.6,
+    "bound": "card compute",
+    "weights": "resident"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 4069353,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 4.0694,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 245.6,
+    "aggregate_tok_s": 245.6,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 1165227,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 1.1652,
+    "weight_memory_ms_per_pass": 0.0,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 856.0,
+    "aggregate_tok_s": 856.0,
+    "bound": "card compute",
+    "weights": "resident"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 1165227,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 52677,
+     "codebook_engine": 0,
+     "layer_unit": 67340
+    },
+    "card_ms_per_pass": 1.1652,
+    "weight_memory_ms_per_pass": 2.1718,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 459.8,
+    "aggregate_tok_s": 459.8,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "result_words": 8
+    },
     "card_cycles_per_pass": 657715,
     "card_cycle_parts": {
      "passes": 537698,
@@ -1982,7 +2321,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 657715,
     "card_cycle_parts": {
@@ -2009,7 +2349,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 432481,
     "card_cycle_parts": {
@@ -2036,7 +2377,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 432481,
     "card_cycle_parts": {
@@ -2063,7 +2405,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 304771,
     "card_cycle_parts": {
@@ -2090,7 +2433,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 304771,
     "card_cycle_parts": {
@@ -2109,7 +2453,7 @@
     "weights": "streamed from one HBM3 stack"
    }
   ],
-  "8 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge": [
+  "9 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge": [
    {
     "tiles": 12,
     "tokens_per_pass": 1,
@@ -2121,7 +2465,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 86037448,
     "card_cycle_parts": {
@@ -2150,7 +2495,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 86037448,
     "card_cycle_parts": {
@@ -2179,7 +2525,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4138894,
     "card_cycle_parts": {
@@ -2208,7 +2555,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4138894,
     "card_cycle_parts": {
@@ -2237,7 +2585,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1121498,
     "card_cycle_parts": {
@@ -2266,7 +2615,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1121498,
     "card_cycle_parts": {
@@ -2295,7 +2645,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 623820,
     "card_cycle_parts": {
@@ -2324,7 +2675,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 623820,
     "card_cycle_parts": {
@@ -2353,7 +2705,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 385166,
     "card_cycle_parts": {
@@ -2382,7 +2735,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 385166,
     "card_cycle_parts": {
@@ -2411,7 +2765,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 263040,
     "card_cycle_parts": {
@@ -2440,7 +2795,8 @@
      "merge_words": 4,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "stage_b_rate": 4
+     "stage_b_rate": 4,
+     "result_words": 8
     },
     "card_cycles_per_pass": 263040,
     "card_cycle_parts": {
@@ -2470,7 +2826,8 @@
     "fused": true,
     "pass_max": 1152,
     "lm_head_on_card": true,
-    "layer_on_card": true
+    "layer_on_card": true,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -2503,7 +2860,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -2536,7 +2894,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 797215,
    "card_cycle_parts": {
@@ -2569,7 +2928,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1425867,
    "card_cycle_parts": {
@@ -2602,7 +2962,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 2700024,
    "card_cycle_parts": {
@@ -2635,7 +2996,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 2
+    "stage_b_rate": 2,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -2669,7 +3031,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 2,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -2703,7 +3066,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 2,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 769967,
    "card_cycle_parts": {
@@ -2737,7 +3101,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 2,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1163635,
    "card_cycle_parts": {
@@ -2771,7 +3136,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 2,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 2142968,
    "card_cycle_parts": {
@@ -2805,7 +3171,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 2,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 4122477,
    "card_cycle_parts": {
@@ -2838,7 +3205,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 4
+    "stage_b_rate": 4,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -2872,7 +3240,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 4,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -2906,7 +3275,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 4,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 756655,
    "card_cycle_parts": {
@@ -2940,7 +3310,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 4,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1135867,
    "card_cycle_parts": {
@@ -2974,7 +3345,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 4,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1872976,
    "card_cycle_parts": {
@@ -3008,7 +3380,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 4,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3565421,
    "card_cycle_parts": {
@@ -3042,7 +3415,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 4,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6961507,
    "card_cycle_parts": {
@@ -3075,7 +3449,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -3109,7 +3484,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -3143,7 +3519,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 749999,
    "card_cycle_parts": {
@@ -3177,7 +3554,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1122555,
    "card_cycle_parts": {
@@ -3211,7 +3589,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1844168,
    "card_cycle_parts": {
@@ -3245,7 +3624,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -3279,7 +3659,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -3312,7 +3693,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "lanes": 2
+    "lanes": 2,
+    "result_words": 8
    },
    "card_cycles_per_pass": 433463,
    "card_cycle_parts": {
@@ -3346,7 +3728,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 570115,
    "card_cycle_parts": {
@@ -3380,7 +3763,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 798065,
    "card_cycle_parts": {
@@ -3414,7 +3798,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1425867,
    "card_cycle_parts": {
@@ -3448,7 +3833,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 2700024,
    "card_cycle_parts": {
@@ -3482,7 +3868,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "stage_b_rate": 2
+    "stage_b_rate": 2,
+    "result_words": 8
    },
    "card_cycles_per_pass": 433463,
    "card_cycle_parts": {
@@ -3517,7 +3904,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 2,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 570115,
    "card_cycle_parts": {
@@ -3552,7 +3940,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 2,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 770873,
    "card_cycle_parts": {
@@ -3587,7 +3976,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 2,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1164485,
    "card_cycle_parts": {
@@ -3622,7 +4012,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 2,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 2142968,
    "card_cycle_parts": {
@@ -3657,7 +4048,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 2,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 4122477,
    "card_cycle_parts": {
@@ -3691,7 +4083,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "stage_b_rate": 4
+    "stage_b_rate": 4,
+    "result_words": 8
    },
    "card_cycles_per_pass": 433463,
    "card_cycle_parts": {
@@ -3726,7 +4119,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 4,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 570115,
    "card_cycle_parts": {
@@ -3761,7 +4155,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 4,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 757561,
    "card_cycle_parts": {
@@ -3796,7 +4191,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 4,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1136773,
    "card_cycle_parts": {
@@ -3831,7 +4227,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 4,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1873826,
    "card_cycle_parts": {
@@ -3866,7 +4263,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 4,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3565421,
    "card_cycle_parts": {
@@ -3901,7 +4299,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 4,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6961507,
    "card_cycle_parts": {
@@ -3935,7 +4334,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "lanes": 2,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 433463,
    "card_cycle_parts": {
@@ -3970,7 +4370,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 570115,
    "card_cycle_parts": {
@@ -4005,7 +4406,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 750905,
    "card_cycle_parts": {
@@ -4040,7 +4442,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1123461,
    "card_cycle_parts": {
@@ -4075,7 +4478,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1845074,
    "card_cycle_parts": {
@@ -4110,7 +4514,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -4145,7 +4550,8 @@
     "layer_on_card": true,
     "lanes": 2,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -4181,7 +4587,8 @@
    "layer_on_card": true,
    "lanes": 2,
    "stage_b_rate": 2,
-   "act_words": 16
+   "act_words": 16,
+   "result_words": 128
   },
   "card_cycles_per_pass": 2142968,
   "card_cycle_parts": {
@@ -4215,7 +4622,8 @@
    "lm_head_on_card": true,
    "layer_on_card": true,
    "stage_b_rate": 8,
-   "act_words": 64
+   "act_words": 64,
+   "result_words": 512
   },
   "card_cycles_per_pass": 6404451,
   "card_cycle_parts": {
@@ -4249,7 +4657,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -4278,7 +4687,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -4307,7 +4717,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 749999,
    "card_cycle_parts": {
@@ -4336,7 +4747,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1122555,
    "card_cycle_parts": {
@@ -4365,7 +4777,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1844168,
    "card_cycle_parts": {
@@ -4394,7 +4807,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -4423,7 +4837,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -4451,7 +4866,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -4480,7 +4896,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -4509,7 +4926,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 749999,
    "card_cycle_parts": {
@@ -4538,7 +4956,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1122555,
    "card_cycle_parts": {
@@ -4567,7 +4986,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1844168,
    "card_cycle_parts": {
@@ -4596,7 +5016,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -4625,7 +5046,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -4653,7 +5075,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -4682,7 +5105,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -4711,7 +5135,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 749999,
    "card_cycle_parts": {
@@ -4740,7 +5165,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1122555,
    "card_cycle_parts": {
@@ -4769,7 +5195,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1844168,
    "card_cycle_parts": {
@@ -4798,7 +5225,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -4827,7 +5255,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -4855,7 +5284,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -4884,7 +5314,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -4913,7 +5344,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 749999,
    "card_cycle_parts": {
@@ -4942,7 +5374,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1122555,
    "card_cycle_parts": {
@@ -4971,7 +5404,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1844168,
    "card_cycle_parts": {
@@ -5000,7 +5434,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -5029,7 +5464,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -5057,7 +5493,8 @@
     "pass_max": 1152,
     "lm_head_on_card": true,
     "layer_on_card": true,
-    "stage_b_rate": 8
+    "stage_b_rate": 8,
+    "result_words": 8
    },
    "card_cycles_per_pass": 432481,
    "card_cycle_parts": {
@@ -5086,7 +5523,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 2
+    "act_words": 2,
+    "result_words": 16
    },
    "card_cycles_per_pass": 569133,
    "card_cycle_parts": {
@@ -5115,7 +5553,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 4
+    "act_words": 4,
+    "result_words": 32
    },
    "card_cycles_per_pass": 749999,
    "card_cycle_parts": {
@@ -5144,7 +5583,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 8
+    "act_words": 8,
+    "result_words": 64
    },
    "card_cycles_per_pass": 1122555,
    "card_cycle_parts": {
@@ -5173,7 +5613,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 16
+    "act_words": 16,
+    "result_words": 128
    },
    "card_cycles_per_pass": 1844168,
    "card_cycle_parts": {
@@ -5202,7 +5643,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 32
+    "act_words": 32,
+    "result_words": 256
    },
    "card_cycles_per_pass": 3286893,
    "card_cycle_parts": {
@@ -5231,7 +5673,8 @@
     "lm_head_on_card": true,
     "layer_on_card": true,
     "stage_b_rate": 8,
-    "act_words": 64
+    "act_words": 64,
+    "result_words": 512
    },
    "card_cycles_per_pass": 6404451,
    "card_cycle_parts": {
@@ -5286,7 +5729,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 84086807,
     "card_cycle_parts": {
@@ -5315,7 +5759,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 84587672,
     "card_cycle_parts": {
@@ -5344,7 +5789,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 84221877,
     "card_cycle_parts": {
@@ -5372,7 +5818,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 84086807,
     "card_cycle_parts": {
@@ -5401,7 +5848,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 84587672,
     "card_cycle_parts": {
@@ -5430,7 +5878,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 84221877,
     "card_cycle_parts": {
@@ -5458,7 +5907,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4069353,
     "card_cycle_parts": {
@@ -5487,7 +5937,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4570218,
     "card_cycle_parts": {
@@ -5516,7 +5967,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4204423,
     "card_cycle_parts": {
@@ -5544,7 +5996,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4069353,
     "card_cycle_parts": {
@@ -5573,7 +6026,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4570218,
     "card_cycle_parts": {
@@ -5602,7 +6056,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 4204423,
     "card_cycle_parts": {
@@ -5630,7 +6085,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1165227,
     "card_cycle_parts": {
@@ -5659,7 +6115,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1666092,
     "card_cycle_parts": {
@@ -5688,7 +6145,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1300297,
     "card_cycle_parts": {
@@ -5716,7 +6174,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1165227,
     "card_cycle_parts": {
@@ -5745,7 +6204,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1666092,
     "card_cycle_parts": {
@@ -5774,7 +6234,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1300297,
     "card_cycle_parts": {
@@ -5802,7 +6263,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 657715,
     "card_cycle_parts": {
@@ -5831,7 +6293,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1158580,
     "card_cycle_parts": {
@@ -5860,7 +6323,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 792785,
     "card_cycle_parts": {
@@ -5888,7 +6352,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 657715,
     "card_cycle_parts": {
@@ -5917,7 +6382,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 1158580,
     "card_cycle_parts": {
@@ -5946,7 +6412,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 792785,
     "card_cycle_parts": {
@@ -5974,7 +6441,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 432481,
     "card_cycle_parts": {
@@ -6003,7 +6471,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 933346,
     "card_cycle_parts": {
@@ -6032,7 +6501,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 567551,
     "card_cycle_parts": {
@@ -6060,7 +6530,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 432481,
     "card_cycle_parts": {
@@ -6089,7 +6560,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 933346,
     "card_cycle_parts": {
@@ -6118,7 +6590,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 567551,
     "card_cycle_parts": {
@@ -6146,7 +6619,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 304771,
     "card_cycle_parts": {
@@ -6175,7 +6649,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 805636,
     "card_cycle_parts": {
@@ -6204,7 +6679,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 439841,
     "card_cycle_parts": {
@@ -6232,7 +6708,8 @@
      "fused": true,
      "pass_max": 1152,
      "lm_head_on_card": true,
-     "layer_on_card": true
+     "layer_on_card": true,
+     "result_words": 8
     },
     "card_cycles_per_pass": 304771,
     "card_cycle_parts": {
@@ -6261,7 +6738,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 1
+     "layer_unit_as_built": 1,
+     "result_words": 8
     },
     "card_cycles_per_pass": 805636,
     "card_cycle_parts": {
@@ -6290,7 +6768,8 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
-     "layer_unit_as_built": 8
+     "layer_unit_as_built": 8,
+     "result_words": 8
     },
     "card_cycles_per_pass": 439841,
     "card_cycle_parts": {

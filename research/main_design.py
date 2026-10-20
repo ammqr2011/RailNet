@@ -222,25 +222,33 @@ BASE = {
     "stage_b_rate": 1,  # rails a cycle
     "act_words": 1,  # activation words a cycle into the tiles
     "layer_unit_as_built": False,  # the layer math at the sequencer's measured cycles
+    # results out of the tile array a cycle, every token's (the RTL's gather and top-k unit:
+    # one); at thousands of tiles a pass's thousands of results outlast the pass
+    "result_words": 1,
 }
 STEPS = [
     ("1 as built", {}),
     ("2 + codebooks written 8 entries a cycle (built: prog_entries)", {"engine_w": 8}),
-    ("3 + codebooks loaded under the previous linear", {"engine": "overlapped"}),
+    (
+        "3 + codebooks loaded under the previous linear (built: prog_overlap)",
+        {"engine": "overlapped"},
+    ),
     ("4 + linears sharing an input in one dispatch", {"fused": True}),
     ("5 + rows longer than 1,152 inputs split across tiles", {"pass_max": 1152}),
     ("6 + LM head on the card", {"lm_head_on_card": True}),
     ("7 + the layer's own math on the card", {"layer_on_card": True}),
+    ("8 + results out of the tile array 8 words a cycle", {"result_words": 8}),
     (
-        "8 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
+        "9 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
         {"pass_max": 288, "stage_b_rate": 4, "merge_words": 4},
     ),
 ]
 LAYER_ON_CARD_STEP = 7
+MAIN_STEP = 8  # the main design: every step up to the wide results
 
 
 def options(step: int, **extra) -> dict:
-    """The card's options at a step (1-7): every step's changes up to it, then ``extra``."""
+    """The card's options at a step (1-9): every step's changes up to it, then ``extra``."""
     opts = dict(BASE)
     for _name, delta in STEPS[:step]:
         opts |= delta
@@ -288,7 +296,11 @@ def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, bat
             )
         merge = RAILS * batch / opts["merge_words"] + split if split > 1 else 0
         stage_b = stage_b_cycles(batch, opts["stage_b_rate"]) + merge
-        group = max(pass_in + 8 + stall, stage_b) + 1  # + 1: registered route terms
+        # a pass's results leave the tile array result_words a cycle (the RTL's gather: one),
+        # every token's; None: not counted (the model before this term)
+        rw = opts.get("result_words")
+        gather = math.ceil(min(tiles // split, rows) * batch / rw) if rw else 0
+        group = max(pass_in + 8 + stall, stage_b, gather) + 1  # + 1: registered route terms
         passes = math.ceil(rows * split / tiles) * group
         fixed = dispatch_fixed_cycles(batch, pass_in, opts["act_words"])
         load = sum(m["rails"] + m["routes"] + 2 for m in members)
@@ -483,7 +495,9 @@ def main() -> int:
                 if b * RAILS / rate > 4 * 1152:
                     continue  # Stage B far longer than a pass
                 r = run(
-                    options(LAYER_ON_CARD_STEP, lanes=lanes, stage_b_rate=rate, act_words=b),
+                    options(
+                        MAIN_STEP, lanes=lanes, stage_b_rate=rate, act_words=b, result_words=8 * b
+                    ),
                     4096,
                     b,
                 )
@@ -505,9 +519,9 @@ def main() -> int:
     mem_rows = []
     for mname, gbps in ASSUMED["memories_GBps"].items():
         for b in BATCHES:
-            o = options(LAYER_ON_CARD_STEP, lanes=fastest["options"].get("lanes", 3),
+            o = options(MAIN_STEP, lanes=fastest["options"].get("lanes", 3),
                         stage_b_rate=fastest["options"].get("stage_b_rate", 1),
-                        act_words=b)  # fmt: skip
+                        act_words=b, result_words=8 * b)  # fmt: skip
             r = run(o, 4096, b, bw=gbps * usable)
             r["memory"] = mname
             mem_rows.append(r)
@@ -533,7 +547,7 @@ def main() -> int:
         "clock_MHz": tile["clock_MHz"],
         "power_W_4096_tiles": round(4096 * tile["power_mW_typical"] / 1e3, 1),
         "single_stream_tok_s_4096_tiles_resident_layer_on_card": run(
-            options(LAYER_ON_CARD_STEP), 4096, resident=True, clock_hz=tile["clock_MHz"] * 1e6
+            options(MAIN_STEP), 4096, resident=True, clock_hz=tile["clock_MHz"] * 1e6
         )["single_stream_tok_s"],
     }
 
@@ -544,7 +558,7 @@ def main() -> int:
             for built, label in ((False, "assumed (256 a cycle)"),
                                  (1, "as built, one attention lane"),
                                  (AS_BUILT_LANES, "as built (measured)")):  # fmt: skip
-                r = run(options(LAYER_ON_CARD_STEP, layer_unit_as_built=built), n,
+                r = run(options(MAIN_STEP, layer_unit_as_built=built), n,
                         resident=resident_w)  # fmt: skip
                 r["weights"] = "resident" if resident_w else "streamed from one HBM3 stack"
                 r["layer_unit"] = label
