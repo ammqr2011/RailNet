@@ -273,6 +273,76 @@ def test_the_linear_port_speaks_the_tile_grids_format():
         np.testing.assert_array_equal(back, want.view(np.uint64))
 
 
+@pytest.mark.parametrize("res_words,raw,c", [(1, True, 32), (8, False, 35), (8, True, 37)])
+def test_results_r_a_beat_and_raw_ones_land_where_they_belong(res_words, raw, c):
+    """The results come back ``res_words`` a beat (the last beat short) and are written the
+    same cycle across two vmem rows when ``c`` is not a row's first word; a raw linear (the
+    top-k unit's words) keeps them as they came and writes its power of two -- a negative
+    number, sign-extended to 64 bits -- after them."""
+    from hardware.rtl.layer_seq import END, LIN, Op
+
+    rng = np.random.default_rng(9 + c)
+    rows = 13
+    x = rng.standard_normal(24)
+    f32 = (rng.standard_normal(rows) * 2.0 ** rng.integers(-20, 20, rows)).astype(np.float32)
+    dut = LayerSeq(16, 32, 2, 1, 8, 1, n_max=4, vdepth=64, wdepth=64, pdepth=8, ldepth=8,
+                   res_words=res_words)  # fmt: skip
+    out = {}
+
+    async def tb(t):
+        async def write(we, a, d, addr, val):
+            t.set(we, 1)
+            t.set(a, addr)
+            t.set(d, val)
+            await t.tick()
+            t.set(we, 0)
+
+        op = Op(LIN, a=0, n=24, c=c, m=rows, w=3, aux=int(raw))
+        await write(dut.p_we, dut.p_addr, dut.p_data, 0, op.word())
+        await write(dut.p_we, dut.p_addr, dut.p_data, 1, Op(END).word())
+        await write(dut.l_we, dut.l_addr, dut.l_data, 3, -133)
+        for k, v in enumerate(x):
+            await write(dut.host_we, dut.host_addr, dut.host_wdata, k, _bits(v))
+        t.set(dut.start, 1)
+        await t.tick()
+        t.set(dut.start, 0)
+        t.set(dut.lin_ready, 1)
+        bits = f32.view(np.uint32)
+        while not t.get(dut.done):
+            valid, last = t.get(dut.lin_valid), t.get(dut.lin_last)
+            if valid:
+                out["exp"] = t.get(dut.lin_exp)
+            await t.tick()
+            if valid and last:
+                for r0 in range(0, rows, res_words):
+                    beat = bits[r0 : r0 + res_words]
+                    t.set(dut.res_data, sum(int(b) << (32 * i) for i, b in enumerate(beat)))
+                    t.set(dut.res_keep, (1 << beat.size) - 1)
+                    t.set(dut.res_valid, 1)
+                    await t.tick()
+                t.set(dut.res_valid, 0)
+        await t.tick()
+        back = []
+        for k in range(rows + 2):
+            t.set(dut.host_addr, c + k)
+            await t.tick()
+            back.append(t.get(dut.host_rdata))
+        out["back"] = back
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    back = np.array(out["back"], dtype=np.uint64)
+    if raw:
+        np.testing.assert_array_equal(back[:rows], f32.view(np.uint32).astype(np.uint64))
+        assert int(back[rows : rows + 1].view(np.int64)[0]) == out["exp"] - 133
+    else:
+        want = f32.astype(np.float64) * 2.0 ** (out["exp"] - 133)
+        np.testing.assert_array_equal(back[:rows], want.view(np.uint64))
+    assert back[rows + 1] == 0 and (raw or back[rows] == 0)  # nothing past them
+
+
 def test_gemma3_1b_program_fits_the_instruction_word():
     """Gemma3 1B's whole decode step, LM head and top-k included: every field of every
     instruction fits its width (its 26 layers' norm scales alone are 134,272 wmem words)."""

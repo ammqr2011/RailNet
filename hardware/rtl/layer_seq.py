@@ -254,12 +254,14 @@ class LayerSeq(wiring.Component):
             ]
 
         def write_word(addr, data):
+            d64 = Signal(64, name="ww_data")  # data to 64 bits first (a signed value extended)
             m.d.comb += [
+                d64.eq(data),
                 w_en.eq(1),
                 w_row.eq(addr >> 3),
                 w_sel.eq(addr[0:3]),
                 w_mask.eq(Const(1, W) << addr[0:3]),
-                w_data.eq(data.replicate(W)),
+                w_data.eq(d64.replicate(W)),
             ]
 
         def write_row(row, data):
