@@ -172,30 +172,8 @@ def main() -> int:
         model.n_layers = min(args.layers, model.n_layers)
     ctx = model.ctx
     L = model.n_layers
-    emu = Bf16wCardEmulator(args.model)
-    model.attach_card(emu)
-    head = _load_head(Path(args.head))
-    head_name = model._lm_head.name
-
-    # the host: each step with the card's software model for the linears
-    t0 = time.perf_counter()
-    caches: list = [None] * L
-    want = []
-    for pos, t in enumerate(ids if not args.bench_cycles else []):
-        h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
-        hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
-        top_ids, top_vals = emu.lm_head_topk(head_name, hn[None], K)
-        want.append(
-            {
-                "h": h[0].copy(),
-                "hn": hn.copy(),
-                "token": int(model.next_token(h)),
-                "ids": top_ids[0],
-                "vals": top_vals[0],
-            }
-        )
-    report["host_s"] = round(time.perf_counter() - t0, 1)
-
+    # the card first: its build (Verilator, its C++ compile some GB) needs only the model's
+    # shapes, before the host's reference holds the checkpoint and the LM head too
     windows = [ctx.attn_window(b) for b in range(L)]
     inter = int(model._linears[0]["gate_proj"].out_features)
     lay = Gemma3Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
@@ -238,6 +216,30 @@ def main() -> int:
     )
     report["verilator_build_s"] = round(time.perf_counter() - t0, 1)
     report["sequencer"] = {**seq, "program_instructions": len(prog)}
+
+    emu = Bf16wCardEmulator(args.model)
+    model.attach_card(emu)
+    head = _load_head(Path(args.head))
+    head_name = model._lm_head.name
+
+    # the host: each step with the card's software model for the linears
+    t0 = time.perf_counter()
+    caches: list = [None] * L
+    want = []
+    for pos, t in enumerate(ids if not args.bench_cycles else []):
+        h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
+        hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
+        top_ids, top_vals = emu.lm_head_topk(head_name, hn[None], K)
+        want.append(
+            {
+                "h": h[0].copy(),
+                "hn": hn.copy(),
+                "token": int(model.next_token(h)),
+                "ids": top_ids[0],
+                "vals": top_vals[0],
+            }
+        )
+    report["host_s"] = round(time.perf_counter() - t0, 1)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
         t0 = time.perf_counter()
