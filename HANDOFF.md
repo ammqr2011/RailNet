@@ -296,7 +296,8 @@
 3z. **2026-10-23 — Verilator 14× (kapılı birim saati), dönüşüm 34 → 7 dk (modül birleştirme), dikkat karışımı
    dolgusuz:** (1) Kök neden: `EnableInserter` kayıtları durduruyor, Verilator ise kombinasyonel mantığı yine
    her çevrim hesaplıyordu. `LayerSeq(unit_clock="gated")` (yalnız simülasyon; sentez etkinleştirmeyi koruyor):
-   küçük kart 4,7 → 127, Gemma kartı 4,6 → 66,1 kçevrim/s (tek iş parçacığı). (2) `dedupe_rtlil`: 892 → 129
+   küçük kart 4,7 → 127, Gemma kartı 4,3–4,6 → 66,1 kçevrim/s (tek iş parçacığı); A/B: iki derleme 7 M çevrimde
+   aynı durumda (sayaçlar + tüm vmem SHA1'i), CLM-94. (2) `dedupe_rtlil`: 892 → 129
    modül, yosys 34 → 7 dk. (3) `AttnMix8(interleave)` + `AttnHead` en az dolgulu karışım turu (Gemma3: 4; 8
    şeritte 48 → 32 grup), host bitleri tüm AttnHead testlerinde. (4) 4 iş parçacıklı eski ölçüm çekişmeli CPU'da
    güvenilmez çıktı, durduruldu; iş parçacığı ölçeklenmesi kapılı tasarımda, test paketi bitince ölçülecek.

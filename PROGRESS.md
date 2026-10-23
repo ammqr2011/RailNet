@@ -15,6 +15,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Hız (ÖLÇÜLDÜ, SİMÜLE RTL):** küçük katman kartı boşta 4,7 → **127** kçevrim/s; Gemma3 1B kartı ilk
   doğrusallarında tek iş parçacığıyla 4,6 → **66,1** kçevrim/s (birimler 8 genişlik olmadan önce 32,9 idi).
   Bir decode adımı (~103 M çevrim) ~6 saat yerine ~26 dakika.
+- **Eşdeğerlik (A/B, Gemma ölçeğinde):** aynı RTL kapılı ve etkinleştirmeli derlendi, 7.000.000 çevrimde durduruldu:
+  sayaçlar (run 7.000.000, doğrusallarda 6.986.999, komut 56) ve vmem'in tüm kelimeleri (SHA1 37381492…) aynı;
+  hız 66,1'e karşı 4,3 kçevrim/s (**15,4×**). Küçük ölçekte: kapılı Verilator katman kartı tüm bir token'da
+  (katmanlar, doğrusallar, LM head) host bitlerini veriyor (`test_layer_card`), birleştirilmiş modüllerle Verilator
+  kartı Amaranth'la çevrim çevrim aynı (`test_verilator_bridge`). CLM-94.
 - **Derleme:** Amaranth her örneği ayrı modül yazıyor (8 GELU × ~30 fp64 birimi = yüzlerce aynı modül).
   `dedupe_rtlil` birebir aynı modülleri birleştiriyor: RTLIL 892 modül / 152 MB → 129 / 25 MB, yosys dönüşümü
   **34 dk → 7 dk**, Verilog 26 → 4,6 MB. Denenip bırakılanlar: yalnız `proc; opt_clean` (21 s ama model 127
