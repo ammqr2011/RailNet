@@ -1,0 +1,53 @@
+{
+ "description": "Gemma3 1B decode steps run wholly by the card RTL: the layer sequencer's program.",
+ "measured": "2026-10-23",
+ "evidence_tier": "SIMULATED (card RTL with the layer sequencer, Verilator)",
+ "prompt_ids": [
+  2,
+  9259
+ ],
+ "topk": 8,
+ "verilator_build_s": 1322.8,
+ "sequencer": {
+  "hidden": 1152,
+  "inter": 6912,
+  "heads": 4,
+  "kv_heads": 1,
+  "head_dim": 256,
+  "layers": 26,
+  "n_max": 2,
+  "vdepth": 32768,
+  "wdepth": 262144,
+  "pdepth": 1024,
+  "ldepth": 256,
+  "attn_lanes": 1,
+  "unit_clock": "gated",
+  "program_instructions": 523
+ },
+ "host_s": 0.0,
+ "prog_overlap": false,
+ "layers": 26,
+ "result_words": 1,
+ "unit_clock": "gated",
+ "load": {
+  "linears": 183,
+  "card_memory_words": 73072510,
+  "dispatch_writes": 1648,
+  "bubbles": 0,
+  "s": 210.5,
+  "host_peak_rss_gb": 7.01
+ },
+ "bench": {
+  "threads": 2,
+  "unit_clock": "gated",
+  "cycles": 6000000,
+  "s": 127.1,
+  "kcycles_per_s": 47.2,
+  "stopped_at": {
+   "run": 7000000,
+   "lin": 6986999,
+   "pc": 56
+  },
+  "vmem_sha1": "37381492a722dee5b00c49034e58690844003e78"
+ }
+}

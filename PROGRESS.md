@@ -33,6 +33,10 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   yazımında). **Model (MODELLENDİ):** 256 bağlamda token başına katman matematiği 202 k → 192 k çevrim; 4.096 karo
   tek dizi 1.753 → **1.787** tok/s (8.192 karo 2.258 → 2.315); 32B, 4 HBM3, **8.192 bağlam 27,7 → 34,2** tok/s
   (varsayılan birim 32,8'i geçiyor); B = 32 tek paylaşılan birim 155 → 178.
+- **İş parçacığı ölçeklenmesi (ÖLÇÜLDÜ, sakin makine, kapılı tasarım, Gemma kartı):** 1 → **63,5**, 2 → 47,2,
+  4 → 25,8 kçevrim/s; üçü de 7 M çevrimde aynı durumda (sayaçlar + vmem SHA1). Kapılı saatle çevrim başına iş küçük;
+  iş parçacıkları arası eşitleme (çevrim başına iki değerlendirme) baskın. Etkinleştirmeli tasarımda 2 iş parçacığı
+  yardım ediyordu (4,6 → 7,1). **Varsayılan 1 iş parçacığı** (`RAILNET_VERILATOR_THREADS` ile seçilebilir).
 - **main ileri sarıldı (2026-10-23):** aa5f69d → 3e4869f (force yok). Tam paket 125 dosya yeşil (`test_layer_card`
   ve `test_layer_seq` yeni RTL'le yeniden), ruff/mypy temiz.
 - **Ölçüm disiplini (bellek):** aynı anda çok sayıda ağır iş (Gemma kartı ~5 GB, katman benzetimleri 2,4 GB,

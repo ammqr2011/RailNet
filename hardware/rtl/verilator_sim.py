@@ -500,7 +500,10 @@ def build_library(
     host and core clocks' periods -- a RailNetCardTop) and the C++ bench into a shared
     library; cached by a hash of the Verilog, the bench and the build's options.
     ``threads``: a model evaluated by that many threads (Verilator ``--threads``; default
-    ``RAILNET_VERILATOR_THREADS`` or 1)."""
+    ``RAILNET_VERILATOR_THREADS`` or 1). One is the fastest for the layer card with its units on
+    the gated clock -- its cycles are too light for the threads' synchronization (the Gemma3
+    card: 63.5 / 47.2 / 25.8 kcycles/s on 1 / 2 / 4); heavier cycles gain (on the enable 4.6 ->
+    7.1 on two)."""
     if shutil.which("verilator") is None:
         raise RuntimeError("verilator is not installed")
     top = TOP if clocks is None else TOP_CARD
@@ -627,7 +630,7 @@ class VerilatorBridge:
 
             # its units on a gated clock unless asked otherwise: the same cycles as their
             # enable, and Verilator skips their logic while they are off -- the linears, most
-            # of a token (27 times the cycles a second on a small layer card's)
+            # of a token (the Gemma3 card 15 times the cycles a second, CLM-94)
             layer_seq = {"unit_clock": "gated", **layer_seq}
             if card_top:
                 raise ValueError("the layer card is built on the resident top, one clock")
