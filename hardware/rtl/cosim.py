@@ -83,7 +83,10 @@ class RtlSimBridge:
         result_words: int = 1,
     ):
         # layer_seq: LayerSeq's arguments -- the resident top with the layer sequencer, which
-        # dispatches each linear itself (hardware/rtl/layer_card.py: LayerCardTop)
+        # dispatches each linear itself (hardware/rtl/layer_card.py: LayerCardTop); its units
+        # on their clock enable (this simulator orders a gated clock's edge late)
+        if layer_seq is not None and layer_seq.get("unit_clock", "enable") != "enable":
+            raise ValueError("the Amaranth simulator runs the layer units on their enable")
         # hold_results: m_axis_tready only while the host reads results (read_results), as
         # the board's FramePad holds them back until armed; otherwise always ready.
         self.hold_results = bool(hold_results)

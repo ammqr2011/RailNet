@@ -90,6 +90,7 @@ def _bench(bridge, lay, model, ctx, args, report, save) -> int:
     (t_a, c_a), (t_b, c_b) = marks[0], marks[-1]
     report["bench"] = {
         "threads": args.threads or 1,
+        "unit_clock": args.unit_clock,
         "cycles": c_b - c_a,
         "s": round(t_b - t_a, 1),
         "kcycles_per_s": round((c_b - c_a) / (t_b - t_a) / 1e3, 1),
@@ -124,6 +125,13 @@ def main() -> int:
         "--prog-overlap",
         action="store_true",
         help="two codebook banks: each linear's loaded under the one before",
+    )
+    ap.add_argument(
+        "--unit-clock",
+        choices=("gated", "enable"),
+        default="gated",
+        help="the layer units stopped by a gated clock (Verilator then skips their logic) or"
+        " by their enable (what is synthesized); the same cycles either way",
     )
     ap.add_argument("--bench-cycles", type=int, default=0,
                     help="only time this many cycles of the first step (no host reference)")  # fmt: skip
@@ -192,7 +200,7 @@ def main() -> int:
     seq = dict(hidden=ctx.hidden, inter=inter, heads=ctx.heads, kv_heads=ctx.kv_heads,
                head_dim=ctx.head_dim, layers=L, n_max=max(2, len(ids)), vdepth=vdepth,
                wdepth=wdepth, pdepth=pdepth, ldepth=256,
-               attn_lanes=args.attn_lanes)  # fmt: skip
+               attn_lanes=args.attn_lanes, unit_clock=args.unit_clock)  # fmt: skip
     card = dict(
         num_tiles=args.tiles,
         rails=256,
@@ -265,6 +273,7 @@ def main() -> int:
         report["prog_overlap"] = bool(args.prog_overlap)
         report["layers"] = L
         report["result_words"] = args.result_words
+        report["unit_clock"] = args.unit_clock
         report["load"] = {
             "linears": len(tab),
             "card_memory_words": int(words),

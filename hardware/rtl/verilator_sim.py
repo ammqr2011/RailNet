@@ -25,6 +25,7 @@ import contextlib
 import ctypes
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -411,6 +412,48 @@ int sim_results(void* p, uint32_t* out, uint64_t n, uint64_t max_wait) {
 """
 
 
+_RTLIL_CELL = re.compile(r"^(\s*cell )(\S+)( .*)$", re.M)
+_RTLIL_END = re.compile(r"^end\n", re.M)
+
+
+def dedupe_rtlil(il: str) -> str:
+    """``il`` with its identical modules merged: Amaranth writes a module per instance -- the
+    layer sequencer's eight GELUs, each of thirty-odd float64 units, are hundreds of modules
+    the same line for line -- and Yosys works through every one (half an hour for the layer
+    card). A module whose attributes and body are another's, character for character, is
+    dropped and its instances made the other's; repeated, so that parents whose children
+    are now the same merge too. The design is the same: an instance of either is the same
+    logic."""
+    parts = re.split(r"(?m)^(module \S+\n)", il)
+    mods = []  # [attributes before it, name, body to its "end"]
+    attrs = parts[0]
+    for k in range(1, len(parts), 2):
+        rest = parts[k + 1]
+        end = _RTLIL_END.search(rest).end()  # type: ignore[union-attr]
+        mods.append([attrs, parts[k].split()[1], rest[:end]])
+        attrs = rest[end:]
+    tail = attrs
+    while True:
+        seen: dict[bytes, str] = {}
+        alias: dict[str, str] = {}
+        for a, name, body in mods:
+            key = hashlib.sha1((a + body).encode()).digest()
+            if key in seen and "attribute \\top 1" not in a:
+                alias[name] = seen[key]
+            else:
+                seen.setdefault(key, name)
+        if not alias:
+            break
+        mods = [mod for mod in mods if mod[1] not in alias]
+        for mod in mods:
+            mod[2] = _RTLIL_CELL.sub(lambda g: g[1] + alias.get(g[2], g[2]) + g[3], mod[2])
+    return "".join(f"{a}module {name}\n{body}" for a, name, body in mods) + tail
+
+
+# Yosys's passes between the RTLIL and write_verilog
+_EXPORT_PASSES = "proc\nopt\n"
+
+
 def _verilog(dut, top: str = TOP) -> str:
     """The component as Verilog: RTLIL from Amaranth, ``write_verilog`` from yowasp-yosys."""
     from amaranth.back import rtlil
@@ -426,10 +469,12 @@ def _verilog(dut, top: str = TOP) -> str:
             ResetSignal(d) for d in ("host", "core")
         ]
         ports += [value for _path, _member, value in dut.signature.flatten(dut)]
-    il = rtlil.convert(dut, name=top, ports=ports)
-    script = f"read_rtlil top.il\nhierarchy -top {top}\nproc\nopt\nwrite_verilog -noattr top.v\n"
-    # yowasp-yosys (WebAssembly) takes over half an hour on the Gemma3 card with its layer
-    # unit: the same RTLIL's Verilog is kept by its hash
+    il = dedupe_rtlil(rtlil.convert(dut, name=top, ports=ports))
+    script = (
+        f"read_rtlil top.il\nhierarchy -top {top}\n{_EXPORT_PASSES}write_verilog -noattr top.v\n"
+    )
+    # yowasp-yosys (WebAssembly) takes minutes on the Gemma3 card with its layer unit: the
+    # same RTLIL's Verilog is kept by its hash
     cached = BUILD / "verilog" / (hashlib.sha1((il + script).encode()).hexdigest()[:16] + ".v")
     if cached.exists():
         return cached.read_text(encoding="utf-8")

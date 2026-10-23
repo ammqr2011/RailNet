@@ -33,8 +33,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from amaranth import Cat, Const, Module, Mux, Signal, signed
-from amaranth.hdl import EnableInserter
+from amaranth import ClockDomain, ClockSignal, Cat, Const, Module, Mux, ResetSignal, Signal, signed
+from amaranth.hdl import DomainRenamer, EnableInserter
 from amaranth.lib import wiring
 from amaranth.lib.fifo import SyncFIFOBuffered
 from amaranth.lib.memory import Memory
@@ -109,7 +109,7 @@ class LayerSeq(wiring.Component):
 
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
                  wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1,
-                 res_words=1):  # fmt: skip
+                 res_words=1, unit_clock="enable"):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -123,6 +123,15 @@ class LayerSeq(wiring.Component):
         if res_words < 1 or res_words > LANES:
             raise ValueError(f"res_words must be 1 to {LANES}")
         self.res_words = res_words
+        # unit_clock: how the units stop while the sequencer is idle or a linear runs --
+        # "enable", a clock enable (what is synthesized), or "gated", a clock gated by it, the
+        # enable sampled on the falling edge (the same behaviour, cycle for cycle). Gated, a
+        # cycle-based simulator (Verilator) runs the units' logic only on the cycles their
+        # clock ticks; the Amaranth simulator orders a derived clock's edge after the
+        # registers it should see, so takes "enable" only.
+        if unit_clock not in ("enable", "gated"):
+            raise ValueError("unit_clock must be 'enable' or 'gated'")
+        self.unit_clock = unit_clock
         super().__init__(
             {
                 "host_we": In(1),
@@ -319,9 +328,22 @@ class LayerSeq(wiring.Component):
         # the units' clock enable: off while the sequencer is idle or a linear runs -- most of a
         # token on a card of few tiles. No unit holds work across those states (every
         # instruction waits for its units), so frozen they lose nothing; in silicon a gated
-        # clock saves their power, and a cycle-based simulator skips their logic.
+        # clock saves their power. A cycle-based simulator skips their registers' updates on an
+        # enable, and their logic too on a gated clock (unit_clock="gated", below).
         units_on = Signal()
-        on = EnableInserter(units_on)
+        if self.unit_clock == "gated":
+            m.domains.units = units = ClockDomain("units", local=True)
+            m.domains.units_en = cd_en = ClockDomain(
+                "units_en", clk_edge="neg", reset_less=True, local=True
+            )
+            en_l = Signal()  # the enable, steady while the clock is high
+            rst = ResetSignal(allow_reset_less=True)
+            m.d.comb += cd_en.clk.eq(ClockSignal())
+            m.d.units_en += en_l.eq(units_on | rst)  # running through a reset, which it takes
+            m.d.comb += [units.clk.eq(ClockSignal() & en_l), units.rst.eq(rst)]
+            on = DomainRenamer("units")
+        else:
+            on = EnableInserter(units_on)
         m.submodules.norm_h, m.submodules.norm_d = on(norm_h), on(norm_d)
         m.submodules.attn = on(attn)
         for u in (norm_h, norm_d):  # their row and scale reads, a cycle after the address
