@@ -594,6 +594,9 @@ def build_library(
         check=True,
         capture_output=True,
     )
+    # the library is all a later run loads: Verilator's C++ and objects (~0.4 GB a layer card)
+    # would fill the disk build by build
+    shutil.rmtree(obj, ignore_errors=True)
     return lib
 
 
