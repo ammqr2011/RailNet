@@ -1,6 +1,6 @@
 {
  "description": "The main card: a few thousand exact tiles, and what bounds a token on them.",
- "computed": "2026-10-20",
+ "computed": "2026-10-23",
  "evidence_tier": "MODELLED (measured RTL cycles per pass, model shapes, routes and route terms, host work, sky130 tile area; assumed clocks, memory bandwidth, dispatch cost, the layer unit's rate, SRAM density at other nodes)",
  "assumed": {
   "asic_clock_GHz": 1.0,
@@ -5716,8 +5716,8 @@
  "layer_unit_as_built": {
   "context": 256,
   "attention_lanes": 8,
-  "cycles_a_token": 202410,
-  "cycles_a_token_one_lane": 568205,
+  "cycles_a_token": 191572,
+  "cycles_a_token_one_lane": 561732,
   "assumed_cycles_a_token": 67340,
   "rows": [
    {
@@ -5762,14 +5762,14 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84587672,
+    "card_cycles_per_pass": 84581199,
     "card_cycle_parts": {
      "passes": 83966790,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 84.5877,
+    "card_ms_per_pass": 84.5812,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -5792,14 +5792,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84221877,
+    "card_cycles_per_pass": 84211039,
     "card_cycle_parts": {
      "passes": 83966790,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 84.2219,
+    "card_ms_per_pass": 84.211,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -5851,14 +5851,14 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84587672,
+    "card_cycles_per_pass": 84581199,
     "card_cycle_parts": {
      "passes": 83966790,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 84.5877,
+    "card_ms_per_pass": 84.5812,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -5881,14 +5881,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84221877,
+    "card_cycles_per_pass": 84211039,
     "card_cycle_parts": {
      "passes": 83966790,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 84.2219,
+    "card_ms_per_pass": 84.211,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -5940,19 +5940,19 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4570218,
+    "card_cycles_per_pass": 4563745,
     "card_cycle_parts": {
      "passes": 3949336,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 4.5702,
+    "card_ms_per_pass": 4.5637,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 218.7,
-    "aggregate_tok_s": 218.7,
+    "single_stream_tok_s": 219.0,
+    "aggregate_tok_s": 219.0,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built, one attention lane"
@@ -5970,19 +5970,19 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4204423,
+    "card_cycles_per_pass": 4193585,
     "card_cycle_parts": {
      "passes": 3949336,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 4.2044,
+    "card_ms_per_pass": 4.1936,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 237.7,
-    "aggregate_tok_s": 237.7,
+    "single_stream_tok_s": 238.3,
+    "aggregate_tok_s": 238.3,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured)"
@@ -6029,19 +6029,19 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4570218,
+    "card_cycles_per_pass": 4563745,
     "card_cycle_parts": {
      "passes": 3949336,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 4.5702,
+    "card_ms_per_pass": 4.5637,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 218.7,
-    "aggregate_tok_s": 218.7,
+    "single_stream_tok_s": 219.0,
+    "aggregate_tok_s": 219.0,
     "bound": "card compute",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built, one attention lane"
@@ -6059,19 +6059,19 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4204423,
+    "card_cycles_per_pass": 4193585,
     "card_cycle_parts": {
      "passes": 3949336,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 4.2044,
+    "card_ms_per_pass": 4.1936,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 237.7,
-    "aggregate_tok_s": 237.7,
+    "single_stream_tok_s": 238.3,
+    "aggregate_tok_s": 238.3,
     "bound": "card compute",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built (measured)"
@@ -6118,19 +6118,19 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1666092,
+    "card_cycles_per_pass": 1659619,
     "card_cycle_parts": {
      "passes": 1045210,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 1.6661,
+    "card_ms_per_pass": 1.6596,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 599.1,
-    "aggregate_tok_s": 599.1,
+    "single_stream_tok_s": 601.5,
+    "aggregate_tok_s": 601.5,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built, one attention lane"
@@ -6148,19 +6148,19 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1300297,
+    "card_cycles_per_pass": 1289459,
     "card_cycle_parts": {
      "passes": 1045210,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 1.3003,
+    "card_ms_per_pass": 1.2895,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 767.3,
-    "aggregate_tok_s": 767.3,
+    "single_stream_tok_s": 773.7,
+    "aggregate_tok_s": 773.7,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured)"
@@ -6207,14 +6207,14 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1666092,
+    "card_cycles_per_pass": 1659619,
     "card_cycle_parts": {
      "passes": 1045210,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 1.6661,
+    "card_ms_per_pass": 1.6596,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6237,14 +6237,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1300297,
+    "card_cycles_per_pass": 1289459,
     "card_cycle_parts": {
      "passes": 1045210,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 1.3003,
+    "card_ms_per_pass": 1.2895,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6296,19 +6296,19 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1158580,
+    "card_cycles_per_pass": 1152107,
     "card_cycle_parts": {
      "passes": 537698,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 1.1586,
+    "card_ms_per_pass": 1.1521,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 860.9,
-    "aggregate_tok_s": 860.9,
+    "single_stream_tok_s": 865.7,
+    "aggregate_tok_s": 865.7,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built, one attention lane"
@@ -6326,19 +6326,19 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 792785,
+    "card_cycles_per_pass": 781947,
     "card_cycle_parts": {
      "passes": 537698,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.7928,
+    "card_ms_per_pass": 0.7819,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1256.6,
-    "aggregate_tok_s": 1256.6,
+    "single_stream_tok_s": 1274.0,
+    "aggregate_tok_s": 1274.0,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured)"
@@ -6385,14 +6385,14 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1158580,
+    "card_cycles_per_pass": 1152107,
     "card_cycle_parts": {
      "passes": 537698,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 1.1586,
+    "card_ms_per_pass": 1.1521,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6415,14 +6415,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 792785,
+    "card_cycles_per_pass": 781947,
     "card_cycle_parts": {
      "passes": 537698,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.7928,
+    "card_ms_per_pass": 0.7819,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6474,19 +6474,19 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 933346,
+    "card_cycles_per_pass": 926873,
     "card_cycle_parts": {
      "passes": 312464,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 0.9333,
+    "card_ms_per_pass": 0.9269,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1068.0,
-    "aggregate_tok_s": 1068.0,
+    "single_stream_tok_s": 1075.4,
+    "aggregate_tok_s": 1075.4,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built, one attention lane"
@@ -6504,19 +6504,19 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 567551,
+    "card_cycles_per_pass": 556713,
     "card_cycle_parts": {
      "passes": 312464,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.5676,
+    "card_ms_per_pass": 0.5567,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1752.7,
-    "aggregate_tok_s": 1752.7,
+    "single_stream_tok_s": 1786.6,
+    "aggregate_tok_s": 1786.6,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured)"
@@ -6563,14 +6563,14 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 933346,
+    "card_cycles_per_pass": 926873,
     "card_cycle_parts": {
      "passes": 312464,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 0.9333,
+    "card_ms_per_pass": 0.9269,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6593,14 +6593,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 567551,
+    "card_cycles_per_pass": 556713,
     "card_cycle_parts": {
      "passes": 312464,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.5676,
+    "card_ms_per_pass": 0.5567,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6652,19 +6652,19 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 805636,
+    "card_cycles_per_pass": 799163,
     "card_cycle_parts": {
      "passes": 184754,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 0.8056,
+    "card_ms_per_pass": 0.7992,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1236.7,
-    "aggregate_tok_s": 1236.7,
+    "single_stream_tok_s": 1246.6,
+    "aggregate_tok_s": 1246.6,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built, one attention lane"
@@ -6682,19 +6682,19 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 439841,
+    "card_cycles_per_pass": 429003,
     "card_cycle_parts": {
      "passes": 184754,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.4398,
+    "card_ms_per_pass": 0.429,
     "weight_memory_ms_per_pass": 0.0,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 2258.1,
-    "aggregate_tok_s": 2258.1,
+    "single_stream_tok_s": 2314.8,
+    "aggregate_tok_s": 2314.8,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured)"
@@ -6741,14 +6741,14 @@
      "layer_unit_as_built": 1,
      "result_words": 8
     },
-    "card_cycles_per_pass": 805636,
+    "card_cycles_per_pass": 799163,
     "card_cycle_parts": {
      "passes": 184754,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 568205
+     "layer_unit": 561732
     },
-    "card_ms_per_pass": 0.8056,
+    "card_ms_per_pass": 0.7992,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
@@ -6771,14 +6771,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 439841,
+    "card_cycles_per_pass": 429003,
     "card_cycle_parts": {
      "passes": 184754,
      "fixed": 52677,
      "codebook_engine": 0,
-     "layer_unit": 202410
+     "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.4398,
+    "card_ms_per_pass": 0.429,
     "weight_memory_ms_per_pass": 2.1718,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,

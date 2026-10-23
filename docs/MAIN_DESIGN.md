@@ -234,26 +234,30 @@ layer (`results/layer_seq_cycles_context.json`, positions 0 and 255):
 | attention | cycles a key a layer | at 256 keys |
 |---|---:|---:|
 | one head at a time, one lane (before) | 268 | 70,963 |
-| the four heads together, one lane | 66.6 | 17,512 |
-| four lanes | 18.6 | 5,255 |
-| eight lanes | 11.5 | 3,443 |
+| the four heads together, one lane | 65.7 (66.6 in rounds of three) | 17,256 |
+| four lanes | 17.7 (18.6) | 5,030 |
+| eight lanes | 9.8 (11.5) | 3,026 |
 
-A lane's cost a key is (chunks + column groups) / D + ~1.6 for the softmax; with eight lanes a
-256-wide head's 32 chunks take two rounds of 24 column groups, so a third of the mix's slots are
-padding (a host-order sum cannot be split across lanes): 11.5 cycles a key, not 9.6. Eight lanes
+A lane's cost a key is (chunks + column groups) / D + ~1.6 for the softmax. The mix interleaves a
+lane's column groups to hide its adders' three cycles; in rounds of three a 256-wide head's 32
+chunks were 48 groups on eight lanes, a third of the mix's slots padding (a host-order sum cannot
+be split across lanes). `AttnMix8(interleave)` takes rounds of four or five too (a sum waits a
+cycle on its way back to its adder), and `AttnHead` picks the round that pads least: four, 32
+groups, 9.8 cycles a key on eight lanes. Eight lanes
 on four heads are 256 multiply-adds a cycle in the dot products and again in the mixes -- the
 assumed unit's rate. The sequencer's own side of a linear -- the input's largest magnitude, the input out,
 the results back, a word a cycle each -- was another 41,636 cycles a layer; the magnitude now
 comes from the vector's writes (31,388), and at thousands of tiles the port wants to be wider.
 **The layer unit as built in the model** (`research/main_design.py`, section `layer_unit_as_built`,
 MODELLED on the measured cycles of `results/layer_seq_cycles_context.json`): the rest of the layer
-math 4,342 cycles a layer, the attention 510 + 11.5 a key on eight lanes (450 + 66.6 on one), so
-at 256 tokens of context a token's layer math is **202 k cycles** (568 k on one lane; 2.51 M one
+math 4,342 cycles a layer, the attention 511 + 9.8 a key on eight lanes (451 + 65.7 on one), so
+at 256 tokens of context a token's layer math is **192 k cycles** (562 k on one lane; 2.51 M one
 element a cycle) against the 67 k the assumed unit takes. One sequence on 4,096 tiles with
-resident weights: **1,753 tokens a second as built** (1,068 on one lane; 347 before; 2,296 with the
-assumed unit), 2,258 on 8,192 tiles; streamed from one HBM3 stack the memory bounds it at 460 again.
-These rows take section 2's step 8, the results out of the tile array 8 words a cycle; with the
-RTL's one the card's results bound it first (section 2, step 7). The sequencer's own linear port
+resident weights: **1,787 tokens a second as built** (1,075 on one lane; 1,753 with the mix in
+rounds of three; 347 before; 2,296 with the assumed unit), 2,315 on 8,192 tiles; streamed from one
+HBM3 stack the memory bounds it at 460 again. These rows take section 2's step 8, the results out
+of the tile array 8 words a cycle -- now built (`result_words`, CLM-93); with one a cycle the
+card's results bound it first (section 2, step 7). The sequencer's own linear port
 moves a word a cycle each way too (31,388 cycles of a Gemma3 1B layer with the linears answered
 at once): the input streams into the first pass as it is sent, the results need the same width.
 
@@ -342,7 +346,7 @@ measured linears and the 302 M-weight LM head: the largest 32B codebook 6,514, u
 entries), the card's pass and dispatch cycles, and the layer unit's instruction costs (eight wide,
 the attention's 5 query heads of a key-value head together on eight lanes, rescaled from Gemma3
 1B's measured instructions). The same code on Gemma3 1B's shapes gives section 2's numbers
-(2,296.3 and 1,752.3 against 1,752.7 tok/s).
+(2,296.3 and 1,786.2 against 1,786.6 tok/s).
 
 One sequence, 1 GHz, 4,096 tiles, 1,024 tokens of context:
 
@@ -350,14 +354,14 @@ One sequence, 1 GHz, 4,096 tiles, 1,024 tokens of context:
 |---|---|---|---|
 | layer unit as built (eight wide, grouped attention on eight lanes) | one HBM3 stack (655 GB/s usable) | 14.4 | weight memory (45.5 GB a token) |
 | | four HBM3 stacks (2.6 TB/s) | 57.6 | weight memory |
-| | four stacks, 8,192 of context | 27.7 | layer unit (attention) |
+| | four stacks, 8,192 of context | 34.2 (27.7 with the mix in rounds of three) | layer unit (attention) |
 | main design's assumed layer unit (256 multiply-adds a cycle) | one / four stacks | 14.4 / 57.6 | weight memory |
 | | four stacks, 8,192 of context | 32.8 | layer unit |
 | before (an element a cycle, one head at a time) | any | 9.9 (1.4 at 8,192) | layer unit |
 
 Many sequences (B tokens a weight pass, a layer unit per sequence): 115 tok/s at B = 8 from one
-stack (memory), 424 at B = 32 as built (432 with the assumed unit; the tiles); 8,192 tiles and four
-stacks 782 at B = 32. With one shared layer unit the aggregate stays at ~155 as built (~195 assumed;
+stack (memory), 429 at B = 32 as built (432 with the assumed unit; the tiles); 8,192 tiles and four
+stacks 799 at B = 32. With one shared layer unit the aggregate stays at ~178 as built (~195 assumed;
 ~10 before): the layer math of every sequence runs on it in turn.
 
 What it says: at 32B the tiles are not the problem -- 4,096 of them take a token's 32 G weights

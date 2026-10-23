@@ -27,8 +27,14 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Dikkat karışımı:** 8 şeritte 256 genişlikli başlığın 32 parçası 3'lük turlarla 48 gruba dolduruluyordu
   (karışımın üçte biri boş). `AttnMix8(interleave)` 3–5'lik turları destekliyor (toplam, toplayıcıya
   `interleave − 3` çevrim bekleyerek dönüyor; toplama sırası aynı); `AttnHead` en az dolgulu turu seçiyor: Gemma3
-  başlıklarında 4 → 32 grup. Host bitleri: tüm AttnHead durumları (24–256 genişlik, gruplu, 1–8 şerit).
-  Çevrim ölçümü sürüyor (beklenen: 8 şeritte anahtar başına ~11,5 → ~9,5).
+  başlıklarında 4 → 32 grup. Host bitleri: tüm AttnHead durumları (24–256 genişlik, gruplu, 1–8 şerit) ve
+  `test_layer_seq` (7/7). **Ölçüldü (SİMÜLE):** anahtar başına çevrim/katman 1 şerit 66,6 → 65,7, 4 şerit 18,6 →
+  17,7, **8 şerit 11,5 → 9,8**; 256 anahtarda ATTN 3.443 → 3.026 (konum 0 aynı: 521 — tek anahtarda süre çıktı
+  yazımında). **Model (MODELLENDİ):** 256 bağlamda token başına katman matematiği 202 k → 192 k çevrim; 4.096 karo
+  tek dizi 1.753 → **1.787** tok/s (8.192 karo 2.258 → 2.315); 32B, 4 HBM3, **8.192 bağlam 27,7 → 34,2** tok/s
+  (varsayılan birim 32,8'i geçiyor); B = 32 tek paylaşılan birim 155 → 178.
+- **main ileri sarıldı (2026-10-23):** aa5f69d → 3e4869f (force yok). Tam paket 125 dosya yeşil (`test_layer_card`
+  ve `test_layer_seq` yeni RTL'le yeniden), ruff/mypy temiz.
 - **Ölçüm disiplini (bellek):** aynı anda çok sayıda ağır iş (Gemma kartı ~5 GB, katman benzetimleri 2,4 GB,
   test paketi) 16 GB'ı aştı; bellek yetersizliği bir A/B koşusunu ve `test_layer_card`'ı öldürdü (mantık hatası
   değil). Ağır işler artık tek sıralı kuyrukta (`scratchpad/master.sh`).

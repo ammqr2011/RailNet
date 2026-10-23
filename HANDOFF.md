@@ -299,7 +299,8 @@
    küçük kart 4,7 → 127, Gemma kartı 4,3–4,6 → 66,1 kçevrim/s (tek iş parçacığı); A/B: iki derleme 7 M çevrimde
    aynı durumda (sayaçlar + tüm vmem SHA1'i), CLM-94. (2) `dedupe_rtlil`: 892 → 129
    modül, yosys 34 → 7 dk. (3) `AttnMix8(interleave)` + `AttnHead` en az dolgulu karışım turu (Gemma3: 4; 8
-   şeritte 48 → 32 grup), host bitleri tüm AttnHead testlerinde. (4) 4 iş parçacıklı eski ölçüm çekişmeli CPU'da
+   şeritte 48 → 32 grup), host bitleri tüm AttnHead testlerinde ve test_layer_seq'te; anahtar başına 8 şeritte
+   11,5 → 9,8 çevrim; model: 4.096 karo 1.753 → 1.787 tok/s, 32B 8 k bağlam 27,7 → 34,2. main = 3e4869f. (4) 4 iş parçacıklı eski ölçüm çekişmeli CPU'da
    güvenilmez çıktı, durduruldu; iş parçacığı ölçeklenmesi kapılı tasarımda, test paketi bitince ölçülecek.
    Bellek yetersizliği bir A/B koşusunu ve `test_layer_card`'ı öldürdü → ağır işler tek sıralı kuyrukta
    (`scratchpad/master.sh`): 8/4/1 şerit katman çevrimleri (konum 0 ve 255), etkinleştirmeli A/B (kapılı ile

@@ -1,13 +1,13 @@
 {
  "description": "A Gemma3 1B layer's cycles on the layer sequencer as the KV cache grows, per attention lanes.",
- "measured": "2026-10-20",
+ "measured": "2026-10-23",
  "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator; linears answered at once)",
- "rtl": "4abfd6c (LayerSeq eight wide, AttnHead grouped, lanes 1 / 4 / 8)",
+ "rtl": "e2d3488 (AttnHead mix rounds of four; lanes 1 / 4 / 8)",
  "lanes": {
   "1": {
    "attention_fit": {
-    "cycles_per_key_a_layer": 66.647,
-    "intercept": 450.4
+    "cycles_per_key_a_layer": 65.671,
+    "intercept": 451.3
    },
    "other_layer_math_a_layer": 4342,
    "linear_side_a_layer": 31388,
@@ -30,15 +30,15 @@
     },
     {
      "keys": 256,
-     "cycles_a_layer": 53242,
-     "layer_math_cycles_a_layer": 21854,
-     "attn_cycles_a_layer": 17512,
+     "cycles_a_layer": 52993,
+     "layer_math_cycles_a_layer": 21605,
+     "attn_cycles_a_layer": 17263,
      "by_op": {
       "NORM": 2623,
       "LIN": 31388,
       "ROPE": 342,
       "KVW": 68,
-      "ATTN": 17512,
+      "ATTN": 17263,
       "ADD": 301,
       "GELU": 1006,
       "fetch": 2
@@ -48,8 +48,8 @@
   },
   "4": {
    "attention_fit": {
-    "cycles_per_key_a_layer": 18.565,
-    "intercept": 502.4
+    "cycles_per_key_a_layer": 17.682,
+    "intercept": 503.3
    },
    "other_layer_math_a_layer": 4342,
    "linear_side_a_layer": 31388,
@@ -72,15 +72,15 @@
     },
     {
      "keys": 256,
-     "cycles_a_layer": 40985,
-     "layer_math_cycles_a_layer": 9597,
-     "attn_cycles_a_layer": 5255,
+     "cycles_a_layer": 40760,
+     "layer_math_cycles_a_layer": 9372,
+     "attn_cycles_a_layer": 5030,
      "by_op": {
       "NORM": 2623,
       "LIN": 31388,
       "ROPE": 342,
       "KVW": 68,
-      "ATTN": 5255,
+      "ATTN": 5030,
       "ADD": 301,
       "GELU": 1006,
       "fetch": 2
@@ -90,8 +90,8 @@
   },
   "8": {
    "attention_fit": {
-    "cycles_per_key_a_layer": 11.459,
-    "intercept": 509.5
+    "cycles_per_key_a_layer": 9.824,
+    "intercept": 511.2
    },
    "other_layer_math_a_layer": 4342,
    "linear_side_a_layer": 31388,
@@ -114,21 +114,50 @@
     },
     {
      "keys": 256,
-     "cycles_a_layer": 39173,
-     "layer_math_cycles_a_layer": 7785,
-     "attn_cycles_a_layer": 3443,
+     "cycles_a_layer": 38756,
+     "layer_math_cycles_a_layer": 7368,
+     "attn_cycles_a_layer": 3026,
      "by_op": {
       "NORM": 2623,
       "LIN": 31388,
       "ROPE": 342,
       "KVW": 68,
-      "ATTN": 3443,
+      "ATTN": 3026,
       "ADD": 301,
       "GELU": 1006,
       "fetch": 2
      }
     }
    ]
+  }
+ },
+ "previous": {
+  "rtl": "4abfd6c (LayerSeq eight wide, AttnHead grouped, lanes 1 / 4 / 8)",
+  "lanes": {
+   "1": {
+    "attention_fit": {
+     "cycles_per_key_a_layer": 66.647,
+     "intercept": 450.4
+    },
+    "other_layer_math_a_layer": 4342,
+    "linear_side_a_layer": 31388
+   },
+   "4": {
+    "attention_fit": {
+     "cycles_per_key_a_layer": 18.565,
+     "intercept": 502.4
+    },
+    "other_layer_math_a_layer": 4342,
+    "linear_side_a_layer": 31388
+   },
+   "8": {
+    "attention_fit": {
+     "cycles_per_key_a_layer": 11.459,
+     "intercept": 509.5
+    },
+    "other_layer_math_a_layer": 4342,
+    "linear_side_a_layer": 31388
+   }
   }
  },
  "before": {

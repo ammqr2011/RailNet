@@ -1,0 +1,22 @@
+{
+ "description": "Verilator's cycles a second on a small layer card, the layer units on their clock enable\nor on a gated clock (``LayerSeq(unit_clock=...)``).",
+ "measured": "2026-10-23",
+ "evidence_tier": "MEASURED (Verilator simulation speed) of SIMULATED RTL",
+ "cpus": 4,
+ "runs": [
+  {
+   "unit_clock": "gated",
+   "attn_lanes": 1,
+   "build_s": 1475.0,
+   "cycles": 200000,
+   "kcycles_per_s": 123.3
+  },
+  {
+   "unit_clock": "enable",
+   "attn_lanes": 1,
+   "build_s": 2142.3,
+   "cycles": 200000,
+   "kcycles_per_s": 5.0
+  }
+ ]
+}

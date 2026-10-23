@@ -288,8 +288,8 @@ to support — see "What is NOT claimed" below for exactly how far each one has 
 * **The layer unit eight wide, its attention grouped and on lanes** (CLM-92, SIMULATED): eight
   float64 values a cycle through the norms, rotary, GELU and adds, a key-value head's query
   heads run together, each head's keys and value columns split across attention lanes -- a
-  Gemma3 1B layer's math 29,155 -> 4,859 cycles, the attention 268 -> 11.5 cycles a key, the
-  host's bits. Modelled on 4,096 tiles: one sequence 347 -> 1,753 tok/s. And **a layer's
+  Gemma3 1B layer's math 29,155 -> 4,859 cycles, the attention 268 -> 9.8 cycles a key, the
+  host's bits. Modelled on 4,096 tiles: one sequence 347 -> 1,787 tok/s. And **a layer's
   codebook loaded under the layer before** (CLM-91, SIMULATED): two codebook banks, the
   programming engine beside the weight fetch -- the load leaves the time between layers.
 * **Taalas vs RailNet PPA & TCO — a *model*, not a measurement** (inputs include literature
