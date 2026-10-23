@@ -625,6 +625,10 @@ class VerilatorBridge:
         if layer_seq is not None:  # the layer card: LayerSeq(**layer_seq) dispatching its linears
             from hardware.rtl.layer_card import LayerCardTop
 
+            # its units on a gated clock unless asked otherwise: the same cycles as their
+            # enable, and Verilator skips their logic while they are off -- the linears, most
+            # of a token (27 times the cycles a second on a small layer card's)
+            layer_seq = {"unit_clock": "gated", **layer_seq}
             if card_top:
                 raise ValueError("the layer card is built on the resident top, one clock")
             self.dut = LayerCardTop(

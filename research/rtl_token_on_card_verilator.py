@@ -28,6 +28,7 @@ PCIe link or board).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import functools
 import json
 import resource
@@ -88,12 +89,18 @@ def _bench(bridge, lay, model, ctx, args, report, save) -> int:
     except _Stop:
         pass
     (t_a, c_a), (t_b, c_b) = marks[0], marks[-1]
+    # where the run stopped -- the same for any build of the same RTL: its counters, then
+    # every vmem word (read a cycle each, the program running on)
+    perf = bridge.seq_perf()
+    vmem = np.array(bridge.seq_read(range(lay.vwords)), dtype=np.uint64)
     report["bench"] = {
         "threads": args.threads or 1,
         "unit_clock": args.unit_clock,
         "cycles": c_b - c_a,
         "s": round(t_b - t_a, 1),
         "kcycles_per_s": round((c_b - c_a) / (t_b - t_a) / 1e3, 1),
+        "stopped_at": {k: int(v) for k, v in perf.items()},
+        "vmem_sha1": hashlib.sha1(vmem.tobytes()).hexdigest(),
     }
     save()
     print(json.dumps(report["bench"]), flush=True)
