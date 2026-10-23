@@ -111,6 +111,16 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=None, help="the Verilated model's threads")
     ap.add_argument("--attn-lanes", type=int, default=1, help="the attention's lanes a head")
     ap.add_argument(
+        "--layers",
+        type=int,
+        default=0,
+        help="run the model's first N layers (then its final norm and LM head)"
+        " on the host and the card alike; 0: all",
+    )
+    ap.add_argument(
+        "--result-words", type=int, default=1, help="the card's results to its sequencer a beat"
+    )
+    ap.add_argument(
         "--prog-overlap",
         action="store_true",
         help="two codebook banks: each linear's loaded under the one before",
@@ -143,6 +153,8 @@ def main() -> int:
         out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
 
     model = RailNetModel.load(args.artifact, source_model=args.model)
+    if args.layers:  # a shorter model, the same layers: Gemma3 1B's first N, then its head
+        model.n_layers = min(args.layers, model.n_layers)
     ctx = model.ctx
     L = model.n_layers
     emu = Bf16wCardEmulator(args.model)
@@ -199,6 +211,7 @@ def main() -> int:
         x_depth=8192,
         topk=K,
         prog_overlap=args.prog_overlap,
+        result_words=args.result_words,
     )
     t0 = time.perf_counter()
     bridge = VerilatorBridge(
@@ -250,6 +263,8 @@ def main() -> int:
         bridge.seq_write("w", norms)
         bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
         report["prog_overlap"] = bool(args.prog_overlap)
+        report["layers"] = L
+        report["result_words"] = args.result_words
         report["load"] = {
             "linears": len(tab),
             "card_memory_words": int(words),
