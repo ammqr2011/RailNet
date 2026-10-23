@@ -361,10 +361,13 @@ def test_gelu_tanh_is_the_hosts():
     assert not bad.size, [(x[i], mul[i], hex(got[i]), hex(want[i])) for i in bad[:5]]
 
 
-@pytest.mark.parametrize("t_keys,d,seed", [(37, 48, 1), (5, 24, 2), (64, 64, 3)])
-def test_attention_mix_is_the_hosts(t_keys, d, seed):
+@pytest.mark.parametrize(
+    "t_keys,d,seed,inter",
+    [(37, 48, 1, 3), (5, 24, 2, 3), (64, 64, 3, 3), (37, 64, 4, 4), (9, 80, 5, 5)],
+)
+def test_attention_mix_is_the_hosts(t_keys, d, seed, inter):
     """The probabilities' weighted sum of the values through AttnMix8, column groups of
-    eight interleaved three at a time (a short last round padded with zero columns):
+    eight interleaved ``inter`` at a time (a short last round padded with zero columns):
     hostmath.attn_mix_reference's bits."""
     from hardware.rtl.layer_unit import AttnMix8
     from railnet.hostmath import attn_mix_reference
@@ -375,10 +378,10 @@ def test_attention_mix_is_the_hosts(t_keys, d, seed):
     v = rng.standard_normal((t_keys, d)) * 2.0 ** rng.integers(-10, 10, (t_keys, d))
     want = attn_mix_reference(p[None, None, :], v[None])[0, 0].view(np.uint64)
     groups = -(-d // LANES)
-    groups += -groups % INTERLEAVE
+    groups += -groups % inter
     vp = np.zeros((t_keys, groups * LANES))
     vp[:, :d] = v
-    dut = AttnMix8()
+    dut = AttnMix8(inter)
     out = []
 
     def word(vals):
@@ -387,9 +390,9 @@ def test_attention_mix_is_the_hosts(t_keys, d, seed):
         )
 
     async def tb(ctx):
-        for g0 in range(0, groups, INTERLEAVE):
+        for g0 in range(0, groups, inter):
             for t in range(t_keys):
-                for g in range(g0, g0 + INTERLEAVE):
+                for g in range(g0, g0 + inter):
                     ctx.set(dut.p, int(np.float64(p[t]).view(np.uint64)))
                     ctx.set(dut.v, word(vp[t, g * LANES : (g + 1) * LANES]))
                     ctx.set(dut.first, int(t == 0))

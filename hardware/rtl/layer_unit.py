@@ -886,11 +886,12 @@ class AttnMix8(wiring.Component):
     """The attention's weighted sum of values, ``hostmath.attn_mix_reference``'s bits:
     out[d] = sum_t p[t] v[t, d], each column from +0.0 in increasing t (a product rounded,
     then added). Eight columns a cycle: eight multipliers take p[t] and v[t, d..d+8), eight
-    lane adders keep the columns' sums -- three groups of eight columns interleaved, so a
-    group's sums return from the adders as its next key's products arrive (as AttnDot8's
-    dot products). The caller sends, for each key t in turn, the three groups' columns
-    (``first`` at t = 0, ``last`` at the last key); a group's eight finished sums leave
-    together (``y``, 8 x 64 bits) in the order the groups finished."""
+    lane adders keep the columns' sums -- ``interleave`` groups of eight columns interleaved
+    (three, the adders' latency, or more: a sum then waits a cycle or two on its way back),
+    so a group's sums return to the adders as its next key's products arrive (as AttnDot8's
+    dot products). The caller sends, for each key t in turn, the groups' columns (``first``
+    at t = 0, ``last`` at the last key); a group's eight finished sums leave together (``y``,
+    8 x 64 bits) in the order the groups finished."""
 
     p: In(64)
     v: In(64 * LANES)
@@ -899,6 +900,12 @@ class AttnMix8(wiring.Component):
     valid_in: In(1)
     y: Out(64 * LANES)
     valid_out: Out(1)
+
+    def __init__(self, interleave: int = INTERLEAVE):
+        if interleave < ADD_LAT:
+            raise ValueError(f"a mix interleaves {ADD_LAT} groups at least")
+        self.interleave = interleave
+        super().__init__()
 
     def elaborate(self, platform):
         m = Module()
@@ -917,7 +924,8 @@ class AttnMix8(wiring.Component):
                 mul.a.eq(self.p),
                 mul.b.eq(self.v[64 * j : 64 * (j + 1)]),
                 mul.valid_in.eq(self.valid_in),
-                add.a.eq(Mux(p_first, 0, add.y)),  # a column starts from +0.0
+                # a column starts from +0.0; its sum back after ``interleave`` cycles
+                add.a.eq(Mux(p_first, 0, _delay(m, add.y, self.interleave - ADD_LAT, f"fb{j}"))),
                 add.b.eq(mul.y),
                 add.sub.eq(0),
                 add.valid_in.eq(mul.valid_out),
@@ -1071,6 +1079,16 @@ class Rope(wiring.Component):
         return m
 
 
+def _mix_round(chunks: int, lanes: int) -> int:
+    """A mix round's column groups a lane: INTERLEAVE (the adders' latency) or more, whichever
+    pads a head of ``chunks`` on ``lanes`` lanes to the fewest groups (the smaller round, on
+    a tie)."""
+    return min(
+        range(INTERLEAVE, 2 * INTERLEAVE),
+        key=lambda r: (-(-chunks // (r * lanes)) * r * lanes, r),
+    )
+
+
 class AttnHead(wiring.Component):
     """The attention of ``heads`` query heads over one key-value head's cached keys and
     values -- the host's ``attend`` for a decode step, each head bit for bit: scores = q . k
@@ -1080,7 +1098,9 @@ class AttnHead(wiring.Component):
     The caller writes the keys and values (``kv_we`` bit 0 / bit 1, a key's ``kv_chunk`` of
     eight dimensions at a time), each head's query (``q_we``, ``q_head``), then pulses
     ``start`` with ``n`` keys, ``lo`` and ``scale``. Scores take three keys at a time, a chunk
-    of each in turn; the mix three column groups at a time, a key's three chunks in turn --
+    of each in turn; the mix ``mix_round`` column groups at a time (three, or four or five
+    where that pads the head's groups less: a 256-wide head's 32 chunks on eight lanes are
+    32 groups in rounds of four, not 48 in rounds of three), a key's chunks in turn --
     eight multiply-adds a cycle in both, for every head at once: the heads of a key-value
     head (grouped-query attention) share each key and value read, each with its own dot
     product, softmax and mix, so ``heads`` of them cost the time of one.
@@ -1105,8 +1125,10 @@ class AttnHead(wiring.Component):
         if lanes < 1 or lanes & (lanes - 1) or (lanes > 1 and lanes > self.chunks):
             raise ValueError("lanes must be a power of two, at most the head's chunks")
         self.lanes = lanes
-        self.step = INTERLEAVE * lanes  # keys / column groups a round
-        self.groups = -(-self.chunks // self.step) * self.step  # padded to whole rounds
+        self.step = INTERLEAVE * lanes  # keys a scores round
+        self.mix_round = _mix_round(self.chunks, lanes)  # a lane's column groups a mix round
+        self.mix_step = self.mix_round * lanes
+        self.groups = -(-self.chunks // self.mix_step) * self.mix_step  # whole mix rounds
         super().__init__(
             {
                 # slots: caches of several layers / key-value heads; kv_slot is the one
@@ -1136,7 +1158,7 @@ class AttnHead(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         ch, n_max, groups, P, D = self.chunks, self.n_max, self.groups, self.heads, self.lanes
-        R = self.step  # noqa: N806
+        R, RM = self.step, self.mix_step  # noqa: N806
         sh = (D - 1).bit_length()
         width = 64 * LANES
         nl = -(-n_max // D)  # a lane's keys
@@ -1182,7 +1204,7 @@ class AttnHead(wiring.Component):
             dots.append([])
             mixes.append([])
             for u in range(D):
-                dot, mix = AttnDot8(), AttnMix8()
+                dot, mix = AttnDot8(), AttnMix8(self.mix_round)
                 us = hs if D == 1 else f"{hs}_{u}"
                 m.submodules[f"dot{us}"], m.submodules[f"mix{us}"] = dot, mix
                 dots[h].append(dot)
@@ -1192,11 +1214,11 @@ class AttnHead(wiring.Component):
         lo = Signal(range(n_max + 1))
         scale = Signal(64)
         slot = Signal(range(max(2, self.slots)))
-        # a round's first key (scores) / column group (mix), a multiple of R: as many groups
-        # as a head's columns need, whatever n_max (a 256-wide head has 33 groups, and a
-        # cache may hold 2 keys)
-        base = Signal(range(max(n_max, groups) + R + 1))
-        sub = Signal(range(INTERLEAVE))  # lane u's key / group in the round: base + u + D sub
+        # a round's first key (scores, a multiple of R) / column group (mix, of RM): as many
+        # groups as a head's columns need, whatever n_max (a 256-wide head has 32 groups, and
+        # a cache may hold 2 keys)
+        base = Signal(range(max(n_max, groups) + max(R, RM) + 1))
+        sub = Signal(range(self.mix_round))  # lane u's key / group in the round: base + u + D sub
         step = Signal(range(max(ch, n_max) + 1))  # chunk (scores) / key (mix)
         # what the memories read this cycle is for: their data arrive next cycle
         s_valid, s_first, s_last = Signal(), Signal(), Signal()
@@ -1351,11 +1373,11 @@ class AttnHead(wiring.Component):
                     m_zero.eq(Cat(*[g >= ch for g in lane_item])),
                     sub.eq(sub + 1),
                 ]
-                with m.If(sub == INTERLEAVE - 1):
+                with m.If(sub == self.mix_round - 1):
                     m.d.sync += [sub.eq(0), step.eq(step + 1)]
                     with m.If(step == n - 1):
-                        m.d.sync += [step.eq(0), base.eq(base + R)]
-                        with m.If(base + R >= groups):
+                        m.d.sync += [step.eq(0), base.eq(base + RM)]
+                        with m.If(base + RM >= groups):
                             m.next = "DRAIN"
             with m.State("DRAIN"):
                 m.d.comb += self.busy.eq(1)
