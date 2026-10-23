@@ -128,7 +128,9 @@ class LayerSeq(wiring.Component):
         # enable sampled on the falling edge (the same behaviour, cycle for cycle). Gated, a
         # cycle-based simulator (Verilator) runs the units' logic only on the cycles their
         # clock ticks; the Amaranth simulator orders a derived clock's edge after the
-        # registers it should see, so takes "enable" only.
+        # registers it should see, so takes "enable" only. Gated, the units take the domain's
+        # reset (their clock runs through it) but not a ResetInserter put around the
+        # sequencer from outside -- the card puts none.
         if unit_clock not in ("enable", "gated"):
             raise ValueError("unit_clock must be 'enable' or 'gated'")
         self.unit_clock = unit_clock
