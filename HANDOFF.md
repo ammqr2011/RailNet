@@ -293,6 +293,19 @@
    Sıradaki: sıralayıcının doğrusal portu kelime/çevrim (katmanın 31.388 çevrimi; ana tasarımda port sınır olur),
    8 şeritte karışımın dolgu israfı (32 parça → 48 grup), yeni RTL ile Gemma adımı (Verilator, --prog-overlap).
 
+3z. **2026-10-23 — Verilator 14× (kapılı birim saati), dönüşüm 34 → 7 dk (modül birleştirme), dikkat karışımı
+   dolgusuz:** (1) Kök neden: `EnableInserter` kayıtları durduruyor, Verilator ise kombinasyonel mantığı yine
+   her çevrim hesaplıyordu. `LayerSeq(unit_clock="gated")` (yalnız simülasyon; sentez etkinleştirmeyi koruyor):
+   küçük kart 4,7 → 127, Gemma kartı 4,6 → 66,1 kçevrim/s (tek iş parçacığı). (2) `dedupe_rtlil`: 892 → 129
+   modül, yosys 34 → 7 dk. (3) `AttnMix8(interleave)` + `AttnHead` en az dolgulu karışım turu (Gemma3: 4; 8
+   şeritte 48 → 32 grup), host bitleri tüm AttnHead testlerinde. (4) 4 iş parçacıklı eski ölçüm çekişmeli CPU'da
+   güvenilmez çıktı, durduruldu; iş parçacığı ölçeklenmesi kapılı tasarımda, test paketi bitince ölçülecek.
+   Bellek yetersizliği bir A/B koşusunu ve `test_layer_card`'ı öldürdü → ağır işler tek sıralı kuyrukta
+   (`scratchpad/master.sh`): 8/4/1 şerit katman çevrimleri (konum 0 ve 255), etkinleştirmeli A/B (kapılı ile
+   aynı durma durumu mu?), tüm yeni birimlerle iki tam Gemma adımı (8 şerit, çift tampon, 8 kelime sonuç),
+   `test_layer_seq` yeniden.
+   Sıradaki: kuyruğun sonuçları → bağlam uydurması, main_design, scale_32b, CLM-94; test paketi → main ileri sarma.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

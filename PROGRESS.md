@@ -1,7 +1,32 @@
-# RailNet — İlerleme Durumu (2026-10-20)
+# RailNet — İlerleme Durumu (2026-10-23)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: Verilator 14× hızlı ve dakikalar içinde derleniyor; dikkat karışımı dolgusuz (2026-10-23)
+
+- **Kök neden (ÖLÇÜLDÜ):** saat etkinleştirme (`EnableInserter`) birimlerin kayıtlarını durduruyordu ama
+  Verilator kombinasyonel mantıklarını yine her çevrim hesaplıyordu (bir token'ın %99'u doğrusallarda).
+  Çözüm: `LayerSeq(unit_clock="gated")` — birimler aynı etkinleştirmeyle kapılı bir saatte (etkinleştirme
+  düşen kenarda örnekleniyor; çevrim çevrim aynı davranış). Verilator bir saat bölgesinin mantığını yalnız o
+  saat attığında çalıştırıyor (üretilen C++'ta doğrulandı). `VerilatorBridge` katman kartını böyle kuruyor;
+  sentez etkinleştirmeyi koruyor; Amaranth benzeticisi kapılı saati reddediyor (türetilmiş saatin kenarını geç
+  sıralıyor).
+- **Hız (ÖLÇÜLDÜ, SİMÜLE RTL):** küçük katman kartı boşta 4,7 → **127** kçevrim/s; Gemma3 1B kartı ilk
+  doğrusallarında tek iş parçacığıyla 4,6 → **66,1** kçevrim/s (birimler 8 genişlik olmadan önce 32,9 idi).
+  Bir decode adımı (~103 M çevrim) ~6 saat yerine ~26 dakika.
+- **Derleme:** Amaranth her örneği ayrı modül yazıyor (8 GELU × ~30 fp64 birimi = yüzlerce aynı modül).
+  `dedupe_rtlil` birebir aynı modülleri birleştiriyor: RTLIL 892 modül / 152 MB → 129 / 25 MB, yosys dönüşümü
+  **34 dk → 7 dk**, Verilog 26 → 4,6 MB. Denenip bırakılanlar: yalnız `proc; opt_clean` (21 s ama model 127
+  yerine 70,8 kçevrim/s), Ubuntu'nun yerel yosys 0.33'ü (burada yowasp 0.69'dan yavaş).
+- **Dikkat karışımı:** 8 şeritte 256 genişlikli başlığın 32 parçası 3'lük turlarla 48 gruba dolduruluyordu
+  (karışımın üçte biri boş). `AttnMix8(interleave)` 3–5'lik turları destekliyor (toplam, toplayıcıya
+  `interleave − 3` çevrim bekleyerek dönüyor; toplama sırası aynı); `AttnHead` en az dolgulu turu seçiyor: Gemma3
+  başlıklarında 4 → 32 grup. Host bitleri: tüm AttnHead durumları (24–256 genişlik, gruplu, 1–8 şerit).
+  Çevrim ölçümü sürüyor (beklenen: 8 şeritte anahtar başına ~11,5 → ~9,5).
+- **Ölçüm disiplini (bellek):** aynı anda çok sayıda ağır iş (Gemma kartı ~5 GB, katman benzetimleri 2,4 GB,
+  test paketi) 16 GB'ı aştı; bellek yetersizliği bir A/B koşusunu ve `test_layer_card`'ı öldürdü (mantık hatası
+  değil). Ağır işler artık tek sıralı kuyrukta (`scratchpad/master.sh`).
 
 ## YENİ: katman birimi 8 genişlik, gruplu ve şeritli dikkat, codebook çift tamponu (2026-10-18/20)
 
@@ -21,11 +46,9 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   sonuçlar çevrim başına 1 kelime toplanıyor (gather + top-k birimi). 4.096 karoda bir geçişin 4.096 sonucu
   geçişten (1.152 giriş) uzun sürüyor: adım 7 artık 1.062 tok/s (katman birimi yerleşik: 929). Yeni adım 8
   (sonuçlar 8 kelime/çevrim, VARSAYIM) 2.296'yı geri getiriyor. 12 karoda değişiklik yok.
-- **Verilator yavaşladı, düzeltme denendi:** 8 genişlikli birimlerle Gemma kartı Verilator'da 32,9 → 2,15
-  kçevrim/s (~15×). gdb örneklemesiyle sıcak fonksiyonların hepsi katman birimi (dikkat, GELU, RmsNorm8)
-  çıktı: doğrusallar sırasında boşta olsalar da her çevrim değerlendiriliyorlar. Çözüm: birimlere saat
-  etkinleştirme (`EnableInserter`, sıralayıcı boştayken ve doğrusal çalışırken kapalı; donanımda da güç
-  tasarrufu). Ölçüm sürüyor.
+- **Verilator yavaşladı, düzeltildi (2026-10-23, yukarıda):** 8 genişlikli birimlerle Gemma kartı Verilator'da
+  32,9 → 2,15 kçevrim/s (~15×). gdb örneklemesiyle sıcak fonksiyonların hepsi katman birimi (dikkat, GELU,
+  RmsNorm8) çıktı. Saat etkinleştirme 4,6'ya (2 iş parçacığıyla 7,1) çıkardı; kapılı saat 66,1'e.
 - **Kalan sınır:** sıralayıcının doğrusal portu ve karo dizisinin sonuç toplama yolu kelime/çevrim → sıradaki
   RTL işi: çevrim başına 8 sonuç (gather, top-k, LinDispatch, LIN_RECV).
 
