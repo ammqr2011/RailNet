@@ -6,8 +6,9 @@ rest of the layer math (norms, rotary, the cache write, GELU, adds) as a constan
 
     python research/layer_seq_context.py RUN.json ... -> results/layer_seq_cycles_context.json
 
-The previous file's measurements (the sequencer before it was eight wide) are kept under
-``before``. SIMULATED (LayerSeq RTL, Amaranth simulator; linears answered at once).
+The sequencer before it was eight wide is kept under ``before``, and the fits of the file a
+run replaces under ``previous``. SIMULATED (LayerSeq RTL, Amaranth simulator; linears
+answered at once).
 """
 
 from __future__ import annotations
@@ -70,6 +71,18 @@ def main() -> int:
         "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator; linears answered at once)",
         "rtl": args.rtl,
         "lanes": {str(d): fit(pts) for d, pts in sorted(by_lanes.items())},
+        # the file this one replaces: its RTL's fits (without their points)
+        "previous": (
+            {
+                "rtl": old.get("rtl", ""),
+                "lanes": {
+                    d: {k: v for k, v in f.items() if k != "points"}
+                    for d, f in old["lanes"].items()
+                },
+            }
+            if "lanes" in old
+            else old.get("previous")
+        ),
         "before": old.get("before", old),
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
