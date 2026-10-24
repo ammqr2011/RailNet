@@ -307,7 +307,11 @@
    (`scratchpad/master.sh`): 8/4/1 şerit katman çevrimleri (konum 0 ve 255), etkinleştirmeli A/B (kapılı ile
    aynı durma durumu mu?), tüm yeni birimlerle iki tam Gemma adımı (8 şerit, çift tampon, 8 kelime sonuç),
    `test_layer_seq` yeniden.
-   Sıradaki: kuyruğun sonuçları → bağlam uydurması, main_design, scale_32b, CLM-94; test paketi → main ileri sarma.
+   (5) Gemma3 1B iki adım tüm yeni birimlerle kartta KESİN (100,5 M çevrim/adım, katman matematiği 127 k;
+   `results/rtl_token_on_card_verilator_wide.json`). Dersler: ağır işler tek tek (16 GB), `pgrep -f` kendi komut
+   satırını yakalar (PID'yi ebeveynden bul), Verilator derlemeleri disk doldurur (artık obj_dir siliniyor).
+   Sıradaki: 32B dikkatini 128 genişlikli başlığın doğrudan RTL ölçümüyle ölçeklemek (`research/attn_head_cycles.py`,
+   formül 32B'yi ~%5 iyimser buluyordu), sonra main ileri sarma.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 

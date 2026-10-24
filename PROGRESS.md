@@ -37,6 +37,12 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   4 → 25,8 kçevrim/s; üçü de 7 M çevrimde aynı durumda (sayaçlar + vmem SHA1). Kapılı saatle çevrim başına iş küçük;
   iş parçacıkları arası eşitleme (çevrim başına iki değerlendirme) baskın. Etkinleştirmeli tasarımda 2 iş parçacığı
   yardım ediyordu (4,6 → 7,1). **Varsayılan 1 iş parçacığı** (`RAILNET_VERILATOR_THREADS` ile seçilebilir).
+- **Gemma3 1B, tüm yeni birimlerle kart RTL'inde, KESİN (SİMÜLE, Verilator):** 8 genişlik birim (kapılı saat), 8 şeritli
+  gruplu dikkat (4'lük karışım), codebook çift tamponu, sonuçlar 8 kelime/vuruş: iki adım, gizli durum ve son norm
+  1.152/1.152 bit, top-8 ve host token'ı (1106, 607). Adım 100,5 M çevrim (önce 103,5 M); katman matematiği
+  **1,12 M → 127 k**. Adım başına ~29 dk benzetim (57 kçevrim/s). `results/rtl_token_on_card_verilator_wide.json`.
+  Yolda: host referansı (~7 GB) derlemeyle yan yana iki kez belleği aştı → kart artık referanstan önce kuruluyor;
+  derleme ara dosyaları diski doldurdu (96 MB kalmıştı) → köprü artık bağlamadan sonra `obj_dir`'i siliyor.
 - **main ileri sarıldı (2026-10-23):** aa5f69d → 3e4869f (force yok). Tam paket 125 dosya yeşil (`test_layer_card`
   ve `test_layer_seq` yeni RTL'le yeniden), ruff/mypy temiz.
 - **Ölçüm disiplini (bellek):** aynı anda çok sayıda ağır iş (Gemma kartı ~5 GB, katman benzetimleri 2,4 GB,
