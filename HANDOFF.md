@@ -310,8 +310,13 @@
    (5) Gemma3 1B iki adım tüm yeni birimlerle kartta KESİN (100,5 M çevrim/adım, katman matematiği 127 k;
    `results/rtl_token_on_card_verilator_wide.json`). Dersler: ağır işler tek tek (16 GB), `pgrep -f` kendi komut
    satırını yakalar (PID'yi ebeveynden bul), Verilator derlemeleri disk doldurur (artık obj_dir siliniyor).
-   Sıradaki: 32B dikkatini 128 genişlikli başlığın doğrudan RTL ölçümüyle ölçeklemek (`research/attn_head_cycles.py`,
-   formül 32B'yi ~%5 iyimser buluyordu), sonra main ileri sarma.
+   (6) 32B projeksiyonu düzeltildi: dolgusu hâlâ 3'lük turdaydı (8 k'da yanlışlıkla 34,2); artık Gemma'nın ölçülen
+   dikkati AttnHead'in iki başlık şeklindeki doğrudan ölçümüyle ölçekleniyor (6,75 / 9,25 çevrim/anahtar) → 25,6 tok/s.
+   Sıradaki (öncelik sırasıyla): (a) 128 genişlikli başlıkta 8 şeritte karışım 16 yerine 24 grup (üçte biri dolgu) —
+   karışımı sütun grupları yerine sorgu başlıkları arasında iç içe işlemek (P = 5) dolguyu kaldırır, 32B'nin uzun
+   bağlam sınırı bu; (b) 8 genişlikli katman biriminin sentezi (alan bilinmiyor; birim sayımı × sky130 birim alanı ile
+   en azından MODELLENMİŞ bir tahmin); (c) softmax'ın anahtar başına ~1,3–1,8 çevrim tabanı; (d) Gemma koşusunun host
+   tarafı derlemeden önce ~7 GB tutuyor (model yükleme) — daha da azaltılabilir.
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
