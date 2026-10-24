@@ -146,10 +146,27 @@ def norm_row(n: int) -> float:
 
 
 def attn_lanes_groups(head_dim: int, lanes: int) -> tuple[int, int]:
-    """A head's chunks of eight and its column groups padded to whole rounds (AttnHead)."""
+    """A head's chunks of eight and its column groups padded to whole mix rounds -- AttnHead's:
+    rounds of three to five groups a lane (its adders' latency three), the one that pads the
+    head least (layer_unit._mix_round; tests/unit/test_scale_32b.py checks they agree)."""
     ch = head_dim // 8
-    step = 3 * lanes
-    return ch, -(-ch // step) * step
+    pad = min((-(-ch // (r * lanes)) * r * lanes, r) for r in range(3, 6))[0]
+    return ch, pad
+
+
+def attn_key_ratio(head_dim: int, group: int, lanes: int) -> float | None:
+    """AttnHead's measured cycles a key at a head of ``head_dim`` with ``group`` query heads on
+    ``lanes`` lanes over Gemma3 1B's (256 wide, four), both on the unit alone
+    (results/attn_head_cycles.json); None where either was not measured."""
+    try:
+        runs = md.load("attn_head_cycles.json")["runs"]
+    except FileNotFoundError:
+        return None
+    key = {(r["head_dim"], r["heads"], r["lanes"]): r["cycles_per_key"] for r in runs}
+    g = GEMMA_SHAPE
+    gemma = key.get((g["head_dim"], g["heads"] // g["kv_heads"], lanes))
+    mine = key.get((head_dim, group, lanes))
+    return mine / gemma if mine and gemma else None
 
 
 def unit_as_built(cfg: dict, context: int, lanes: int | None = None) -> float:
@@ -160,7 +177,10 @@ def unit_as_built(cfg: dict, context: int, lanes: int | None = None) -> float:
     together, ``lanes`` dot products and mixes a head: per group the queries' gather (heads x
     chunks), a fixed part and per key (chunks + column groups) / lanes for the scores and the
     mix plus the softmax's ~2 -- the fixed part and the softmax's share taken from Gemma3 1B's
-    measured fit."""
+    measured fit. Where the unit was measured at ``cfg``'s head shape too (attn_key_ratio),
+    the cycles a key are Gemma3 1B's measured ones scaled by the two heads' ratio instead: the
+    split into scores, mix and softmax is not the same at every width (the softmax's share
+    1.25 a key at Gemma3's heads, 1.75 at 128-wide ones on eight lanes)."""
     lanes = lanes or md.AS_BUILT_LANES
     fit = md.layer_unit_fit(lanes)
     g = GEMMA_SHAPE
@@ -176,7 +196,11 @@ def unit_as_built(cfg: dict, context: int, lanes: int | None = None) -> float:
     fixed = (sum(norm_row(n) for n in rows) + cfg["inter"] / 8 + 142 + 2 * (h / 8 + 7)
              + (H * hd / 4 + 11) + (KV * hd / 4 + 11) + 2 * KV * (ch + 2)
              + KV * ((H // KV) * ch + fixed_a_group))  # fmt: skip
-    per_key = KV * ((ch + groups) / lanes + softmax_a_key)
+    ratio = attn_key_ratio(hd, H // KV, lanes)
+    if ratio is not None:
+        per_key = KV * fit["attention_fit"]["cycles_per_key_a_layer"] / g["kv_heads"] * ratio
+    else:
+        per_key = KV * ((ch + groups) / lanes + softmax_a_key)
     return sum(fixed + per_key * keys_of(cfg, b, context) for b in range(cfg["layers"]))
 
 

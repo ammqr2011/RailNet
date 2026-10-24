@@ -354,14 +354,21 @@ One sequence, 1 GHz, 4,096 tiles, 1,024 tokens of context:
 |---|---|---|---|
 | layer unit as built (eight wide, grouped attention on eight lanes) | one HBM3 stack (655 GB/s usable) | 14.4 | weight memory (45.5 GB a token) |
 | | four HBM3 stacks (2.6 TB/s) | 57.6 | weight memory |
-| | four stacks, 8,192 of context | 34.2 (27.7 with the mix in rounds of three) | layer unit (attention) |
+| | four stacks, 8,192 of context | 25.6 | layer unit (attention) |
 | main design's assumed layer unit (256 multiply-adds a cycle) | one / four stacks | 14.4 / 57.6 | weight memory |
 | | four stacks, 8,192 of context | 32.8 | layer unit |
 | before (an element a cycle, one head at a time) | any | 9.9 (1.4 at 8,192) | layer unit |
 
+The attention a key here is Gemma3 1B's measured one scaled by the unit's own cycles at the two
+head shapes (`research/attn_head_cycles.py`: AttnHead alone, 6.75 cycles a key at Qwen2.5-32B's
+128-wide heads with five query heads, 9.25 at Gemma3 1B's; SIMULATED): a 128-wide head's 16
+chunks on eight lanes pad the mix to 24 groups (its adders' three cycles a lane), so the 32B unit
+gains nothing from the mix in rounds of four. Splitting the cost into scores, mix and softmax
+instead had put 27.7 here (and 34.2 for a day, its padding still the rounds of three).
+
 Many sequences (B tokens a weight pass, a layer unit per sequence): 115 tok/s at B = 8 from one
-stack (memory), 429 at B = 32 as built (432 with the assumed unit; the tiles); 8,192 tiles and four
-stacks 799 at B = 32. With one shared layer unit the aggregate stays at ~178 as built (~195 assumed;
+stack (memory), 422 at B = 32 as built (432 with the assumed unit; the tiles); 8,192 tiles and four
+stacks 775 at B = 32. With one shared layer unit the aggregate stays at ~146 as built (~195 assumed;
 ~10 before): the layer math of every sequence runs on it in turn.
 
 What it says: at 32B the tiles are not the problem -- 4,096 of them take a token's 32 G weights

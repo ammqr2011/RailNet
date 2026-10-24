@@ -1,0 +1,27 @@
+{
+ "description": "AttnHead's cycles a cached key, measured on the unit alone, for the head shapes the models use.",
+ "measured": "2026-10-24",
+ "evidence_tier": "SIMULATED (AttnHead RTL, Amaranth simulator)",
+ "runs": [
+  {
+   "head_dim": 256,
+   "heads": 4,
+   "lanes": 8,
+   "cycles": {
+    "8": 337,
+    "40": 633
+   },
+   "cycles_per_key": 9.25
+  },
+  {
+   "head_dim": 128,
+   "heads": 5,
+   "lanes": 8,
+   "cycles": {
+    "8": 274,
+    "40": 490
+   },
+   "cycles_per_key": 6.75
+  }
+ ]
+}

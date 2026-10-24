@@ -51,8 +51,23 @@ def test_the_32b_model_its_codebooks_and_its_layer_unit():
         g = sc.unit_as_built(sc.GEMMA3_1B, 256, lanes)
         assert g == pytest.approx(md.layer_unit_cycles_as_built(256, 1, lanes), rel=0.01)
     # attention grows with the context, and the lanes take most of it off; eight wide and on
-    # eight lanes the built unit is within 1.5x of the assumed one
+    # eight lanes the built unit is within 1.7x of the assumed one (1.6x: a 128-wide head's 16
+    # chunks on eight lanes pad the mix to 24 groups, its adders' three cycles a lane)
     q1, q8 = sc.unit_as_built(sc.QWEN25_32B, 1024), sc.unit_as_built(sc.QWEN25_32B, 8192)
     assert q8 > 6 * q1
     assert sc.unit_as_built(sc.QWEN25_32B, 8192, 1) > 3 * q8
-    assert q1 < 1.5 * sc.unit_assumed(sc.QWEN25_32B, 1024)
+    assert q1 < 1.7 * sc.unit_assumed(sc.QWEN25_32B, 1024)
+
+
+def test_the_attention_groups_are_attnheads():
+    """The model's mix padding is the RTL's: AttnHead's column groups at each width and lanes."""
+    pytest.importorskip("amaranth")
+    from hardware.rtl.layer_unit import AttnHead
+
+    for hd in (64, 128, 256):
+        for lanes in (1, 2, 4, 8):
+            if lanes <= hd // 8:
+                assert sc.attn_lanes_groups(hd, lanes) == (
+                    hd // 8,
+                    AttnHead(hd, 4, lanes=lanes).groups,
+                )

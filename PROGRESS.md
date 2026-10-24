@@ -31,8 +31,9 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   `test_layer_seq` (7/7). **Ölçüldü (SİMÜLE):** anahtar başına çevrim/katman 1 şerit 66,6 → 65,7, 4 şerit 18,6 →
   17,7, **8 şerit 11,5 → 9,8**; 256 anahtarda ATTN 3.443 → 3.026 (konum 0 aynı: 521 — tek anahtarda süre çıktı
   yazımında). **Model (MODELLENDİ):** 256 bağlamda token başına katman matematiği 202 k → 192 k çevrim; 4.096 karo
-  tek dizi 1.753 → **1.787** tok/s (8.192 karo 2.258 → 2.315); 32B, 4 HBM3, **8.192 bağlam 27,7 → 34,2** tok/s
-  (varsayılan birim 32,8'i geçiyor); B = 32 tek paylaşılan birim 155 → 178.
+  tek dizi 1.753 → **1.787** tok/s (8.192 karo 2.258 → 2.315); 32B: 128 genişlikli başlıkta karışım turu değişmiyor (16 parça / 8 şerit → 24 grup);
+  doğrudan RTL ölçümüyle (AttnHead 6,75 / 9,25 çevrim/anahtar) **8.192 bağlam 25,6** tok/s (ayrıştırma formülü
+  27,7, bir gün yanlışlıkla 34,2 diyordu); B = 32 tek paylaşılan birim ~146.
 - **İş parçacığı ölçeklenmesi (ÖLÇÜLDÜ, sakin makine, kapılı tasarım, Gemma kartı):** 1 → **63,5**, 2 → 47,2,
   4 → 25,8 kçevrim/s; üçü de 7 M çevrimde aynı durumda (sayaçlar + vmem SHA1). Kapılı saatle çevrim başına iş küçük;
   iş parçacıkları arası eşitleme (çevrim başına iki değerlendirme) baskın. Etkinleştirmeli tasarımda 2 iş parçacığı
