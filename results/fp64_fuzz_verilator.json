@@ -6,149 +6,149 @@
  "runs": [
   {
    "unit": "add",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 119018,
-    "subnormal": 599870,
-    "normal": 8938393,
-    "inf": 341097,
-    "nan": 1622
+    "zero": 1190902,
+    "subnormal": 5999067,
+    "normal": 89382802,
+    "inf": 3410959,
+    "nan": 16270
    },
-   "build_s": 0.4,
-   "sim_s": 2.4,
-   "mcases_per_s": 4.18
+   "build_s": 0.3,
+   "sim_s": 27.3,
+   "mcases_per_s": 3.67
   },
   {
    "unit": "mul",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 2073148,
-    "subnormal": 43187,
-    "normal": 6191652,
-    "inf": 1690310,
-    "nan": 1703
+    "zero": 20740778,
+    "subnormal": 430911,
+    "normal": 61912518,
+    "inf": 16899262,
+    "nan": 16531
    },
-   "build_s": 7.9,
-   "sim_s": 3.7,
-   "mcases_per_s": 2.7
+   "build_s": 0.2,
+   "sim_s": 32.2,
+   "mcases_per_s": 3.11
   },
   {
    "unit": "div",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 581209,
-    "subnormal": 51976,
-    "normal": 8767301,
-    "inf": 597908,
-    "nan": 1606
+    "zero": 5828064,
+    "subnormal": 517424,
+    "normal": 87658303,
+    "inf": 5979855,
+    "nan": 16354
    },
-   "build_s": 8.5,
-   "sim_s": 4.2,
-   "mcases_per_s": 2.37
+   "build_s": 0.8,
+   "sim_s": 55.1,
+   "mcases_per_s": 1.82
   },
   {
    "unit": "sqrt",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 815,
+    "zero": 7373,
     "subnormal": 0,
-    "normal": 8998601,
+    "normal": 89989044,
     "inf": 17,
-    "nan": 1000567
+    "nan": 10003566
    },
-   "build_s": 8.3,
-   "sim_s": 9.7,
-   "mcases_per_s": 1.03
+   "build_s": 1.2,
+   "sim_s": 101.0,
+   "mcases_per_s": 0.99
   },
   {
    "unit": "rint",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 2663240,
+    "zero": 26639716,
     "subnormal": 0,
-    "normal": 7335500,
-    "inf": 34,
-    "nan": 1226
+    "normal": 73348114,
+    "inf": 35,
+    "nan": 12135
    },
-   "build_s": 0.0,
-   "sim_s": 2.8,
-   "mcases_per_s": 3.57
+   "build_s": 0.1,
+   "sim_s": 34.9,
+   "mcases_per_s": 2.87
   },
   {
    "unit": "exp",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 626516,
-    "subnormal": 2107806,
-    "normal": 6429908,
-    "inf": 626605,
-    "nan": 209165
+    "zero": 6273678,
+    "subnormal": 21073123,
+    "normal": 64294903,
+    "inf": 6265725,
+    "nan": 2092571
    },
-   "build_s": 47.2,
-   "sim_s": 63.1,
-   "mcases_per_s": 0.16
+   "build_s": 11.3,
+   "sim_s": 647.5,
+   "mcases_per_s": 0.15
   },
   {
    "unit": "gelu",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 1618268,
-    "subnormal": 82457,
-    "normal": 8292583,
-    "inf": 6692,
+    "zero": 16190051,
+    "subnormal": 829297,
+    "normal": 82914863,
+    "inf": 65789,
     "nan": 0
    },
-   "build_s": 80.3,
-   "sim_s": 90.1,
-   "mcases_per_s": 0.11
+   "build_s": 23.3,
+   "sim_s": 971.4,
+   "mcases_per_s": 0.1
   },
   {
    "unit": "rope",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 3155,
-    "subnormal": 759,
-    "normal": 9936386,
-    "inf": 57759,
-    "nan": 1941
+    "zero": 31570,
+    "subnormal": 7634,
+    "normal": 99364187,
+    "inf": 577187,
+    "nan": 19422
    },
-   "build_s": 10.3,
-   "sim_s": 5.9,
-   "mcases_per_s": 1.71
+   "build_s": 1.0,
+   "sim_s": 73.0,
+   "mcases_per_s": 1.37
   },
   {
    "unit": "i2f",
-   "cases": 10000000,
+   "cases": 100000000,
    "mismatches": 0,
    "examples": [],
    "result_classes": {
-    "zero": 2,
-    "exact": 2056249,
-    "tie": 1719062,
-    "carry": 1629036,
-    "other": 4595651
+    "zero": 1,
+    "exact": 20572103,
+    "tie": 17194622,
+    "carry": 16287418,
+    "other": 45945856
    },
-   "build_s": 1.5,
-   "sim_s": 9.5,
-   "mcases_per_s": 1.05
+   "build_s": 2.0,
+   "sim_s": 76.1,
+   "mcases_per_s": 1.31
   }
  ],
- "total_cases": 90000000,
+ "total_cases": 900000000,
  "total_mismatches": 0
 }

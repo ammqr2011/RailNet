@@ -18,8 +18,8 @@
 \newtheorem{proposition}{Proposition}
 
 % results that a script produces (results/*.json); one place to update them
-\newcommand{\FuzzCases}{90{,}000{,}000}
-\newcommand{\FuzzPerUnit}{$10^{7}$}
+\newcommand{\FuzzCases}{900{,}000{,}000}
+\newcommand{\FuzzPerUnit}{$10^{8}$}
 
 \begin{document}
 
@@ -241,16 +241,16 @@ Eight-wide, 4 lanes & 4{,}863 & 17.7\\
 Operator & Latency & Operand sets & Subnormal & Inf/NaN & Mismatches\\
 \midrule
 % fuzz-rows-begin
-add / sub & 3 & 10{,}000{,}000 & 599{,}870 & 342{,}719 & 0\\
-mul & 3 & 10{,}000{,}000 & 43{,}187 & 1{,}692{,}013 & 0\\
-div & 13 & 10{,}000{,}000 & 51{,}976 & 599{,}514 & 0\\
-sqrt & 13 & 10{,}000{,}000 & 0 & 1{,}000{,}584 & 0\\
-rint & 1 & 10{,}000{,}000 & 0 & 1{,}260 & 0\\
-exp & 99 & 10{,}000{,}000 & 2{,}107{,}806 & 835{,}770 & 0\\
-GELU$\times$up & 138 & 10{,}000{,}000 & 82{,}457 & 6{,}692 & 0\\
-rotary & 7 & 10{,}000{,}000 & 759 & 59{,}700 & 0\\
+add / sub & 3 & 100{,}000{,}000 & 5{,}999{,}067 & 3{,}427{,}229 & 0\\
+mul & 3 & 100{,}000{,}000 & 430{,}911 & 16{,}915{,}793 & 0\\
+div & 13 & 100{,}000{,}000 & 517{,}424 & 5{,}996{,}209 & 0\\
+sqrt & 13 & 100{,}000{,}000 & 0 & 10{,}003{,}583 & 0\\
+rint & 1 & 100{,}000{,}000 & 0 & 12{,}170 & 0\\
+exp & 99 & 100{,}000{,}000 & 21{,}073{,}123 & 8{,}358{,}296 & 0\\
+GELU$\times$up & 138 & 100{,}000{,}000 & 829{,}297 & 65{,}789 & 0\\
+rotary & 7 & 100{,}000{,}000 & 7{,}634 & 596{,}609 & 0\\
 \midrule
-Stage B rounding & 4 & 10{,}000{,}000 & \multicolumn{2}{c}{ties 1{,}719{,}062, carries 1{,}629{,}036} & 0\\
+Stage B rounding & 4 & 100{,}000{,}000 & \multicolumn{2}{c}{ties 17{,}194{,}622, carries 16{,}287{,}418} & 0\\
 % fuzz-rows-end
 \bottomrule
 \multicolumn{6}{l}{\footnotesize Latency in cycles, one result per cycle. Subnormal, Inf/NaN: results of that class.}

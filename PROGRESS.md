@@ -9,7 +9,8 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   (add/sub, mul, div, sqrt, rint, exp, GELU×up, Rope) tek tek Verilator'la derleyip her çevrim bir işlenen kümesi
   akıtıyor; referans numpy IEEE-754 float64 ve hostmath (exp, GELU), transformer.py (rotary). Birim başına
   10.000.000, toplam **80.000.000 işlenen, 0 uyumsuzluk**; karonun tek yuvarlaması (Stage B, `IntToFp32Pipe(113)`) da
-  10.000.000 tamsayıda temiz (1,72 M tam beraberlik, 1,63 M üst binade'e taşma) → toplam **90.000.000**; her sonuç sınıfı görüldü (exp: 2,1 M subnormal, 0,63 M
+  10.000.000 tamsayıda temiz (1,72 M tam beraberlik, 1,63 M üst binade'e taşma) → toplam **90.000.000**; ardından
+  birim başına **10^8: toplam 900.000.000 işlenen, 0 uyumsuzluk** (`results/fp64_fuzz_verilator.json`; 10^7'lik `_1e7`); her sonuç sınıfı görüldü (exp: 2,1 M subnormal, 0,63 M
   inf, 0,21 M NaN). Testler: `tests/hardware/test_fp64_fuzz.py` (24 geçti: sınıf kapsamı, tek bit hatası
   yakalanıyor, birim başına 40.000 Verilator vakası). Gecikmeler: add/mul 3, div/sqrt 13, rint 1, exp 99,
   GELU 138, Rope 7 çevrim. Birim başına 10^8'lik koşu da başlatıldı.
