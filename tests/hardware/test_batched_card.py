@@ -349,3 +349,26 @@ def test_the_serving_engine_on_the_batched_card_top(tmp_path):
         rtl.close()
     assert [r.tokens for r in reqs] == alone
     assert engine.stats["max_active"] == 3
+
+
+@pytest.mark.parametrize("batch", [2, 4])
+def test_the_wide_activation_port_takes_an_input_a_beat(batch):
+    """The card's own producer (the layer sequencer's dispatcher) sends an input's B
+    activations in one beat on x_axis, where the host sends B beats: every token's results
+    the golden model's, and the stream B times shorter -- the pass no longer waits on it."""
+    rng = np.random.default_rng(60 + batch)
+    a, b = _layers(rng)
+    batches = [(a, _x(rng, batch, 48)), (b, _x(rng, batch, 32))]
+    runs = {}
+    for wide in (False, True):
+        bridge = RtlSimBridge(batch=batch, **CARD, overlap=True, wide_x=wide)
+        try:
+            ys, cycles = _dispatch(bridge, (a, b), batches)
+            runs[wide] = (ys, cycles, bridge.beats_in)
+        finally:
+            bridge.close()
+    for (ct, x), y in zip(batches, runs[True][0]):
+        for r in range(x.shape[0]):
+            np.testing.assert_array_equal(y[r], golden(ct, x[r], lanes=3))
+    assert runs[True][2] * batch == runs[False][2]  # beats: an input's B in one
+    assert sum(runs[True][1]) < sum(runs[False][1]), (runs[True][1], runs[False][1])

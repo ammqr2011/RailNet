@@ -293,6 +293,19 @@ class ResidentWeightTop(wiring.Component):
                 "s_axis_load_tready": Out(1),
             }
         )
+        if batch > 1:
+            # the card's own producer (the layer sequencer's dispatcher): an input's B
+            # activations in one beat (token b at bits [32 b, 32 b + 32)) while x_axis_sel,
+            # where the host sends them as B beats of s_axis
+            ports.update(
+                {
+                    "x_axis_sel": In(1),
+                    "x_axis_tdata": In(32 * batch),
+                    "x_axis_tvalid": In(1),
+                    "x_axis_tready": Out(1),
+                    "x_axis_tlast": In(1),
+                }
+            )
         if result_words > 1:
             ports.update(
                 {
@@ -729,13 +742,20 @@ class ResidentWeightTop(wiring.Component):
         host_valid = Signal()
         host_x = Signal(self.x_w)
         asm_full = Signal()
+        x_wide = self.x_axis_sel if B > 1 else Const(0, 1)  # the card's producer's beats
         if B > 1:
             asm_n = Signal(range(B))  # beats of the current input held
             asm = Signal((B - 1) * AW)
             m.d.comb += [
-                asm_full.eq(asm_n == B - 1),
-                host_valid.eq(self.s_axis_tvalid & asm_full),
-                host_x.eq(Cat(asm, self.s_axis_tdata[0:AW])),
+                asm_full.eq((asm_n == B - 1) | x_wide),
+                host_valid.eq(Mux(x_wide, self.x_axis_tvalid, self.s_axis_tvalid & asm_full)),
+                host_x.eq(
+                    Mux(
+                        x_wide,
+                        Cat(*[self.x_axis_tdata.word_select(b, 32)[0:AW] for b in range(B)]),
+                        Cat(asm, self.s_axis_tdata[0:AW]),
+                    )
+                ),
             ]
             with m.If(self.s_axis_tvalid & self.s_axis_tready & ~asm_full & ~aborting):
                 m.d.sync += [
@@ -755,7 +775,15 @@ class ResidentWeightTop(wiring.Component):
                 ~seq_setup & ~aborting & Mux(replaying, 1, host_valid & (x_mode != X_MODE_REPLAY))
             ),
             src_x.eq(host_x),
-            src_last.eq(Mux(replaying, k + 1 >= in_features, self.s_axis_tlast)),
+            src_last.eq(
+                Mux(
+                    replaying,
+                    k + 1 >= in_features,
+                    Mux(x_wide, self.x_axis_tlast, self.s_axis_tlast)
+                    if B > 1
+                    else self.s_axis_tlast,
+                )
+            ),  # fmt: skip
         ]
 
         # ---- output stage feeding the core; both memories are read at the
@@ -840,12 +868,15 @@ class ResidentWeightTop(wiring.Component):
             ]
         else:
             m.d.comb += [w_ok.eq(fifo.r_rdy), w_word.eq(fifo.r_data), fifo.r_en.eq(take)]
+        s_ready = Signal()  # the activation beat (s_axis, or x_axis while x_axis_sel) taken
+        if B > 1:
+            m.d.comb += self.x_axis_tready.eq(s_ready & x_wide)
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
             take.eq(load & src_valid & w_ok),
             # an input's first B - 1 beats wait only for room in asm; its last goes with its
             # weight word. An abort takes (and drops) every beat that arrives.
-            self.s_axis_tready.eq(
+            s_ready.eq(
                 aborting
                 | (
                     Mux(asm_full, load & w_ok, 1)
@@ -854,6 +885,7 @@ class ResidentWeightTop(wiring.Component):
                     & (x_mode != X_MODE_REPLAY)
                 )
             ),
+            self.s_axis_tready.eq(s_ready & ~x_wide),
             x_rd.en.eq(load),
             x_rd.addr.eq(k[:x_addr_w]),
             x_wr.en.eq(take & ~replaying & (x_mode == X_MODE_RECORD)),

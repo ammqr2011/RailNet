@@ -81,7 +81,14 @@ class RtlSimBridge:
         layer_seq: dict | None = None,
         prog_overlap: bool = False,
         result_words: int = 1,
+        wide_x: bool = False,
     ):
+        # wide_x (batch > 1): the activations go in on the card's wide port (x_axis), an
+        # input's B activations a beat, as the card's own dispatcher sends them -- the host's
+        # s_axis takes them a token a beat
+        if wide_x and batch < 2:
+            raise ValueError("wide_x streams a batched card's inputs (batch > 1)")
+        self.wide_x = bool(wide_x)
         # layer_seq: LayerSeq's arguments -- the resident top with the layer sequencer, which
         # dispatches each linear itself (hardware/rtl/layer_card.py: LayerCardTop); its units
         # on their clock enable (this simulator orders a gated clock's edge late)
@@ -478,6 +485,9 @@ class RtlSimBridge:
         """``last``: tlast on the final beat (False: a stream cut off, as by a host whose
         DMA stopped part way)."""
         dut = self.dut
+        if self.wide_x:
+            await self._stream_wide(ctx, beats, last)
+            return
         try:
             for i, beat in enumerate(beats):
                 ctx.set(dut.s_axis_tdata, beat)
@@ -496,6 +506,34 @@ class RtlSimBridge:
             # a stalled stream is given up: the host stops offering its beat
             ctx.set(dut.s_axis_tvalid, 0)
             ctx.set(dut.s_axis_tlast, 0)
+
+    async def _stream_wide(self, ctx, beats: list[int], last: bool) -> None:
+        """The token-interleaved beats B at a time on x_axis (an input's B activations)."""
+        dut = self.dut
+        B = dut.batch  # noqa: N806
+        if len(beats) % B:
+            raise ValueError(f"{len(beats)} beats are not whole inputs of {B} tokens")
+        groups = [beats[i : i + B] for i in range(0, len(beats), B)]
+        ctx.set(dut.x_axis_sel, 1)
+        try:
+            for i, g in enumerate(groups):
+                ctx.set(
+                    dut.x_axis_tdata, sum((b & 0xFFFFFFFF) << (32 * t) for t, b in enumerate(g))
+                )
+                ctx.set(dut.x_axis_tvalid, 1)
+                ctx.set(dut.x_axis_tlast, int(last and i == len(groups) - 1))
+                for _ in range(self.max_wait_cycles):
+                    ready = ctx.get(dut.x_axis_tready)
+                    await self._tick(ctx)
+                    if ready:
+                        break
+                else:
+                    raise TimeoutError(f"x_axis stalled at beat {i}/{len(groups)}")
+                self.beats_in += 1
+        finally:
+            ctx.set(dut.x_axis_tvalid, 0)
+            ctx.set(dut.x_axis_tlast, 0)
+            ctx.set(dut.x_axis_sel, 0)
 
     async def _load(self, ctx, words: list[int]) -> None:
         dut = self.dut
