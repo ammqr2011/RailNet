@@ -178,8 +178,8 @@ class ResidentWeightTop(wiring.Component):
         # a beat, the card's own consumer (the layer sequencer's dispatcher) takes them R a
         # beat on r_axis while r_axis_sel
         self.result_words = result_words
-        if topk and (batch != 1 or datapath != "bf16w"):
-            raise ValueError("the top-k unit takes one token's float32 results (bf16w, batch 1)")
+        if topk and datapath != "bf16w":
+            raise ValueError("the top-k unit takes the exact card's float32 results (bf16w)")
         self.topk = topk
         if route_code_groups < 1 or num_tiles % route_code_groups:
             raise ValueError(f"route_code_groups={route_code_groups} must divide {num_tiles} tiles")
@@ -1163,54 +1163,72 @@ class ResidentWeightTop(wiring.Component):
         else:
             # ... or, armed by REG_TOPK, into the top-k unit (R lanes, merged at the end),
             # which then sends its entries
-            kk = self.topk
-            topk = TopKLanes(k=kk, id_w=TOPK_ID_W, lanes=R)
-            m.submodules.topk = topk
+            # batched: a unit a token, each beat to its token's (m_axis_tuser), every token's
+            # entries out once all its rows are in, token by token
+            kk, B = self.topk, self.batch  # noqa: N806
+            units = []
+            for b in range(B):
+                u = TopKLanes(k=kk, id_w=TOPK_ID_W, lanes=R)
+                m.submodules[f"topk{b}" if B > 1 else "topk"] = u
+                units.append(u)
             rows = Signal(TOPK_ID_W + 1)  # armed: the layer's rows; 0: results pass through
-            seen = Signal(TOPK_ID_W + 1)
+            seen = [Signal(TOPK_ID_W + 1, name=f"seen{b}") for b in range(B)]
+            total = Signal(TOPK_ID_W + 1 + B.bit_length())  # every token's results in
             merging = Signal()  # every row in: the lanes merge, then the entries go out
             emitting = Signal()
             e = Signal(range(2 * kk))
+            et = Signal(range(max(2, B)))  # the token whose entries go out
             take = c_valid & (rows != 0) & ~merging & ~emitting & ~aborting
-            m.d.comb += [
-                topk.value.eq(c_data),
-                topk.id.eq(seen),
-                topk.keep.eq(c_keep),
-                topk.valid.eq(take),
-            ]
+            tok = core.m_axis_tuser if B > 1 else Const(0, 1)
+            for b, u in enumerate(units):
+                m.d.comb += [
+                    u.value.eq(c_data),
+                    u.id.eq(seen[b]),
+                    u.keep.eq(c_keep),
+                    u.valid.eq(take & (tok == b)),
+                ]
             with m.If(take):
-                m.d.sync += seen.eq(seen + c_count)
-                with m.If(seen + c_count >= rows):
+                for b in range(B):
+                    with m.If(tok == b):
+                        m.d.sync += seen[b].eq(seen[b] + c_count)
+                m.d.sync += total.eq(total + c_count)
+                with m.If(total + c_count >= rows * B):
                     if R == 1:  # one lane: its entries are the k largest already
-                        m.d.sync += [emitting.eq(1), e.eq(0)]
+                        m.d.sync += [emitting.eq(1), e.eq(0), et.eq(0)]
                     else:
                         m.d.sync += merging.eq(1)
-                        m.d.comb += topk.merge.eq(1)
-            with m.If(merging & topk.merged):
-                m.d.sync += [merging.eq(0), emitting.eq(1), e.eq(0)]
+                        m.d.comb += [u.merge.eq(1) for u in units]
+            with m.If(merging & Cat(*[u.merged for u in units]).all()):
+                m.d.sync += [merging.eq(0), emitting.eq(1), e.eq(0), et.eq(0)]
             entry = e >> 1
-            ids = [topk.ids[TOPK_ID_W * j : TOPK_ID_W * (j + 1)] for j in range(kk)]
-            vals = [topk.vals[32 * j : 32 * (j + 1)] for j in range(kk)]
             id_word = Signal(32)
             val_word = Signal(32)
-            with m.Switch(entry):
-                for j in range(kk):
-                    with m.Case(j):
-                        m.d.comb += [
-                            id_word.eq(Cat(ids[j], Const(0, 31 - TOPK_ID_W), topk.filled[j])),
-                            val_word.eq(vals[j]),
-                        ]
+            entry_w = len(entry)
+            with m.Switch(Cat(entry, et) if B > 1 else entry):
+                for b, u in enumerate(units):
+                    ids = [u.ids[TOPK_ID_W * j : TOPK_ID_W * (j + 1)] for j in range(kk)]
+                    vals = [u.vals[32 * j : 32 * (j + 1)] for j in range(kk)]
+                    for j in range(kk):
+                        with m.Case(j | (b << entry_w)):
+                            m.d.comb += [
+                                id_word.eq(Cat(ids[j], Const(0, 31 - TOPK_ID_W), u.filled[j])),
+                                val_word.eq(vals[j]),
+                            ]
+            last_tok = et == B - 1 if B > 1 else Const(1, 1)
             with m.If(emitting):
                 m.d.comb += [
                     out_data.eq(Mux(e[0], val_word, id_word)),
                     out_valid.eq(1),
-                    out_last.eq(e == 2 * kk - 1),
+                    out_last.eq((e == 2 * kk - 1) & last_tok),
                 ]
                 with m.If(self.m_axis_tready & ~aborting):
                     m.d.sync += e.eq(e + 1)
-                    with m.If(e == 2 * kk - 1):  # sent: disarmed, emptied
-                        m.d.sync += [emitting.eq(0), rows.eq(0), seen.eq(0)]
-                        m.d.comb += topk.clear.eq(1)
+                    with m.If((e == 2 * kk - 1) & ~last_tok):  # the next token's entries
+                        m.d.sync += [e.eq(0), et.eq(et + 1)]
+                    with m.If((e == 2 * kk - 1) & last_tok):  # sent: disarmed, emptied
+                        m.d.sync += [emitting.eq(0), rows.eq(0), total.eq(0)]
+                        m.d.sync += [x.eq(0) for x in seen]
+                        m.d.comb += [u.clear.eq(1) for u in units]
             with m.Elif((rows != 0) & ~merging):
                 m.d.comb += c_ready.eq(1)  # a beat a cycle into the unit
             with m.Elif(rows == 0):
@@ -1227,12 +1245,14 @@ class ResidentWeightTop(wiring.Component):
                 else:
                     m.d.comb += c_ready.eq(self.m_axis_tready)
             with m.If(aborting):
-                m.d.sync += [emitting.eq(0), merging.eq(0), rows.eq(0), seen.eq(0)]
-                m.d.comb += topk.clear.eq(1)
+                m.d.sync += [emitting.eq(0), merging.eq(0), rows.eq(0), total.eq(0)]
+                m.d.sync += [x.eq(0) for x in seen]
+                m.d.comb += [u.clear.eq(1) for u in units]
             with m.If(commit & (snoop_addr[0:8] == REG_TOPK)):
-                m.d.sync += [rows.eq(snoop_data[0 : TOPK_ID_W + 1]), seen.eq(0), emitting.eq(0),
+                m.d.sync += [rows.eq(snoop_data[0 : TOPK_ID_W + 1]), total.eq(0), emitting.eq(0),
                              merging.eq(0)]  # fmt: skip
-                m.d.comb += topk.clear.eq(1)
+                m.d.sync += [x.eq(0) for x in seen]
+                m.d.comb += [u.clear.eq(1) for u in units]
 
         # ---- what the engine is doing (REG_CARD_STATE, REG_CARD_PROGRESS) ----
         card_state = Cat(

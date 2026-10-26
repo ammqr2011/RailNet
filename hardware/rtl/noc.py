@@ -106,6 +106,8 @@ class ResultGatherConcentrator(wiring.Component):
         }
         if words > 1:
             ports["m_axis_tkeep"] = Out(words)
+        if batch > 1:
+            ports["m_axis_tuser"] = Out(range(batch))  # the beat's token
         for i in range(num_tiles):
             ports[f"tile_done_{i}"] = In(1)
             ports[f"tile_y_{i}"] = In(signed(ACC_W) if batch == 1 else unsigned(ACC_W * batch))
@@ -143,6 +145,9 @@ class ResultGatherConcentrator(wiring.Component):
         # batched: the token whose results go out, and whether it is the last
         b = Signal(range(max(2, self.batch)))
         last_b = b == self.batch - 1 if self.batch > 1 else Const(1, 1)
+        tuser = Signal(range(max(2, self.batch)))  # the token of the beat on the stream
+        if self.batch > 1:
+            m.d.comb += self.m_axis_tuser.eq(tuser)
 
         # Mux to select current tile_y based on idx
         current_y = Signal(signed(ACC_W))
@@ -175,6 +180,8 @@ class ResultGatherConcentrator(wiring.Component):
                             tlast.eq((idx == last_active_idx) & last_b),
                             idx.eq(idx + 1),
                         ]
+                        if self.batch > 1:
+                            m.d.sync += tuser.eq(b)
                     with m.Else():
                         # Skip inactive tile: clear valid & last so no phantom duplicate is emitted
                         m.d.sync += [
@@ -219,6 +226,9 @@ class ResultGatherConcentrator(wiring.Component):
         B = self.batch  # noqa: N806
         tok = Signal(range(max(2, B)))  # the token whose results go out (batched)
         last_tok = tok == B - 1 if B > 1 else Const(1, 1)
+        tuser = Signal(range(max(2, B)))  # the token of the beat on the stream
+        if B > 1:
+            m.d.comb += self.m_axis_tuser.eq(tuser)
 
         def y_of(t):
             y = getattr(self, f"tile_y_{t}")
@@ -244,6 +254,7 @@ class ResultGatherConcentrator(wiring.Component):
                         tvalid.eq(beat_keep.any()),  # a beat of inactive tiles is skipped
                         tlast.eq((g == last_beat) & last_tok),
                         g.eq(g + 1),
+                        tuser.eq(tok),
                     ]
                 with m.Elif(~last_tok):  # the next token's beats, from the first
                     m.d.sync += [tvalid.eq(0), tlast.eq(0), g.eq(0), tok.eq(tok + 1)]

@@ -372,3 +372,32 @@ def test_the_wide_activation_port_takes_an_input_a_beat(batch):
             np.testing.assert_array_equal(y[r], golden(ct, x[r], lanes=3))
     assert runs[True][2] * batch == runs[False][2]  # beats: an input's B in one
     assert sum(runs[True][1]) < sum(runs[False][1]), (runs[True][1], runs[False][1])
+
+
+@pytest.mark.parametrize("batch,result_words", [(2, 1), (3, 2)])
+def test_the_top_k_unit_keeps_each_tokens_largest_results(batch, result_words):
+    """A batched card's top-k unit: a unit a token, each result beat to its token's
+    (the gather's tuser), every token's k largest and their rows -- card_topk of that
+    token's results -- back token by token; then the results pass through again."""
+    from railnet.runtime.card_lm_head import card_topk
+
+    rng = np.random.default_rng(80 + batch)
+    ct = bf16_tensor(rng, 37, 24, rails=16, routes=40, max_terms=3)
+    bridge = RtlSimBridge(batch=batch, **CARD, overlap=True, topk=4, result_words=result_words)
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        assert drv.hw_caps()["topk"] == 4
+        drv.load_resident(ct)
+        for seed in range(2):
+            x = _x(np.random.default_rng(seed), batch, 24)
+            got = drv.dispatch_linear_topk(x, ct)
+            assert len(got) == batch
+            for t, (ids, vals) in enumerate(got):
+                want_ids, want_vals = card_topk(golden(ct, x[t], lanes=3), 4)
+                assert ids.tolist() == want_ids.tolist(), (seed, t)
+                np.testing.assert_array_equal(vals, want_vals)
+        y = drv.dispatch_linear(x, ct)
+        for t in range(batch):
+            np.testing.assert_array_equal(y[t], golden(ct, x[t], lanes=3))
+    finally:
+        bridge.close()

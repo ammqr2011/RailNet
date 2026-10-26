@@ -165,6 +165,7 @@ class RailNetTop(wiring.Component):
                 "m_axis_tready": In(1),
                 "m_axis_tlast": Out(1),
                 **({"m_axis_tkeep": Out(result_words)} if result_words > 1 else {}),
+                **({"m_axis_tuser": Out(range(batch))} if batch > 1 else {}),
                 # -----------------------------------------------------
                 # Direct Weight/Route Programming Interface
                 # -----------------------------------------------------
@@ -428,6 +429,7 @@ class RailNetTop(wiring.Component):
             self.m_axis_tlast.eq(gather.m_axis_tlast),
             gather.m_axis_tready.eq(self.m_axis_tready),
             *([self.m_axis_tkeep.eq(gather.m_axis_tkeep)] if self.result_words > 1 else []),
+            *([self.m_axis_tuser.eq(gather.m_axis_tuser)] if self.batch > 1 else []),
         ]
         mask_now = Mux(self.seq_mask_en, self.seq_tile_mask, csr.tile_mask)
 

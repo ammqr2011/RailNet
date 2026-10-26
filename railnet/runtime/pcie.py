@@ -2184,7 +2184,7 @@ class RailNetPCIeDriver:
             # per-group writes and no status polling.
             for offset, value in self._sequencer_writes(out_f, handle, tiles, topk):
                 self.write_csr(offset, value)
-            n_words = 2 * int(caps["topk"]) if topk else out_f * batch
+            n_words = (2 * int(caps["topk"]) if topk else out_f) * batch
             try:
                 self.bridge.stream_activations(x16, timeout=self.timeout)
                 y = self.bridge.read_results(n_words, scale=1.0, timeout=self.timeout)
@@ -2543,33 +2543,48 @@ class RailNetPCIeDriver:
             results = np.frombuffer(bytes(buf), dtype=np.int32).astype(np.float64)
             return results * scale
 
-    def dispatch_linear_topk(self, x: np.ndarray, compiled: Any) -> tuple:
+    def dispatch_linear_topk(self, x: np.ndarray, compiled: Any) -> tuple | list:
         """A resident BF16-weight layer whose results stay on the card: its top-k unit
         returns the k largest (caps ``topk``) -- ``(ids, values)``, largest first, the
         values exactly ``dispatch_linear``'s (railnet/runtime/card_lm_head.py: the LM head
-        on the card). One activation vector."""
+        on the card). One activation vector; on a batched card (caps ``batch`` = B) a
+        (B, in) array, and a list of B such pairs back (a unit a token)."""
         from railnet.runtime.bf16_tile_model import rail_scale_exp
 
         caps = self.hw_caps()
         if not int(caps.get("topk") or 0):
             raise RuntimeError("this card has no top-k unit (caps topk = 0)")
-        if caps.get("datapath") != "bf16w" or self._card_batch(caps) != 1:
-            raise RuntimeError("the top-k unit takes one token's float32 results (bf16w)")
+        if caps.get("datapath") != "bf16w":
+            raise RuntimeError("the top-k unit takes the exact card's float32 results (bf16w)")
         resident = getattr(self, "_resident", {}).get(id(compiled))
         if resident is None or resident.get("prog") is None:
             raise RuntimeError("load_resident(compiled) first, with the on-card engine")
-        x = np.asarray(x, dtype=np.float64).reshape(-1)
-        xq, x_scale = self._block_fixed(x, int(caps["act_w"]))
+        batch = self._card_batch(caps)
+        xs = np.asarray(x, dtype=np.float64)
+        if batch > 1:
+            if xs.shape != (batch, xs.shape[-1]):
+                raise ValueError(f"a batched card's top-k takes ({batch}, in) activations")
+            q = [self._block_fixed(row, int(caps["act_w"])) for row in xs]
+            xq = np.stack([a for a, _ in q])
+            scales = [sc for _, sc in q]
+        else:
+            xq, sc = self._block_fixed(xs.reshape(-1), int(caps["act_w"]))
+            scales = [sc]
         base = int(resident["rail_exp_base"])
         fmt = resident.get("rail_format", "bf16")
         self._set_rail_format(base, fmt, caps, force=False)
         raw = self._hw_linear_resident(xq, compiled, caps, resident, topk=True)
         words = (raw.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32)
-        id_words, val_words = words[0::2], words[1::2]
-        filled = (id_words >> 31).astype(bool)
-        ids = (id_words & ((1 << TOPK_ID_W) - 1)).astype(np.int64)[filled]
-        vals = val_words.view(np.float32).astype(np.float64)[filled]
-        return ids, vals * 2.0 ** (base - rail_scale_exp(fmt)) * x_scale
+        k2 = 2 * int(caps["topk"])
+        out = []
+        for t, x_scale in enumerate(scales):  # token by token
+            w = words[t * k2 : (t + 1) * k2]
+            id_words, val_words = w[0::2], w[1::2]
+            filled = (id_words >> 31).astype(bool)
+            ids = (id_words & ((1 << TOPK_ID_W) - 1)).astype(np.int64)[filled]
+            vals = val_words.view(np.float32).astype(np.float64)[filled]
+            out.append((ids, vals * 2.0 ** (base - rail_scale_exp(fmt)) * x_scale))
+        return out if batch > 1 else out[0]
 
     def dispatch_linear(
         self, x: np.ndarray, compiled: Any, next_compiled: Any = None
