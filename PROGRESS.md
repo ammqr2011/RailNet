@@ -13,6 +13,14 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   inf, 0,21 M NaN). Testler: `tests/hardware/test_fp64_fuzz.py` (24 geçti: sınıf kapsamı, tek bit hatası
   yakalanıyor, birim başına 40.000 Verilator vakası). Gecikmeler: add/mul 3, div/sqrt 13, rint 1, exp 99,
   GELU 138, Rope 7 çevrim. Birim başına 10^8'lik koşu da başlatıldı.
+- **İki KV başı aynı anda (SİMÜLE):** `AttnHead(banks=2)` (skor/softmax ve karışım ayrı FSM, sorgu ve olasılık
+  belleği iki bank, `ready`/`q_ready`, bekleyen koşu kaydı) ve `LayerSeq` ATTN'i (sonraki KV başının sorguları önceki
+  karışırken yükleniyor, çıktılar geldikçe yazılıyor). Doğrulandı: tüm AttnHead testleri, arka arkaya testi (3/3),
+  `test_layer_seq` (7/7), `test_layer_card` (amaranth + amaranth-wide). `hardware/rtl/verilator_unit.py`: herhangi bir
+  bileşen Verilator'da set/get/tick. Ölçüm (`research/attn_overlap_cycles.py`, Verilator, host bitleri): 64 genişlik,
+  2 sorgu, 3 KV başı, 2 şerit → anahtar başına 9,25 → 6,58 çevrim (1,41×); 32B şekli (128, 5, 8 KV, 8 şerit) ölçülüyor.
+- **GitHub CI:** işler 2 s'de, log olmadan düşüyor (2026-10-24'ten beri; önceki notlardaki faturalandırma sorunu) —
+  kod hatası değil; kapı yerel testler.
 - **Makale v2:** `paper/railnet_ieee_v2.tex` (6 sayfa, IEEEtran): daha kesin ve iddialı dil; MODELLENDİ sonuçlar ayrı
   tabloda; yeni sonuçlar (8 genişlikli birim ve tam Gemma adımı RTL'de, fuzz tablosu, kapılı saatle 15× doğrulama
   yöntemi ve A/B eşdeğerliği, katman birimi evrimi tablosu).
