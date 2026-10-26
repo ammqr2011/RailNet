@@ -327,7 +327,10 @@
    aynı anda (AttnHead `banks=2`, LayerSeq ATTN örtüşmesi): testler sürüyor; `hardware/rtl/verilator_unit.py`
    (herhangi bir Amaranth bileşeni Verilator'da set/get/tick) ve `research/attn_overlap_cycles.py` ile 32B başlık
    şeklinde (128, 5 sorgu başı, 8 KV başı, 8 şerit) ölçüm. Amaranth simülatörü bu boyutta saatler sürüyordu
-   (5 baş × 4 şerit × 128 test vakası küçültüldü: (3, 4, 64, 32)).
+   (5 baş × 4 şerit × 128 test vakası küçültüldü: (3, 4, 64, 32)). Doğrulama: arka arkaya testi 3/3, test_layer_seq
+   7/7, test_layer_card amaranth + amaranth-wide, tüm `tests/` (rc=0). fuzz birim başına 10^8: 900 M işlenen, 0
+   uyumsuzluk. **main = 7376142** (fast-forward). GitHub CI faturalandırma yüzünden 2 s'de düşüyor (kod değil).
+   Konteyner 2026-10-26'da bir kez yeniden başladı (dosyalar kaldı; 32B ölçümü yeniden başlatıldı).
 
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
