@@ -362,6 +362,9 @@ class LayerSeq(wiring.Component):
         r = Signal(16)  # row / head
         phase = Signal(4)
         qh = Signal(range(max(2, group)))  # query head within its key-value head's group
+        # ATTN's outputs, written as they come while the next key-value head's queries load and
+        # its run starts: the run (key-value head), the query head and the columns written
+        r_o, qh_o, j_o = Signal(16), Signal(range(max(2, group))), Signal(16)
         v_iss = Signal()  # the read ports' data are an issued chunk's
         m.d.sync += v_iss.eq(0)
 
@@ -494,6 +497,7 @@ class LayerSeq(wiring.Component):
                 for name, (lo, width) in _FIELDS.items():
                     m.d.sync += f[name].eq(pr.data[lo : lo + width])
                 m.d.sync += [pc.eq(pc + 1), i.eq(0), j.eq(0), r.eq(0), phase.eq(0), qh.eq(0)]
+                m.d.sync += [r_o.eq(0), qh_o.eq(0), j_o.eq(0)]
                 m.d.sync += same_in.eq(0)  # any other instruction may write the vector
                 m.d.sync += [o_cnt.eq(0), o_ok.eq(1)]  # this one's writes from here
                 with m.Switch(pr.data[0:4]):
@@ -661,13 +665,16 @@ class LayerSeq(wiring.Component):
             # -- KVW / ATTN: a head's chunks, a row a cycle --
             # KVW: for each key-value head r, its keys' chunks then its values' (phase 0 / 1);
             # ATTN: for each key-value head r, its query heads' chunks (head qh of the group,
-            # the group's heads one after another in vmem), then their run and outputs written
+            # the group's heads one after another in vmem), then its run started -- the next
+            # head's queries loading under it (AttnHead's two runs in flight), the outputs
+            # written as they come (the writer below)
             is_kv = f["op"] == KVW
             src = Mux(is_kv & phase[0], f["b"], f["a"])
             head_row = (src + Mux(is_kv, r * hd, r * (group * hd))) >> 3
-            with m.State("GATHER"):  # the head's first chunk read
+            with m.State("GATHER"):  # the head's first chunk read (queries: into a free bank)
                 m.d.comb += [self.busy.eq(1), ra_row.eq(head_row)]
-                m.next = "PUT"
+                with m.If(is_kv | attn.q_ready):
+                    m.next = "PUT"
             with m.State("PUT"):  # chunk i on port A; chunk i + 1 read
                 m.d.comb += [
                     self.busy.eq(1),
@@ -700,7 +707,7 @@ class LayerSeq(wiring.Component):
                     with m.Else():
                         m.d.sync += qh.eq(0)
                         m.next = "ATTN_GO"
-            with m.State("ATTN_GO"):  # once the previous group's run is over
+            with m.State("ATTN_GO"):  # its run started once AttnHead takes one
                 m.d.comb += self.busy.eq(1)
                 n_keys = self.pos + 1
                 window = f["aux"]
@@ -710,36 +717,44 @@ class LayerSeq(wiring.Component):
                     attn.scale.eq(f["imm"]),
                     attn.slot.eq(f["w"] + r),
                 ]
-                with m.If(~attn.busy & ~yq.r_rdy):
+                with m.If(attn.ready):
                     m.d.comb += attn.start.eq(1)
-                    m.d.sync += j.eq(0)
-                    m.next = "ATTN_RUN"
-                with m.Elif(yq.r_rdy):  # the previous group's padding groups
-                    m.d.comb += yq.r_en.eq(1)
-            with m.State("ATTN_RUN"):  # each output group's rows, head qh's a cycle
-                m.d.comb += self.busy.eq(1)
-                y = yq.r_data[: 64 * W * group].word_select(qh, 64 * W)
-                yg = yq.r_data[64 * W * group :]
-                with m.If(yq.r_rdy):
-                    with m.If(yg < ch):
-                        write_row(((f["c"] + r * (group * hd)) >> 3) + qh * ch + yg, y)
-                        with m.If(qh == group - 1):
-                            m.d.comb += yq.r_en.eq(1)
-                            m.d.sync += [qh.eq(0), j.eq(j + W)]
-                        with m.Else():
-                            m.d.sync += qh.eq(qh + 1)
-                    with m.Else():
-                        m.d.comb += yq.r_en.eq(1)
-                with m.If(j == hd):
-                    m.d.sync += [r.eq(r + 1), i.eq(0), j.eq(0)]
+                    m.d.sync += r.eq(r + 1)
                     with m.If((r + 1) * group == f["m"]):
-                        m.next = "ATTN_DRAIN"
+                        m.next = "ATTN_WAIT"
                     with m.Else():
                         m.next = "GATHER"
-            with m.State("ATTN_DRAIN"):  # the head's padding groups, if any, and its done
-                m.d.comb += [self.busy.eq(1), yq.r_en.eq(1)]
-                with m.If(~attn.busy & ~yq.r_rdy):
+            with m.State("ATTN_WAIT"):  # the last runs' outputs, their padding groups, done
+                m.d.comb += self.busy.eq(1)
+                with m.If((r_o * group == f["m"]) & ~attn.busy & ~yq.r_rdy):
                     m.next = "FETCH"
+        # ATTN's outputs, each group's rows a cycle (head qh_o's), into run r_o's heads
+        attn_out = Signal()
+        m.d.comb += attn_out.eq(
+            (f["op"] == ATTN)
+            & (
+                fsm.ongoing("GATHER")
+                | fsm.ongoing("PUT")
+                | fsm.ongoing("ATTN_GO")
+                | fsm.ongoing("ATTN_WAIT")
+            )
+        )
+        y_o = yq.r_data[: 64 * W * group].word_select(qh_o, 64 * W)
+        yg_o = yq.r_data[64 * W * group :]
+        with m.If(attn_out & yq.r_rdy):
+            with m.If(yg_o < ch):
+                write_row(((f["c"] + r_o * (group * hd)) >> 3) + qh_o * ch + yg_o, y_o)
+                with m.If(qh_o == group - 1):
+                    m.d.comb += yq.r_en.eq(1)
+                    m.d.sync += qh_o.eq(0)
+                    with m.If(j_o + W == hd):  # the run's last group: the next run's from here
+                        m.d.sync += [j_o.eq(0), r_o.eq(r_o + 1)]
+                    with m.Else():
+                        m.d.sync += j_o.eq(j_o + W)
+                with m.Else():
+                    m.d.sync += qh_o.eq(qh_o + 1)
+            with m.Else():  # a padding group
+                m.d.comb += yq.r_en.eq(1)
         # the running instruction's writes (the host's, while idle, are not an instruction's)
         w_first = Mux(w_spread, sp_first, Mux(w_full, w_row << 3, Cat(w_sel, w_row)))
         w_count = Mux(w_spread, sp_count, Mux(w_full, W, 1))

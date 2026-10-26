@@ -658,3 +658,126 @@ def test_grouped_attention_heads_are_the_hosts(heads, lanes, d, n, lo, seed):
         ch = d // LANES
         lane_part = 2 * ch * n * (1 - 1 / lanes)
         assert cycles <= one - 0.7 * lane_part + 40, (cycles, one)
+
+
+def _attend_runs_rtl(runs, q_scale, lanes, banks, n_max):
+    """AttnHead(banks) on several key-value heads' runs back to back, as the sequencer issues
+    them: every run's keys and values into its own slot, then each run's queries (while
+    ``q_ready``) and its start (while ``ready``), the outputs taken as they come. ``runs``:
+    (q, k, v, lo) a key-value head. Each run's output bits, and the cycles from the first
+    start to the last output."""
+    from hardware.rtl.layer_unit import AttnHead
+
+    heads, d = runs[0][0].shape
+    dut = AttnHead(d, n_max=n_max, slots=len(runs), heads=heads, lanes=lanes, banks=banks)
+    outs, valid = [], []
+
+    def word(vals):
+        return sum(
+            int(b) << (64 * j) for j, b in enumerate(np.asarray(vals, np.float64).view(np.uint64))
+        )
+
+    async def collect(ctx):
+        if ctx.get(dut.y_valid):
+            outs.append(ctx.get(dut.y))
+
+    async def tb(ctx):
+        for s, (_, k, v, _) in enumerate(runs):
+            for t in range(len(k)):
+                for c in range(dut.chunks):
+                    for we, mat in ((1, k), (2, v)):
+                        ctx.set(dut.kv_slot, s)
+                        ctx.set(dut.kv_we, we)
+                        ctx.set(dut.kv_key, t)
+                        ctx.set(dut.kv_chunk, c)
+                        ctx.set(dut.kv_data, word(mat[t, c * LANES : (c + 1) * LANES]))
+                        await ctx.tick()
+        ctx.set(dut.kv_we, 0)
+        cycles = 0
+        for s, (q, k, _, lo) in enumerate(runs):
+            while not ctx.get(dut.q_ready):
+                await ctx.tick()
+                cycles += 1 if s else 0
+                await collect(ctx)
+            for h in range(heads):
+                for c in range(dut.chunks):
+                    ctx.set(dut.q_we, 1)
+                    ctx.set(dut.q_head, h)
+                    ctx.set(dut.q_chunk, c)
+                    ctx.set(dut.q_data, word(q[h, c * LANES : (c + 1) * LANES]))
+                    await ctx.tick()
+                    cycles += 1 if s else 0
+                    await collect(ctx)
+            ctx.set(dut.q_we, 0)
+            ctx.set(dut.n, len(k))
+            ctx.set(dut.lo, lo)
+            ctx.set(dut.slot, s)
+            ctx.set(dut.scale, int(np.float64(q_scale).view(np.uint64)))
+            while not ctx.get(dut.ready):
+                await ctx.tick()
+                cycles += 1 if s else 0
+                await collect(ctx)
+            ctx.set(dut.start, 1)
+            await ctx.tick()
+            ctx.set(dut.start, 0)
+            cycles += 1
+            await collect(ctx)
+        while ctx.get(dut.busy):
+            await ctx.tick()
+            cycles += 1
+            await collect(ctx)
+            assert cycles < 40000
+        valid.append(cycles)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    ch, mask = dut.chunks, 2**64 - 1
+    assert len(outs) == ch * len(runs)
+    got = [
+        np.array(
+            [
+                [
+                    (w >> (64 * (LANES * h + j))) & mask
+                    for w in outs[r * ch : (r + 1) * ch]
+                    for j in range(LANES)
+                ]
+                for h in range(heads)
+            ],
+            np.uint64,
+        )  # fmt: skip
+        for r in range(len(runs))
+    ]
+    return got, valid[0]
+
+
+@pytest.mark.parametrize(
+    "heads,lanes,d,n,seed", [(2, 2, 64, 24, 21), (3, 4, 64, 32, 22), (1, 1, 24, 9, 23)]
+)
+def test_key_value_heads_back_to_back_overlap_and_give_the_hosts_bits(heads, lanes, d, n, seed):
+    """Three key-value heads' runs (a layer's, its own keys and values and queries each, one
+    with a sliding window) through AttnHead with two runs in flight: every head of every run
+    the host's attend() bits -- and the runs take less than one at a time (banks=1), a run's
+    scores and softmax under the one before's mix."""
+    from railnet import hostmath
+    from railnet.transformer import causal_mask, softmax_last
+
+    rng = np.random.default_rng(seed)
+    q_scale = float(d**-0.5)
+    runs = []
+    for lo in (0, n // 3, 0):
+        q = rng.standard_normal((heads, d)) * 3.0
+        k = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-3, 3, (n, 1))
+        v = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-6, 6, (n, d))
+        runs.append((q, k, v, lo))
+    got, cycles = _attend_runs_rtl(runs, q_scale, lanes, banks=2, n_max=n + 8)
+    for r, (q, k, v, lo) in enumerate(runs):
+        window = n - lo if lo else None
+        scores = hostmath.attn_scores(q[:, None, :], np.broadcast_to(k, (heads, n, d))) * q_scale
+        scores = causal_mask(scores, 1, n, n - 1, sliding_window=window)
+        want = hostmath.attn_mix(softmax_last(scores), np.broadcast_to(v, (heads, n, d)))[:, 0]
+        for h in range(heads):
+            np.testing.assert_array_equal(got[r][h], want[h].view(np.uint64), err_msg=f"run {r}")
+    _, serial = _attend_runs_rtl(runs, q_scale, lanes, banks=1, n_max=n + 8)
+    assert cycles < serial, (cycles, serial)

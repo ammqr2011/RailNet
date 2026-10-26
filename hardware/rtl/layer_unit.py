@@ -1116,10 +1116,23 @@ class AttnHead(wiring.Component):
     The output leaves a column group at a time, every head's (``y``: head h's eight values
     at bits [512 h, 512 (h + 1)), ``y_group``, ``y_valid``); ``done`` pulses after the last
     (padding groups, past the head's width, count but are not valid). Head widths are
-    multiples of eight (the host pads with +0.0; so would the caller)."""
+    multiples of eight (the host pads with +0.0; so would the caller).
 
-    def __init__(self, d: int, n_max: int, slots: int = 1, heads: int = 1, lanes: int = 1):
+    ``banks`` = 2: two runs in flight -- one key-value head's scores and softmax while the
+    one before mixes (the dot products and the mixes are separate units, idle half the time
+    one run at a time). The queries and the probabilities have two banks; a run's queries
+    go into the bank the next start takes (``q_ready`` while it is not being read), a start
+    is taken while ``ready`` (the scores free and a probability bank too), and the runs' mixes
+    and outputs follow in order. ``busy`` while any run is in flight. A model with several
+    key-value heads a layer then takes about max(scores + softmax, mix) a key a head instead
+    of their sum; with one (Gemma3 1B) nothing changes."""
+
+    def __init__(self, d: int, n_max: int, slots: int = 1, heads: int = 1, lanes: int = 1,
+                 banks: int = 2):  # fmt: skip
         assert d % LANES == 0
+        if banks not in (1, 2):
+            raise ValueError("banks must be 1 or 2")
+        self.banks = banks
         self.d, self.n_max, self.slots, self.heads = d, n_max, slots, heads
         self.chunks = d // LANES
         if lanes < 1 or lanes & (lanes - 1) or (lanes > 1 and lanes > self.chunks):
@@ -1147,6 +1160,8 @@ class AttnHead(wiring.Component):
                 "n": In(range(n_max + 1)),
                 "lo": In(range(n_max + 1)),
                 "start": In(1),
+                "ready": Out(1),
+                "q_ready": Out(1),
                 "busy": Out(1),
                 "y": Out(64 * LANES * heads),
                 "y_group": Out(range(self.groups)),
@@ -1185,13 +1200,18 @@ class AttnHead(wiring.Component):
             ]
             kr.append(kmem.read_port(domain="sync"))
             vr.append(vmem.read_port(domain="sync"))
+        B = self.banks  # noqa: N806
+        # the bank the next start's queries and probabilities take (toggled by each start
+        # with two), and the scores' run's (qb_s, pb_s) and the mix's (pb_m)
+        qb_next, pb_next, qb_s, pb_s, pb_m = (Signal(name=x) for x in
+                                              ("qb_next", "pb_next", "qb_s", "pb_s", "pb_m"))  # fmt: skip
         qr, pr, dots, sms, mixes, muls = [], [], [], [], [], []
         for h in range(P):  # a query, its probabilities, its dot products, softmax and mixes
-            qmem = Memory(shape=width, depth=ch, init=[])
-            pmem = Memory(shape=64, depth=n_max, init=[])
+            qmem = Memory(shape=width, depth=B * ch, init=[])
+            pmem = Memory(shape=64, depth=B * n_max, init=[])
             m.submodules[f"qmem{h}"], m.submodules[f"pmem{h}"] = qmem, pmem
             qw = qmem.write_port()
-            m.d.comb += [qw.addr.eq(self.q_chunk), qw.data.eq(self.q_data),
+            m.d.comb += [qw.addr.eq(qb_next * ch + self.q_chunk), qw.data.eq(self.q_data),
                          qw.en.eq(self.q_we & (self.q_head == h))]  # fmt: skip
             qr.append(qmem.read_port(domain="sync"))
             pw = pmem.write_port()
@@ -1210,16 +1230,19 @@ class AttnHead(wiring.Component):
                 dots[h].append(dot)
                 mixes[h].append(mix)
 
-        n = Signal(range(n_max + 1))
+        nslot = range(max(2, self.slots))
+        # the scores' run (n_s keys, lo, scale, slot_s) and the mix's (n_m keys, slot_m)
+        n_s, n_m = Signal(range(n_max + 1)), Signal(range(n_max + 1))
         lo = Signal(range(n_max + 1))
         scale = Signal(64)
-        slot = Signal(range(max(2, self.slots)))
+        slot_s, slot_m = Signal(nslot), Signal(nslot)
         # a round's first key (scores, a multiple of R) / column group (mix, of RM): as many
         # groups as a head's columns need, whatever n_max (a 256-wide head has 32 groups, and
-        # a cache may hold 2 keys)
-        base = Signal(range(max(n_max, groups) + max(R, RM) + 1))
-        sub = Signal(range(self.mix_round))  # lane u's key / group in the round: base + u + D sub
-        step = Signal(range(max(ch, n_max) + 1))  # chunk (scores) / key (mix)
+        # a cache may hold 2 keys); lane u's key / group in the round: base + u + D sub
+        base_s, base_m = Signal(range(n_max + R + 1)), Signal(range(groups + RM + 1))
+        sub_s, sub_m = Signal(range(INTERLEAVE)), Signal(range(self.mix_round))
+        step_s = Signal(range(ch + 1))  # the chunk a dot product takes
+        step_m = Signal(range(n_max + 1))  # the key the mix takes
         # what the memories read this cycle is for: their data arrive next cycle
         s_valid, s_first, s_last = Signal(), Signal(), Signal()
         m_valid, m_first, m_last = Signal(), Signal(), Signal()
@@ -1269,10 +1292,10 @@ class AttnHead(wiring.Component):
         # scale, mask, softmax
         j = Signal(range(n_max + R + 1))
         keep = Signal()
-        m.d.comb += keep.eq(sc_valid & (j < n))
+        m.d.comb += keep.eq(sc_valid & (j < n_s))
         with m.If(sc_valid):
             m.d.sync += j.eq(j + 1)
-        tag = _delay(m, Cat(j < lo, j == n - 1), MUL_LAT, "score_tag")
+        tag = _delay(m, Cat(j < lo, j == n_s - 1), MUL_LAT, "score_tag")
         pi = Signal(range(n_max + 1))
         for h in range(P):
             m.d.comb += [
@@ -1285,7 +1308,8 @@ class AttnHead(wiring.Component):
             ]
             # the probabilities, in key order, kept for the mix
             pw = pr[h][1]
-            m.d.comb += [pw.addr.eq(pi), pw.data.eq(sms[h].y), pw.en.eq(sms[h].valid_out)]
+            m.d.comb += [pw.addr.eq(pb_s * n_max + pi), pw.data.eq(sms[h].y),
+                         pw.en.eq(sms[h].valid_out)]  # fmt: skip
         with m.If(sms[0].valid_out):
             m.d.sync += pi.eq(pi + 1)
 
@@ -1319,70 +1343,112 @@ class AttnHead(wiring.Component):
         with m.If(out_valid):
             m.d.sync += yo.eq(yo + 1)
 
-        rnd = (base >> sh) + sub  # a lane's key (scores) / group (mix) within its bank
+        rnd_s = (base_s >> sh) + sub_s  # a lane's key within its bank
+        rnd_m = (base_m >> sh) + sub_m  # a lane's column group within its bank
         for u in range(D):
             m.d.comb += [
-                kr[u].addr.eq((slot * nl + rnd) * ch + step),
-                vr[u].addr.eq((slot * n_max + step) * chl + rnd),
+                kr[u].addr.eq((slot_s * nl + rnd_s) * ch + step_s),
+                vr[u].addr.eq((slot_m * n_max + step_m) * chl + rnd_m),
             ]
         for h in range(P):
-            m.d.comb += [qr[h].addr.eq(step), pr[h][0].addr.eq(step)]
-        lane_item = [base + u + D * sub for u in range(D)]
-        with m.FSM():
+            m.d.comb += [qr[h].addr.eq(qb_s * ch + step_s), pr[h][0].addr.eq(pb_m * n_max + step_m)]
+        item_s = [base_s + u + D * sub_s for u in range(D)]
+        item_m = [base_m + u + D * sub_m for u in range(D)]
+
+        # runs in flight: started and not yet mixed; a start's scores need the scores idle and
+        # a probability bank whose run has mixed
+        held = Signal(range(B + 1))
+        s_idle, s_done, m_done = Signal(), Signal(), Signal()
+        take = Signal()  # a start taken
+        m.d.comb += [
+            self.ready.eq(s_idle & (held < B)),
+            self.q_ready.eq(~(~s_idle & (qb_s == qb_next))),
+            self.busy.eq(held != 0),
+            take.eq(self.start & self.ready),
+            self.done.eq(m_done),
+        ]
+        with m.If(take & ~m_done):
+            m.d.sync += held.eq(held + 1)
+        with m.Elif(m_done & ~take):
+            m.d.sync += held.eq(held - 1)
+        with m.FSM(name="scores"):
             with m.State("IDLE"):
-                with m.If(self.start):
+                m.d.comb += s_idle.eq(1)
+                with m.If(take):
                     m.d.sync += [
-                        n.eq(self.n),
+                        n_s.eq(self.n),
                         lo.eq(self.lo),
                         scale.eq(self.scale),
-                        slot.eq(self.slot),
-                        base.eq(0),
-                        sub.eq(0),
-                        step.eq(0),
+                        slot_s.eq(self.slot),
+                        qb_s.eq(qb_next),
+                        pb_s.eq(pb_next),
+                        base_s.eq(0),
+                        sub_s.eq(0),
+                        step_s.eq(0),
                         j.eq(0),
                         pi.eq(0),
-                        yo.eq(0),
                     ]
+                    if B == 2:
+                        m.d.sync += [qb_next.eq(~qb_next), pb_next.eq(~pb_next)]
                     m.next = "SCORES"
             with m.State("SCORES"):
-                m.d.comb += self.busy.eq(1)
                 m.d.sync += [
                     s_valid.eq(1),
-                    s_first.eq(step == 0),
-                    s_last.eq(step == ch - 1),
-                    s_zero.eq(Cat(*[k >= n for k in lane_item])),
-                    sub.eq(sub + 1),
+                    s_first.eq(step_s == 0),
+                    s_last.eq(step_s == ch - 1),
+                    s_zero.eq(Cat(*[k >= n_s for k in item_s])),
+                    sub_s.eq(sub_s + 1),
                 ]
-                with m.If(sub == INTERLEAVE - 1):
-                    m.d.sync += [sub.eq(0), step.eq(step + 1)]
-                    with m.If(step == ch - 1):
-                        m.d.sync += [step.eq(0), base.eq(base + R)]
-                        with m.If(base + R >= n):
+                with m.If(sub_s == INTERLEAVE - 1):
+                    m.d.sync += [sub_s.eq(0), step_s.eq(step_s + 1)]
+                    with m.If(step_s == ch - 1):
+                        m.d.sync += [step_s.eq(0), base_s.eq(base_s + R)]
+                        with m.If(base_s + R >= n_s):
                             m.next = "SOFTMAX"
             with m.State("SOFTMAX"):
-                m.d.comb += self.busy.eq(1)
                 with m.If(sms[0].last_out):
-                    m.d.sync += [base.eq(0), sub.eq(0), step.eq(0)]
+                    m.d.comb += s_done.eq(1)
+                    m.next = "IDLE"
+
+        # a scored run the mix has not taken yet (at most one with two banks)
+        pend = Signal()
+        pend_n, pend_slot, pend_pb = Signal.like(n_s), Signal.like(slot_s), Signal()
+        m_idle = Signal()
+        with m.If(s_done & ~(m_idle & ~pend)):
+            m.d.sync += [pend.eq(1), pend_n.eq(n_s), pend_slot.eq(slot_s), pend_pb.eq(pb_s)]
+        with m.Elif(m_idle & pend):
+            m.d.sync += pend.eq(0)
+        with m.FSM(name="mix"):
+            with m.State("IDLE"):
+                m.d.comb += m_idle.eq(1)
+                with m.If(pend | s_done):
+                    m.d.sync += [
+                        n_m.eq(Mux(pend, pend_n, n_s)),
+                        slot_m.eq(Mux(pend, pend_slot, slot_s)),
+                        pb_m.eq(Mux(pend, pend_pb, pb_s)),
+                        base_m.eq(0),
+                        sub_m.eq(0),
+                        step_m.eq(0),
+                        yo.eq(0),
+                    ]
                     m.next = "MIX"
             with m.State("MIX"):
-                m.d.comb += self.busy.eq(1)
                 m.d.sync += [
                     m_valid.eq(1),
-                    m_first.eq(step == 0),
-                    m_last.eq(step == n - 1),
-                    m_zero.eq(Cat(*[g >= ch for g in lane_item])),
-                    sub.eq(sub + 1),
+                    m_first.eq(step_m == 0),
+                    m_last.eq(step_m == n_m - 1),
+                    m_zero.eq(Cat(*[g >= ch for g in item_m])),
+                    sub_m.eq(sub_m + 1),
                 ]
-                with m.If(sub == self.mix_round - 1):
-                    m.d.sync += [sub.eq(0), step.eq(step + 1)]
-                    with m.If(step == n - 1):
-                        m.d.sync += [step.eq(0), base.eq(base + RM)]
-                        with m.If(base + RM >= groups):
+                with m.If(sub_m == self.mix_round - 1):
+                    m.d.sync += [sub_m.eq(0), step_m.eq(step_m + 1)]
+                    with m.If(step_m == n_m - 1):
+                        m.d.sync += [step_m.eq(0), base_m.eq(base_m + RM)]
+                        with m.If(base_m + RM >= groups):
                             m.next = "DRAIN"
             with m.State("DRAIN"):
-                m.d.comb += self.busy.eq(1)
                 with m.If(out_valid & (yo == groups - 1)):
-                    m.d.comb += self.done.eq(1)
+                    m.d.comb += m_done.eq(1)
                     m.next = "IDLE"
         return m
 
