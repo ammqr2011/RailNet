@@ -1,0 +1,34 @@
+{
+ "description": "AttnHead's cycles a cached key with a layer's key-value heads back to back, one run at a\ntime (``banks=1``) or two in flight (``banks=2``: a head's scores and softmax under the one\nbefore's mix) -- measured on the RTL compiled by Verilator, every head's output checked\nagainst the host's ``attend`` bit for bit.",
+ "measured": "2026-10-26",
+ "evidence_tier": "SIMULATED (AttnHead RTL, Verilator; outputs against the host's attend)",
+ "runs": [
+  {
+   "head_dim": 128,
+   "heads": 5,
+   "kv_heads": 8,
+   "lanes": 8,
+   "banks": {
+    "1": {
+     "cycles": {
+      "8": 2390,
+      "40": 3936
+     },
+     "cycles_per_key_a_kv_head": 6.039,
+     "hosts_bits": true,
+     "build_s": 2617.6
+    },
+    "2": {
+     "cycles": {
+      "8": 1830,
+      "40": 2886
+     },
+     "cycles_per_key_a_kv_head": 4.125,
+     "hosts_bits": true,
+     "build_s": 2359.2
+    }
+   },
+   "speedup_per_key": 1.464
+  }
+ ]
+}

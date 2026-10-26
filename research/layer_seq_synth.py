@@ -6,9 +6,17 @@ mix) runs a Gemma3 1B decode step's float64 math on the card (CLM-89), but has n
 and routed. This synthesizes it at Gemma3 1B's widths (hidden 1,152, intermediate 6,912, four
 query heads on one key-value head of width 256) with small vector and scale memories (on a
 board those would be card DRAM or SRAM macros, not FPGA block RAM: Gemma3 1B's norm scales
-alone are 134,272 x 64 bits) and reports Yosys's cell counts, next to the 12-tile card's own:
+alone are 134,272 x 64 bits) and reports Yosys's cell counts, next to the 12-tile card's own.
 
-    python research/layer_seq_synth.py [--layers 1] -> results/layer_seq_synth_ecp5.json
+The eight-wide unit (``--attn-lanes 8``: eight GELUs, rotaries and adders, an eight-wide
+RMSNorm, eight attention lanes a head) is hundreds of float64 operators the same line for
+line: with ``--hierarchy`` its RTLIL's identical modules are merged (verilator_sim.dedupe_rtlil)
+and Yosys synthesizes each once, keeping the hierarchy (``synth_ecp5 -noflatten``; no
+optimization across a module's ports, so the counts are if anything high), the totals
+those of the whole hierarchy.
+
+    python research/layer_seq_synth.py [--layers 1] [--attn-lanes 8 --hierarchy]
+        -> results/layer_seq_synth_ecp5.json (_wide.json for the eight-wide unit)
 
 SYNTHESIZED (Yosys synth_ecp5): no placement, routing or timing.
 """
@@ -35,8 +43,14 @@ def main() -> int:
     ap.add_argument("--layers", type=int, default=1, help="KV cache slots (layers x heads)")
     ap.add_argument("--vdepth", type=int, default=1 << 15, help="vector memory words")
     ap.add_argument("--wdepth", type=int, default=1 << 10, help="scale memory words")
-    ap.add_argument("--out", default=str(ROOT / "results" / "layer_seq_synth_ecp5.json"))
+    ap.add_argument("--attn-lanes", type=int, default=1)
+    ap.add_argument("--hierarchy", action="store_true",
+                    help="merge identical modules and synthesize without flattening")  # fmt: skip
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    if args.out is None:
+        name = "layer_seq_synth_ecp5" + ("_wide" if args.attn_lanes > 1 else "") + ".json"
+        args.out = str(ROOT / "results" / name)
 
     from amaranth.back import rtlil
     from yowasp_yosys import run_yosys
@@ -45,13 +59,22 @@ def main() -> int:
 
     hidden, inter, heads, kv, hd = 1152, 6912, 4, 1, 256
     dut = LayerSeq(hidden, inter, heads, kv, hd, args.layers, n_max=2, vdepth=args.vdepth,
-                   wdepth=args.wdepth, pdepth=1024)  # fmt: skip
+                   wdepth=args.wdepth, pdepth=1024, attn_lanes=args.attn_lanes,
+                   res_words=8 if args.attn_lanes > 1 else 1)  # fmt: skip
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        (work / "seq.il").write_text(rtlil.convert(dut, name="layer_seq"))
+        il = rtlil.convert(dut, name="layer_seq")
+        if args.hierarchy:
+            from hardware.rtl.verilator_sim import dedupe_rtlil
+
+            il = dedupe_rtlil(il)
+        (work / "seq.il").write_text(il)
+        flat = " -noflatten" if args.hierarchy else ""
+        top = " -top layer_seq" if args.hierarchy else ""
         (work / "seq.ys").write_text(
-            "read_rtlil seq.il\nsynth_ecp5 -top layer_seq\nstat\ntee -o stat.txt stat\n"
+            f"read_rtlil seq.il\nsynth_ecp5{flat} -top layer_seq\nstat{top}\n"
+            f"tee -o stat.txt stat{top}\n"
         )
         with contextlib.chdir(work):  # yowasp-yosys sees only the working directory
             rc = run_yosys(["-q", "-l", "yosys.log", "-s", "seq.ys"])
@@ -81,6 +104,8 @@ def main() -> int:
             "n_max": 2,
             "vdepth": args.vdepth,
             "wdepth": args.wdepth,
+            "attn_lanes": args.attn_lanes,
+            "hierarchy_kept": bool(args.hierarchy),
         },  # fmt: skip
         "yosys_exit": rc,
         "cells": cells,

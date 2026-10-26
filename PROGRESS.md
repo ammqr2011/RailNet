@@ -19,7 +19,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   karışırken yükleniyor, çıktılar geldikçe yazılıyor). Doğrulandı: tüm AttnHead testleri, arka arkaya testi (3/3),
   `test_layer_seq` (7/7), `test_layer_card` (amaranth + amaranth-wide). `hardware/rtl/verilator_unit.py`: herhangi bir
   bileşen Verilator'da set/get/tick. Ölçüm (`research/attn_overlap_cycles.py`, Verilator, host bitleri): 64 genişlik,
-  2 sorgu, 3 KV başı, 2 şerit → anahtar başına 9,25 → 6,58 çevrim (1,41×); 32B şekli (128, 5, 8 KV, 8 şerit) ölçülüyor.
+  2 sorgu, 3 KV başı, 2 şerit → anahtar başına 9,25 → 6,58 çevrim (1,41×); **32B şekli (128, 5, 8 KV, 8 şerit):
+  6,039 → 4,125 (1,46×), host bitleri** (CLM-96). MODELLENDİ: 32B, 8.192 bağlam, dört HBM3 → 25,6 → **33,9 tok/s**.
+- **KV cache modelde (MODELLENDİ):** her adım tüm KV'yi kart belleğinden okuyor; anahtar 8 B, değer 4 B (kartın
+  float32 çıktısı × vektör üssü: kayıpsız, `tests/unit/test_kv_value_bits.py`). Gemma HBM tek dizi 459,8 → 453,3;
+  16 dizi 7.357 → 5.984 tok/s; 32B tek dizi 14,4/57,6 → 14,1/56,6. Port modeli sonuçları 8/vuruş alıyor (RTL gibi).
 - **GitHub CI:** işler 2 s'de, log olmadan düşüyor (2026-10-24'ten beri; önceki notlardaki faturalandırma sorunu) —
   kod hatası değil; kapı yerel testler.
 - **Makale v2:** `paper/railnet_ieee_v2.tex` (6 sayfa, IEEEtran): daha kesin ve iddialı dil; MODELLENDİ sonuçlar ayrı

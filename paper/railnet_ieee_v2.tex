@@ -57,7 +57,7 @@ This paper makes the following contributions.
 \item A \textbf{verification method} that makes billion-parameter RTL simulation practical: a gated simulation clock, verified cycle-equivalent to the synthesized enable, that runs the full card 15.4$\times$ faster, and structural deduplication of the netlist (Section~\ref{sec:verif}).
 \item \textbf{Implementation} on two FPGA families and in sky130 with open-source tools, and a modelled scaling study (Sections~\ref{sec:res-impl},~\ref{sec:res-model}).
 \end{itemize}
-Every number carries one of four evidence tiers: \tier{measured} (CPU runs on real checkpoints), \tier{simulated} (RTL in Amaranth~\cite{amaranth} or Verilator~\cite{verilator}), \tier{placed and routed} (sign-off reports of open tools), and \tier{modelled} (projections from the former three plus stated clock and bandwidth assumptions). All 95 claims are recorded in a machine-readable database with their reproduction commands and are guarded by 1{,}572 automated tests.
+Every number carries one of four evidence tiers: \tier{measured} (CPU runs on real checkpoints), \tier{simulated} (RTL in Amaranth~\cite{amaranth} or Verilator~\cite{verilator}), \tier{placed and routed} (sign-off reports of open tools), and \tier{modelled} (projections from the former three plus stated clock and bandwidth assumptions). All 96 claims are recorded in a machine-readable database with their reproduction commands and are guarded by 1{,}572 automated tests.
 
 % ============================================================
 \section{Related Work}
@@ -197,7 +197,7 @@ Route indices are resident in card memory; a fetch engine streams them to the ti
 ($E_u$: LM-head rows, $\eta$: float64 slack). When the $k$-th logit's upper bound lies below the largest logit's lower bound, the greedy token is certified after recomputing exactly only the rows inside the bound; otherwise the host decides. The returned token is always the host's. With $k=4$ the certificate held at all 384 decoding steps of 24 prompts (\tier{measured}, bit-exact emulation).
 
 \subsection{Layer sequencer and layer unit}
-A 20-instruction program per Gemma~3 layer drives float64 units that execute RMSNorm, rotary embeddings, the key-value (KV) cache, attention with sliding windows, softmax, GELU and residual additions \emph{in the host's operation order}, so that they return the host's bits; an on-card dispatcher replays each linear layer's register writes to the tile array, and a token passes through all layers without the host. The unit moves eight float64 values per cycle through eight-bank memories. The query heads that share a KV head run together, and each head's keys and value columns are split over $D$ attention lanes without ever splitting a column's sum, which keeps every reduction in the host's order. The value mix hides its adders' three-cycle latency by interleaving column groups in rounds of three to five, chosen so that a head is not padded (a 256-wide head on eight lanes: 32 groups instead of 48). Two KV heads are in flight: the scores and softmax of one head run under the value mix of the previous one, through double-buffered query and probability memories.
+A 20-instruction program per Gemma~3 layer drives float64 units that execute RMSNorm, rotary embeddings, the key-value (KV) cache, attention with sliding windows, softmax, GELU and residual additions \emph{in the host's operation order}, so that they return the host's bits; an on-card dispatcher replays each linear layer's register writes to the tile array, and a token passes through all layers without the host. The unit moves eight float64 values per cycle through eight-bank memories. The query heads that share a KV head run together, and each head's keys and value columns are split over $D$ attention lanes without ever splitting a column's sum, which keeps every reduction in the host's order. The value mix hides its adders' three-cycle latency by interleaving column groups in rounds of three to five, chosen so that a head is not padded (a 256-wide head on eight lanes: 32 groups instead of 48). Two KV heads are in flight: the scores and softmax of one head run under the value mix of the previous one, through double-buffered query and probability memories; at Qwen2.5-32B's head shape (eight KV heads of five 128-wide query heads, eight lanes) this cuts attention from 6.04 to 4.13 cycles per key and KV head (1.46$\times$, \tier{simulated} in Verilator, every head at the host's bits).
 
 Table~\ref{tab:unit} traces the unit (\tier{simulated}, Amaranth): a Gemma~3~1B layer's arithmetic fell from 42{,}782 to 4{,}863 cycles at the first position (8.8$\times$) and attention from 268 to 9.8 cycles per cached key and layer (27$\times$), every result bit-identical to the host.
 
@@ -347,7 +347,7 @@ Tile & 2 lanes & 1.605 & $+3.126$ & 0/0 & 22.0\,mW\\
 
 \subsection{Projection to large cards (\tier{modelled})}
 \label{sec:res-model}
-Table~\ref{tab:model} carries the simulated cycle counts, the models' shapes and route statistics, and the measured host work to cards of thousands of tiles at an assumed 1\,GHz. With the host doing the layer arithmetic and the LM head, a single Gemma~3~1B sequence is capped near 35 tokens/s by 26.3\,ms of host work per token, whatever the tile count; moving the LM head, then the layer arithmetic, onto the card, and leaving results eight words per cycle (implemented and \tier{simulated}), raises it to 1{,}787 tokens/s on 4{,}096 tiles with the layer unit's own cycle counts. For a 32-billion-parameter model (Qwen2.5-32B shapes), the measured statistics give 45.5\,GB of coded weights and a largest codebook of 6{,}514 entries, within the tiles' 8{,}192. These figures are projections; no physical card has been built and no 32B model has been compiled.
+Table~\ref{tab:model} carries the simulated cycle counts, the models' shapes and route statistics, and the measured host work to cards of thousands of tiles at an assumed 1\,GHz. With the host doing the layer arithmetic and the LM head, a single Gemma~3~1B sequence is capped near 35 tokens/s by 26.3\,ms of host work per token, whatever the tile count; moving the LM head, then the layer arithmetic, onto the card, and leaving results eight words per cycle (implemented and \tier{simulated}), raises it to 1{,}787 tokens/s on 4{,}096 tiles with the layer unit's own cycle counts. Every step reads the whole KV cache from card memory, a key in eight bytes and a value in four: a value vector is the card's linear output, an integer-valued float32 times one power of two, so float32 holds it exactly (checked on Gemma~3~1B). For a 32-billion-parameter model (Qwen2.5-32B shapes), the measured statistics give 45.5\,GB of coded weights and a largest codebook of 6{,}514 entries, within the tiles' 8{,}192. These figures are projections; no physical card has been built and no 32B model has been compiled.
 
 \begin{table}[t]
 \caption{Single-sequence throughput, \tier{modelled} (1\,GHz assumed; not a measurement)}
@@ -365,10 +365,10 @@ Configuration & tokens/s\\
 \quad layer unit on the card, one result word/cycle & 1{,}062\\
 \quad eight result words/cycle, layer unit as simulated & \textbf{1{,}787}\\
 \quad the same on 8{,}192 tiles & 2{,}315\\
-\quad weights from one HBM3 stack, 16 sequences (7{,}357 total) & 460\\
+\quad weights from one HBM3 stack, 16 sequences (5{,}984 total) & 453\\
 \multicolumn{2}{l}{\emph{32B model, 4{,}096 tiles, context 1{,}024}}\\
-\quad weights from one / four HBM3 stacks & 14.4 / 57.6\\
-\quad context 8{,}192 (attention-bound) & 25.6\\
+\quad weights from one / four HBM3 stacks & 14.1 / 56.6\\
+\quad context 8{,}192 (attention-bound) & 33.9\\
 \bottomrule
 \end{tabular}
 \end{table}

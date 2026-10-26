@@ -1400,6 +1400,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "rint's NaN compared by class (the unit passes a NaN through, numpy may quiet a signalling one; the host never rounds a NaN); exp passes a NaN through as given, compared bit for bit. GELU fed finite operands only, as the host feeds it. The units' latencies: add/mul 3, div/sqrt 13, rint 1, exp 99, GELU 138, Rope 7.",
     },
+    {
+        "claim_id": "CLM-96",
+        "category": "Layer unit: two key-value heads in flight",
+        "claim": "AttnHead(banks=2) runs a key-value head's scores and softmax under the previous head's value mix (separate state machines, two query and two probability banks, a pending run register), and LayerSeq's ATTN loads the next head's queries and starts its run while the previous one mixes, its outputs written as they come; every head's output stays the host's attend() bit for bit. A model with several key-value heads a layer then pays about max(scores + softmax, mix) a key a head instead of their sum.",
+        "claimed_value": "Measured in Verilator at Qwen2.5-32B's head shape (128 wide, 5 query heads a key-value head, 8 key-value heads, 8 lanes): 6.039 -> 4.125 cycles a key a key-value head (1.46x), the host's bits with both banks; a 64-wide head, 2 query and 3 key-value heads, 2 lanes: 9.25 -> 6.58 (1.41x). Gemma3 1B (one key-value head) unchanged. MODELLED: Qwen2.5-32B on 4,096 tiles at 8,192 keys, four HBM3 stacks: 25.6 -> 33.9 tok/s for one sequence (the layer unit bound).",
+        "source": "hardware/rtl/layer_unit.py (AttnHead banks), hardware/rtl/layer_seq.py (ATTN), hardware/rtl/verilator_unit.py, research/attn_overlap_cycles.py, research/scale_32b.py (attn_overlap_ratio); results/attn_overlap_cycles.json, results/scale_32b.json; hardware/rtl/test_layer_unit.py (test_key_value_heads_back_to_back_overlap_and_give_the_hosts_bits), hardware/rtl/test_layer_seq.py, tests/hardware/test_layer_card.py",
+        "reproduction_command": "python -m pytest -q -W ignore hardware/rtl/test_layer_unit.py -k back_to_back",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "3 passed",
+        "actual_result": "CONFIRMED 2026-10-26: 3 passed; test_layer_seq 7/7; test_layer_card amaranth and amaranth-wide passed; the Verilator measurement at the 32B shape at the host's bits",
+        "evidence_tier": "SIMULATED (AttnHead RTL, Amaranth and Verilator); the 32B speed MODELLED",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Two runs in flight at most (banks=2); a third waits for the first's mix. The 32B projection scales the as-built per-key cost by the measured banks-2 / banks-1 ratio at its own head shape.",
+    },
 ]
 
 
