@@ -335,6 +335,23 @@ def layer_unit_cycles(context: int, batch: int) -> float:
 
 
 WINDOW, GLOBAL_EVERY = 512, 6  # Gemma3 1B: a sliding window of 512, every sixth layer global
+# the KV cache in card memory, bytes a cached value: a key float64 (normed and rotated by the
+# layer unit), a value the card's float32 result -- every value of a linear's output is a
+# float32 times the vector's power of two (Stage B's one rounding), so four bytes hold it
+# exactly, the vector's exponent kept once (tests/hardware/test_kv_value_bits.py)
+KV_KEY_BYTES, KV_VALUE_BYTES = 8, 4
+
+
+def kv_cache_bytes(context: int, batch: int = 1, layers: int = LAYERS, kv_heads: int = KV_HEADS,
+                   head_dim: int = HEAD_DIM, window: int | None = WINDOW,
+                   global_every: int = GLOBAL_EVERY) -> int:  # fmt: skip
+    """The KV cache a decode step reads (every cached key and value of every layer, the
+    window's in a local layer), for ``batch`` sequences."""
+    keys = sum(
+        context if not window or (b + 1) % global_every == 0 else min(context, window)
+        for b in range(layers)
+    )
+    return batch * keys * kv_heads * head_dim * (KV_KEY_BYTES + KV_VALUE_BYTES)
 
 
 # the main design's attention lanes (AttnHead(lanes=)): Gemma3 1B's four heads on one
@@ -379,7 +396,11 @@ def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tile
     cycles = sum(parts.values())
     card_s = cycles / clock_hz
     memory_s = 0.0 if resident else cyc["weights"] * bits / 8 / (memory_GBps * 1e9)
-    pass_s = max(card_s, memory_s)  # weights stream under compute (the prefetch FIFO)
+    # with the layer math on the card its KV cache is in card memory (resident weights or
+    # not), read once a step under compute like the weights
+    kv_bytes = kv_cache_bytes(host_row["context"], batch) if opts["layer_on_card"] else 0
+    kv_s = kv_bytes / (memory_GBps * 1e9) if memory_GBps else 0.0
+    pass_s = max(card_s, memory_s + kv_s)  # weights stream under compute (the prefetch FIFO)
     host_s = (
         (0.0 if opts["layer_on_card"] else host_row["embed_norms_attention_gelu_ms"])
         + (0.0 if opts["lm_head_on_card"] else host_row["lm_head_q8_exact_ms"])
@@ -393,7 +414,8 @@ def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tile
     aggregate = batch / max(pass_s + dispatch_s, batch * host_s) if batch > 1 else 1 / single
     bound = max(
         ("card compute", card_s),
-        ("weight memory", memory_s),
+        ("weight memory", memory_s + kv_s if memory_s >= kv_s else 0.0),
+        ("KV cache memory", memory_s + kv_s if kv_s > memory_s else 0.0),
         ("host work", host_s * batch),
         ("round trips", dispatch_s),
         key=lambda kv: kv[1],
@@ -406,6 +428,8 @@ def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tile
         "card_cycle_parts": {k: round(v) for k, v in parts.items()},
         "card_ms_per_pass": round(card_s * 1e3, 4),
         "weight_memory_ms_per_pass": round(memory_s * 1e3, 4),
+        "kv_cache_MB_per_pass": round(kv_bytes / 1e6, 2),
+        "kv_memory_ms_per_pass": round(kv_s * 1e3, 4),
         "host_ms_per_token": round(host_s * 1e3, 2),
         "round_trips_ms": round(dispatch_s * 1e3, 4),
         "single_stream_tok_s": round(1 / single, 1),

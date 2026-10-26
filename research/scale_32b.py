@@ -249,14 +249,19 @@ def run(cfg, lins, head, *, tiles, context, batch, unit, port_as_built, design, 
     port_total = 0.0
     for members in dispatches:
         c = sum(md.token_cycles(members, head, tiles, no_head, batch)["parts"].values())
-        # the sequencer's port as built: the input out and the results back, a word a cycle,
-        # for every token of the pass (k and v after q, up after gate: their own dispatch)
-        port = batch * sum(m["in"] + m["out"] for m in members) if port_as_built else 0.0
+        # the sequencer's port as built: the input out a word a cycle and the results back
+        # eight a beat (LayerSeq res_words=8), for every token of the pass (k and v after q,
+        # up after gate: their own dispatch)
+        port = (
+            batch * sum(m["in"] + math.ceil(m["out"] / 8) for m in members)
+            if port_as_built
+            else 0.0
+        )
         card += max(c, port)
         port_total += port
     c_head = md.token_cycles([], head, tiles, opts, batch)["parts"]
     c_head = sum(c_head.values())
-    p_head = batch * (head["in"] + 2 * 8) if port_as_built else 0.0
+    p_head = batch * (head["in"] + 2) if port_as_built else 0.0  # top-k: 2 x 8 words, 8 a beat
     card += max(c_head, p_head)
     layer_unit = math.ceil(batch / units) * (
         unit_as_built(cfg, context) if unit == "as built" else unit_assumed(cfg, context)
@@ -265,7 +270,11 @@ def run(cfg, lins, head, *, tiles, context, batch, unit, port_as_built, design, 
     weights = sum(m["out"] * m["in"] for m in lins) + head["out"] * head["in"]
     card_s = cycles / clock_hz
     memory_s = weights * bits / 8 / (bw_GBps * 1e9) if bw_GBps else 0.0
-    pass_s = max(card_s, memory_s) + md.ASSUMED["dispatch_us"] * 1e-6
+    # the KV cache in card memory too, read once a step (main_design.kv_cache_bytes)
+    kv_bytes = md.kv_cache_bytes(context, batch, cfg["layers"], cfg["kv_heads"],
+                                 cfg["head_dim"], cfg["window"], cfg["global_every"])  # fmt: skip
+    kv_s = kv_bytes / (bw_GBps * 1e9) if bw_GBps else 0.0
+    pass_s = max(card_s, memory_s + kv_s) + md.ASSUMED["dispatch_us"] * 1e-6
     return {
         "tiles": tiles,
         "context": context,
@@ -279,11 +288,13 @@ def run(cfg, lins, head, *, tiles, context, batch, unit, port_as_built, design, 
         "of_them_layer_unit": round(layer_unit),
         "card_ms_per_pass": round(card_s * 1e3, 3),
         "weight_memory_ms_per_pass": round(memory_s * 1e3, 3),
+        "kv_cache_GB_per_pass": round(kv_bytes / 1e9, 3),
+        "kv_memory_ms_per_pass": round(kv_s * 1e3, 3),
         "ms_per_token_one_sequence": round(pass_s * 1e3 / 1, 2) if batch == 1 else None,
         "tok_s_one_sequence": round(1 / pass_s, 2) if batch == 1 else None,
         "tok_s_aggregate": round(batch / pass_s, 1),
-        "bound": "weight memory"
-        if memory_s > card_s
+        "bound": ("weight memory" if memory_s >= kv_s else "KV cache memory")
+        if memory_s + kv_s > card_s
         else (
             "layer unit"
             if layer_unit > card - port_total and layer_unit > port_total
