@@ -131,8 +131,24 @@
    "build_s": 10.3,
    "sim_s": 5.9,
    "mcases_per_s": 1.71
+  },
+  {
+   "unit": "i2f",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 2,
+    "exact": 2056249,
+    "tie": 1719062,
+    "carry": 1629036,
+    "other": 4595651
+   },
+   "build_s": 1.5,
+   "sim_s": 9.5,
+   "mcases_per_s": 1.05
   }
  ],
- "total_cases": 80000000,
+ "total_cases": 90000000,
  "total_mismatches": 0
 }

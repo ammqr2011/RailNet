@@ -10,6 +10,10 @@ one a cycle, in chunks of ``--chunk``, and compares every result with the host's
 * rint: ``numpy.rint``; exp: ``hostmath.exp_reference``; GELU:
   ``hostmath.gelu_tanh_reference(x, mul)``; Rope: ``x * cos + rotate_half(x) * sin``, as
   railnet/transformer.py evaluates it;
+* and the exact tile's one rounding, ``IntToFp32Pipe(113)`` (Stage B's exact integer to
+  float32, round to nearest even): ``bf16_tile_model.int_to_f32_bits``, on integers of
+  every bit length, exact ties and their neighbours, carries into the next binade, the
+  extremes and uniformly random 113-bit patterns;
 
 NaN results as the canonical quiet NaN 0x7FF8000000000000 (fp64.py's convention; exp
 passes a NaN through as given, rint keeps one a NaN). The operands mix normal values of
@@ -42,7 +46,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 OUT = ROOT / "results" / "fp64_fuzz_verilator.json"
-UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope")
+UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope", "i2f")
+I2F_W = 113  # the exact Stage B's integer (StageBExact on 256 rails)
 
 _HARNESS = r"""
 #include "V__TOP__.h"
@@ -93,6 +98,9 @@ def _wrapper(unit: str):
     from amaranth.lib import wiring
     from amaranth.lib.wiring import In, Out
 
+    from amaranth import Cat
+
+    from hardware.rtl.bf16w_tile import IntToFp32Pipe
     from hardware.rtl.fp64 import Fp64Add, Fp64Div, Fp64Mul, Fp64Sqrt
     from hardware.rtl.layer_unit import Fp64Exp, Fp64Rint, GeluTanh, Rope
 
@@ -104,8 +112,14 @@ def _wrapper(unit: str):
         def elaborate(self, platform):
             m = Module()
             make = {"add": Fp64Add, "mul": Fp64Mul, "div": Fp64Div, "sqrt": Fp64Sqrt,
-                    "rint": Fp64Rint, "exp": Fp64Exp, "gelu": GeluTanh, "rope": Rope}  # fmt: skip
+                    "rint": Fp64Rint, "exp": Fp64Exp, "gelu": GeluTanh, "rope": Rope,
+                    "i2f": lambda: IntToFp32Pipe(I2F_W)}  # fmt: skip
             m.submodules.u = u = make[unit]()
+            if unit == "i2f":  # the integer's low 64 bits in a, the rest in b
+                m.d.comb += u.i.eq(Cat(self.a, self.b)[:I2F_W])
+                m.d.comb += [u.valid_in.eq(self.valid_in), self.valid_out.eq(u.valid_out)]
+                m.d.comb += self.y.eq(u.f)
+                return m
             if unit == "gelu":
                 m.d.comb += [u.x.eq(self.a), u.mul.eq(self.b)]
             elif unit == "rope":
@@ -241,9 +255,86 @@ def _with_specials(cols, first: bool, finite: bool = False):
     return [np.concatenate([e.astype(c.dtype), c]) for e, c in zip(extra, cols)]
 
 
+_M64 = (1 << 64) - 1
+
+
+def _i2f_ints(rng, n: int, first: bool) -> list[int]:
+    """Integers for Stage B's conversion: in six equal parts, every bit length (both signs),
+    exact ties (the 25th bit set, nothing below), their neighbours (one either side), runs
+    of ones that carry into the next binade, small values (exact), and uniform two's
+    complement patterns; the extremes and the binade edges first."""
+    import random
+
+    r = random.Random(int(rng.integers(2**63)))
+    top = 1 << (I2F_W - 1)
+    k = n // 6
+    out = []
+    if first:  # added to the n
+        out += [0, 1, -1, top - 1, -top, -(top - 1), 2**24, 2**24 + 1, 2**25 - 1, 2**25 + 1,
+                -(2**24) - 1, 2**111 + 2**87, 2**111 + 3 * 2**87, 2**111 + 2**87 + 1]  # fmt: skip
+    extra = len(out)
+    sign = lambda v: -v if r.random() < 0.5 else v  # noqa: E731
+    for _ in range(k):
+        b = r.randint(1, I2F_W - 1)
+        out.append(sign((1 << (b - 1)) | r.getrandbits(b - 1) if b > 1 else 1))
+    ties = []
+    for _ in range(k):
+        sh = r.randint(0, I2F_W - 26)
+        ties.append(sign(((r.getrandbits(23) | 1 << 23) * 2 + 1) << sh))
+    out += ties
+    for t in ties:  # a tie with one more or one less below its guard bit
+        out.append(t + r.choice((-1, 1)))
+    for _ in range(k):
+        sh = r.randint(0, I2F_W - 26)
+        out.append(sign(((1 << 25) - 1) << sh | (r.getrandbits(sh) if sh else 0)))
+    for _ in range(k):
+        out.append(r.randint(-(2**24), 2**24))
+    want = n + extra
+    while len(out) < want:
+        out.append(r.getrandbits(I2F_W) - top)
+    return out
+
+
+def _i2f_cols(vals: list[int]):
+    u = [v & ((1 << I2F_W) - 1) for v in vals]
+    lo = np.fromiter((x & _M64 for x in u), np.uint64, len(u))
+    hi = np.fromiter((x >> 64 for x in u), np.uint64, len(u))
+    z = np.zeros(len(u), np.uint64)
+    return lo, hi, z, z.copy(), np.zeros(len(u), np.uint8)
+
+
+def _i2f_value(lo, hi) -> list[int]:
+    top = 1 << (I2F_W - 1)
+    vals = [int(a) | int(b) << 64 for a, b in zip(lo, hi)]
+    return [v - (1 << I2F_W) if v >= top else v for v in vals]
+
+
+def _i2f_classes(lo, hi) -> dict:
+    """zero, exact (nothing rounded off), tie (exactly half an ulp off), carry (rounded up
+    into the next binade), other."""
+    c = dict.fromkeys(("zero", "exact", "tie", "carry", "other"), 0)
+    for v in _i2f_value(lo, hi):
+        m = abs(v)
+        if m == 0:
+            c["zero"] += 1
+            continue
+        sh = m.bit_length() - 24
+        if sh <= 0 or not m & ((1 << sh) - 1):
+            c["exact"] += 1
+        elif m & ((1 << sh) - 1) == 1 << (sh - 1):
+            c["tie"] += 1
+        elif (m >> sh) == (1 << 24) - 1 and m >> (sh - 1) & 1:
+            c["carry"] += 1
+        else:
+            c["other"] += 1
+    return c
+
+
 def operands(unit: str, rng, n: int, first: bool):
     """(a, b, c, d, ctl) for ``n`` cases of ``unit`` (the specials' cross product added in the
     first chunk)."""
+    if unit == "i2f":
+        return _i2f_cols(_i2f_ints(rng, n, first))
     z = np.zeros(n, dtype=F)
     ctl = np.zeros(n, dtype=np.uint8)
     if unit in ("add", "mul"):
@@ -331,6 +422,11 @@ def reference(unit: str, a, b, c, d, ctl) -> np.ndarray:
     from hardware.rtl.fp64 import QNAN
     from railnet.hostmath import exp_reference, gelu_tanh_reference
 
+    if unit == "i2f":
+        from railnet.runtime.bf16_tile_model import int_to_f32_bits
+
+        vals = _i2f_value(a, b)
+        return np.fromiter((int_to_f32_bits(v) for v in vals), np.uint64, len(vals))
     with np.errstate(all="ignore"):
         if unit == "add":
             v = np.where(ctl == 1, a - b, a + b)
@@ -385,7 +481,7 @@ def fuzz(unit: str, cases: int, chunk: int, seed: int) -> dict:
     sim_s = 0.0
     bad_examples = []
     mismatches = 0
-    classes = dict.fromkeys(("zero", "subnormal", "normal", "inf", "nan"), 0)
+    classes: dict = {}
     try:
         while done < cases:
             n = min(chunk, cases - done)
@@ -399,13 +495,14 @@ def fuzz(unit: str, cases: int, chunk: int, seed: int) -> dict:
             mismatches += bad.size
             for i in bad[: max(0, 8 - len(bad_examples))]:
                 bad_examples.append({
-                    "operands": [hex(int(np.float64(c[i]).view(np.uint64))) for c in cols[:4]]
+                    "operands": [hex(int(np.asarray(c).view(np.uint64)[i])) for c in cols[:4]]
                     + [int(cols[4][i])],
                     "got": hex(int(got[i])),
                     "want": hex(int(want[i])),
                 })  # fmt: skip
-            for k, v in _classes(want).items():
-                classes[k] += v
+            got_classes = _i2f_classes(*cols[:2]) if unit == "i2f" else _classes(want)
+            for k, v in got_classes.items():
+                classes[k] = classes.get(k, 0) + v
             done += len(got)
             print(f"{unit}: {done:,} cases, {mismatches} mismatches", flush=True)
     finally:

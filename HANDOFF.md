@@ -318,6 +318,17 @@
    en azından MODELLENMİŞ bir tahmin); (c) softmax'ın anahtar başına ~1,3–1,8 çevrim tabanı; (d) Gemma koşusunun host
    tarafı derlemeden önce ~7 GB tutuyor (model yükleme) — daha da azaltılabilir.
 
+3za. **2026-10-26 — kullanıcının isteği: yeni 6 sayfalık IEEE makalesi (daha kesin/iddialı dil) ve gücü kanıtlayan
+   testler:** (1) fp64 fuzz (CLM-95): `research/fp64_fuzz_verilator.py`, katman biriminin 8 fp64 operatörü Verilator'da,
+   birim başına 10^7 (toplam 8×10^7) işlenen, **0 uyumsuzluk**, her sonuç sınıfı (subnormal/inf/NaN) görüldü;
+   `tests/hardware/test_fp64_fuzz.py` (24). Birim başına 10^8'lik koşu `scratchpad/fuzz_1e8.json`'a yazılıyor.
+   (2) `paper/railnet_ieee_v2.tex` (6 sayfa): iddialı ama kanıta bağlı dil; MODELLENDİ projeksiyonlar ayrı tabloda;
+   fuzz tablosu `scratchpad/fill_fuzz.py` ile JSON'dan dolduruluyor (`% fuzz-rows-begin/end`). (3) İki KV başı
+   aynı anda (AttnHead `banks=2`, LayerSeq ATTN örtüşmesi): testler sürüyor; `hardware/rtl/verilator_unit.py`
+   (herhangi bir Amaranth bileşeni Verilator'da set/get/tick) ve `research/attn_overlap_cycles.py` ile 32B başlık
+   şeklinde (128, 5 sorgu başı, 8 KV başı, 8 şerit) ölçüm. Amaranth simülatörü bu boyutta saatler sürüyordu
+   (5 baş × 4 şerit × 128 test vakası küçültüldü: (3, 4, 64, 32)).
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM

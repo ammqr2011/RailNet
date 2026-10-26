@@ -1,6 +1,7 @@
-"""research/fp64_fuzz_verilator.py: the layer unit's float64 operators, compiled by Verilator,
-against the host's float64 -- and the bench's own checks: its operands reach every class of
-result an operator can give, and its comparison catches a single flipped bit.
+"""research/fp64_fuzz_verilator.py: the layer unit's float64 operators and the exact tile's
+float32 rounding, compiled by Verilator, against the host's -- and the bench's own checks:
+its operands reach every class of result an operator can give, and its comparison catches a
+single flipped bit.
 
 The full run (results/fp64_fuzz_verilator.json) streams ten million operand sets or more
 through each operator; here a few tens of thousands each. The Verilator tests are skipped
@@ -32,7 +33,7 @@ def _bench():
     return sys.modules[name]
 
 
-UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope")
+UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope", "i2f")
 # the result classes an operator cannot give: a square root or an integral value is never
 # subnormal; GELU takes finite operands only (the host never feeds it a NaN)
 NEVER = {"sqrt": {"subnormal"}, "rint": {"subnormal"}, "gelu": {"nan"}}
@@ -43,7 +44,10 @@ def test_the_operands_reach_every_class_of_result(unit):
     fz = _bench()
     cols = fz.operands(unit, np.random.default_rng(1), 60_000, first=True)
     assert len({len(c) for c in cols}) == 1
-    classes = fz._classes(fz.reference(unit, *cols))
+    if unit == "i2f":  # Stage B's conversion: exact, ties, carries into the next binade
+        classes = fz._i2f_classes(*cols[:2])
+    else:
+        classes = fz._classes(fz.reference(unit, *cols))
     for name, count in classes.items():
         assert (count == 0) == (name in NEVER.get(unit, ())), (name, classes)
 
