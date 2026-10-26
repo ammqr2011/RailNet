@@ -58,9 +58,8 @@ class RailNetTop(wiring.Component):
         result_words: int = 1,
     ):
         # result_words = R > 1: the results leave R tiles' a beat (m_axis_tkeep marks the
-        # active ones) -- a pass of N tiles empties in N / R cycles (ResultGatherConcentrator)
-        if result_words > 1 and batch > 1:
-            raise ValueError("a wide result stream takes one token a pass")
+        # active ones) -- a pass of N tiles empties in N / R cycles (ResultGatherConcentrator),
+        # batched: token by token
         self.result_words = result_words
         if batch > 1 and (datapath != "bf16w" or not weight_stream):
             raise ValueError("batched passes need BF16-weight tiles and the weight stream")

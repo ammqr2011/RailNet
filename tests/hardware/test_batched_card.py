@@ -71,6 +71,9 @@ def _dispatch(bridge, layers, batches):
         (2, {}),
         (3, {"overlap": True, "term_reg": True, "rmw_reg": True}),
         (4, {"overlap": True, "route_code_short": 3, "route_code_groups": 2, "term_reg": True}),
+        # the results out of the tile array several a beat, token by token
+        (2, {"overlap": True, "result_words": 8}),
+        (3, {"overlap": True, "result_words": 2}),
     ],
 )
 def test_batched_card_equals_the_golden_model_for_every_token(batch, extra):

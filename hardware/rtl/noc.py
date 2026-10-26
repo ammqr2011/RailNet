@@ -90,9 +90,8 @@ class ResultGatherConcentrator(wiring.Component):
         self.batch = batch
         # words = W > 1: W tiles' results a beat (tiles W g ... W g + W - 1 in beat g, word i
         # at bits [32 i, 32 i + 32)), m_axis_tkeep marking the active ones -- a pass of N
-        # tiles empties in N / W cycles
-        if words > 1 and batch > 1:
-            raise ValueError("a wide gather takes one token a pass")
+        # tiles empties in N / W cycles; with batch B, token by token (every beat of token 0,
+        # then of token 1, ...), tlast on the last token's last beat
         self.words = words
 
         ports = {
@@ -217,17 +216,25 @@ class ResultGatherConcentrator(wiring.Component):
         for i in range(N):
             with m.If(self.tile_mask[i]):
                 m.d.comb += last_beat.eq(i // W)
+        B = self.batch  # noqa: N806
+        tok = Signal(range(max(2, B)))  # the token whose results go out (batched)
+        last_tok = tok == B - 1 if B > 1 else Const(1, 1)
+
+        def y_of(t):
+            y = getattr(self, f"tile_y_{t}")
+            return y if B == 1 else y.word_select(tok, ACC_W)
+
         beat_data, beat_keep = Signal(ACC_W * W), Signal(W)
         with m.Switch(g):
             for b in range(beats):
                 tiles = range(b * W, min(N, (b + 1) * W))
                 with m.Case(b):
                     m.d.comb += [
-                        beat_data.eq(Cat(*[getattr(self, f"tile_y_{t}") for t in tiles])),
+                        beat_data.eq(Cat(*[y_of(t) for t in tiles])),
                         beat_keep.eq(Cat(*[self.tile_mask[t] for t in tiles])),
                     ]
         with m.If(self.start_gather & ~gathering):
-            m.d.sync += [gathering.eq(1), g.eq(0), tvalid.eq(0), tlast.eq(0)]
+            m.d.sync += [gathering.eq(1), g.eq(0), tok.eq(0), tvalid.eq(0), tlast.eq(0)]
         with m.Elif(gathering):
             with m.If(~tvalid | self.m_axis_tready):
                 with m.If(g < beats):
@@ -235,9 +242,11 @@ class ResultGatherConcentrator(wiring.Component):
                         tdata.eq(beat_data),
                         tkeep.eq(beat_keep),
                         tvalid.eq(beat_keep.any()),  # a beat of inactive tiles is skipped
-                        tlast.eq(g == last_beat),
+                        tlast.eq((g == last_beat) & last_tok),
                         g.eq(g + 1),
                     ]
+                with m.Elif(~last_tok):  # the next token's beats, from the first
+                    m.d.sync += [tvalid.eq(0), tlast.eq(0), g.eq(0), tok.eq(tok + 1)]
                 with m.Else():
                     m.d.sync += [gathering.eq(0), tvalid.eq(0), tlast.eq(0), done_pulse.eq(1)]
         return m
