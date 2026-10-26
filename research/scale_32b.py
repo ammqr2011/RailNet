@@ -407,6 +407,21 @@ def main() -> int:
                                             design=design, bw_GBps=bw, clock_hz=clock,
                                             bits=bits, units=units))  # fmt: skip
     weight_bits = p["weights_a_token"] * bits
+    # a tighter lossless code (research/route_id_coding.py: a Huffman code a tensor, no code
+    # longer than 16 bits, on Gemma3 1B): the one-sequence rows at its bits
+    huff = None
+    coding = ROOT / "results" / "route_id_coding.json"
+    if coding.exists():
+        s16 = json.loads(coding.read_text(encoding="utf-8"))["summary"]
+        hbits = s16["huffman16_bits"] + s16["table_bits"]
+        huff = {"bits_per_weight": round(hbits, 4), "rows": []}
+        for context in CONTEXTS:
+            for bw in (hbm1, hbm4):
+                r = run(cfg, lins, head, tiles=4096, context=context, batch=1, unit="as built",
+                        port_as_built=False, design="main", bw_GBps=bw, clock_hz=clock,
+                        bits=hbits)  # fmt: skip
+                huff["rows"].append({k: r[k] for k in ("context", "weights_from",
+                                                      "tok_s_one_sequence", "bound")})  # fmt: skip
     report = {
         "description": __doc__.split("\n\n")[0],
         "computed": time.strftime("%Y-%m-%d"),
@@ -434,6 +449,7 @@ def main() -> int:
             "not fit; and the layer unit does not fit the FPGA (results/layer_seq_synth_ecp5.json)",
         },
         "cpu_exact_path": cpu_path(p),
+        "with_huffman16_route_code": huff,
         "rows": rows,
         "wall_s": round(time.perf_counter() - t0, 1),
     }

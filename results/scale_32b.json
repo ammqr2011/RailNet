@@ -124,6 +124,35 @@
    "800 GB/s": 0.22
   }
  },
+ "with_huffman16_route_code": {
+  "bits_per_weight": 10.5014,
+  "rows": [
+   {
+    "context": 1024,
+    "weights_from": "655 GB/s usable",
+    "tok_s_one_sequence": 15.31,
+    "bound": "weight memory"
+   },
+   {
+    "context": 1024,
+    "weights_from": "2621 GB/s usable",
+    "tok_s_one_sequence": 61.25,
+    "bound": "weight memory"
+   },
+   {
+    "context": 8192,
+    "weights_from": "655 GB/s usable",
+    "tok_s_one_sequence": 13.53,
+    "bound": "weight memory"
+   },
+   {
+    "context": 8192,
+    "weights_from": "2621 GB/s usable",
+    "tok_s_one_sequence": 33.89,
+    "bound": "layer unit"
+   }
+  ]
+ },
  "rows": [
   {
    "tiles": 4096,
@@ -2526,5 +2555,5 @@
    "bound": "KV cache memory"
   }
  ],
- "wall_s": 0.4
+ "wall_s": 0.3
 }
