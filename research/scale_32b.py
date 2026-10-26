@@ -169,6 +169,26 @@ def attn_key_ratio(head_dim: int, group: int, lanes: int) -> float | None:
     return mine / gemma if mine and gemma else None
 
 
+def attn_overlap_ratio(head_dim: int, group: int, kv_heads: int, lanes: int) -> float | None:
+    """AttnHead's measured cycles a key a key-value head with two runs in flight over one at
+    a time (``banks`` 2 / 1), at a model's head shape with its key-value heads back to back
+    (results/attn_overlap_cycles.json, Verilator); None where not measured or with one
+    key-value head (nothing to overlap)."""
+    if kv_heads < 2:
+        return None
+    try:
+        runs = md.load("attn_overlap_cycles.json")["runs"]
+    except FileNotFoundError:
+        return None
+    for r in runs:
+        if (r["head_dim"], r["heads"], r["kv_heads"], r["lanes"]) == (
+            head_dim, group, kv_heads, lanes,
+        ):  # fmt: skip
+            b = r["banks"]
+            return b["2"]["cycles_per_key_a_kv_head"] / b["1"]["cycles_per_key_a_kv_head"]
+    return None
+
+
 def unit_as_built(cfg: dict, context: int, lanes: int | None = None) -> float:
     """LayerSeq's measured instruction costs (results/layer_seq_cycles.json and _context.json,
     Gemma3 1B, eight elements a cycle), rescaled to ``cfg``: a norm row ``norm_row(n)``, GELU
@@ -201,6 +221,10 @@ def unit_as_built(cfg: dict, context: int, lanes: int | None = None) -> float:
         per_key = KV * fit["attention_fit"]["cycles_per_key_a_layer"] / g["kv_heads"] * ratio
     else:
         per_key = KV * ((ch + groups) / lanes + softmax_a_key)
+    # a layer's key-value heads back to back, two in flight (AttnHead banks=2): measured
+    overlap = attn_overlap_ratio(hd, H // KV, KV, lanes)
+    if overlap is not None:
+        per_key *= overlap
     return sum(fixed + per_key * keys_of(cfg, b, context) for b in range(cfg["layers"]))
 
 
