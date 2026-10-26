@@ -1,7 +1,20 @@
-# RailNet — İlerleme Durumu (2026-10-23)
+# RailNet — İlerleme Durumu (2026-10-26)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ: fp64 birimleri 80 milyon işlenende host'la bit bit aynı; yeni 6 sayfalık IEEE makalesi (2026-10-26)
+
+- **fp64 fuzz (SİMÜLE, Verilator, CLM-95):** `research/fp64_fuzz_verilator.py` katman biriminin 8 fp64 operatörünü
+  (add/sub, mul, div, sqrt, rint, exp, GELU×up, Rope) tek tek Verilator'la derleyip her çevrim bir işlenen kümesi
+  akıtıyor; referans numpy IEEE-754 float64 ve hostmath (exp, GELU), transformer.py (rotary). Birim başına
+  10.000.000, toplam **80.000.000 işlenen, 0 uyumsuzluk**; her sonuç sınıfı görüldü (exp: 2,1 M subnormal, 0,63 M
+  inf, 0,21 M NaN). Testler: `tests/hardware/test_fp64_fuzz.py` (24 geçti: sınıf kapsamı, tek bit hatası
+  yakalanıyor, birim başına 40.000 Verilator vakası). Gecikmeler: add/mul 3, div/sqrt 13, rint 1, exp 99,
+  GELU 138, Rope 7 çevrim. Birim başına 10^8'lik koşu da başlatıldı.
+- **Makale v2:** `paper/railnet_ieee_v2.tex` (6 sayfa, IEEEtran): daha kesin ve iddialı dil; MODELLENDİ sonuçlar ayrı
+  tabloda; yeni sonuçlar (8 genişlikli birim ve tam Gemma adımı RTL'de, fuzz tablosu, kapılı saatle 15× doğrulama
+  yöntemi ve A/B eşdeğerliği, katman birimi evrimi tablosu).
 
 ## YENİ: Verilator 14× hızlı ve dakikalar içinde derleniyor; dikkat karışımı dolgusuz (2026-10-23)
 

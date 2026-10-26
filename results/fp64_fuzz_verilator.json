@@ -1,0 +1,138 @@
+{
+ "description": "The layer unit's float64 operators against the host's float64, bit for bit, over millions\nof operands each: the RTL compiled by Verilator, the reference in numpy.",
+ "measured": "2026-10-26",
+ "evidence_tier": "SIMULATED (Verilator-compiled RTL against the host's float64)",
+ "seed": 2026,
+ "runs": [
+  {
+   "unit": "add",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 119018,
+    "subnormal": 599870,
+    "normal": 8938393,
+    "inf": 341097,
+    "nan": 1622
+   },
+   "build_s": 0.4,
+   "sim_s": 2.4,
+   "mcases_per_s": 4.18
+  },
+  {
+   "unit": "mul",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 2073148,
+    "subnormal": 43187,
+    "normal": 6191652,
+    "inf": 1690310,
+    "nan": 1703
+   },
+   "build_s": 7.9,
+   "sim_s": 3.7,
+   "mcases_per_s": 2.7
+  },
+  {
+   "unit": "div",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 581209,
+    "subnormal": 51976,
+    "normal": 8767301,
+    "inf": 597908,
+    "nan": 1606
+   },
+   "build_s": 8.5,
+   "sim_s": 4.2,
+   "mcases_per_s": 2.37
+  },
+  {
+   "unit": "sqrt",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 815,
+    "subnormal": 0,
+    "normal": 8998601,
+    "inf": 17,
+    "nan": 1000567
+   },
+   "build_s": 8.3,
+   "sim_s": 9.7,
+   "mcases_per_s": 1.03
+  },
+  {
+   "unit": "rint",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 2663240,
+    "subnormal": 0,
+    "normal": 7335500,
+    "inf": 34,
+    "nan": 1226
+   },
+   "build_s": 0.0,
+   "sim_s": 2.8,
+   "mcases_per_s": 3.57
+  },
+  {
+   "unit": "exp",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 626516,
+    "subnormal": 2107806,
+    "normal": 6429908,
+    "inf": 626605,
+    "nan": 209165
+   },
+   "build_s": 47.2,
+   "sim_s": 63.1,
+   "mcases_per_s": 0.16
+  },
+  {
+   "unit": "gelu",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 1618268,
+    "subnormal": 82457,
+    "normal": 8292583,
+    "inf": 6692,
+    "nan": 0
+   },
+   "build_s": 80.3,
+   "sim_s": 90.1,
+   "mcases_per_s": 0.11
+  },
+  {
+   "unit": "rope",
+   "cases": 10000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 3155,
+    "subnormal": 759,
+    "normal": 9936386,
+    "inf": 57759,
+    "nan": 1941
+   },
+   "build_s": 10.3,
+   "sim_s": 5.9,
+   "mcases_per_s": 1.71
+  }
+ ],
+ "total_cases": 80000000,
+ "total_mismatches": 0
+}

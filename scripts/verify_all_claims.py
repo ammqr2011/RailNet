@@ -1385,6 +1385,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "Simulation only: synthesis keeps the clock enable (a gated clock in an FPGA fabric would be a design of its own); the Amaranth simulator orders a derived clock's edge after the registers it should see, so RtlSimBridge refuses 'gated'. Speeds measured with other jobs on the machine, except the thread scaling: on the quiet machine the gated Gemma3 card runs 63.5 / 47.2 / 25.8 kcycles/s on 1 / 2 / 4 threads, every one stopping in the same state (results/rtl_token_on_card_verilator_bench_gated_quiet_t*.json) -- one thread is the default.",
     },
+    {
+        "claim_id": "CLM-95",
+        "category": "Verification: the layer unit's float64 operators against the host's, at scale",
+        "claim": "Every float64 operator of the layer unit -- Fp64Add (and subtract), Fp64Mul, Fp64Div, Fp64Sqrt, Fp64Rint, Fp64Exp, GeluTanh (times the up projection) and Rope -- compiled by Verilator and streamed one operand set a cycle, returns the host's bits on ten million operand sets each: numpy's IEEE-754 float64 for the arithmetic and rint, hostmath's exp_reference and gelu_tanh_reference, and transformer.py's rotary expression, NaN results as the canonical quiet NaN. The operands mix normals of every binade, subnormals and the smallest normals, near-cancellation, rounding ties, exact quotients and perfect squares with their neighbours, overflow and underflow, each operator's working range, uniformly random bit patterns and the specials' cross product.",
+        "claimed_value": "80,000,000 operand sets, 0 mismatches (10,000,000 per operator, seed 2026); results of every class reached (e.g. exp: 2,107,806 subnormal, 626,605 inf, 209,165 NaN; add: 599,870 subnormal); the bench's comparison catches a single flipped bit (test_a_flipped_bit_is_caught)",
+        "source": "research/fp64_fuzz_verilator.py, hardware/rtl/fp64.py, hardware/rtl/layer_unit.py; results/fp64_fuzz_verilator.json; tests/hardware/test_fp64_fuzz.py",
+        "reproduction_command": "python -m pytest -q -W ignore tests/hardware/test_fp64_fuzz.py",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "all passed (the Verilator cases skipped without verilator)",
+        "actual_result": "CONFIRMED 2026-10-26: 24 passed; the full run 80,000,000 operand sets, 0 mismatches",
+        "evidence_tier": "SIMULATED (Verilator-compiled RTL against the host's float64)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "rint's NaN compared by class (the unit passes a NaN through, numpy may quiet a signalling one; the host never rounds a NaN); exp passes a NaN through as given, compared bit for bit. GELU fed finite operands only, as the host feeds it. The units' latencies: add/mul 3, div/sqrt 13, rint 1, exp 99, GELU 138, Rope 7.",
+    },
 ]
 
 
