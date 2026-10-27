@@ -461,7 +461,12 @@ class LayerSeq(wiring.Component):
         m.d.sync += v_iss.eq(0)
 
         # ---- ADD / GELU: eight elements a cycle ----
+        # each unit takes an issue only of its own instruction: v_iss pulses for every
+        # instruction that reads rows (ADD / GELU, ROPE, LIN's scan), and a unit fed another's
+        # rows would hand its results to the next instruction that uses it (Qwen2's ROPE right
+        # after the bias ADDs wrote the ADDs' rows into the rotated queries)
         is_add = f["op"] == ADD
+        is_act = f["op"] == GELU
         add_w = is_add & f["aux"][0]  # an ADD whose b is in wmem (a bias)
         for k in range(W):
             m.d.comb += [
@@ -471,7 +476,7 @@ class LayerSeq(wiring.Component):
                 adds[k].valid_in.eq(v_iss & is_add),
                 gelus[k].x.eq(lane(ra_data, k)),
                 gelus[k].mul.eq(lane(rb_data, k)),
-                gelus[k].valid_in.eq(v_iss & ~is_add),
+                gelus[k].valid_in.eq(v_iss & is_act),
             ]
         ew_v = Mux(is_add, adds[0].valid_out, gelus[0].valid_out)
         ew_y = Mux(is_add, Cat(*[a.y for a in adds]), Cat(*[g.y for g in gelus]))
@@ -486,7 +491,7 @@ class LayerSeq(wiring.Component):
                 ropes[k].cos.eq(lane(ra_data, k)),
                 ropes[k].sin.eq(lane(rb_data, k)),
                 ropes[k].first_half.eq(r_first[k]),
-                ropes[k].valid_in.eq(v_iss),
+                ropes[k].valid_in.eq(v_iss & (f["op"] == ROPE)),
             ]
         if hd == W:  # a head of eight: lane k's partner is lane k +- 4 of the same chunk
             partner = Cat(*[lane(rb_data, (k + half) % W) for k in range(W)])
