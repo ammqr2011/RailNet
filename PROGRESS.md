@@ -3,6 +3,33 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ: kullanıcının onayladığı 9 madde (2026-10-26/27) — durum
+
+1. **Kartta batch'li decode (SİMÜLE):** kart tarafı: geniş sonuç akışı batch ile token token (tuser), geniş
+   aktivasyon portu (`x_axis`, girdi başına B aktivasyon tek vuruş; B=4 küçük katmanlarda dispatch 587 → 449
+   çevrim), token başına top-k (B adet TopKLanes). Sıralayıcı: `LayerSeq(batch=B)` — dizi başına vmem bölgesi,
+   KV slotları, pozisyon; doğrusal dışı komutlar her dizi için sırayla (NEXT_SEQ), doğrusal bir kez: dizi başına
+   maks/üs, satır satır çift tampon, satır başına 8 adet B kelimelik vuruş. **TINY Gemma'da iki dizi birlikte:
+   her dizinin her adımı host bitleriyle aynı** (9.365–9.404 çevrim/adım, iki dizi). B=1 karşılaştırması koşuyor.
+2. **RMSNorm:** yaprak ağacı seviye seviye boru hattında: 1.152 satır 452 → 412 çevrim (host bitleri). Satır
+   örtüşmesi (çok satırlı normlar, ~280 çevrim/katman) sırada.
+3. **Rota kodlaması (ÖLÇÜLDÜ):** tensör başına Huffman 10,47 bit/ağırlık, ≤16 bit kodla 10,50 (kartın 11,39'una
+   göre −%7,8; entropi 10,44); bağlamlar tablosuz kazanç vermiyor. 32B MODELLENDİ: 14,1/56,6 → 15,3/61,3 tok/s.
+4. **Dispatch sabit maliyeti (analiz):** ~395 çevrimin ~270'i son geçişin Stage B ray yürüyüşü (256 ray, çevrim
+   başına 1); kaldıraç çok raylı Stage B (akümülatör bankalama) — sırada.
+5. **KV cache:** modelde KV trafiği (anahtar 8 B, değer 4 B kayıpsız); Gemma HBM tek dizi 459,8 → 453,3, 16 dizi
+   7.357 → 5.984; 32B 14,4/57,6 → 14,1/56,6. RTL: `AttnHead(v32)` değerler 32 bitte, kesin (taban üs anahtar
+   başına), `LayerSeq(kv_v32)`; testler koşuyor. Kart belleğinde KV (DRAM) sırada.
+6. **8 genişlikli birimin sentezi:** `layer_seq_synth.py --attn-lanes 8 --hierarchy` hazır; ilk deneme bellek
+   (OOM) yüzünden düştü, sakin makinede yeniden.
+7. **Artix-7 bitstream:** openXC7 araç zinciri konteynerden gitti; yeniden kurulum gerekiyor.
+8. **Uzun bağlam:** `research/attn_long_context.py` (Gemma kafası, 512–4.096 anahtar, kayan pencere, Verilator);
+   ilk derleme OOM, yeniden koşuyor.
+9. **Qwen2 kartta:** `SiluMul` (host bitleri; 10^8 fuzz koşuyor), wmem'den bias toplama, `Qwen2Layout` +
+   `qwen2_program`, `LayerSeq(act="silu")`; iki katmanlı Qwen2 modeli testi koşuyor.
+- 32B overlap (CLM-96): 6,039 → 4,125 çevrim/anahtar/KV başı (1,46×), 32B 8 k: 25,6 → 33,9 tok/s. main = d678134.
+- Konteyner iki kez yeniden başladı (dosyalar kaldı); işler her seferinde yeniden başlatıldı.
+
 ## YENİ: fp64 birimleri 80 milyon işlenende host'la bit bit aynı; yeni 6 sayfalık IEEE makalesi (2026-10-26)
 
 - **fp64 fuzz (SİMÜLE, Verilator, CLM-95):** `research/fp64_fuzz_verilator.py` katman biriminin 8 fp64 operatörünü
