@@ -159,6 +159,8 @@ def main() -> int:
         help="the layer units stopped by a gated clock (Verilator then skips their logic) or"
         " by their enable (what is synthesized); the same cycles either way",
     )
+    ap.add_argument("--resident-log2", type=int, default=27,
+                    help="card memory of 2^N words (Gemma3 1B needs 73.1 M: 27; Qwen2.5-0.5B 26)")  # fmt: skip
     ap.add_argument("--bench-cycles", type=int, default=0,
                     help="only time this many cycles of the first step (no host reference)")  # fmt: skip
     args = ap.parse_args()
@@ -240,7 +242,7 @@ def main() -> int:
     )
     t0 = time.perf_counter()
     bridge = VerilatorBridge(
-        resident_words=1 << 27,
+        resident_words=1 << args.resident_log2,
         layer_seq=seq,
         layer_tables=dict(ldepth=256, ddepth=4096, bdepth=1024),
         threads=args.threads,
