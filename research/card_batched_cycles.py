@@ -18,6 +18,10 @@ gives the output side, the large one the input side.
 
     python research/card_batched_cycles.py [--batches 1,2,4] -> results/card_batched_cycles.json
 
+``--stage-b-rate R`` builds the card with Stage B walking R rails a cycle (the tiles'
+``stage_b_rate``): the output side and the per-layer term's last walk R times shorter
+(``--overlap-only`` measures the overlapped card alone).
+
 SIMULATED (cycle-accurate RTL simulation through the real driver).
 """
 
@@ -37,7 +41,9 @@ sys.path.insert(0, str(ROOT))
 RAILS, LANES, TILES = 256, 3, 4
 
 
-def measure(batch: int, overlap: bool, in_f: int, groups: int, seed: int) -> int:
+def measure(
+    batch: int, overlap: bool, in_f: int, groups: int, seed: int, stage_b_rate: int = 1
+) -> int:
     from hardware.rtl.cosim import RtlSimBridge
     from railnet.runtime.pcie import RailNetPCIeDriver
     from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
@@ -57,6 +63,7 @@ def measure(batch: int, overlap: bool, in_f: int, groups: int, seed: int) -> int
         overlap=overlap,
         batch=batch,
         max_wait_cycles=400_000,
+        stage_b_rate=stage_b_rate,
     )
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
@@ -128,6 +135,8 @@ def main() -> int:
     ap.add_argument("--small-in", type=int, default=64)
     ap.add_argument("--large-in", type=int, default=2048)
     ap.add_argument("--groups", default="2,4,6")
+    ap.add_argument("--stage-b-rate", type=int, default=1, help="Stage B's rails a cycle")
+    ap.add_argument("--overlap-only", action="store_true")
     ap.add_argument(
         "--refit", action="store_true", help="refit the rows already in --out (no simulation)"
     )
@@ -142,10 +151,11 @@ def main() -> int:
     else:
         rows = []
         for batch in batches:
-            for overlap in (False, True):
+            for overlap in (True,) if args.overlap_only else (False, True):
                 for in_f in (args.small_in, args.large_in):
                     for g in groups:
-                        c = measure(batch, overlap, in_f, g, seed=1000 * batch + 10 * g + overlap)
+                        seed = 1000 * batch + 10 * g + overlap
+                        c = measure(batch, overlap, in_f, g, seed, args.stage_b_rate)
                         rows.append(
                             {"batch": batch, "overlap": overlap, "in_features": in_f, "groups": g}
                             | {"steady_cycles": c}
@@ -160,7 +170,9 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "design": (
             f"ResidentWeightTop(datapath='bf16w', num_tiles={TILES}, rails={RAILS}, "
-            f"lanes={LANES}, codebook_banks=1, weight_port='onchip', batch=B), layer sequencer"
+            f"lanes={LANES}, codebook_banks=1, weight_port='onchip', batch=B"
+            + (f", stage_b_rate={args.stage_b_rate}" if args.stage_b_rate > 1 else "")
+            + "), layer sequencer"
         ),
         "method": (
             f"layers of {groups} output groups x {args.small_in} and {args.large_in} inputs, "

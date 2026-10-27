@@ -56,7 +56,11 @@ class RailNetTop(wiring.Component):
         defer_depth: int = 32,
         prog_entries: int = 1,
         result_words: int = 1,
+        stage_b_rate: int = 1,
     ):
+        # stage_b_rate = R > 1: Stage B walks R rails a cycle (RailNetGrid); the lanes'
+        # flush, R memories at once, then takes rails / R cycles
+        self.stage_b_rate = stage_b_rate
         # result_words = R > 1: the results leave R tiles' a beat (m_axis_tkeep marks the
         # active ones) -- a pass of N tiles empties in N / R cycles (ResultGatherConcentrator),
         # batched: token by token
@@ -284,6 +288,7 @@ class RailNetTop(wiring.Component):
             acc_lanes=self.acc_lanes,
             defer_depth=self.defer_depth,
             prog_entries=self.prog_entries,
+            stage_b_rate=self.stage_b_rate,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather
@@ -530,7 +535,7 @@ class RailNetTop(wiring.Component):
                             broadcaster.in_flush.eq(1),
                         ]
                         m.d.sync += flush_counter.eq(1)
-                    with m.Elif(flush_counter < self.rails + 3):
+                    with m.Elif(flush_counter < self.rails // self.stage_b_rate + 3):
                         m.d.sync += flush_counter.eq(flush_counter + 1)
                     with m.Else():
                         m.d.sync += [
@@ -766,7 +771,7 @@ class RailNetTop(wiring.Component):
                     with m.If(flush_counter == 0):
                         m.d.comb += [grid.flush.eq(1), broadcaster.in_flush.eq(1)]
                         m.d.sync += flush_counter.eq(1)
-                    with m.Elif(flush_counter < self.rails + 3):
+                    with m.Elif(flush_counter < self.rails // self.stage_b_rate + 3):
                         m.d.sync += flush_counter.eq(flush_counter + 1)
                     with m.Else():
                         m.d.sync += [in_state.eq(I_STREAM), input_counter.eq(0)]

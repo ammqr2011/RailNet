@@ -21,6 +21,14 @@ each step with the host:
     python research/rtl_token_on_card_verilator.py [--ids 2,9259] [--k 8]
         -> results/rtl_token_on_card_verilator.json
 
+A Qwen2 checkpoint (Qwen2.5-0.5B-Instruct: SiLU, q / k / v biases, one rotary table, the
+LM head the tied embedding) runs the same way on ``LayerSeq(act="silu")`` with
+``qwen2_program``; its head compiled with the model (``railnet compile --lm-head``):
+
+    python research/rtl_token_on_card_verilator.py --artifact compiled_qwen \
+        --head compiled_qwen --model model_data_qwen/model.safetensors --ids 785,6722 \
+        --out results/rtl_token_on_card_verilator_qwen.json
+
 SIMULATED (the RTL compiled by Verilator; card memory behind its port, 12 cycles away; no
 PCIe link or board).
 """
@@ -46,6 +54,20 @@ def _bits(x) -> int:
     return int(np.float64(x).view(np.uint64))
 
 
+def _rope_tables(ctx, qwen: bool, pos: int) -> list:
+    """The position's rotary tables, (vmem name, cos then sin): Gemma3's local and global,
+    Qwen2's one."""
+    from railnet.transformer import rope_cos_sin
+
+    bases = (("rope", ctx.rope_base(0)),) if qwen else (
+        ("rope_local", ctx.rope_local_base), ("rope_global", ctx.rope_global_base))  # fmt: skip
+    out = []
+    for key, base in bases:
+        cos, sin = rope_cos_sin(np.array([pos]), ctx, base=base)
+        out.append((key, np.concatenate([cos[0], sin[0]])))
+    return out
+
+
 def _load_head(directory: Path):
     """The LM head compiled for the card (``compile_model(..., lm_head=True)``)."""
     from railnet.artifacts.route_packing import load_route_ids
@@ -67,15 +89,12 @@ class _Stop(Exception):
     pass
 
 
-def _bench(bridge, lay, model, ctx, args, report, save) -> int:
+def _bench(bridge, lay, model, ctx, args, report, save, qwen: bool = False) -> int:
     """Time ``--bench-cycles`` cycles of position 0's step, after its first million (its
     first norm and the start of its linears), in chunks of a million."""
-    from railnet.transformer import rope_cos_sin
-
     vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([2])[0])]
-    for key, base in (("rope_local", ctx.rope_local_base), ("rope_global", ctx.rope_global_base)):
-        cos, sin = rope_cos_sin(np.array([0]), ctx, base=base)
-        vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(np.concatenate([cos[0], sin[0]]))]
+    for key, table in _rope_tables(ctx, qwen, 0):
+        vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
     bridge.seq_write("host", vec)
     marks = []
 
@@ -147,13 +166,19 @@ def main() -> int:
     K = int(args.k)
 
     from hardware.rtl.layer_card import dispatch_word, tab_word
-    from hardware.rtl.layer_seq import ROLES, Gemma3Layout, gemma3_program
+    from hardware.rtl.layer_seq import (
+        ROLES,
+        Gemma3Layout,
+        Qwen2Layout,
+        gemma3_program,
+        qwen2_program,
+    )
     from hardware.rtl.verilator_sim import VerilatorBridge
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.card_lm_head import CardArgmax
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
-    from railnet.transformer import rms_norm, rope_cos_sin
+    from railnet.transformer import QwenContext, rms_norm
 
     report: dict = {
         "description": __doc__.split("\n\n")[0],
@@ -172,20 +197,27 @@ def main() -> int:
         model.n_layers = min(args.layers, model.n_layers)
     ctx = model.ctx
     L = model.n_layers
+    qwen = isinstance(ctx, QwenContext)
+    report["model_family"] = "qwen2" if qwen else "gemma3"
     # the card first: its build (Verilator, its C++ compile some GB) needs only the model's
     # shapes, before the host's reference holds the checkpoint and the LM head too
-    windows = [ctx.attn_window(b) for b in range(L)]
     inter = int(model._linears[0]["gate_proj"].out_features)
-    lay = Gemma3Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
     head_id = L * len(ROLES)
-    prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
+    if qwen:
+        lay = Qwen2Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
+        prog = qwen2_program(lay, ctx.q_scale, head_id=head_id)
+    else:
+        windows = [ctx.attn_window(b) for b in range(L)]
+        lay = Gemma3Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
+        prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
     vdepth = 1 << max(10, (lay.vwords - 1).bit_length())
     wdepth = 1 << max(10, (lay.wwords - 1).bit_length())
     pdepth = 1 << max(6, (len(prog) - 1).bit_length())
     seq = dict(hidden=ctx.hidden, inter=inter, heads=ctx.heads, kv_heads=ctx.kv_heads,
                head_dim=ctx.head_dim, layers=L, n_max=max(2, len(ids)), vdepth=vdepth,
                wdepth=wdepth, pdepth=pdepth, ldepth=256,
-               attn_lanes=args.attn_lanes, unit_clock=args.unit_clock)  # fmt: skip
+               attn_lanes=args.attn_lanes, unit_clock=args.unit_clock,
+               **({"act": "silu"} if qwen else {}))  # fmt: skip
     card = dict(
         num_tiles=args.tiles,
         rails=256,
@@ -219,7 +251,7 @@ def main() -> int:
 
     emu = Bf16wCardEmulator(args.model)
     model.attach_card(emu)
-    head = _load_head(Path(args.head))
+    head = _load_head(Path(args.head)) if Path(args.head).exists() else model.lm_head_linear()
     head_name = model._lm_head.name
 
     # the host: each step with the card's software model for the linears
@@ -269,11 +301,14 @@ def main() -> int:
         bridge.seq_write("l", enumerate(offsets))
         norms = []
         for b in range(L):
-            for name in (*lay.norms, "q_norm", "k_norm"):
+            for name in (*lay.norms, *(() if qwen else ("q_norm", "k_norm"))):
                 w = model._norms[b][name]
                 scale = (1.0 + w) if ctx.norm_offset != 0.0 else w
                 norms += [(lay.w(b, name) + k, _bits(s))
                           for k, s in enumerate(np.asarray(scale, dtype=np.float64))]  # fmt: skip
+            for role in lay.bias_roles if qwen else ():  # Qwen2's q / k / v biases
+                bias = np.asarray(model._biases[b][role], np.float64)
+                norms += [(lay.w(b, role) + k, _bits(x)) for k, x in enumerate(bias)]
         final = (1.0 + model._final_norm) if ctx.norm_offset != 0.0 else model._final_norm
         norms += [(lay.w(None, "final") + k, _bits(s))
                   for k, s in enumerate(np.asarray(final, dtype=np.float64))]  # fmt: skip
@@ -296,15 +331,12 @@ def main() -> int:
         save()
 
         if args.bench_cycles:  # the simulation's speed: a step's first cycles, its linears
-            return _bench(bridge, lay, model, ctx, args, report, save)
+            return _bench(bridge, lay, model, ctx, args, report, save, qwen)
         argmax = CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=K)
         steps = []
         for pos, t in enumerate(ids):
             vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([t])[0])]
-            for key, base in (("rope_local", ctx.rope_local_base),
-                              ("rope_global", ctx.rope_global_base)):  # fmt: skip
-                cos, sin = rope_cos_sin(np.array([pos]), ctx, base=base)
-                table = np.concatenate([cos[0], sin[0]])
+            for key, table in _rope_tables(ctx, qwen, pos):
                 vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
             bridge.seq_write("host", vec)
             host_io = bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out

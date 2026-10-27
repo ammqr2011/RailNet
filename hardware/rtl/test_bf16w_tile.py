@@ -648,11 +648,14 @@ def _run_batched(
     sram=None,
     tile_kw=None,
     flags=None,
+    cycles=None,
+    errors=None,
 ):
     """The batched tile: ``xs`` (batch, n_in) activations streamed together against each row
     of route ids; returns per row the batch results. ``clear``: flush once, then every pass
     reads-and-clears (acc_clear), so a wrong clear shows up in the next row. ``tile_kw``:
-    more of the tile's parameters; ``flags`` collects each row's defer_overflow."""
+    more of the tile's parameters; ``flags`` collects each row's defer_overflow, ``cycles``
+    each row's reduction (start to done)."""
     act_w = 32
     rails_cnt = len(rails_bf16)
     dut = RailNetBf16wTile(
@@ -710,12 +713,16 @@ def _run_batched(
             ctx.set(dut.start_reduction, 1)
             await ctx.tick()
             ctx.set(dut.start_reduction, 0)
-            for _ in range(batch * (rails_cnt + 16)):
+            for c in range(batch * (rails_cnt + 16)):
                 if ctx.get(dut.done):
                     y = ctx.get(dut.y)
                     out.append([(y >> (32 * b)) & 0xFFFFFFFF for b in range(batch)])
                     if flags is not None:
                         flags.append(ctx.get(dut.defer_overflow))
+                    if cycles is not None:
+                        cycles.append(c + 1)
+                    if errors is not None:
+                        errors.append(ctx.get(dut.range_error))
                     break
                 await ctx.tick()
             else:
@@ -792,6 +799,90 @@ def test_bf16w_tile_registered_accumulator_writes_equal_the_golden_model(batch, 
         for b in range(batch):
             want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
             assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
+
+
+@pytest.mark.parametrize(
+    "rate,batch,kw",
+    [
+        (2, 1, {}),
+        (4, 1, {"rmw_reg": True}),
+        (8, 2, {}),
+        (4, 3, {"sram": "model", "rmw_reg": True}),
+        (4, 1, {"tile_kw": {"acc_lanes": 2, "defer_depth": 16}}),
+        (2, 2, {"tile_kw": {"term_reg": True}}),
+    ],
+)
+def test_stage_b_r_rails_a_cycle_equals_the_golden_model(rate, batch, kw):
+    """stage_b_rate = R: the lanes' accumulators are R memories (rail r in memory r mod R)
+    and Stage B reads, scales and sums R rails a cycle. Runs of one rail, rails one apart
+    and R apart (the same memory back to back, then neighbours in different memories) and
+    random routes: every token's result is the golden model's -- with read-and-clear, so a
+    clear that missed a memory shows in the next row -- and the reduction is R times
+    shorter, give or take a cycle of the summing stage."""
+    rng = np.random.default_rng(500 + 10 * rate + batch)
+    rails_cnt, n_routes, n_in = 32, 24, 48
+    rails = (
+        rng.choice([-1, 1], rails_cnt)
+        * rng.uniform(1, 2, rails_cnt)
+        * 2.0 ** rng.integers(-20, 0, rails_cnt)
+    ).astype(np.float32)
+    rails[5] = 0.0  # a zero rail in a group: never out of range
+    rails_bf16 = f32_to_bf16_bits(rails)
+    codebook = [_word([(3, 1)]), _word([(3, 1), (4, -1)]), _word([(1, -1), (1 + rate, 1)])]
+    for _ in range(n_routes - len(codebook)):
+        picked = rng.choice(rails_cnt, int(rng.integers(1, 4)), replace=False)
+        codebook.append(_word([(int(r), int(rng.choice([-1, 1]))) for r in picked]))
+    if (kw.get("tile_kw") or {}).get("acc_lanes") == 2:
+        codebook.append(0)  # an empty entry: the bubble that empties the deferred FIFO
+    top = 2**31
+    xs = rng.integers(-top + 1, top, (batch, n_in))
+    rows = [np.zeros(n_in, int), np.tile([1, 2], n_in // 2), rng.integers(0, n_routes, n_in)]
+    if (kw.get("tile_kw") or {}).get("acc_lanes") == 2:  # bubbles after the three-term ones
+        rows = [np.concatenate([r, np.full(8, len(codebook) - 1)]) for r in rows]
+        xs = np.concatenate([xs, np.zeros((batch, 8), xs.dtype)], axis=1)
+    base = rail_exp_base(rails_bf16)
+    flags = [] if (kw.get("tile_kw") or {}).get("acc_lanes") == 2 else None
+    ref, fast = [], []
+    one_kw = dict(kw.get("tile_kw") or {})
+    got1 = _run_batched(
+        rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=True, cycles=ref,
+        **{**kw, "tile_kw": one_kw},
+    )  # fmt: skip
+    got = _run_batched(
+        rails_bf16, codebook, xs, rows, batch, exp_base=base, clear=True, cycles=fast,
+        flags=flags, **{**kw, "tile_kw": {**one_kw, "stage_b_rate": rate}},
+    )  # fmt: skip
+    assert got == got1
+    for i, (route_ids, ys) in enumerate(zip(rows, got)):
+        for b in range(batch):
+            want = int(exact_tile_row(xs[b], route_ids, codebook, rails_bf16, lanes=3))
+            assert ys[b] == want, f"row {i} token {b}: {hex(ys[b])} != golden {hex(want)}"
+    if flags is not None:
+        assert not any(flags)
+    walk = batch * rails_cnt
+    for c1, cr in zip(ref, fast):
+        assert c1 - cr == walk - walk // rate - 1, (ref, fast)
+
+
+@pytest.mark.parametrize("rate", [2, 4])
+def test_stage_b_r_rails_a_cycle_flags_a_rail_out_of_range(rate):
+    """A rail beyond Stage B's shift range is flagged wherever it sits in its group of R,
+    and a pass without one is not."""
+    ok = np.array([2.0**-3, 2.0**-7, 1.0, 0.5, 0.0, 0.25, 2.0, 4.0], dtype=np.float32)
+    base = rail_exp_base(f32_to_bf16_bits(ok))
+    codebook = [_word([(0, 1), (2, 1)])]
+    xs, rows = np.ones((1, 4), int), [np.zeros(4, int)]
+    for k in range(len(ok)):
+        rails = ok.copy()
+        rails[k] = 2.0**60  # 2^60 / 2^-7: beyond the 47 bits of shift
+        errors = []
+        _run_batched(f32_to_bf16_bits(rails), codebook, xs, rows, 1, exp_base=base,
+                     tile_kw={"stage_b_rate": rate}, errors=errors)  # fmt: skip
+        assert errors == [1], (k, errors)
+    errors = []
+    _run_batched(f32_to_bf16_bits(ok), codebook, xs, rows, 1, exp_base=base,
+                 tile_kw={"stage_b_rate": rate}, errors=errors)  # fmt: skip
+    assert errors == [0]
 
 
 def test_the_sram_model_garbles_a_word_read_while_written():

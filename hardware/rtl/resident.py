@@ -169,6 +169,7 @@ class ResidentWeightTop(wiring.Component):
         topk: int = 0,
         prog_overlap: bool = False,
         result_words: int = 1,
+        stage_b_rate: int = 1,
     ):
         if prog_overlap and (datapath != "bf16w" or codebook_banks != 2):
             raise ValueError("loading a codebook under a pass needs the exact card (bf16w) "
@@ -251,6 +252,8 @@ class ResidentWeightTop(wiring.Component):
             # the engine writes prog_entries codebook entries (or rails) a cycle
             prog_entries=prog_entries,
             result_words=result_words,
+            # Stage B walks stage_b_rate rails a cycle
+            stage_b_rate=stage_b_rate,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails

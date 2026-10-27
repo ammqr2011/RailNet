@@ -82,6 +82,7 @@ class RtlSimBridge:
         prog_overlap: bool = False,
         result_words: int = 1,
         wide_x: bool = False,
+        stage_b_rate: int = 1,
     ):
         # wide_x (batch > 1): the activations go in on the card's wide port (x_axis), an
         # input's B activations a beat, as the card's own dispatcher sends them -- the host's
@@ -137,6 +138,7 @@ class RtlSimBridge:
                 topk=topk,
                 prog_overlap=prog_overlap,
                 result_words=result_words,
+                stage_b_rate=stage_b_rate,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -180,6 +182,7 @@ class RtlSimBridge:
                 topk=topk,
                 prog_overlap=prog_overlap,
                 result_words=result_words,
+                stage_b_rate=stage_b_rate,
             )
         else:
             if topk:
@@ -204,6 +207,7 @@ class RtlSimBridge:
                 acc_lanes=acc_lanes,
                 defer_depth=defer_depth,
                 prog_entries=prog_entries,
+                stage_b_rate=stage_b_rate,
             )
         # The configuration the RTL reports in its capability registers (0x60-0x7C,
         # railnet/runtime/card_caps.py), which a driver can also read back itself.

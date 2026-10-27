@@ -190,6 +190,54 @@ class IntToFp32Pipe(wiring.Component):
         return m
 
 
+def _rail_group_memory(m: Module, name: str, depth: int, entries: int, rate: int):
+    """The rails (16 bits each, ``depth`` entries: the two banks' rails) as n = max(entries,
+    rate) memories interleaved by the entry's low bits: written ``entries`` a cycle as
+    ``_wide_codebook`` is, read ``rate`` consecutive entries a cycle. Returns (write,
+    read_group): ``write(en, word_addr, data, mask)`` writes slot k of ``data`` to entry
+    ``word_addr * entries + k`` where ``mask[k]``; ``read_group(g, tag)`` returns entries
+    ``g * rate ... g * rate + rate - 1`` (16 bits each, in order) a cycle later."""
+    n = max(entries, rate)
+    bank_depth = max(1, depth // n)
+    mems = []
+    for b in range(n):
+        mem = Memory(shape=unsigned(16), depth=bank_depth, init=[0] * bank_depth)
+        m.submodules[f"{name}{b}" if n > 1 else name] = mem
+        mems.append(mem)
+    writes = [mem.write_port() for mem in mems]
+    wsh = (n // entries - 1).bit_length()  # words of ``entries`` a memory row holds: 2^wsh
+
+    def write(en, word_addr, data, mask):
+        for b, wr in enumerate(writes):
+            k = b % entries  # the slot memory b takes, from words whose low bits say b // entries
+            row_ok = (word_addr[:wsh] == b // entries) if wsh else Const(1, 1)
+            m.d.comb += [
+                wr.en.eq(en & mask[k] & row_ok),
+                wr.addr.eq(word_addr[wsh:]),
+                wr.data.eq(data[k * 16 : (k + 1) * 16]),
+            ]
+
+    def read_group(g, tag: str):
+        gsh = (n // rate - 1).bit_length()  # groups of ``rate`` a memory row holds: 2^gsh
+        ports = []
+        for mem in mems:
+            rd = mem.read_port(domain="sync")
+            m.d.comb += rd.addr.eq(g[gsh:])
+            ports.append(rd.data)
+        if gsh == 0:
+            return Cat(*ports)
+        sel = Signal(gsh, name=f"{name}_{tag}_sel")
+        m.d.sync += sel.eq(g[:gsh])
+        data = Signal(16 * rate, name=f"{name}_{tag}_data")
+        with m.Switch(sel):
+            for c in range(n // rate):
+                with m.Case(c):
+                    m.d.comb += data.eq(Cat(*ports[c * rate : (c + 1) * rate]))
+        return data
+
+    return write, read_group
+
+
 def _wide_codebook(m: Module, name: str, width: int, depth: int, entries: int):
     """A codebook (or rail) memory that takes ``entries`` writes a cycle: ``entries`` banks
     interleaved by the low address bits, each ``depth / entries`` deep. Returns
@@ -496,9 +544,17 @@ class StageALaneBatched(wiring.Component):
         banks: int = 1,
         write_reg: bool = False,
         sram: str | None = None,
+        rate: int = 1,
     ):
         if batch < 1:
             raise ValueError("a lane holds at least one token")
+        # rate = R > 1: the accumulators are R memories, rail r in memory r mod R at word
+        # r // R, so Stage B reads R rails a cycle (g_addr a group of R rails, g_data their
+        # R words, rail g R + j at bits [j B acc_w, ...)); Stage A's read-modify-write takes
+        # the one memory its rail is in, the flush and the clears every memory at once
+        if rate < 1 or rate & (rate - 1) or rails % rate or (rate > 1 and rails < 2 * rate):
+            raise ValueError("rate must be a power of two dividing the rails, at most half")
+        self.rate = rate
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
         # sram: what holds the accumulators. None: an inferred memory (block RAM on an FPGA;
@@ -529,6 +585,7 @@ class StageALaneBatched(wiring.Component):
         # compared a cycle early. Stage A is a cycle deeper (the top's drain waits for it).
         self.write_reg = write_reg
         self.ridx_w = max(1, (rails - 1).bit_length())
+        self.gidx_w = max(1, (rails // rate - 1).bit_length())
         super().__init__(
             ({"a_bank": In(1), "b_bank": In(1)} if banks == 2 else {})
             | {
@@ -538,33 +595,43 @@ class StageALaneBatched(wiring.Component):
                 "valid": In(1),
                 "flush": In(1),
                 "flushing": Out(1),
-                "g_addr": In(self.ridx_w),
-                "g_data": Out(unsigned(batch * acc_w)),
+                "g_addr": In(self.gidx_w),
+                "g_data": Out(unsigned(rate * batch * acc_w)),
                 "clear": In(1),
             }
         )
 
     def elaborate(self, platform):
         m = Module()
-        B, AW, CW = self.batch, self.act_w, self.acc_w  # noqa: N806
-        rds, wrs = [], []
+        B, AW, CW, R = self.batch, self.act_w, self.acc_w, self.rate  # noqa: N806
+        sel_w = (R - 1).bit_length()
+        words = self.rails // R
+        rds, wrs = [], []  # [bank][memory]: the accumulator bank's R memories
         for k in range(self.banks):
-            rd, wr = _accumulator_memory(m, f"mem{k}", B * CW, self.rails, self.sram)
-            rds.append(rd)
-            wrs.append(wr)
+            rk, wk = [], []
+            for j in range(R):
+                name = f"mem{k}" if R == 1 else f"mem{k}_{j}"
+                rd, wr = _accumulator_memory(m, name, B * CW, words, self.sram)
+                rk.append(rd)
+                wk.append(wr)
+            rds.append(rk)
+            wrs.append(wk)
         if self.banks == 2:
             a_bank, b_bank = self.a_bank, self.b_bank
         else:
             a_bank = b_bank = Const(0, 1)
 
-        fcnt = Signal(range(self.rails + 1))
+        def word_of(rail):  # a rail's word in its memory, and its memory
+            return rail[sel_w:] if R > 1 else rail
+
+        fcnt = Signal(range(words + 1))
         flushing_sig = Signal()
         m.d.comb += self.flushing.eq(flushing_sig)
         with m.If(self.flush):
             m.d.sync += [flushing_sig.eq(1), fcnt.eq(0)]
         with m.Elif(flushing_sig):
             m.d.sync += fcnt.eq(fcnt + 1)
-            with m.If(fcnt == self.rails - 1):
+            with m.If(fcnt == words - 1):
                 m.d.sync += flushing_sig.eq(0)
 
         r1_rail = Signal(self.ridx_w)
@@ -583,7 +650,18 @@ class StageALaneBatched(wiring.Component):
         r2_written_rail = Signal(self.ridx_w)
         r2_written_data = Signal(B * CW)
         r2_written_valid = Signal()
-        bram_val = rds[0].data if self.banks == 1 else Mux(a_bank, rds[1].data, rds[0].data)
+
+        def bank_data(k):  # the word bank k read for the term in the read-modify-write
+            if R == 1:
+                return rds[k][0].data
+            data = Signal(B * CW, name=f"rmw_data{k}")
+            with m.Switch(r1_rail[:sel_w]):
+                for j in range(R):
+                    with m.Case(j):
+                        m.d.comb += data.eq(rds[k][j].data)
+            return data
+
+        bram_val = bank_data(0) if self.banks == 1 else Mux(a_bank, bank_data(1), bank_data(0))
         effective_old = Signal(B * CW)
         if self.write_reg:
             # w: the value computed last cycle, written this cycle (r2_written_* below);
@@ -607,9 +685,8 @@ class StageALaneBatched(wiring.Component):
             old = effective_old[b * CW : (b + 1) * CW].as_signed()
             nb = Signal(signed(CW), name=f"new{b}")
             m.d.comb += [nb.eq(old + Mux(r1_sign, -xb, xb)), new_val[b * CW : (b + 1) * CW].eq(nb)]
-        m.d.comb += self.g_data.eq(
-            rds[0].data if self.banks == 1 else Mux(b_bank, rds[1].data, rds[0].data)
-        )
+        group = [Cat(*(rds[k][j].data for j in range(R))) for k in range(self.banks)]
+        m.d.comb += self.g_data.eq(group[0] if self.banks == 1 else Mux(b_bank, group[1], group[0]))
         with m.If(r1_valid & ~flushing_sig):
             m.d.sync += [
                 r2_written_rail.eq(r1_rail),
@@ -627,25 +704,32 @@ class StageALaneBatched(wiring.Component):
         for k in range(self.banks):
             a_owns = a_bank == k
             b_owns = b_bank == k
-            # Stage A's term owns a bank's read port while it is issued or in the
-            # read-modify-write stage; Stage B reads it otherwise
-            m.d.comb += rds[k].addr.eq(
-                Mux(a_owns & (~b_owns | self.valid | r1_valid_any), self.rail, self.g_addr)
-            )
             # Stage B's read-and-clear: an inferred memory returns a word's old value while
             # it is cleared in the same cycle; a macro's read of it is undefined, so with a
             # macro the clear is written a cycle later, to the word read the cycle before
             if self.sram is None:
                 clear_k, clear_addr = b_owns & self.clear, self.g_addr
             else:
-                clear_k, clear_addr = Signal(name=f"clear{k}_d"), Signal(self.ridx_w)
+                clear_k, clear_addr = Signal(name=f"clear{k}_d"), Signal(self.gidx_w)
                 m.d.sync += [clear_k.eq(b_owns & self.clear), clear_addr.eq(self.g_addr)]
-            with m.If(a_owns & flushing_sig):
-                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(fcnt), wrs[k].data.eq(0)]
-            with m.Elif(a_owns & wr_valid):
-                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(wr_rail), wrs[k].data.eq(wr_data)]
-            with m.Elif(clear_k):
-                m.d.comb += [wrs[k].en.eq(1), wrs[k].addr.eq(clear_addr), wrs[k].data.eq(0)]
+            for j in range(R):
+                rd, wr = rds[k][j], wrs[k][j]
+                mine = wr_rail[:sel_w] == j if R > 1 else Const(1, 1)
+                # Stage A's term owns a bank's read port while it is issued or in the
+                # read-modify-write stage; Stage B reads it otherwise
+                m.d.comb += rd.addr.eq(
+                    Mux(
+                        a_owns & (~b_owns | self.valid | r1_valid_any),
+                        word_of(self.rail),
+                        self.g_addr,
+                    )
+                )
+                with m.If(a_owns & flushing_sig):
+                    m.d.comb += [wr.en.eq(1), wr.addr.eq(fcnt), wr.data.eq(0)]
+                with m.Elif(a_owns & wr_valid & mine):
+                    m.d.comb += [wr.en.eq(1), wr.addr.eq(word_of(wr_rail)), wr.data.eq(wr_data)]
+                with m.Elif(clear_k):
+                    m.d.comb += [wr.en.eq(1), wr.addr.eq(clear_addr), wr.data.eq(0)]
         return m
 
 
@@ -660,8 +744,15 @@ class _StageBBase(wiring.Component):
         extra: dict,
         external_rails: bool = False,
         batch: int = 1,
+        rate: int = 1,
     ):
         self.rails, self.acc_w, self.lanes = rails, acc_w, lanes
+        # rate = R > 1: R rails a cycle -- g_addr a group of R rails, each lane's g_data
+        # their R words of accumulators (StageALaneBatched rate), rail_rd_data R rails
+        if rate < 1 or rate & (rate - 1) or rails % rate or (rate > 1 and rails < 2 * rate):
+            raise ValueError("rate must be a power of two dividing the rails, at most half")
+        self.rate = rate
+        self.gidx_w = max(1, (rails // rate - 1).bit_length())
         # batch = B > 1: each lane's g_data holds B accumulators per rail; Stage B walks
         # the rails once per token b and returns B results (y_out: token b at bits
         # [32 b, 32 b + 32))
@@ -675,7 +766,7 @@ class _StageBBase(wiring.Component):
             "start": In(1),
             "busy": Out(1),
             "done": Out(1),
-            "g_addr": Out(self.ridx_w),
+            "g_addr": Out(self.gidx_w),
             "rail_prog_en": In(1),
             "rail_prog_addr": In(self.ridx_w),
             "rail_prog_data": In(unsigned(16)),
@@ -687,17 +778,21 @@ class _StageBBase(wiring.Component):
             "g_clear": Out(1),
         }
         for k in range(lanes):
-            ports[f"g{k}_data"] = In(signed(acc_w) if batch == 1 else unsigned(batch * acc_w))
+            ports[f"g{k}_data"] = In(
+                signed(acc_w) if batch == 1 and rate == 1 else unsigned(rate * batch * acc_w)
+            )
         if external_rails:
-            ports["rail_rd_data"] = In(unsigned(16))
+            ports["rail_rd_data"] = In(unsigned(16 * rate))
         super().__init__(ports | extra)
 
     def _issue(self, m):
         """Rail memory + the issue counter; returns (rail data, issued_valid, issued_last),
         the synchronous reads' results for the index issued the cycle before."""
+        groups = self.rails // self.rate
+        issue_idx = Signal(range(groups))
         if self.external_rails:
             rail_data = self.rail_rd_data
-        else:
+        elif self.rate == 1:
             rail_mem = Memory(shape=unsigned(16), depth=2 * self.rails, init=[0] * (2 * self.rails))
             m.submodules.rail_mem = rail_mem
             r_rd = rail_mem.read_port(domain="sync")
@@ -706,18 +801,25 @@ class _StageBBase(wiring.Component):
                 r_wr.en.eq(self.rail_prog_en),
                 r_wr.addr.eq(Cat(self.rail_prog_addr[: self.ridx_w], self.prog_bank)),
                 r_wr.data.eq(self.rail_prog_data),
+                r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank)),
             ]
             rail_data = r_rd.data
-        issue_idx = Signal(range(self.rails))
+        else:  # R memories, rail r in memory r mod R: a group of R rails a read
+            write, read_group = _rail_group_memory(m, "rail_mem", 2 * self.rails, 1, self.rate)
+            write(
+                self.rail_prog_en,
+                Cat(self.rail_prog_addr[: self.ridx_w], self.prog_bank),
+                self.rail_prog_data,
+                Const(1, 1),
+            )
+            rail_data = read_group(Cat(issue_idx[: self.gidx_w], self.active_bank), "rd")
         self._issuing = issuing = Signal()
         last_issue = Signal()
         m.d.comb += [
             self.g_issue.eq(issuing),
-            self.g_addr.eq(issue_idx[: self.ridx_w]),
-            last_issue.eq(issue_idx == self.rails - 1),
+            self.g_addr.eq(issue_idx[: self.gidx_w]),
+            last_issue.eq(issue_idx == groups - 1),
         ]
-        if not self.external_rails:
-            m.d.comb += r_rd.addr.eq(Cat(issue_idx[: self.ridx_w], self.active_bank))
         self._starting = starting = Signal()
         m.d.comb += starting.eq(self.start & ~self.busy)
         # batched: the rails once per token, token by token
@@ -747,12 +849,17 @@ class _StageBBase(wiring.Component):
         m.d.sync += issued_first.eq(issuing & (issue_idx == 0))
         return rail_data, issued_valid, issued_last
 
-    def _g_sum(self):
+    def _g_sum(self, j: int = 0):
+        """The lanes' sum for rail j of the group read (the issued token's accumulators)."""
+
         def g(k):
             data = getattr(self, f"g{k}_data")
-            if self.batch == 1:
+            if self.batch == 1 and self.rate == 1:
                 return data
-            return data.word_select(self._issued_b, self.acc_w).as_signed()
+            word = data[j * self.batch * self.acc_w : (j + 1) * self.batch * self.acc_w]
+            if self.batch == 1:
+                return word.as_signed()
+            return word.word_select(self._issued_b, self.acc_w).as_signed()
 
         total = g(0)
         for k in range(1, self.lanes):
@@ -833,6 +940,11 @@ class StageBExact(_StageBBase):
     T+3  t = p << shift registered
     T+4  acc += t (the pass's first term loads acc: no clear at the start)
     then acc -> float32 through IntToFp32Pipe (4 cycles), and done.
+
+    ``rate`` = R > 1: a group of R rails a cycle (the lanes' accumulators and the rails R
+    memories each), T+1 to T+3 R times side by side, T+4 their R terms summed (registered)
+    and T+5 acc += that sum: a walk of rails / R cycles, one cycle deeper. Integer
+    addition in any order is the same sum: the result is the one-rail walk's, bit for bit.
     """
 
     def __init__(
@@ -844,6 +956,7 @@ class StageBExact(_StageBBase):
         fp16_rails: bool = False,
         external_rails: bool = False,
         batch: int = 1,
+        rate: int = 1,
     ):
         self.shift_max = shift_max
         self.shift_w = max(1, shift_max.bit_length())
@@ -851,10 +964,13 @@ class StageBExact(_StageBBase):
         extra = {"rail_exp_base": In(8), "range_error": Out(1)}
         if fp16_rails:
             extra["rail_fp16"] = In(1)
-        super().__init__(rails, acc_w, lanes, extra, external_rails=external_rails, batch=batch)
+        super().__init__(
+            rails, acc_w, lanes, extra, external_rails=external_rails, batch=batch, rate=rate
+        )
 
     def elaborate(self, platform):
         m = Module()
+        R = self.rate  # noqa: N806
         sum_w = self.acc_w + 2
         sig_w = 11 if self.fp16_rails else 8  # FP16: 10 mantissa bits + hidden
         prod_w = sum_w + sig_w + 1  # times a signed (sig_w + 1)-bit significand
@@ -863,68 +979,86 @@ class StageBExact(_StageBBase):
         rail_data, issued_valid, issued_last = self._issue(m)
         m.submodules.to_f = to_f = IntToFp32Pipe(wide_w)
 
-        # T+1: the rail is decoded as it leaves its memory, and its sign goes onto the
-        # significand (a signed sig_w + 1 bit number), so T+2 is the multiply alone --
-        # s * (+/- sig) is the same integer as +/- (s * sig).
-        e = rail_data[7:15]
-        sig = Signal(sig_w)
-        e_eff = Signal(8)
-        if not self.fp16_rails:
-            m.d.comb += sig.eq(Cat(rail_data[0:7], e != 0))  # hidden bit unless subnormal
-            m.d.comb += e_eff.eq(Mux(e == 0, 1, e))
-        else:
-            e_h = rail_data[10:15]
-            m.d.comb += [
-                sig.eq(
-                    Mux(
-                        self.rail_fp16,
-                        Cat(rail_data[0:10], e_h != 0),
-                        Cat(rail_data[0:7], e != 0),
-                    )
-                ),
-                e_eff.eq(Mux(self.rail_fp16, Mux(e_h == 0, 1, e_h), Mux(e == 0, 1, e))),
-            ]
-        k = Signal(signed(10))
-        m.d.comb += k.eq(e_eff - self.rail_exp_base)
-        s1_valid, s1_last, s1_sum = Signal(), Signal(), Signal(signed(sum_w))
-        s1_ssig, s1_k, s1_nonzero = Signal(signed(sig_w + 1)), Signal(signed(10)), Signal()
+        s1_valid, s1_last = Signal(), Signal()
         s1_first, s2_first, s3_first = Signal(), Signal(), Signal()
         m.d.sync += [
             s1_first.eq(self._issued_first),
             s2_first.eq(s1_first),
             s3_first.eq(s2_first),
-        ]
-        m.d.sync += [
             s1_valid.eq(issued_valid),
             s1_last.eq(issued_last),
-            s1_sum.eq(self._g_sum()),
-            s1_ssig.eq(Mux(rail_data[15], -sig, sig)),
-            s1_k.eq(k),
-            s1_nonzero.eq(rail_data[0:15] != 0),
         ]
-
-        s2_valid, s2_last, s2_p, s2_k = (
-            Signal(),
-            Signal(),
-            Signal(signed(prod_w)),
-            Signal(self.shift_w),
-        )
+        s2_valid, s2_last = Signal(), Signal()
+        m.d.sync += [s2_valid.eq(s1_valid), s2_last.eq(s1_valid & s1_last)]
+        s3_valid, s3_last = Signal(), Signal()
+        m.d.sync += [s3_valid.eq(s2_valid), s3_last.eq(s2_valid & s2_last)]
         range_err = Signal()
-        m.d.sync += [
-            s2_valid.eq(s1_valid),
-            s2_last.eq(s1_valid & s1_last),
-            s2_p.eq(s1_sum * s1_ssig),
-            s2_k.eq(s1_k[: self.shift_w]),
-        ]
+        out_of_range = []
+        terms = []
+        for j in range(R):
+            rail = rail_data[16 * j : 16 * (j + 1)]
+            sfx = "" if R == 1 else f"_{j}"
+            # T+1: the rail is decoded as it leaves its memory, and its sign goes onto the
+            # significand (a signed sig_w + 1 bit number), so T+2 is the multiply alone --
+            # s * (+/- sig) is the same integer as +/- (s * sig).
+            e = rail[7:15]
+            sig = Signal(sig_w, name=f"sig{sfx}")
+            e_eff = Signal(8, name=f"e_eff{sfx}")
+            if not self.fp16_rails:
+                m.d.comb += sig.eq(Cat(rail[0:7], e != 0))  # hidden bit unless subnormal
+                m.d.comb += e_eff.eq(Mux(e == 0, 1, e))
+            else:
+                e_h = rail[10:15]
+                m.d.comb += [
+                    sig.eq(
+                        Mux(
+                            self.rail_fp16,
+                            Cat(rail[0:10], e_h != 0),
+                            Cat(rail[0:7], e != 0),
+                        )
+                    ),
+                    e_eff.eq(Mux(self.rail_fp16, Mux(e_h == 0, 1, e_h), Mux(e == 0, 1, e))),
+                ]
+            k = Signal(signed(10), name=f"k{sfx}")
+            m.d.comb += k.eq(e_eff - self.rail_exp_base)
+            s1_sum = Signal(signed(sum_w), name=f"s1_sum{sfx}")
+            s1_ssig = Signal(signed(sig_w + 1), name=f"s1_ssig{sfx}")
+            s1_k, s1_nonzero = Signal(signed(10), name=f"s1_k{sfx}"), Signal(name=f"s1_nz{sfx}")
+            m.d.sync += [
+                s1_sum.eq(self._g_sum(j)),
+                s1_ssig.eq(Mux(rail[15], -sig, sig)),
+                s1_k.eq(k),
+                s1_nonzero.eq(rail[0:15] != 0),
+            ]
+            s2_p = Signal(signed(prod_w), name=f"s2_p{sfx}")
+            s2_k = Signal(self.shift_w, name=f"s2_k{sfx}")
+            m.d.sync += [s2_p.eq(s1_sum * s1_ssig), s2_k.eq(s1_k[: self.shift_w])]
+            # A zero rail (+0 / -0) adds nothing whatever its shift, so it is never out of
+            # range: a palette padded with zeros next to rails 2^-7..2^-3 would otherwise
+            # always flag.
+            out_of_range.append(s1_nonzero & ((s1_k < 0) | (s1_k > self.shift_max)))
+            s3_t = Signal(signed(term_w), name=f"s3_t{sfx}")
+            m.d.sync += s3_t.eq(s2_p << s2_k)
+            terms.append(s3_t)
         with m.If(self._starting):
             m.d.sync += range_err.eq(0)
-        # A zero rail (+0 / -0) adds nothing whatever its shift, so it is never out of range:
-        # a palette padded with zeros next to rails 2^-7..2^-3 would otherwise always flag.
-        with m.Elif(s1_valid & s1_nonzero & ((s1_k < 0) | (s1_k > self.shift_max))):
+        with m.Elif(s1_valid & Cat(*out_of_range).any()):
             m.d.sync += range_err.eq(1)
 
-        s3_valid, s3_last, s3_t = Signal(), Signal(), Signal(signed(term_w))
-        m.d.sync += [s3_valid.eq(s2_valid), s3_last.eq(s2_valid & s2_last), s3_t.eq(s2_p << s2_k)]
+        if R == 1:
+            t_valid, t_last, t_first, t_sum = s3_valid, s3_last, s3_first, terms[0]
+        else:  # T+4: the group's R terms summed
+            t_valid, t_last, t_first = Signal(), Signal(), Signal()
+            t_sum = Signal(signed(wide_w))
+            total = terms[0]
+            for t in terms[1:]:
+                total = total + t
+            m.d.sync += [
+                t_valid.eq(s3_valid),
+                t_last.eq(s3_valid & s3_last),
+                t_first.eq(s3_first),
+                t_sum.eq(total),
+            ]
 
         acc = Signal(signed(wide_w))
         acc_done = Signal()  # the last term has been added: convert
@@ -940,8 +1074,8 @@ class StageBExact(_StageBBase):
         m.d.sync += [done_sig.eq(0), acc_done.eq(0)]
         with m.If(self._starting):
             m.d.sync += pending.eq(1)
-        with m.If(s3_valid):
-            m.d.sync += [acc.eq(Mux(s3_first, s3_t, acc + s3_t)), acc_done.eq(s3_last)]
+        with m.If(t_valid):
+            m.d.sync += [acc.eq(Mux(t_first, t_sum, acc + t_sum)), acc_done.eq(t_last)]
         m.d.comb += [to_f.i.eq(acc), to_f.valid_in.eq(acc_done)]
         if self.batch == 1:
             with m.If(to_f.valid_out):
@@ -986,6 +1120,7 @@ class RailNetBf16wTile(wiring.Component):
         acc_lanes: int | None = None,
         defer_depth: int = 32,
         prog_entries: int = 1,
+        stage_b_rate: int = 1,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -1011,6 +1146,11 @@ class RailNetBf16wTile(wiring.Component):
         if acc_lanes < lanes and (defer_depth < 2 or defer_depth & (defer_depth - 1)):
             raise ValueError("defer_depth must be a power of two, at least 2")
         self.acc_lanes, self.defer_depth = acc_lanes, defer_depth
+        # stage_b_rate = R > 1: Stage B walks R rails a cycle (StageBExact rate, the lanes'
+        # accumulators R memories each): a pass's reduction takes rails / R cycles
+        if stage_b_rate > 1 and stage_b != "exact":
+            raise ValueError("Stage B's R rails a cycle are the exact Stage B's")
+        self.stage_b_rate = stage_b_rate
         # prog_entries > 1: the tile's own codebook takes that many entries a programming
         # write (RouteDecoderN; prog_cb_addr is then a word, prog_cb_mask picks the slots)
         self.prog_entries = prog_entries
@@ -1051,6 +1191,7 @@ class RailNetBf16wTile(wiring.Component):
             raise ValueError("the accumulator macros are for the exact tile")
         self.sram = sram
         ridx_w = max(1, (rails - 1).bit_length())
+        gidx_w = max(1, (rails // stage_b_rate - 1).bit_length())
         if external_decoder:
             decoder_ports = {}
             for k in range(lanes):
@@ -1072,7 +1213,7 @@ class RailNetBf16wTile(wiring.Component):
             ({"rail_fp16": In(1)} if fp16_rails else {})
             | ({"acc_a_bank": In(1), "acc_b_bank": In(1)} if overlap else {})
             | (
-                {"rail_addr": Out(ridx_w), "rail_rd_data": In(unsigned(16))}
+                {"rail_addr": Out(gidx_w), "rail_rd_data": In(unsigned(16 * stage_b_rate))}
                 if external_rails
                 else {}
             )
@@ -1131,7 +1272,7 @@ class RailNetBf16wTile(wiring.Component):
                 shared_read_port=True,
                 banks=2 if self.overlap else 1,
             )
-            if self.batch == 1 and not self.rmw_reg and self.sram is None
+            if self.batch == 1 and not self.rmw_reg and self.sram is None and self.stage_b_rate == 1
             else StageALaneBatched(
                 rails=self.rails,
                 act_w=self.act_w,
@@ -1140,6 +1281,7 @@ class RailNetBf16wTile(wiring.Component):
                 banks=2 if self.overlap else 1,
                 write_reg=self.rmw_reg,
                 sram=self.sram,
+                rate=self.stage_b_rate,
             )
             for _ in range(self.acc_lanes)
         ]
@@ -1203,6 +1345,7 @@ class RailNetBf16wTile(wiring.Component):
                 fp16_rails=self.fp16_rails,
                 external_rails=self.external_rails,
                 batch=self.batch,
+                rate=self.stage_b_rate,
             )
             m.d.comb += [
                 stg_b.rail_exp_base.eq(self.rail_exp_base),

@@ -24,6 +24,7 @@ from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
 from hardware.rtl.bf16w_tile import (
     RailNetBf16wTile,
     RouteDecoderPair,
+    _rail_group_memory,
     _wide_codebook,
     term_width,
 )
@@ -60,7 +61,13 @@ class RailNetGrid(wiring.Component):
         acc_lanes: int | None = None,
         defer_depth: int = 32,
         prog_entries: int = 1,
+        stage_b_rate: int = 1,
     ):
+        # stage_b_rate = R > 1: every tile's Stage B walks R rails a cycle (RailNetBf16wTile);
+        # the shared rail memory then gives R rails a read (_rail_group_memory)
+        if stage_b_rate > 1 and datapath != "bf16w":
+            raise ValueError("Stage B's R rails a cycle are a BF16-weight (exact) grid option")
+        self.stage_b_rate = stage_b_rate
         if batch < 1 or (batch > 1 and datapath != "bf16w"):
             raise ValueError("batched passes are a BF16-weight (exact) grid option")
         # batch = B > 1: every tile takes B activation vectors per beat against one set of
@@ -356,6 +363,7 @@ class RailNetGrid(wiring.Component):
                     acc_lanes=self.acc_lanes,
                     defer_depth=self.defer_depth,
                     prog_entries=self.prog_entries,
+                    stage_b_rate=self.stage_b_rate,
                 )
                 if self.acc_lanes < self.lanes:
                     defer_flags.append(tile.defer_overflow)
@@ -407,11 +415,16 @@ class RailNetGrid(wiring.Component):
 
         if self.rail_share:
             # one rail memory (two banks), read at tile 0's issue index for every tile;
-            # prog_entries > 1: that many memories, interleaved by the rail's low bits
+            # prog_entries > 1 or stage_b_rate > 1: the larger of the two memories,
+            # interleaved by the rail's low bits (written prog_entries, read R a cycle)
             ridx_w = max(1, (self.rails - 1).bit_length())
-            n = self.prog_entries
+            n, rate = self.prog_entries, self.stage_b_rate
             sel_w = (n - 1).bit_length()
-            write, read = _wide_codebook(m, "rail_mem", 16, 2 * (1 << ridx_w), n)
+            gidx_w = max(1, (self.rails // rate - 1).bit_length())
+            if rate == 1:
+                write, read = _wide_codebook(m, "rail_mem", 16, 2 * (1 << ridx_w), n)
+            else:
+                write, read_group = _rail_group_memory(m, "rail_mem", 2 * (1 << ridx_w), n, rate)
             write(
                 self.prog_rail_en,
                 Cat(self.prog_rail_addr[: ridx_w - sel_w], self.prog_bank),
@@ -419,7 +432,10 @@ class RailNetGrid(wiring.Component):
                 self.prog_rail_mask,
             )
             r_addr = tiles[0].rail_addr
-            rails_rd = read(Cat(r_addr[:sel_w], r_addr[sel_w:], self.active_bank), "rd")
+            if rate == 1:
+                rails_rd = read(Cat(r_addr[:sel_w], r_addr[sel_w:], self.active_bank), "rd")
+            else:
+                rails_rd = read_group(Cat(r_addr[:gidx_w], self.active_bank), "rd")
             for tile in tiles:
                 m.d.comb += tile.rail_rd_data.eq(rails_rd)
 
