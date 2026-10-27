@@ -1,0 +1,198 @@
+{
+  "description": "What an output group costs the batched exact card: cycles by tokens per pass.",
+  "measured": "2026-10-27",
+  "design": "ResidentWeightTop(datapath='bf16w', num_tiles=4, rails=256, lanes=3, codebook_banks=1, weight_port='onchip', batch=B, stage_b_rate=4), layer sequencer",
+  "method": "layers of [2, 4, 6] output groups x 64 and 2048 inputs, B tokens per dispatch, loaded resident; simulated cycles of the second of two dispatches (host writes, activation stream, results), every token's results equal to the golden model; fitted to groups x cycles_per_group + per_layer at each input count (python research/card_batched_cycles.py --batches 1,2,4 --stage-b-rate 4 --overlap-only; the run was interrupted by a container restart before its last row, which was measured alone with the same seed)",
+  "model": "a layer of G groups: G x max(in + input_extra, stage_b_bound_cycles_per_group) + per_layer_at_small_in + per_layer_per_input x (in - small_in)",
+  "rows": [
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 564
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 732
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 900
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 4520
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 8632
+    },
+    {
+      "batch": 1,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 12744
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 765
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 1071
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 1377
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 6636
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 10748
+    },
+    {
+      "batch": 2,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 14860
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 2,
+      "steady_cycles": 1168
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 4,
+      "steady_cycles": 1750
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 64,
+      "groups": 6,
+      "steady_cycles": 2332
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 2,
+      "steady_cycles": 10869
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 4,
+      "steady_cycles": 14981
+    },
+    {
+      "batch": 4,
+      "overlap": true,
+      "in_features": 2048,
+      "groups": 6,
+      "steady_cycles": 19093
+    }
+  ],
+  "fits": {
+    "batch=1, overlap=True": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 84.0,
+          "per_layer": 396.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2056.0,
+          "per_layer": 408.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 8.0,
+      "input_extra": 8.0,
+      "stage_b_bound_cycles_per_group": 84.0,
+      "per_layer_at_small_in": 396.0,
+      "per_layer_per_input": 0.006,
+      "small_in": 64
+    },
+    "batch=2, overlap=True": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 153.0,
+          "per_layer": 459.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2056.0,
+          "per_layer": 2524.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 8.0,
+      "input_extra": 8.0,
+      "stage_b_bound_cycles_per_group": 153.0,
+      "per_layer_at_small_in": 459.0,
+      "per_layer_per_input": 1.041,
+      "small_in": 64
+    },
+    "batch=4, overlap=True": {
+      "by_in_features": {
+        "64": {
+          "cycles_per_group": 291.0,
+          "per_layer": 586.0,
+          "max_residual": 0.0
+        },
+        "2048": {
+          "cycles_per_group": 2056.0,
+          "per_layer": 6757.0,
+          "max_residual": 0.0
+        }
+      },
+      "per_group_beyond_inputs": 8.0,
+      "input_extra": 8.0,
+      "stage_b_bound_cycles_per_group": 291.0,
+      "per_layer_at_small_in": 586.0,
+      "per_layer_per_input": 3.11,
+      "small_in": 64
+    }
+  },
+  "evidence_tier": "SIMULATED (cycle-accurate RTL simulation through the real driver)"
+}
