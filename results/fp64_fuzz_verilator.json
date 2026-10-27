@@ -1,6 +1,6 @@
 {
  "description": "The layer unit's float64 operators against the host's float64, bit for bit, over millions\nof operands each: the RTL compiled by Verilator, the reference in numpy.",
- "measured": "2026-10-26",
+ "measured": "2026-10-27",
  "evidence_tier": "SIMULATED (Verilator-compiled RTL against the host's float64)",
  "seed": 2026,
  "runs": [
@@ -147,8 +147,24 @@
    "build_s": 2.0,
    "sim_s": 76.1,
    "mcases_per_s": 1.31
+  },
+  {
+   "unit": "silu",
+   "cases": 100000000,
+   "mismatches": 0,
+   "examples": [],
+   "result_classes": {
+    "zero": 341563,
+    "subnormal": 836743,
+    "normal": 98709059,
+    "inf": 112635,
+    "nan": 0
+   },
+   "build_s": 142.5,
+   "sim_s": 1016.9,
+   "mcases_per_s": 0.1
   }
  ],
- "total_cases": 900000000,
+ "total_cases": 1000000000,
  "total_mismatches": 0
 }
