@@ -1445,6 +1445,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "A small model, where the layer arithmetic (run per sequence) is a large share of a step; the gain grows with the share of linears (weights read once for B tokens).",
     },
+    {
+        "claim_id": "CLM-99",
+        "category": "Layer sequencer: a second model family (Qwen2) on the card",
+        "claim": "The card's layer sequencer runs a Qwen2 decode step with no host step: LayerSeq(act='silu') with qwen2_program -- the q / k / v biases added from wmem, one rotary table, grouped-query attention, SiLU times up (SiluMul, the host's operation order) -- and every token's hidden state, final norm and top-k words equal the host's QwenContext.forward_block with the card's linear arithmetic, bit for bit.",
+        "claimed_value": "A two-layer Qwen2 model (hidden 64, intermediate 128, four query heads on two key-value heads, head 16 wide, vocabulary 64) on a 4-tile two-lane card with a top-4 unit: three tokens, each the host's bits in all 64 hidden and final-norm values and the top-4 ids and values; 31,321 / 31,330 / 31,348 cycles a token; nothing over the host interface during a token. SiluMul: 100,000,000 operand sets against transformer.silu(a) * b, 0 mismatches (CLM-95).",
+        "source": "hardware/rtl/layer_seq.py (Qwen2Layout, qwen2_program, act='silu', ADD aux=1, the units' own issues), hardware/rtl/layer_unit.py (SiluMul); tests/hardware/test_layer_card_qwen.py",
+        "reproduction_command": "python -m pytest -q -W ignore -s tests/hardware/test_layer_card_qwen.py",
+        "reproduction_timeout_s": 10800,
+        "expected_result": "1 passed",
+        "actual_result": "CONFIRMED 2026-10-27: 1 passed (cycles printed by the test)",
+        "evidence_tier": "SIMULATED (Amaranth simulator)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "The real Qwen2.5-0.5B-Instruct is compiled with its LM head (169 / 169 tensors, 0 bit mismatches against the checkpoint); its decode steps on the 12-tile card RTL (research/rtl_token_on_card_verilator.py on compiled_qwen) are the next run. Two faults fixed to get here: the RMSNorm epsilon is the model's (this one's 1e-5), and the rotary / activation units take only their own instruction's row issues.",
+    },
 ]
 
 
