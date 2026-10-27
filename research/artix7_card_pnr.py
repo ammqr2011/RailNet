@@ -19,6 +19,12 @@ NEXTPNR_XILINX and XC7_CHIPDB, or pass --nextpnr / --chipdb):
 
     python research/artix7_card_pnr.py --tiles 4 [--freq 75] [--route-code-groups 1]
         -> results/artix7_card_pnr_t4.json
+
+``--bitstream``: the routed design's FASM (nextpnr-xilinx ``--fasm``) through Project
+X-Ray's ``fasm2frames`` and ``xc7frames2bit`` into a .bit for the part (``--prjxray``: the
+prjxray checkout, its database and the built ``xc7frames2bit``). A bitstream of the P&R
+harness -- the card with its LFSR stimulus and signature LEDs, two clock pins -- not of
+the PCIe board: it shows the routed card is a complete, loadable configuration.
 """
 
 from __future__ import annotations
@@ -109,6 +115,13 @@ def main() -> int:
     ap.add_argument("--nextpnr", default=os.environ.get("NEXTPNR_XILINX", "nextpnr-xilinx"))
     ap.add_argument("--chipdb", default=os.environ.get("XC7_CHIPDB", ""))
     ap.add_argument("--out", default=None)
+    ap.add_argument("--bitstream", action="store_true", help="FASM -> frames -> .bit")
+    ap.add_argument("--prjxray", default=os.environ.get("PRJXRAY", "/home/user/openxc7/prjxray"))
+    ap.add_argument(
+        "--prjxray-db",
+        default=os.environ.get("PRJXRAY_DB", ""),
+        help="Project X-Ray database for the family (default: the chipdb's, artix7)",
+    )
     args = ap.parse_args()
     nextpnr = shutil.which(args.nextpnr) or args.nextpnr
     if not Path(nextpnr).exists() or not Path(args.chipdb).is_file():
@@ -185,6 +198,9 @@ def main() -> int:
         "--log",
         str(pnr_log),
     ]
+    fasm = BUILD / f"{name}.fasm"
+    if args.bitstream:
+        cmd += ["--fasm", str(fasm)]
     t1 = time.perf_counter()
     proc = subprocess.run(cmd, capture_output=True, text=True)
     t_pnr = time.perf_counter() - t1
@@ -221,6 +237,7 @@ def main() -> int:
         "synth_s": round(t_synth, 1),
         "pnr_s": round(t_pnr, 1),
         "pnr_log_tail": text.splitlines()[-8:] if not routed else None,
+        "bitstream": _bitstream(args, fasm, name) if args.bitstream and routed else None,
         "evidence_tier": "PLACED & ROUTED (nextpnr-xilinx timing on the Project X-Ray "
         "database: an open-source estimate, not Vivado sign-off; no PCIe core, DRAM "
         "controller or board)",
@@ -232,6 +249,47 @@ def main() -> int:
     print(json.dumps({k: report[k] for k in ("routed", "clocks", "timing_met")}, indent=2))
     print(f"-> {out}")
     return 0 if routed else 1
+
+
+def _bitstream(args, fasm: Path, name: str) -> dict:
+    """The routed design's FASM -> frames (prjxray fasm2frames) -> .bit (xc7frames2bit)."""
+    import hashlib
+
+    xray = Path(args.prjxray)
+    # the chipdb is built in nextpnr-xilinx/xilinx/, beside the database it came from
+    db = Path(args.prjxray_db or Path(args.chipdb).parent / "external" / "prjxray-db" / "artix7")
+    frames, bit = BUILD / f"{name}.frames", BUILD / f"{name}.bit"
+    env = dict(os.environ, PYTHONPATH=f"{xray}:{xray / 'third_party' / 'fasm'}")
+    t0 = time.perf_counter()
+    f2f = subprocess.run(
+        [sys.executable, str(xray / "utils" / "fasm2frames.py"), "--part", PART,
+         "--db-root", str(db), "--sparse", str(fasm), str(frames)],
+        capture_output=True, text=True, env=env,
+    )  # fmt: skip
+    out = {"fasm_lines": sum(1 for _ in fasm.open()) if fasm.exists() else 0,
+           "fasm2frames_rc": f2f.returncode}  # fmt: skip
+    if f2f.returncode:
+        out["fasm2frames_err"] = f2f.stderr.splitlines()[-6:]
+        return out
+    tool = shutil.which("xc7frames2bit") or str(xray / "build" / "tools" / "xc7frames2bit")
+    f2b = subprocess.run(
+        [tool, f"--part_file={db / PART / 'part.yaml'}", f"--part_name={PART}",
+         f"--frm_file={frames}", f"--output_file={bit}"],
+        capture_output=True, text=True,
+    )  # fmt: skip
+    out["xc7frames2bit_rc"] = f2b.returncode
+    if f2b.returncode or not bit.exists():
+        out["xc7frames2bit_err"] = (f2b.stderr or f2b.stdout).splitlines()[-6:]
+        return out
+    data = bit.read_bytes()
+    out |= {
+        "bit_file": str(bit.relative_to(ROOT)),
+        "bit_bytes": len(data),
+        "bit_sha256": hashlib.sha256(data).hexdigest(),
+        "frames": sum(1 for _ in frames.open()),
+        "s": round(time.perf_counter() - t0, 1),
+    }
+    return out
 
 
 if __name__ == "__main__":
