@@ -344,6 +344,14 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
+0. **(2026-10-27) Onaylı 9 madde — ayrıntı PROGRESS'in en üstünde.** Açık işler: KV-port testlerinin ve sentetik
+   Qwen kart testinin sonucu (eps düzeltmesiyle yeniden koşuyor); Qwen2.5-0.5B derlemesi (`compiled_qwen`,
+   `--resume` ile devam) → `research/rtl_token_on_card_verilator.py --artifact compiled_qwen --head compiled_qwen
+   --model model_data_qwen/model.safetensors --attn-lanes 8 --prog-overlap --result-words 8`; Stage B R=4 ölçüm
+   dosyası (`scratchpad/rate4_json.py`) → `main_design.py` yeniden koşturma → makale; `attn_lanes_cycles.py`,
+   `attn_long_context.py`, `layer_seq_synth.py --attn-lanes 8 --hierarchy` (bellek yoğun, tek başına). openXC7
+   derlemesi kullanıcı izni bekliyor (otomatik sınıflandırıcı dış kaynaklı kodu derlemeyi engelledi).
+
 1. **TTFT kalanı** (18 s): plan kurmada boyutlandırma ve doldurma iki kez zamanlıyor; CompiledTensor
    JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
 2. **v3 adım döngüsü ölçüldü, sınırda:** AVX-512 gather 2.5× yavaş (bu Xeon), movzx/bayt-ofset

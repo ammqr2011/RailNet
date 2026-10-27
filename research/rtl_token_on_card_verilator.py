@@ -216,7 +216,7 @@ def main() -> int:
     seq = dict(hidden=ctx.hidden, inter=inter, heads=ctx.heads, kv_heads=ctx.kv_heads,
                head_dim=ctx.head_dim, layers=L, n_max=max(2, len(ids)), vdepth=vdepth,
                wdepth=wdepth, pdepth=pdepth, ldepth=256,
-               attn_lanes=args.attn_lanes, unit_clock=args.unit_clock,
+               attn_lanes=args.attn_lanes, unit_clock=args.unit_clock, eps=ctx.eps,
                **({"act": "silu"} if qwen else {}))  # fmt: skip
     card = dict(
         num_tiles=args.tiles,

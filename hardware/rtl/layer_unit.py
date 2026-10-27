@@ -1282,35 +1282,45 @@ class AttnHead(wiring.Component):
         )
 
     def _kv_port(self, m: Module, s_en, m_en, v_width: int):
-        """The cache's answers (kv_port): a FIFO each for key and value beats, taken by the
-        scores (the mix) as they issue; a side waits -- ``s_en`` / ``m_en`` low -- while it
-        issues and its FIFO is empty. Returns the registered key beat, value beat and (v32)
-        base, a cycle after their issue, as the on-chip memories' reads."""
+        """The cache's answers (kv_port): a FIFO a lane each for key and value beats (lane 0's
+        value FIFO with the key's base, v32), taken by the scores (the mix) as they issue; a
+        side waits -- ``s_en`` / ``m_en`` low -- while it issues and its FIFOs are empty.
+        Returns the registered key beat, value beat and (v32) base, a cycle after their
+        issue, as the on-chip memories' reads."""
         D, F = self.lanes, self.kv_fifo  # noqa: N806
-        kq = SyncFIFOBuffered(width=64 * LANES * D, depth=F)
-        vw = v_width * D + (13 if self.v32 else 0)
-        vq = SyncFIFOBuffered(width=vw, depth=F)
-        m.submodules.k_rsp_q, m.submodules.v_rsp_q = kq, vq
-        v_in = Cat(self.v_rsp_data, self.v_rsp_base) if self.v32 else self.v_rsp_data
+        width = 64 * LANES
+        k_rd, v_rd = Signal(width * D), Signal(v_width * D)
+        v_base = Signal(signed(13)) if self.v32 else None
+        k_rdy, v_rdy = Signal(), Signal()
+        self._k_pop = self._in_scores & k_rdy
+        self._v_pop = self._in_mix & v_rdy
+        for u in range(D):
+            kq = SyncFIFOBuffered(width=width, depth=F)
+            extra = 13 if self.v32 and u == 0 else 0
+            vq = SyncFIFOBuffered(width=v_width + extra, depth=F)
+            m.submodules[f"k_rsp_q{u}"], m.submodules[f"v_rsp_q{u}"] = kq, vq
+            v_in = self.v_rsp_data[v_width * u : v_width * (u + 1)]
+            m.d.comb += [
+                kq.w_data.eq(self.k_rsp_data[width * u : width * (u + 1)]),
+                kq.w_en.eq(self.k_rsp_valid),
+                vq.w_data.eq(Cat(v_in, self.v_rsp_base) if extra else v_in),
+                vq.w_en.eq(self.v_rsp_valid),
+                kq.r_en.eq(self._in_scores),
+                vq.r_en.eq(self._in_mix),
+            ]
+            if u == 0:  # every lane's FIFO holds as many beats as lane 0's
+                m.d.comb += [k_rdy.eq(kq.r_rdy), v_rdy.eq(vq.r_rdy)]
+            with m.If(self._k_pop):
+                m.d.sync += k_rd[width * u : width * (u + 1)].eq(kq.r_data)
+            with m.If(self._v_pop):
+                m.d.sync += v_rd[v_width * u : v_width * (u + 1)].eq(vq.r_data[:v_width])
+                if extra:
+                    m.d.sync += v_base.eq(vq.r_data[v_width:])
         m.d.comb += [
-            kq.w_data.eq(self.k_rsp_data),
-            kq.w_en.eq(self.k_rsp_valid),
-            vq.w_data.eq(v_in),
-            vq.w_en.eq(self.v_rsp_valid),
-            s_en.eq(~self._in_scores | kq.r_rdy),
-            m_en.eq(~self._in_mix | vq.r_rdy),
-            kq.r_en.eq(self._in_scores),
-            vq.r_en.eq(self._in_mix),
+            s_en.eq(~self._in_scores | k_rdy),
+            m_en.eq(~self._in_mix | v_rdy),
         ]
-        self._k_pop = self._in_scores & kq.r_rdy
-        self._v_pop = self._in_mix & vq.r_rdy
-        k_rd, v_all = Signal(64 * LANES * D), Signal(vw)
-        with m.If(self._k_pop):
-            m.d.sync += k_rd.eq(kq.r_data)
-        with m.If(self._v_pop):
-            m.d.sync += v_all.eq(vq.r_data)
-        v_base = v_all[v_width * D :].as_signed() if self.v32 else None
-        return k_rd, v_all[: v_width * D], v_base
+        return k_rd, v_rd, v_base
 
     def _kv_requests(self, m: Module, take):
         """The beats a run's scores and mix will read, asked for in their order: the keys
