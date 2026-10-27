@@ -46,7 +46,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 OUT = ROOT / "results" / "fp64_fuzz_verilator.json"
-UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope", "i2f")
+UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope", "i2f", "silu")
 I2F_W = 113  # the exact Stage B's integer (StageBExact on 256 rails)
 
 _HARNESS = r"""
@@ -102,7 +102,7 @@ def _wrapper(unit: str):
 
     from hardware.rtl.bf16w_tile import IntToFp32Pipe
     from hardware.rtl.fp64 import Fp64Add, Fp64Div, Fp64Mul, Fp64Sqrt
-    from hardware.rtl.layer_unit import Fp64Exp, Fp64Rint, GeluTanh, Rope
+    from hardware.rtl.layer_unit import Fp64Exp, Fp64Rint, GeluTanh, Rope, SiluMul
 
     class Fuzz(wiring.Component):
         def __init__(self):
@@ -113,14 +113,14 @@ def _wrapper(unit: str):
             m = Module()
             make = {"add": Fp64Add, "mul": Fp64Mul, "div": Fp64Div, "sqrt": Fp64Sqrt,
                     "rint": Fp64Rint, "exp": Fp64Exp, "gelu": GeluTanh, "rope": Rope,
-                    "i2f": lambda: IntToFp32Pipe(I2F_W)}  # fmt: skip
+                    "i2f": lambda: IntToFp32Pipe(I2F_W), "silu": SiluMul}  # fmt: skip
             m.submodules.u = u = make[unit]()
             if unit == "i2f":  # the integer's low 64 bits in a, the rest in b
                 m.d.comb += u.i.eq(Cat(self.a, self.b)[:I2F_W])
                 m.d.comb += [u.valid_in.eq(self.valid_in), self.valid_out.eq(u.valid_out)]
                 m.d.comb += self.y.eq(u.f)
                 return m
-            if unit == "gelu":
+            if unit in ("gelu", "silu"):
                 m.d.comb += [u.x.eq(self.a), u.mul.eq(self.b)]
             elif unit == "rope":
                 m.d.comb += [u.x.eq(self.a), u.other.eq(self.b), u.cos.eq(self.c),
@@ -384,12 +384,12 @@ def operands(unit: str, rng, n: int, first: bool):
             _bits_any(rng, n - 5 * k),
         ])  # fmt: skip
         b = z
-    elif unit == "gelu":
+    elif unit in ("gelu", "silu"):
         k = n // 6
         x = np.concatenate([
             rng.standard_normal(2 * k) * 3.0,  # the MLP's range
             _scaled(rng, k, -1074, 0),
-            rng.uniform(-60, 60, k),  # past tanh's saturation
+            rng.uniform(-90, 90, k),  # past tanh's saturation, SiLU's clip at +-60
             _scaled(rng, k, -200, 200),  # x^3 overflowing and underflowing
             _finite(_bits_any(rng, n - 5 * k)),
         ])  # fmt: skip
@@ -410,7 +410,7 @@ def operands(unit: str, rng, n: int, first: bool):
     else:
         raise ValueError(unit)
     a, b, c, d = _with_specials([a, b, np.zeros(len(a)), np.zeros(len(a))], first,
-                                finite=unit == "gelu")  # fmt: skip
+                                finite=unit in ("gelu", "silu"))  # fmt: skip
     if len(ctl) != len(a):
         ctl = np.concatenate([np.zeros(len(a) - len(ctl), np.uint8), ctl])
     return a, b, c, d, ctl
@@ -442,6 +442,10 @@ def reference(unit: str, a, b, c, d, ctl) -> np.ndarray:
             v = exp_reference(a)
         elif unit == "gelu":
             v = gelu_tanh_reference(a, b)
+        elif unit == "silu":
+            from railnet.transformer import silu
+
+            v = silu(a) * b
         elif unit == "rope":
             rot = np.where(ctl == 1, -b, b)
             v = a * c + rot * d

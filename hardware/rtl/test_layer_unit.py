@@ -781,3 +781,48 @@ def test_key_value_heads_back_to_back_overlap_and_give_the_hosts_bits(heads, lan
             np.testing.assert_array_equal(got[r][h], want[h].view(np.uint64), err_msg=f"run {r}")
     _, serial = _attend_runs_rtl(runs, q_scale, lanes, banks=1, n_max=n + 8)
     assert cycles < serial, (cycles, serial)
+
+
+def test_silu_mul_is_the_hosts():
+    """SwiGLU's silu(gate) * up (railnet/transformer.py's silu, hostmath.exp): the host's
+    bits over the MLP's range, tiny values, both signs, and past the clip at +-60."""
+    from hardware.rtl.layer_unit import SiluMul
+    from railnet.transformer import silu
+
+    rng = np.random.default_rng(19)
+    x = np.concatenate(
+        [
+            rng.standard_normal(200) * 3.0,
+            rng.standard_normal(40) * 1e-6,
+            rng.uniform(-90, 90, 40),
+            [0.0, -0.0, 1.0, -1.0, 60.0, -60.0, 61.0, -61.0, 1e-300, 700.0, -700.0],
+        ]
+    )
+    mul = np.concatenate([rng.standard_normal(len(x) - 10) * 2.0, np.ones(10)])
+    with np.errstate(all="ignore"):
+        want = (silu(x) * mul).view(np.uint64)
+    dut = SiluMul()
+    out = []
+
+    async def tb(ctx):
+        for xv, mv in zip(x.view(np.uint64), mul.view(np.uint64)):
+            ctx.set(dut.x, int(xv))
+            ctx.set(dut.mul, int(mv))
+            ctx.set(dut.valid_in, 1)
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                out.append(ctx.get(dut.y))
+        ctx.set(dut.valid_in, 0)
+        for _ in range(dut.LATENCY + 2):
+            await ctx.tick()
+            if ctx.get(dut.valid_out):
+                out.append(ctx.get(dut.y))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    got = np.array(out, dtype=np.uint64)
+    assert len(got) == len(x)
+    bad = np.flatnonzero(got != want)
+    assert not bad.size, [(x[i], hex(got[i]), hex(want[i])) for i in bad[:5]]

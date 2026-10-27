@@ -41,7 +41,7 @@ from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.fp64 import Fp64Add
-from hardware.rtl.layer_unit import LANES, AttnHead, GeluTanh, RmsNorm8, Rope
+from hardware.rtl.layer_unit import LANES, AttnHead, GeluTanh, RmsNorm8, Rope, SiluMul
 
 # operations
 END, NORM, LIN, ROPE, KVW, ATTN, GELU, ADD = range(8)
@@ -74,8 +74,9 @@ class Op:
           m: key-value heads; the key is written at position ``pos``
     ATTN  a: queries, c: output, w: first slot, m: heads, aux: sliding window (0: none),
           imm: the query scale (float64 bits)
-    GELU  a: gate, b: up, c: gelu(gate) * up, n: length
-    ADD   a + b -> c, n: length
+    GELU  a: gate, b: up, c: act(gate) * up, n: length -- the MLP's activation, the tanh GELU
+          (Gemma) or SiLU (Llama, Qwen: ``LayerSeq(act="silu")``)
+    ADD   a + b -> c, n: length; aux 1: b from wmem at w instead (a linear's bias)
     """
 
     op: int
@@ -119,7 +120,7 @@ class LayerSeq(wiring.Component):
 
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
                  wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1,
-                 res_words=1, unit_clock="enable", batch=1):  # fmt: skip
+                 res_words=1, unit_clock="enable", batch=1, act="gelu"):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -144,6 +145,9 @@ class LayerSeq(wiring.Component):
         if unit_clock not in ("enable", "gated"):
             raise ValueError("unit_clock must be 'enable' or 'gated'")
         self.unit_clock = unit_clock
+        if act not in ("gelu", "silu"):
+            raise ValueError("act must be 'gelu' (Gemma) or 'silu' (Llama, Qwen)")
+        self.act = act
         if not 1 <= batch <= LANES:
             raise ValueError(f"batch must be 1 to {LANES} (a row of each sequence a beat-row)")
         self.batch = batch
@@ -353,7 +357,7 @@ class LayerSeq(wiring.Component):
         # ---- the units, eight of each element-wise one ----
         norm_h, norm_d = RmsNorm8(self.hidden, self.eps), RmsNorm8(hd, self.eps)
         adds = [Fp64Add() for _ in range(W)]
-        gelus = [GeluTanh() for _ in range(W)]
+        gelus = [(GeluTanh if self.act == "gelu" else SiluMul)() for _ in range(W)]
         ropes = [Rope() for _ in range(W)]
         # the query heads of a key-value head together, sharing its keys' and values' reads
         attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads * B,
@@ -403,10 +407,11 @@ class LayerSeq(wiring.Component):
 
         # ---- ADD / GELU: eight elements a cycle ----
         is_add = f["op"] == ADD
+        add_w = is_add & f["aux"][0]  # an ADD whose b is in wmem (a bias)
         for k in range(W):
             m.d.comb += [
                 adds[k].a.eq(lane(ra_data, k)),
-                adds[k].b.eq(lane(rb_data, k)),
+                adds[k].b.eq(Mux(add_w, lane(wr_data, k), lane(rb_data, k))),
                 adds[k].sub.eq(0),
                 adds[k].valid_in.eq(v_iss & is_add),
                 gelus[k].x.eq(lane(ra_data, k)),
@@ -644,7 +649,8 @@ class LayerSeq(wiring.Component):
             with m.State("EW"):
                 m.d.comb += self.busy.eq(1)
                 rows = f["n"] >> 3
-                m.d.comb += [ra_row.eq((f["a"] >> 3) + i), rb_row.eq((f["b"] >> 3) + i)]
+                m.d.comb += [ra_row.eq((f["a"] >> 3) + i), rb_row.eq((f["b"] >> 3) + i),
+                             wr_row.eq((f["w"] >> 3) + i)]  # fmt: skip
                 with m.If(i < rows):
                     m.d.sync += [i.eq(i + 1), v_iss.eq(1)]
                 with m.If(ew_v):
@@ -1108,7 +1114,101 @@ def gemma3_program(
     return prog
 
 
+@dataclass
+class Qwen2Layout:
+    """Where a Qwen2 (or Llama) model's vectors live in vmem, and its norm scales and q / k /
+    v biases in wmem: two norms a layer (input_layernorm, post_attention_layernorm), no
+    q / k norms, one rotary table, biases on q, k and v (Qwen2; none for Llama)."""
+
+    hidden: int
+    inter: int
+    heads: int
+    kv_heads: int
+    head_dim: int
+    layers: int
+    topk: int = 0
+    biases: bool = True
+
+    def __post_init__(self):
+        q, kv = self.heads * self.head_dim, self.kv_heads * self.head_dim
+        sizes = [
+            ("h", self.hidden), ("hn", self.hidden), ("q", q), ("k", kv), ("v", kv),
+            ("qr", q), ("kr", kv), ("att", q), ("o", self.hidden), ("g", self.inter),
+            ("u", self.inter), ("p", self.inter), ("d", self.hidden),
+            ("rope", 2 * self.head_dim), ("hf", self.hidden), ("top", 2 * self.topk + 1),
+        ]  # fmt: skip
+        self.v, at = {}, 0
+        for name, size in sizes:
+            self.v[name] = at
+            at += size
+        self.vwords = at
+        if any(size % LANES for name, size in sizes if name != "top"):
+            raise ValueError(f"the layer unit's vectors are multiples of {LANES} words")
+        self.norms = ("input_layernorm", "post_attention_layernorm")
+        self.bias_roles = ("q_proj", "k_proj", "v_proj") if self.biases else ()
+        self.per = 2 * self.hidden + (q + 2 * kv if self.biases else 0)
+        self.wwords = self.per * self.layers + self.hidden  # then the final norm's scale
+
+    def w(self, layer: int | None, name: str) -> int:
+        """Where a norm's scale or a bias is in wmem (None, "final": the final norm's)."""
+        if layer is None:
+            return self.layers * self.per
+        base = layer * self.per
+        if name in self.norms:
+            return base + self.norms.index(name) * self.hidden
+        q, kv = self.heads * self.head_dim, self.kv_heads * self.head_dim
+        return base + 2 * self.hidden + {"q_proj": 0, "k_proj": q, "v_proj": q + kv}[name]
+
+
+def qwen2_program(lay: Qwen2Layout, q_scale: float, head_id: int | None = None) -> list[Op]:
+    """Every layer of a Qwen2 (or Llama) decode step (``QwenContext.forward_block``, one
+    token), then END: the input norm, q / k / v and their biases (wmem), rotary, the KV cache,
+    the attention, o and the residual add, the post-attention norm, gate and up, SiLU(gate) *
+    up (a ``LayerSeq(act="silu")``), down and the residual add. ``head_id``: the final norm
+    and the LM head through the top-k unit, as ``gemma3_program``'s."""
+    import struct
+
+    v, hd = lay.v, lay.head_dim
+    scale = struct.unpack("<Q", struct.pack("<d", q_scale))[0]
+    q_n, kv_n = lay.heads * hd, lay.kv_heads * hd
+    prog = []
+    for layer in range(lay.layers):
+
+        def lin(role, a, n, c, mm):
+            prog.append(Op(LIN, a=a, n=n, c=c, m=mm, w=linear_id(layer, role)))  # noqa: B023
+
+        prog.append(Op(NORM, a=v["h"], c=v["hn"], n=0, m=1, w=lay.w(layer, "input_layernorm")))
+        for role, vec, size in (("q_proj", "q", q_n), ("k_proj", "k", kv_n), ("v_proj", "v", kv_n)):
+            lin(role, v["hn"], lay.hidden, v[vec], size)
+        for role, vec, size in (("q_proj", "q", q_n), ("k_proj", "k", kv_n), ("v_proj", "v", kv_n)):
+            if role in lay.bias_roles:  # q = q + b, in the host's order
+                prog.append(Op(ADD, a=v[vec], c=v[vec], n=size, w=lay.w(layer, role), aux=1))
+        prog.append(Op(ROPE, a=v["q"], c=v["qr"], b=v["rope"], m=lay.heads))
+        prog.append(Op(ROPE, a=v["k"], c=v["kr"], b=v["rope"], m=lay.kv_heads))
+        prog.append(Op(KVW, a=v["kr"], b=v["v"], w=layer * lay.kv_heads, m=lay.kv_heads))
+        prog.append(Op(ATTN, a=v["qr"], c=v["att"], w=layer * lay.kv_heads, m=lay.heads,
+                       imm=scale))  # fmt: skip
+        lin("o_proj", v["att"], q_n, v["o"], lay.hidden)
+        prog.append(Op(ADD, a=v["h"], b=v["o"], c=v["h"], n=lay.hidden))
+        prog.append(Op(NORM, a=v["h"], c=v["hn"], n=0, m=1,
+                       w=lay.w(layer, "post_attention_layernorm")))  # fmt: skip
+        lin("gate_proj", v["hn"], lay.hidden, v["g"], lay.inter)
+        lin("up_proj", v["hn"], lay.hidden, v["u"], lay.inter)
+        prog.append(Op(GELU, a=v["g"], b=v["u"], c=v["p"], n=lay.inter))
+        lin("down_proj", v["p"], lay.inter, v["d"], lay.hidden)
+        prog.append(Op(ADD, a=v["h"], b=v["d"], c=v["h"], n=lay.hidden))
+    if head_id is not None:
+        if not lay.topk:
+            raise ValueError("the LM head on the card needs the layout's topk")
+        prog.append(Op(NORM, a=v["h"], c=v["hf"], n=0, m=1, w=lay.w(None, "final")))
+        prog.append(Op(LIN, a=v["hf"], n=lay.hidden, c=v["top"], m=2 * lay.topk, w=head_id,
+                       aux=1))  # fmt: skip
+    prog.append(Op(END))
+    return prog
+
+
 __all__ = [
     "ADD", "ATTN", "END", "GELU", "INSTR_W", "KVW", "LIN", "NORM", "ROLES", "ROPE",
-    "Gemma3Layout", "LayerSeq", "Op", "gemma3_program", "linear_id",
+    "Gemma3Layout", "LayerSeq", "Op", "Qwen2Layout", "gemma3_program", "linear_id",
+    "qwen2_program",
 ]  # fmt: skip

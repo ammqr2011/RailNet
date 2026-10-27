@@ -958,7 +958,7 @@ class _Pipe:
     ready (constants: always), and an operation takes its operands delayed to the later of
     their cycles -- so a chain of fully pipelined units is aligned by construction."""
 
-    LAT = {"add": 3, "sub": 3, "mul": 3, "div": None, "rint": 1}
+    LAT = {"add": 3, "sub": 3, "mul": 3, "div": None, "rint": 1, "exp": None}
 
     def __init__(self, m: Module):
         self.m, self.n = m, 0
@@ -988,6 +988,8 @@ class _Pipe:
             u = Fp64Mul()
         elif kind == "div":
             u = Fp64Div()
+        elif kind == "exp":
+            u = Fp64Exp()
         else:
             u = Fp64Rint()
         self.m.submodules[f"{kind}{self.n}"] = u
@@ -996,7 +998,7 @@ class _Pipe:
             self.m.d.comb += u.b.eq(self.at(b, t))
         if hasattr(u, "valid_in"):
             self.m.d.comb += u.valid_in.eq(1)
-        lat = Fp64Div.LATENCY if kind == "div" else self.LAT[kind]
+        lat = {"div": Fp64Div.LATENCY, "exp": Fp64Exp.LATENCY}.get(kind) or self.LAT[kind]
         return (u.y, t + lat)
 
     def comb(self, fn, *vals, width: int = 64):
@@ -1057,6 +1059,39 @@ class GeluTanh(wiring.Component):
         lat = out[1]
         self.LATENCY = lat + 1
         m.d.sync += [self.y.eq(out[0]), self.valid_out.eq(_delay(m, self.valid_in, lat, "gv"))]
+        return m
+
+
+class SiluMul(wiring.Component):
+    """``silu(x) * mul`` in hardware, the host's bits (railnet/transformer.py: SwiGLU's
+    ``silu(gate) * up`` for Llama and Qwen): x clipped to [-60, 60] (np.clip: x's sign
+    kept), negated (exact), e = ``hostmath.exp`` of that (``Fp64Exp``), d = 1.0 + e,
+    s = x / d, then s * mul -- each one IEEE operation in the host's order. One a cycle,
+    ``LATENCY`` cycles to its result. Finite inputs (the host never feeds a NaN)."""
+
+    def __init__(self):
+        super().__init__(
+            {"x": In(64), "mul": In(64), "valid_in": In(1), "y": Out(64), "valid_out": Out(1)}
+        )
+        self.LATENCY = None
+
+    def elaborate(self, platform):
+        m = Module()
+        p = _Pipe(m)
+        c = p.const
+        x, mul = (self.x, 0), (self.mul, 0)
+        big = p.comb(lambda v: _gt(m, Cat(v[0:63], Const(0, 1)), Const(_bits(60.0), 64),
+                                   "silu_big"), x, width=1)  # fmt: skip
+        # -clip(x, -60, 60): |x| > 60 -> 60 with x's sign; then the sign flipped
+        neg = p.comb(lambda v, g: Cat(Mux(g, Const(_bits(60.0), 64)[0:63], v[0:63]), ~v[63]),
+                     x, big)  # fmt: skip
+        e = p.op("exp", neg)
+        d = p.op("add", c(1.0), e)
+        sv = p.op("div", x, d)
+        out = p.op("mul", sv, mul)
+        lat = out[1]
+        self.LATENCY = lat + 1
+        m.d.sync += [self.y.eq(out[0]), self.valid_out.eq(_delay(m, self.valid_in, lat, "sv"))]
         return m
 
 
@@ -1481,5 +1516,6 @@ __all__ = [
     "RmsNorm",
     "RmsNorm8",
     "Rope",
+    "SiluMul",
     "Softmax",
 ]

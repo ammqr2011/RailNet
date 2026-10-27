@@ -33,10 +33,10 @@ def _bench():
     return sys.modules[name]
 
 
-UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope", "i2f")
+UNITS = ("add", "mul", "div", "sqrt", "rint", "exp", "gelu", "rope", "i2f", "silu")
 # the result classes an operator cannot give: a square root or an integral value is never
-# subnormal; GELU takes finite operands only (the host never feeds it a NaN)
-NEVER = {"sqrt": {"subnormal"}, "rint": {"subnormal"}, "gelu": {"nan"}}
+# subnormal; GELU and SiLU take finite operands only (the host never feeds them a NaN)
+NEVER = {"sqrt": {"subnormal"}, "rint": {"subnormal"}, "gelu": {"nan"}, "silu": {"nan"}}
 
 
 @pytest.mark.parametrize("unit", UNITS)

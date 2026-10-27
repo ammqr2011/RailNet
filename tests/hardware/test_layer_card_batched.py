@@ -24,7 +24,10 @@ from hardware.rtl.test_layer_seq import TINY, _bits  # noqa: E402
 from tests.hardware.test_layer_card import tiny  # noqa: E402, F401 (the fixture)
 
 
-def test_two_sequences_decoded_together_are_each_the_hosts(tiny):  # noqa: F811
+@pytest.mark.parametrize("B", [2, 1])
+def test_sequences_decoded_together_are_each_the_hosts(tiny, B):  # noqa: F811
+    """B = 2: two sequences decoded together; B = 1 the same card one sequence at a time,
+    the cycles a step to compare (the test prints both)."""
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
@@ -36,7 +39,7 @@ def test_two_sequences_decoded_together_are_each_the_hosts(tiny):  # noqa: F811
     model.attach_card(emu)
     ctx = model.ctx
     L = model.n_layers
-    B, K = 2, 4
+    K = 4
     windows = [ctx.attn_window(b) for b in range(L)]
     lay = Gemma3Layout(ctx.hidden, TINY["intermediate_size"], ctx.heads, ctx.kv_heads,
                        ctx.head_dim, L, topk=K)  # fmt: skip
@@ -44,7 +47,7 @@ def test_two_sequences_decoded_together_are_each_the_hosts(tiny):  # noqa: F811
     head_id = L * len(ROLES)
     prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
     # each sequence its own tokens; the host decodes each alone (its linears on the emulator)
-    tokens = [[3, 1, 4], [2, 7, 1]]
+    tokens = [[3, 1, 4], [2, 7, 1]][:B]
     want, want_hn, want_top = [], [], []
     for seq_tokens in tokens:
         caches: list = [None] * L
@@ -66,6 +69,8 @@ def test_two_sequences_decoded_together_are_each_the_hosts(tiny):  # noqa: F811
     card = dict(datapath="bf16w", lanes=3, num_tiles=4, rails=rails, codebook_depth=512,
                 resident_words=4096, x_depth=128, prog_words=8192, topk=K, result_words=8,
                 batch=B)  # fmt: skip
+    if B == 1:  # (the batched card's wide port and token tags exist only batched)
+        card.pop("batch")
     bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
@@ -138,4 +143,4 @@ def test_two_sequences_decoded_together_are_each_the_hosts(tiny):  # noqa: F811
             vals = words[1::2].view(np.float32).astype(np.float64) * 2.0**scale
             np.testing.assert_array_equal(ids, want_top[sq][pos][0][0], msg)
             np.testing.assert_array_equal(vals, want_top[sq][pos][1][0], msg)
-    print("cycles a step, two sequences:", cycles)
+    print(f"cycles a step, {B} sequence(s):", cycles)
