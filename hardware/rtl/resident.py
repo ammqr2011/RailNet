@@ -315,6 +315,8 @@ class ResidentWeightTop(wiring.Component):
                     "r_axis_tvalid": Out(1),
                     "r_axis_tready": In(1),
                     "r_axis_tlast": Out(1),
+                    # batched: the beat's token (the gather sends them token by token)
+                    **({"r_axis_tuser": Out(range(batch))} if batch > 1 else {}),
                 }
             )
         if weight_port == "external":
@@ -1140,6 +1142,8 @@ class ResidentWeightTop(wiring.Component):
                 self.r_axis_tkeep.eq(c_keep),
                 self.r_axis_tlast.eq(c_last),
             ]
+            if self.batch > 1:
+                m.d.comb += self.r_axis_tuser.eq(core.m_axis_tuser)
         out_data = Signal(ACC_W)
         out_valid, out_last = Signal(), Signal()
         m.d.comb += [

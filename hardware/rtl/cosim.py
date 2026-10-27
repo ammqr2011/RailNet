@@ -317,8 +317,11 @@ class RtlSimBridge:
         instruction it is on (``pc``)."""
         return self._call("seq_perf")
 
-    def seq_run(self, pos: int, max_cycles: int = 2_000_000) -> int:
-        """Run the program for position ``pos``; the cycles to its END."""
+    def seq_run(self, pos, max_cycles: int = 2_000_000) -> int:
+        """Run the program for position ``pos`` (a batched sequencer: each sequence's, a
+        list); the cycles to its END."""
+        if not isinstance(pos, int):
+            pos = sum(int(p) << (16 * s) for s, p in enumerate(pos))
         return self._call("seq_run", int(pos), int(max_cycles))
 
     def get_link_status(self) -> dict[str, Any]:

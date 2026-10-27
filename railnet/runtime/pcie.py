@@ -2316,12 +2316,13 @@ class RailNetPCIeDriver:
             caps.get("datapath") != "bf16w"
             or handle.get("prog") is None
             or not caps.get("layer_sequencer")
-            or self._card_batch(caps) != 1
         ):
             raise RuntimeError(
                 "the card dispatches a layer itself on the exact card with its programming "
-                "engine and layer sequencer, one token a pass"
+                "engine and layer sequencer"
             )
+        # a batched card: the same writes; its dispatcher sends an input's B activations in
+        # one beat (the card's wide port), so ``beats`` and ``rows`` are a token's
         base, fmt = int(handle["rail_exp_base"]), handle.get("rail_format", "bf16")
         writes = [(REG_RAIL_EXP_BASE, (base & 0xFF) | (int(fmt == "fp16") << 8))]
         writes += self._load_writes(handle, caps, next_compiled)

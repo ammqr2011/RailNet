@@ -59,10 +59,15 @@ def dispatch_word(offset: int, value: int) -> int:
 class LinDispatch(wiring.Component):
     """The sequencer's linear port driven onto the resident top (module docstring)."""
 
-    def __init__(self, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024, words: int = 1):
+    def __init__(self, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024, words: int = 1,
+                 batch: int = 1):  # fmt: skip
         self.ldepth, self.ddepth, self.bdepth = ldepth, ddepth, bdepth
         # words = R: the card's results come R a beat (y_keep / res_keep: a prefix of them)
         self.words = words
+        # batch = B: B sequences' activations a beat (the card's wide port), every token's
+        # results back, each beat's token passed on (y_user / res_user)
+        self.batch = batch
+        B = batch  # noqa: N806
         super().__init__(
             {
                 # the tables: t_sel 0 the per-linear entries, 1 the writes, 2 the bubbles
@@ -71,7 +76,7 @@ class LinDispatch(wiring.Component):
                 "t_addr": In(16),
                 "t_data": In(TAB_W),
                 # the sequencer's side
-                "lin_data": In(32),
+                "lin_data": In(32 * B),
                 "lin_valid": In(1),
                 "lin_ready": Out(1),
                 "lin_last": In(1),
@@ -81,6 +86,7 @@ class LinDispatch(wiring.Component):
                 "res_keep": Out(words),
                 "res_valid": Out(1),
                 "res_ready": In(1),
+                **({"res_user": Out(range(B)), "y_user": In(range(B))} if B > 1 else {}),
                 # the card's side: an AXI-Lite master (writes), the activation stream, results
                 "awaddr": Out(12),
                 "awvalid": Out(1),
@@ -90,7 +96,7 @@ class LinDispatch(wiring.Component):
                 "wready": In(1),
                 "bvalid": In(1),
                 "bready": Out(1),
-                "x_data": Out(32),
+                "x_data": Out(32 * B),
                 "x_valid": Out(1),
                 "x_ready": In(1),
                 "x_last": Out(1),
@@ -221,13 +227,15 @@ class LinDispatch(wiring.Component):
                     self.res_valid.eq(self.y_valid),
                     self.y_ready.eq(self.res_ready),
                 ]
+                if self.batch > 1:
+                    m.d.comb += self.res_user.eq(self.y_user)
                 count = Signal(range(self.words + 1))  # the beat's results (a prefix)
                 for n in range(self.words):
                     with m.If(self.y_keep[n]):
                         m.d.comb += count.eq(n + 1)
                 with m.If(self.y_valid & self.res_ready):
                     m.d.sync += got.eq(got + count)
-                    with m.If(got + count >= rows):
+                    with m.If(got + count >= rows * self.batch):  # every token's
                         m.next = "IDLE"
         return m
 
@@ -245,9 +253,11 @@ class LayerCardTop(wiring.Component):
               "s_axi_wvalid", "s_axi_wready", "s_axi_bvalid", "s_axi_bready", "s_axis_tdata",
               "s_axis_tvalid", "s_axis_tready", "s_axis_tlast", "m_axis_tvalid",
               "m_axis_tready")  # fmt: skip
-    # a card with results R a beat (result_words): its wide stream is the dispatcher's alone
+    # a card with results R a beat (result_words), or batched: its wide streams are the
+    # dispatcher's alone
     _WIDE = ("r_axis_sel", "r_axis_tdata", "r_axis_tkeep", "r_axis_tvalid", "r_axis_tready",
-             "r_axis_tlast")  # fmt: skip
+             "r_axis_tlast", "r_axis_tuser", "x_axis_sel", "x_axis_tdata", "x_axis_tvalid",
+             "x_axis_tready", "x_axis_tlast")  # fmt: skip
 
     def __init__(self, seq: dict, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024,
                  **card):  # fmt: skip
@@ -256,9 +266,12 @@ class LayerCardTop(wiring.Component):
         if card.get("datapath") != "bf16w":
             raise ValueError("the layer sequencer drives the exact (bf16w) card")
         self.card = ResidentWeightTop(**card)
-        R = self.card.result_words  # noqa: N806
-        self.seq = LayerSeq(**(seq | {"res_words": R}))
-        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R)
+        R, B = self.card.result_words, self.card.batch  # noqa: N806
+        if B > 1 and R < 2:
+            raise ValueError("a batched layer card takes its results on the wide stream "
+                             "(result_words > 1: each beat's token with it)")  # fmt: skip
+        self.seq = LayerSeq(**(seq | {"res_words": R, "batch": B}))
+        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B)
         members = {}
         for name, mem in self.card.signature.members.items():
             if name in self._WIDE:
@@ -304,14 +317,30 @@ class LayerCardTop(wiring.Component):
             disp.awready.eq(card.s_axi_awready),
             disp.wready.eq(card.s_axi_wready),
             disp.bvalid.eq(card.s_axi_bvalid),
-            # activations
-            card.s_axis_tdata.eq(Mux(own, disp.x_data, self.s_axis_tdata)),
-            card.s_axis_tvalid.eq(Mux(own, disp.x_valid, self.s_axis_tvalid)),
-            card.s_axis_tlast.eq(Mux(own, disp.x_last, self.s_axis_tlast)),
-            self.s_axis_tready.eq(~own & card.s_axis_tready),
-            disp.x_ready.eq(card.s_axis_tready),
             self.m_axis_tvalid.eq(~own & card.m_axis_tvalid),
         ]
+        if card.batch == 1:  # activations: the host's, or the dispatcher's while it runs
+            m.d.comb += [
+                card.s_axis_tdata.eq(Mux(own, disp.x_data, self.s_axis_tdata)),
+                card.s_axis_tvalid.eq(Mux(own, disp.x_valid, self.s_axis_tvalid)),
+                card.s_axis_tlast.eq(Mux(own, disp.x_last, self.s_axis_tlast)),
+                self.s_axis_tready.eq(~own & card.s_axis_tready),
+                disp.x_ready.eq(card.s_axis_tready),
+            ]
+        else:  # the host's on s_axis, the dispatcher's an input's B a beat on x_axis
+            m.d.comb += [
+                card.s_axis_tdata.eq(self.s_axis_tdata),
+                card.s_axis_tvalid.eq(~own & self.s_axis_tvalid),
+                card.s_axis_tlast.eq(self.s_axis_tlast),
+                self.s_axis_tready.eq(~own & card.s_axis_tready),
+                card.x_axis_sel.eq(own),
+                card.x_axis_tdata.eq(disp.x_data),
+                card.x_axis_tvalid.eq(disp.x_valid),
+                card.x_axis_tlast.eq(disp.x_last),
+                disp.x_ready.eq(card.x_axis_tready),
+                disp.y_user.eq(card.r_axis_tuser),
+                seq.res_user.eq(disp.res_user),
+            ]
         # results: to the dispatcher while it runs a linear -- R a beat on the card's wide
         # stream, or (the top-k unit's entries) a word a beat
         if card.result_words == 1:

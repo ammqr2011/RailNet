@@ -796,6 +796,12 @@ class RmsNorm8(wiring.Component):
         tmp = [Signal(64, name=f"t{k}") for k in range(3)]
         inv = Signal(64)
         codes = {"add": 1, "div": 2, "sqrt": 4}
+        # the tree: this level's adds issued and back, and how many it has
+        t_iss, t_back = Signal(range(n_leaves + 1)), Signal(range(n_leaves + 1))
+        t_half = Signal(range(n_leaves + 1))
+        in_tree = Signal()
+        with m.If(in_tree & sadd.valid_out):
+            m.d.sync += [leaves[t_back].eq(sadd.y), t_back.eq(t_back + 1)]
 
         # ---- the output: (x * inv) * scale, a chunk a cycle ----
         k_out = Signal(range(self.chunks + 1))
@@ -827,7 +833,8 @@ class RmsNorm8(wiring.Component):
         with m.FSM():
             with m.State("IDLE"):
                 with m.If(self.start):
-                    m.d.sync += [tri.eq(0), c.eq(0), s.eq(0), leaves_done.eq(0)]
+                    m.d.sync += [tri.eq(0), c.eq(0), s.eq(0), leaves_done.eq(0), t_iss.eq(0),
+                                 t_back.eq(0), t_half.eq(n_leaves // 2)]  # fmt: skip
                     m.next = "SUM"
             with m.State("SUM"):
                 m.d.comb += [self.busy.eq(1), issue.eq(1),
@@ -843,20 +850,29 @@ class RmsNorm8(wiring.Component):
             with m.State("LEAVES"):  # the last leaves through the lanes and their tree
                 m.d.comb += self.busy.eq(1)
                 with m.If(leaves_done == n_leaves):
-                    m.next = "T0"
-            tree = []
-            width = n_leaves
-            while width > 1:
-                for k in range(width // 2):
-                    tree.append(("add", leaves[k], leaves[2 * k], leaves[2 * k + 1]))
-                width //= 2
+                    m.next = "TREE" if n_leaves > 2 else "T0"
+            if n_leaves > 2:
+                # the leaves' balanced tree a level at a time, each level's adds one a cycle
+                # into the pipelined adder (leaf k := leaf 2k + leaf 2k + 1: a level reads
+                # its pairs before its results land on the lower ones), the next level once
+                # its results are back
+                with m.State("TREE"):
+                    m.d.comb += [self.busy.eq(1), in_tree.eq(1)]
+                    with m.If(t_iss < t_half):
+                        m.d.sync += [op_a.eq(leaves[2 * t_iss]), op_b.eq(leaves[2 * t_iss + 1]),
+                                     go.eq(codes["add"]), t_iss.eq(t_iss + 1)]  # fmt: skip
+                    with m.If((t_back == t_half) & (t_iss == t_half)):
+                        m.d.sync += [t_iss.eq(0), t_back.eq(0), t_half.eq(t_half >> 1)]
+                        with m.If(t_half == 1):
+                            m.next = "T0"
             scalar = [
                 ("div", tmp[0], leaves[0], Const(_bits(float(n)), 64)),  # var
                 ("add", tmp[1], tmp[0], Const(_bits(self.eps), 64)),
                 ("sqrt", tmp[2], tmp[1], Const(0, 64)),
                 ("div", inv, Const(_bits(1.0), 64), tmp[2]),
             ]
-            ops = tree + scalar
+            # two leaves: their one add, as a scalar step (the tree's states cost a cycle more)
+            ops = ([("add", leaves[0], leaves[0], leaves[1])] if n_leaves == 2 else []) + scalar
             for idx, (op, dst, a, bb) in enumerate(ops):
                 name = f"T{idx}"
                 nxt = f"T{idx + 1}" if idx + 1 < len(ops) else "OUT"
