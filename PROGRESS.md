@@ -5,33 +5,31 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 ## YENİ: kullanıcının onayladığı 9 madde (2026-10-26/27) — durum
 
-1. **Kartta batch'li decode (SİMÜLE, TAMAM):** kart tarafı (geniş sonuç akışı token token, `x_axis` geniş aktivasyon
-   portu, token başına top-k) + `LayerSeq(batch=B)`. TINY Gemma'da iki dizi birlikte: her adım host bitleriyle aynı;
-   **9.365–9.404 çevrim/adım (iki dizi) vs 6.656–6.671 (tek dizi, aynı kart) → çevrim başına 1,42× token.**
-2. **RMSNorm / dikkat:** yaprak ağacı boru hattında (1.152 satır 452 → 412 çevrim). Satır örtüşmesi analiz edildi:
-   katman matematiğinin ≤%5'i (uçtan uca <%1) → ertelendi. Uzun bağlamda dikkat baskın (4.096 anahtarda ~1 M
-   çevrim/token): `research/attn_lanes_cycles.py` (8/16/32 şerit, Verilator) hazır, CPU boşalınca koşacak.
-3. **Rota kodlaması (ÖLÇÜLDÜ, TAMAM):** Huffman ≤16 bit 10,50 bit/ağırlık (kartın 11,39'una göre −%7,8).
-4. **Stage B R ray/çevrim (`stage_b_rate`, SİMÜLE, RTL TAMAM):** akümülatörler R bellek (ray mod R), R ölçekle-kaydır
-   hattı + kayıtlı toplam; paylaşılan ray belleği R ray okuyor. Karo testleri (R=2/4/8; batch, rmw_reg, sky130 makro
-   modeli, iki şeritli karo, term_reg) ve kart testleri 8/8 golden ile aynı. **Ölçüm (4 karo, sürücüden): 64 girişli
-   grup 273 → 84 çevrim; 2.048 girişte dispatch sabiti 596 → 408.** Model: adım 9 = Stage B 4 ray/çevrim (yapıldı),
-   adım 10 = kısa geçişler (yapılmadı); sabit maliyet formülü orana duyarlı.
-5. **KV önbelleği:** v32 (değerler 32 bitte kesin) RTL + kart testi geçti (amaranth-wide, 6.108 çevrim/token).
-   **Kart belleğinde KV (`AttnHead(kv_port)`, `LayerSeq(kv_port)`):** birim istekleri okuma sırasıyla üretiyor,
-   şerit başına yanıt FIFO'su, veri yoksa skor/karışım tarafı tamamen duruyor (EnableInserter) → bitler aynı, gecikme
-   tek maliyet. Küçük durumlar: host bitleri, 1-çevrim bellekte on-chip'e göre +9 çevrim. Testler sürüyor.
-6. **8 genişlikli birimin sentezi:** betik hazır; bellek yoğun (önceki deneme OOM) → makine boşalınca.
-7. **Artix-7 bitstream:** kaynaklar /home/user/openxc7'de (nextpnr-xilinx + meta + prjxray-db artix7, prjxray +
-   third_party), boost/eigen/pypy3 kurulu. **nextpnr-xilinx'i kaynaktan derleme adımı otomatik izin sınıflandırıcısı
-   tarafından engellendi ("dış kaynaklı kod") → kullanıcı izni gerekiyor.**
-8. **Uzun bağlam:** `research/attn_long_context.py` hazır; iki kez (OOM, konteyner yeniden başlatma) yarıda kaldı.
-9. **Qwen2 kartta:** `SiluMul` (10^8 fuzz, 0 hata), bias, `Qwen2Layout`/`qwen2_program`, `LayerSeq(act="silu")`.
-   Sentetik Qwen testi eps uyuşmazlığı yüzünden düştü (model 1e-5, LayerSeq varsayılanı 1e-6) → düzeltildi, yeniden
-   koşuyor. Gerçek Qwen2.5-0.5B-Instruct indirildi, derleniyor (`compiled_qwen`, --lm-head, 103/169'dan devam);
-   `rtl_token_on_card_verilator.py` Qwen2'yi destekliyor.
-- fp64 fuzz: SiLU dahil 10 birim × 10^8 = **1,0 milyar işlenen, 0 uyumsuzluk** (CLM-95, makale güncel).
-- Konteyner üç kez yeniden başladı (dosyalar kaldı); işler her seferinde yeniden başlatıldı.
+1. **Kartta batch'li decode (SİMÜLE, TAMAM):** iki dizi birlikte her adım host bitleriyle aynı; 9.365 çevrim/adım
+   (iki dizi) vs 6.656 (tek dizi) → **çevrim başına 1,42× token** (CLM-98).
+2. **RMSNorm / dikkat:** yaprak ağacı boru hattında (1.152 satır 452 → 412). Satır örtüşmesi uçtan uca <%1 → ertelendi.
+   Uzun bağlamda dikkat baskın: `research/attn_lanes_cycles.py` (8/16/32 şerit) hazır, koşulmadı.
+3. **Rota kodlaması (ÖLÇÜLDÜ, TAMAM):** Huffman ≤16 bit 10,50 bit/ağırlık (−%7,8).
+4. **Stage B 4 ray/çevrim (SİMÜLE, TAMAM, CLM-97):** 64 girişli grup 273 → 84, 2.048 girişte sabit 596 → 408 (B=2/4:
+   153/291, 2.524/6.756; model %0,4 içinde). MODELLENDİ: Gemma 4.096 karo 1.787 → 1.852 tok/s (8.192: 2.315 → 2.426).
+5. **KV önbelleği (SİMÜLE, TAMAM):** v32 değerler kesin; **kart belleğinde KV**: `AttnHead(kv_port)` 4/4 test
+   (1–37 çevrim gecikme, %0–50 ret, v32), `LayerSeq(kv_port)` sıralayıcı testi geçti (KVW dışarı yazıyor, dikkat geri
+   okuyor, host bitleri). Kart belleği arbitrasyonu (ağırlık getirme ile paylaşım) sıradaki adım.
+6. **8 genişlikli birimin sentezi:** bellek yoğun → makine boşken (henüz koşulmadı).
+7. **Artix-7 bitstream (YERLEŞTİRİLDİ/YÖNLENDİRİLDİ, kullanıcı izniyle):** openXC7 burada derlendi (nextpnr-xilinx,
+   XC7A200T chipdb 333 MB, prjxray xc7frames2bit). **4 karo kart: 62,5 MHz hedefte zamanlama temiz (çekirdek 64,98 MHz,
+   host 129,87), 9.730.802 baytlık bitstream** (senkron kelimesi, IDCODE 0x03636093). P&R düzeneğinin bitstream'i, PCIe
+   kartının değil; karta yüklenmedi. 12 karo sırada.
+8. **Uzun bağlam:** betik hazır; koşulamadı (OOM / yeniden başlatma) → makine boşken.
+9. **Qwen2 kartta (SİMÜLE, TAMAM, CLM-99):** iki katmanlı Qwen2 her token host bitleri (31.321 çevrim/token). İki hata
+   düzeltildi: eps (model 1e-5) ve **birimlerin yalnız kendi komutunun satırlarını alması** (rotary birimleri bias
+   ADD'lerinin satırlarını işleyip qr'ye yazıyordu). Gerçek Qwen2.5-0.5B: 169/169 tensör derlendi, 493,96 M ağırlık
+   0 bit hatası; kart Verilator koşusu (~11 GB, tek başına) **koşuyor**.
+- Regresyonlar (düzeltmeden sonra): test_layer_seq 8/8, test_layer_card 3/3, test_layer_card_batched 2/2,
+  test_layer_card_qwen 1/1, test_stage_b_rate 8/8, test_bf16w_tile (tamamı). Kalan: test_layer_unit.py tamamı ve
+  birim testleri (Qwen koşusundan sonra) → sonra `main` ileri sarma.
+- fp64 fuzz: 10 birim × 10^8 = **1,0 milyar işlenen, 0 uyumsuzluk** (CLM-95). Makale 6 sayfa, 37 kaynak (bibtex!).
+- Konteyner üç kez yeniden başladı; iki OOM (Qwen kart koşusu diğer işlerle birlikte).
 
 ## YENİ: fp64 birimleri 80 milyon işlenende host'la bit bit aynı; yeni 6 sayfalık IEEE makalesi (2026-10-26)
 
