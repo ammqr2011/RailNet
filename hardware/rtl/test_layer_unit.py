@@ -790,6 +790,193 @@ def test_key_value_heads_back_to_back_overlap_and_give_the_hosts_bits(heads, lan
     assert cycles < serial, (cycles, serial)
 
 
+def _v32_words(v, vbase):
+    """A key's values as AttnHead(v32) keeps them: sign, exponent less the key's base, the
+    23 fraction bits a float32 has (zero: all zero)."""
+    bits = np.asarray(v, np.float64).view(np.uint64)
+    e = ((bits >> np.uint64(52)) & np.uint64(0x7FF)).astype(np.int64)
+    frac = (bits >> np.uint64(29)) & np.uint64((1 << 23) - 1)
+    e8 = np.where(e == 0, 0, e - int(vbase)).astype(np.uint64) & np.uint64(0xFF)
+    return (frac | (e8 << np.uint64(23)) | ((bits >> np.uint64(63)) << np.uint64(31))).astype(
+        np.uint64
+    )
+
+
+def _attend_port_rtl(runs, q_scale, lanes, latency, ready_p, seed, banks=2, vbases=None,
+                     fifo=16, n_max=None):  # fmt: skip
+    """AttnHead(kv_port) on several key-value heads' runs back to back, the cache in a
+    memory behind the port: it takes a request when its ready (each cycle with probability
+    ``ready_p``) and answers it ``latency`` cycles later, in order; a beat's padded lanes
+    (keys past n, groups past the head) carry noise. ``vbases``: a base a key a run (v32).
+    Each run's output bits and the cycles from the first start to the last output."""
+    from hardware.rtl.layer_unit import AttnHead
+
+    heads, d = runs[0][0].shape
+    n_max = n_max or max(len(r[1]) for r in runs) + 8
+    dut = AttnHead(d, n_max=n_max, slots=len(runs), heads=heads, lanes=lanes, banks=banks,
+                   v32=vbases is not None, kv_port=True, kv_fifo=fifo)  # fmt: skip
+    ch, D = dut.chunks, lanes
+    rng = np.random.default_rng(seed)
+    outs, valid = [], []
+
+    def word(vals, w=64):
+        dt = np.uint64
+        return sum(int(b) << (w * j) for j, b in enumerate(np.asarray(vals, dt)))
+
+    def chunk(mat, t, c, w=64):
+        return word(mat[t, c * LANES : (c + 1) * LANES], w)
+
+    keys = [r[1].view(np.uint64) for r in runs]
+    if vbases is None:
+        vals, vw = [r[2].view(np.uint64) for r in runs], 64
+    else:
+        vals = [np.stack([_v32_words(r[2][t], vb[t]) for t in range(len(r[2]))])
+                for r, vb in zip(runs, vbases)]  # fmt: skip
+        vw = 32
+
+    def k_beat(slot, key, c):
+        n = len(keys[slot])
+        return sum(
+            (chunk(keys[slot], key + u, c) if key + u < n else int(rng.integers(0, 2**62)))
+            << (64 * LANES * u)
+            for u in range(D)
+        )
+
+    def v_beat(slot, key, g):
+        return sum(
+            (chunk(vals[slot], key, g + u, vw) if g + u < ch else int(rng.integers(0, 2**62)))
+            << (vw * LANES * u)
+            for u in range(D)
+        )
+
+    async def memory(ctx):
+        cycle, kq, vq = 0, [], []
+        while True:
+            for side, q, beat in (("k", kq, k_beat), ("v", vq, v_beat)):
+                ready = int(rng.random() < ready_p)
+                ctx.set(getattr(dut, f"{side}_req_ready"), ready)
+                if ready and ctx.get(getattr(dut, f"{side}_req_valid")):
+                    slot = ctx.get(getattr(dut, f"{side}_req_slot"))
+                    key = ctx.get(getattr(dut, f"{side}_req_key"))
+                    third = ctx.get(dut.k_req_chunk if side == "k" else dut.v_req_group)
+                    base = int(vbases[slot][key]) if side == "v" and vbases is not None else 0
+                    q.append((cycle + latency, beat(slot, key, third), base))
+                due = bool(q) and q[0][0] <= cycle
+                ctx.set(getattr(dut, f"{side}_rsp_valid"), int(due))
+                if due:
+                    _, data, base = q.pop(0)
+                    ctx.set(getattr(dut, f"{side}_rsp_data"), data)
+                    if side == "v" and vbases is not None:
+                        ctx.set(dut.v_rsp_base, base)
+            await ctx.tick()
+            cycle += 1
+
+    async def collect(ctx):
+        if ctx.get(dut.y_valid):
+            outs.append(ctx.get(dut.y))
+
+    async def tb(ctx):
+        cycles = 0
+        for s, (q, k, _, lo) in enumerate(runs):
+            while not ctx.get(dut.q_ready):
+                await ctx.tick()
+                cycles += 1 if s else 0
+                await collect(ctx)
+            for h in range(heads):
+                for c in range(ch):
+                    ctx.set(dut.q_we, 1)
+                    ctx.set(dut.q_head, h)
+                    ctx.set(dut.q_chunk, c)
+                    ctx.set(dut.q_data, chunk(q[h : h + 1].view(np.uint64), 0, c))
+                    await ctx.tick()
+                    cycles += 1 if s else 0
+                    await collect(ctx)
+            ctx.set(dut.q_we, 0)
+            ctx.set(dut.n, len(k))
+            ctx.set(dut.lo, lo)
+            ctx.set(dut.slot, s)
+            ctx.set(dut.scale, int(np.float64(q_scale).view(np.uint64)))
+            while not ctx.get(dut.ready):
+                await ctx.tick()
+                cycles += 1 if s else 0
+                await collect(ctx)
+            ctx.set(dut.start, 1)
+            await ctx.tick()
+            ctx.set(dut.start, 0)
+            cycles += 1
+            await collect(ctx)
+        while ctx.get(dut.busy):
+            await ctx.tick()
+            cycles += 1
+            await collect(ctx)
+            assert cycles < 200000, "the runs did not finish"
+        valid.append(cycles)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(memory, background=True)
+    sim.add_testbench(tb)
+    sim.run()
+    mask = 2**64 - 1
+    assert len(outs) == ch * len(runs)
+    got = [
+        np.array(
+            [[(outs[r * ch + g] >> (64 * (LANES * h + j))) & mask for g in range(ch)
+              for j in range(LANES)] for h in range(heads)],
+            np.uint64,
+        )
+        for r in range(len(runs))
+    ]  # fmt: skip
+    return got, valid[0]
+
+
+@pytest.mark.parametrize(
+    "heads,lanes,d,n,latency,ready_p,v32,seed",
+    [
+        (2, 1, 24, 7, 1, 1.0, False, 41),  # the fastest memory
+        (2, 2, 64, 13, 20, 0.7, False, 42),  # card memory: latency, and refusals
+        (1, 4, 64, 11, 37, 0.5, True, 43),  # values in 32 bits, a slow and busy memory
+        (4, 8, 64, 9, 5, 0.9, False, 44),  # a lane a column chunk, keys padded to the round
+    ],
+)
+def test_the_cache_in_card_memory_gives_the_hosts_bits(heads, lanes, d, n, latency, ready_p,
+                                                       v32, seed):  # fmt: skip
+    """AttnHead(kv_port): the keys and values not in the unit but behind a port that answers
+    in order after ``latency`` cycles and refuses requests at random; three key-value heads'
+    runs back to back, one with a sliding window. Every head of every run is the host's
+    attend() -- the units stop while a beat is missing and resume where they were -- and a
+    memory that answers at once costs about what the on-chip cache does."""
+    from railnet import hostmath
+    from railnet.transformer import causal_mask, softmax_last
+
+    rng = np.random.default_rng(seed)
+    q_scale = float(d**-0.5)
+    runs, bases = [], []
+    for lo in (0, n // 3, 0):
+        q = rng.standard_normal((heads, d)) * 3.0
+        k = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-3, 3, (n, 1))
+        if v32:  # float32 integers times a key's power of two, as the card's linears give
+            p = rng.integers(-60, -20, n)
+            sig = rng.integers(1 << 23, 1 << 24, (n, d)) * rng.choice([-1, 1], (n, d))
+            v = sig.astype(np.float64) * 2.0 ** (rng.integers(0, 40, (n, d)) + p[:, None])
+            bases.append(896 + p)
+        else:
+            v = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-6, 6, (n, d))
+        runs.append((q, k, v, lo))
+    got, cycles = _attend_port_rtl(runs, q_scale, lanes, latency, ready_p, seed,
+                                   vbases=bases if v32 else None)  # fmt: skip
+    for r, (q, k, v, lo) in enumerate(runs):
+        window = n - lo if lo else None
+        scores = hostmath.attn_scores(q[:, None, :], np.broadcast_to(k, (heads, n, d))) * q_scale
+        scores = causal_mask(scores, 1, n, n - 1, sliding_window=window)
+        want = hostmath.attn_mix(softmax_last(scores), np.broadcast_to(v, (heads, n, d)))[:, 0]
+        for h in range(heads):
+            np.testing.assert_array_equal(got[r][h], want[h].view(np.uint64), err_msg=f"run {r}")
+    if latency == 1 and ready_p == 1.0:
+        _, on_chip = _attend_runs_rtl(runs, q_scale, lanes, banks=2, n_max=n + 8)
+        assert cycles <= on_chip + 3 * 8, (cycles, on_chip)
+
+
 def test_silu_mul_is_the_hosts():
     """SwiGLU's silu(gate) * up (railnet/transformer.py's silu, hostmath.exp): the host's
     bits over the MLP's range, tiny values, both signs, and past the clip at +-60."""

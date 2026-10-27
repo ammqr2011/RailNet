@@ -41,7 +41,15 @@ from amaranth.lib.memory import Memory
 from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.fp64 import Fp64Add
-from hardware.rtl.layer_unit import LANES, AttnHead, GeluTanh, RmsNorm8, Rope, SiluMul
+from hardware.rtl.layer_unit import (
+    LANES,
+    AttnHead,
+    GeluTanh,
+    RmsNorm8,
+    Rope,
+    SiluMul,
+    v32_pack,
+)
 
 # operations
 END, NORM, LIN, ROPE, KVW, ATTN, GELU, ADD = range(8)
@@ -121,7 +129,7 @@ class LayerSeq(wiring.Component):
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
                  wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1,
                  res_words=1, unit_clock="enable", batch=1, act="gelu",
-                 kv_v32=False):  # fmt: skip
+                 kv_v32=False, kv_port=False, kv_fifo=16):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -151,6 +159,13 @@ class LayerSeq(wiring.Component):
         # the sequencer hands the cache with them. Not for a model that adds to v before the
         # cache (Qwen2's bias): those bits are lost, and AttnHead flags it
         self.kv_v32 = kv_v32
+        # kv_port: the KV cache in card memory, not in the attention unit (AttnHead(kv_port)):
+        # KVW writes each chunk out on kv_wr_* (a key's or a value's chunk of a slot's key;
+        # with kv_v32 the values packed to 32 bits and the key's base beside them), waiting
+        # while the memory is not ready; the attention's requests and their answers pass
+        # through (k_* / v_*); a run starts only once the memory has no write outstanding
+        # (kv_wr_pending low), so it reads what KVW wrote
+        self.kv_port, self.kv_fifo = kv_port, kv_fifo
         if act not in ("gelu", "silu"):
             raise ValueError("act must be 'gelu' (Gemma) or 'silu' (Llama, Qwen)")
         self.act = act
@@ -196,8 +211,30 @@ class LayerSeq(wiring.Component):
                 "perf_run": Out(48),
                 "perf_lin": Out(48),
                 "perf_pc": Out(16),  # the instruction being run
+                **(self._kv_ports() if kv_port else {}),
             }
         )
+
+    def _kv_ports(self) -> dict:
+        """kv_port: the cache's write port and AttnHead's request and answer ports."""
+        slots = range(max(2, self.layers * self.kv_heads * self.batch))
+        probe = AttnHead(self.d_pad, self.n_max, slots=slots.stop, heads=self.heads // self.kv_heads,
+                         lanes=self.attn_lanes, v32=self.kv_v32, kv_port=True,
+                         kv_fifo=self.kv_fifo)  # fmt: skip
+        through = {name: (In if mem.flow == wiring.In else Out)(mem.shape)
+                   for name, mem in probe.signature.members.items()
+                   if name.startswith(("k_req", "k_rsp", "v_req", "v_rsp"))}  # fmt: skip
+        return {
+            "kv_wr_valid": Out(1),
+            "kv_wr_ready": In(1),
+            "kv_wr_value": Out(1),  # 0: a key's chunk, 1: a value's
+            "kv_wr_slot": Out(slots),
+            "kv_wr_key": Out(range(self.n_max)),
+            "kv_wr_chunk": Out(range(self.chunks)),
+            "kv_wr_data": Out(64 * LANES),  # kv_v32 values: the 256 packed bits, low
+            **({"kv_wr_base": Out(signed(13)), "kv_lost": Out(1)} if self.kv_v32 else {}),
+            "kv_wr_pending": In(1),
+        } | through
 
     def elaborate(self, platform):
         m = Module()
@@ -367,7 +404,18 @@ class LayerSeq(wiring.Component):
         ropes = [Rope() for _ in range(W)]
         # the query heads of a key-value head together, sharing its keys' and values' reads
         attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads * B,
-                        heads=group, lanes=self.attn_lanes, v32=self.kv_v32)  # fmt: skip
+                        heads=group, lanes=self.attn_lanes, v32=self.kv_v32,
+                        kv_port=self.kv_port, kv_fifo=self.kv_fifo)  # fmt: skip
+        if self.kv_port:  # the attention's requests out and their answers in, as they are
+            for name, mem in attn.signature.members.items():
+                if name.startswith(("k_req", "k_rsp", "v_req", "v_rsp")):
+                    if mem.flow == wiring.In:
+                        m.d.comb += getattr(attn, name).eq(getattr(self, name))
+                    else:
+                        m.d.comb += getattr(self, name).eq(getattr(attn, name))
+        kv_lost = Signal()  # kv_port, kv_v32: a value KVW wrote had bits the 32 lose (sticky)
+        if self.kv_port and self.kv_v32:
+            m.d.comb += self.kv_lost.eq(kv_lost)
         sq_slot = sq * (self.layers * self.kv_heads) if B > 1 else 0
         last_k_now = Signal(signed(16))  # set below, once last_ks exist
         pos_now = self.pos.word_select(sq, 16) if B > 1 else self.pos
@@ -901,23 +949,47 @@ class LayerSeq(wiring.Component):
                 m.d.comb += [self.busy.eq(1), ra_row.eq(head_row)]
                 with m.If(is_kv | attn.q_ready):
                     m.next = "PUT"
+            # kv_port: a chunk the memory does not take waits (and is read again)
+            put_go = Signal()
+            m.d.comb += put_go.eq(~is_kv | self.kv_wr_ready if self.kv_port else 1)
             with m.State("PUT"):  # chunk i on port A; chunk i + 1 read
                 m.d.comb += [
                     self.busy.eq(1),
-                    ra_row.eq(head_row + qh * ch + i + 1),
-                    attn.kv_slot.eq(f["w"] + r + sq_slot),
-                    attn.kv_key.eq(pos_now),
-                    *([attn.kv_vbase.eq(896 + last_k_now)] if self.kv_v32 else []),
-                    attn.kv_chunk.eq(i),
-                    attn.kv_data.eq(ra_data),
-                    attn.kv_we.eq(Mux(is_kv, Mux(phase[0], 2, 1), 0)),
+                    ra_row.eq(head_row + qh * ch + i + put_go),
                     attn.q_head.eq(qh),
                     attn.q_chunk.eq(i),
                     attn.q_data.eq(ra_data),
                     attn.q_we.eq(~is_kv),
                 ]
-                m.d.sync += i.eq(i + 1)
-                with m.If(i == ch - 1):
+                kv_slot, kv_value = f["w"] + r + sq_slot, phase[0]
+                if self.kv_port:
+                    m.d.comb += [
+                        self.kv_wr_valid.eq(is_kv),
+                        self.kv_wr_value.eq(kv_value),
+                        self.kv_wr_slot.eq(kv_slot),
+                        self.kv_wr_key.eq(pos_now),
+                        self.kv_wr_chunk.eq(i),
+                        self.kv_wr_data.eq(ra_data),
+                    ]
+                    if self.kv_v32:  # the values to 32 bits each, the key's base beside them
+                        packed, lost = v32_pack(m, ra_data, 896 + last_k_now, "kvw_v32")
+                        m.d.comb += [self.kv_wr_base.eq(896 + last_k_now)]
+                        with m.If(kv_value):
+                            m.d.comb += self.kv_wr_data.eq(packed)
+                        with m.If(is_kv & kv_value & self.kv_wr_ready & lost):
+                            m.d.sync += kv_lost.eq(1)
+                else:
+                    m.d.comb += [
+                        attn.kv_slot.eq(kv_slot),
+                        attn.kv_key.eq(pos_now),
+                        *([attn.kv_vbase.eq(896 + last_k_now)] if self.kv_v32 else []),
+                        attn.kv_chunk.eq(i),
+                        attn.kv_data.eq(ra_data),
+                        attn.kv_we.eq(Mux(is_kv, Mux(kv_value, 2, 1), 0)),
+                    ]
+                with m.If(put_go):
+                    m.d.sync += i.eq(i + 1)
+                with m.If(put_go & (i == ch - 1)):
                     m.d.sync += i.eq(0)
                     with m.If(~is_kv & (qh != group - 1)):
                         m.d.sync += qh.eq(qh + 1)  # the group's next query head
@@ -944,7 +1016,7 @@ class LayerSeq(wiring.Component):
                     attn.scale.eq(f["imm"]),
                     attn.slot.eq(f["w"] + r + sq_slot),
                 ]
-                with m.If(attn.ready):
+                with m.If(attn.ready & (~self.kv_wr_pending if self.kv_port else 1)):
                     m.d.comb += attn.start.eq(1)
                     m.d.sync += r.eq(r + 1)
                     with m.If((r + 1) * group == f["m"]):

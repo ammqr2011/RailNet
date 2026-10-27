@@ -72,7 +72,65 @@ def test_grouped_heads_and_attention_lanes_on_the_sequencer_are_the_hosts(wide_h
     _layers_on_the_sequencer(wide_heads, WIDE_HEADS, [3, 1, 4, 1], attn_lanes=2)
 
 
-def _layers_on_the_sequencer(compiled, cfg, tokens, attn_lanes=1):
+def test_the_kv_cache_in_card_memory_gives_the_hosts_layers(wide_heads):
+    """LayerSeq(kv_port): KVW writes every key and value chunk out to card memory -- here a
+    memory that takes a write or a request when it is ready (at random), makes a write
+    visible some cycles later and answers reads in order after 20 -- and the attention
+    reads them back through it. Two key-value heads of two query heads, two attention lanes,
+    past the local layer's window: the host's bits at every position."""
+    _layers_on_the_sequencer(wide_heads, WIDE_HEADS, [3, 1, 4, 1], attn_lanes=2,
+                             kv=dict(latency=20, ready_p=0.6, visible=9, seed=5))  # fmt: skip
+
+
+def _kv_memory(dut, lanes, latency, ready_p, visible, seed):
+    """Card memory for LayerSeq(kv_port): a testbench that keeps what kv_wr_* writes (seen by
+    reads ``visible`` cycles after it is taken; kv_wr_pending until then) and answers the
+    attention's requests in order, ``latency`` cycles after it takes them, taking a write or
+    a request in a cycle with probability ``ready_p`` each. A beat's lanes past the keys
+    written (or the head's groups) carry noise."""
+    rng = np.random.default_rng(seed)
+    W = 8  # noqa: N806
+    keys, values = {}, {}  # (slot, key, chunk) -> chunk bits
+
+    async def memory(ctx):
+        cycle, pending, kq, vq = 0, [], [], []
+        while True:
+            ready = int(rng.random() < ready_p)
+            ctx.set(dut.kv_wr_ready, ready)
+            if ready and ctx.get(dut.kv_wr_valid):
+                where = (ctx.get(dut.kv_wr_slot), ctx.get(dut.kv_wr_key), ctx.get(dut.kv_wr_chunk))
+                store = values if ctx.get(dut.kv_wr_value) else keys
+                pending.append((cycle + visible, store, where, ctx.get(dut.kv_wr_data)))
+            while pending and pending[0][0] <= cycle:
+                _, store, where, data = pending.pop(0)
+                store[where] = data
+            ctx.set(dut.kv_wr_pending, int(bool(pending)))
+            for side, q in (("k", kq), ("v", vq)):
+                ready = int(rng.random() < ready_p)
+                ctx.set(getattr(dut, f"{side}_req_ready"), ready)
+                if ready and ctx.get(getattr(dut, f"{side}_req_valid")):
+                    slot = ctx.get(getattr(dut, f"{side}_req_slot"))
+                    key = ctx.get(getattr(dut, f"{side}_req_key"))
+                    beat = 0
+                    for u in range(lanes):
+                        if side == "k":
+                            got = keys.get((slot, key + u, ctx.get(dut.k_req_chunk)))
+                        else:
+                            got = values.get((slot, key, ctx.get(dut.v_req_group) + u))
+                        word = got if got is not None else int(rng.integers(0, 2**62))
+                        beat |= word << (64 * W * u)
+                    q.append((cycle + latency, beat))
+                due = bool(q) and q[0][0] <= cycle
+                ctx.set(getattr(dut, f"{side}_rsp_valid"), int(due))
+                if due:
+                    ctx.set(getattr(dut, f"{side}_rsp_data"), q.pop(0)[1])
+            await ctx.tick()
+            cycle += 1
+
+    return memory
+
+
+def _layers_on_the_sequencer(compiled, cfg, tokens, attn_lanes=1, kv=None):
     from railnet.runtime.bf16_tile_model import rail_scale_exp
     from railnet.runtime.bf16w_card_emulator import (
         Bf16wCardEmulator,
@@ -97,7 +155,7 @@ def _layers_on_the_sequencer(compiled, cfg, tokens, attn_lanes=1):
     wdepth = max(256, 1 << (lay.wwords - 1).bit_length())
     dut = LayerSeq(ctx.hidden, cfg["intermediate_size"], ctx.heads, ctx.kv_heads,
                    ctx.head_dim, L, n_max=8, vdepth=vdepth, wdepth=wdepth, pdepth=64,
-                   attn_lanes=attn_lanes)  # fmt: skip
+                   attn_lanes=attn_lanes, kv_port=kv is not None)  # fmt: skip
     assert lay.vwords <= dut.vdepth and lay.wwords <= dut.wdepth and len(prog) <= dut.pdepth
     # the host, token by token
     caches: list = [None] * L
@@ -188,6 +246,8 @@ def _layers_on_the_sequencer(compiled, cfg, tokens, attn_lanes=1):
 
     sim = Simulator(dut)
     sim.add_clock(1e-6)
+    if kv is not None:
+        sim.add_testbench(_kv_memory(dut, attn_lanes, **kv), background=True)
     sim.add_testbench(tb)
     sim.run()
     for pos in range(len(tokens)):

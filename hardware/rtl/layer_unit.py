@@ -20,7 +20,7 @@ Rows shorter than a multiple of eight are padded with +0.0 by the caller, as the
 them (``_pad_lanes``: a padded product is +0.0 and leaves a lane as it was).
 """
 
-from amaranth import Array, Cat, Const, Module, Mux, Signal, signed
+from amaranth import Array, Cat, Const, EnableInserter, Module, Mux, Signal, signed
 from amaranth.lib import wiring
 from amaranth.lib.fifo import SyncFIFOBuffered
 from amaranth.lib.memory import Memory
@@ -1130,6 +1130,21 @@ class Rope(wiring.Component):
         return m
 
 
+def v32_pack(m: Module, data, vbase, name: str = "v32"):
+    """A chunk of eight float64 values (``data``) in 32 bits each, as ``AttnHead(v32)`` keeps
+    them: the sign, the exponent less ``vbase`` (1..254; 0: a zero) and the 23 fraction bits
+    a float32 has. Returns (the 256 packed bits, whether any value had bits they lose)."""
+    packed, lost = [], []
+    for j in range(LANES):
+        v = data[64 * j : 64 * (j + 1)]
+        e = Signal(signed(13), name=f"{name}_e{j}")
+        m.d.comb += e.eq(v[52:63] - vbase)
+        zero = v[52:63] == 0
+        packed.append(Cat(v[29:52], Mux(zero, 0, e[0:8]), v[63]))
+        lost.append(Mux(zero, v[0:52] != 0, (e < 1) | (e > 254) | (v[0:29] != 0)))
+    return Cat(*packed), Cat(*lost).any()
+
+
 def _mix_round(chunks: int, lanes: int) -> int:
     """A mix round's column groups a lane: INTERLEAVE (the adders' latency) or more, whichever
     pads a head of ``chunks`` on ``lanes`` lanes to the fewest groups (the smaller round, on
@@ -1176,10 +1191,23 @@ class AttnHead(wiring.Component):
     is taken while ``ready`` (the scores free and a probability bank too), and the runs' mixes
     and outputs follow in order. ``busy`` while any run is in flight. A model with several
     key-value heads a layer then takes about max(scores + softmax, mix) a key a head instead
-    of their sum; with one (Gemma3 1B) nothing changes."""
+    of their sum; with one (Gemma3 1B) nothing changes.
+
+    ``kv_port``: the cache is not here but in card memory, behind a port that answers in
+    order, after any latency. The unit asks for what its scores and mix read, in the order
+    they read it -- a key beat (``k_req_*``: ``slot``, ``key``, ``chunk``: lane u's chunk of
+    key ``key + u``) and a value beat (``v_req_*``: ``slot``, ``key``, ``group``: lane u's
+    column group ``group + u`` of the key; with ``v32`` the 32-bit values and the key's base)
+    -- no more than ``kv_fifo`` beats ahead of what it has used, so the answers (``k_rsp_*``,
+    ``v_rsp_*``, never refused) always find room. A run's keys are asked for from its start,
+    its values as soon as the run before has asked for its own: the values are mostly in
+    before the mix needs them. When a beat the scores (or the mix) need has not come, that
+    side stops: its dot products (mixes), their inputs and its counters keep their state, so
+    the run resumes as if no cycle had passed -- the same bits, the latency the only cost."""
 
     def __init__(self, d: int, n_max: int, slots: int = 1, heads: int = 1, lanes: int = 1,
-                 banks: int = 2, v32: bool = False):  # fmt: skip
+                 banks: int = 2, v32: bool = False, kv_port: bool = False,
+                 kv_fifo: int = 16):  # fmt: skip
         assert d % LANES == 0
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
@@ -1199,16 +1227,42 @@ class AttnHead(wiring.Component):
         self.mix_round = _mix_round(self.chunks, lanes)  # a lane's column groups a mix round
         self.mix_step = self.mix_round * lanes
         self.groups = -(-self.chunks // self.mix_step) * self.mix_step  # whole mix rounds
-        super().__init__(
-            {
+        self.kv_port, self.kv_fifo = kv_port, kv_fifo
+        nslot = range(max(2, slots))
+        v_width = 32 * LANES if v32 else 64 * LANES
+        if kv_port:
+            cache = {
+                "k_req_valid": Out(1),
+                "k_req_ready": In(1),
+                "k_req_slot": Out(nslot),
+                "k_req_key": Out(range(n_max + self.step + 1)),
+                "k_req_chunk": Out(range(self.chunks)),
+                "k_rsp_valid": In(1),
+                "k_rsp_data": In(64 * LANES * lanes),
+                "v_req_valid": Out(1),
+                "v_req_ready": In(1),
+                "v_req_slot": Out(nslot),
+                "v_req_key": Out(range(n_max)),
+                "v_req_group": Out(range(self.groups + self.mix_step + 1)),
+                "v_rsp_valid": In(1),
+                "v_rsp_data": In(v_width * lanes),
+                **({"v_rsp_base": In(signed(13))} if v32 else {}),
+            }
+        else:
+            cache = {
                 # slots: caches of several layers / key-value heads; kv_slot is the one
                 # written, slot the one a start reads
-                "kv_slot": In(range(max(2, slots))),
-                "slot": In(range(max(2, slots))),
+                "kv_slot": In(nslot),
                 "kv_we": In(2),
                 "kv_key": In(range(n_max)),
                 "kv_chunk": In(range(self.chunks)),
                 "kv_data": In(64 * LANES),
+                **({"kv_vbase": In(signed(13)), "v_lost": Out(1)} if v32 else {}),
+            }
+        super().__init__(
+            cache
+            | {
+                "slot": In(nslot),
                 "q_we": In(1),
                 "q_head": In(range(max(2, heads))),
                 "q_chunk": In(range(self.chunks)),
@@ -1224,35 +1278,151 @@ class AttnHead(wiring.Component):
                 "y_group": Out(range(self.groups)),
                 "y_valid": Out(1),
                 "done": Out(1),
-                **({"kv_vbase": In(signed(13)), "v_lost": Out(1)} if v32 else {}),
             }
         )
+
+    def _kv_port(self, m: Module, s_en, m_en, v_width: int):
+        """The cache's answers (kv_port): a FIFO each for key and value beats, taken by the
+        scores (the mix) as they issue; a side waits -- ``s_en`` / ``m_en`` low -- while it
+        issues and its FIFO is empty. Returns the registered key beat, value beat and (v32)
+        base, a cycle after their issue, as the on-chip memories' reads."""
+        D, F = self.lanes, self.kv_fifo  # noqa: N806
+        kq = SyncFIFOBuffered(width=64 * LANES * D, depth=F)
+        vw = v_width * D + (13 if self.v32 else 0)
+        vq = SyncFIFOBuffered(width=vw, depth=F)
+        m.submodules.k_rsp_q, m.submodules.v_rsp_q = kq, vq
+        v_in = Cat(self.v_rsp_data, self.v_rsp_base) if self.v32 else self.v_rsp_data
+        m.d.comb += [
+            kq.w_data.eq(self.k_rsp_data),
+            kq.w_en.eq(self.k_rsp_valid),
+            vq.w_data.eq(v_in),
+            vq.w_en.eq(self.v_rsp_valid),
+            s_en.eq(~self._in_scores | kq.r_rdy),
+            m_en.eq(~self._in_mix | vq.r_rdy),
+            kq.r_en.eq(self._in_scores),
+            vq.r_en.eq(self._in_mix),
+        ]
+        self._k_pop = self._in_scores & kq.r_rdy
+        self._v_pop = self._in_mix & vq.r_rdy
+        k_rd, v_all = Signal(64 * LANES * D), Signal(vw)
+        with m.If(self._k_pop):
+            m.d.sync += k_rd.eq(kq.r_data)
+        with m.If(self._v_pop):
+            m.d.sync += v_all.eq(vq.r_data)
+        v_base = v_all[v_width * D :].as_signed() if self.v32 else None
+        return k_rd, v_all[: v_width * D], v_base
+
+    def _kv_requests(self, m: Module, take):
+        """The beats a run's scores and mix will read, asked for in their order: the keys
+        from the run's start, the values once the run before has asked for its own; neither
+        more than ``kv_fifo`` beats ahead of what its side has taken."""
+        ch, n_max, groups, D, F = self.chunks, self.n_max, self.groups, self.lanes, self.kv_fifo
+        R, RM, MR = self.step, self.mix_step, self.mix_round  # noqa: N806
+        nslot = range(max(2, self.slots))
+        owed = []
+        for side, pop in (("k", self._k_pop), ("v", self._v_pop)):
+            cnt = Signal(range(F + 1), name=f"{side}_owed")  # asked for, not yet taken
+            fire = getattr(self, f"{side}_req_valid") & getattr(self, f"{side}_req_ready")
+            m.d.sync += cnt.eq(cnt + fire - pop)
+            owed.append(cnt)
+        # keys: the scores' loop -- rounds of R keys, a chunk of each, INTERLEAVE in turn
+        k_on, k_n, k_slot = Signal(), Signal(range(n_max + 1)), Signal(nslot)
+        k_base, k_sub, k_step = (
+            Signal(range(n_max + R + 1)),
+            Signal(range(INTERLEAVE)),
+            Signal(range(ch + 1)),
+        )
+        m.d.comb += [
+            self.k_req_valid.eq(k_on & (owed[0] < F)),
+            self.k_req_slot.eq(k_slot),
+            self.k_req_key.eq(k_base + D * k_sub),
+            self.k_req_chunk.eq(k_step),
+        ]
+        with m.If(take):
+            m.d.sync += [k_on.eq(1), k_n.eq(self.n), k_slot.eq(self.slot), k_base.eq(0),
+                         k_sub.eq(0), k_step.eq(0)]  # fmt: skip
+        with m.Elif(self.k_req_valid & self.k_req_ready):
+            m.d.sync += k_sub.eq(k_sub + 1)
+            with m.If(k_sub == INTERLEAVE - 1):
+                m.d.sync += [k_sub.eq(0), k_step.eq(k_step + 1)]
+                with m.If(k_step == ch - 1):
+                    m.d.sync += [k_step.eq(0), k_base.eq(k_base + R)]
+                    with m.If(k_base + R >= k_n):
+                        m.d.sync += k_on.eq(0)
+        # values: the mix's loop, run after run -- the runs taken wait in a queue of two
+        qn = [Signal(range(n_max + 1), name=f"vq_n{i}") for i in range(2)]
+        qs = [Signal(nslot, name=f"vq_slot{i}") for i in range(2)]
+        q_cnt = Signal(range(3))
+        v_on, v_n, v_slot = Signal(), Signal(range(n_max + 1)), Signal(nslot)
+        v_base, v_sub, v_step = (
+            Signal(range(groups + RM + 1)),
+            Signal(range(MR)),
+            Signal(range(n_max + 1)),
+        )
+        v_last = Signal()  # this request is the run's last
+        m.d.comb += [
+            self.v_req_valid.eq(v_on & (owed[1] < F)),
+            self.v_req_slot.eq(v_slot),
+            self.v_req_key.eq(v_step),
+            self.v_req_group.eq(v_base + D * v_sub),
+            v_last.eq((v_sub == MR - 1) & (v_step == v_n - 1) & (v_base + RM >= groups)),
+        ]
+        v_fire = self.v_req_valid & self.v_req_ready
+        v_done = v_fire & v_last
+        load = Signal()  # the generator takes the queue's head
+        m.d.comb += load.eq((~v_on | v_done) & (q_cnt != 0))
+        # the queue: push at a run's start, pop as the generator takes it
+        with m.If(take):
+            with m.If(load):  # one in, one out: the second entry (or the new run) moves up
+                m.d.sync += [qn[0].eq(Mux(q_cnt == 2, qn[1], self.n)),
+                             qs[0].eq(Mux(q_cnt == 2, qs[1], self.slot))]  # fmt: skip
+                with m.If(q_cnt == 2):
+                    m.d.sync += [qn[1].eq(self.n), qs[1].eq(self.slot)]
+            with m.Else():
+                with m.If(q_cnt == 0):
+                    m.d.sync += [qn[0].eq(self.n), qs[0].eq(self.slot)]
+                with m.Else():
+                    m.d.sync += [qn[1].eq(self.n), qs[1].eq(self.slot)]
+                m.d.sync += q_cnt.eq(q_cnt + 1)
+        with m.Elif(load):
+            m.d.sync += [qn[0].eq(qn[1]), qs[0].eq(qs[1]), q_cnt.eq(q_cnt - 1)]
+        with m.If(load):
+            m.d.sync += [v_on.eq(1), v_n.eq(qn[0]), v_slot.eq(qs[0]), v_base.eq(0), v_sub.eq(0),
+                         v_step.eq(0)]  # fmt: skip
+        with m.Elif(v_fire):
+            m.d.sync += v_sub.eq(v_sub + 1)
+            with m.If(v_sub == MR - 1):
+                m.d.sync += [v_sub.eq(0), v_step.eq(v_step + 1)]
+                with m.If(v_step == v_n - 1):
+                    m.d.sync += [v_step.eq(0), v_base.eq(v_base + RM)]
+                    with m.If(v_base + RM >= groups):
+                        m.d.sync += v_on.eq(0)
 
     def elaborate(self, platform):
         m = Module()
         ch, n_max, groups, P, D = self.chunks, self.n_max, self.groups, self.heads, self.lanes
         R, RM = self.step, self.mix_step  # noqa: N806
+        self._in_scores, self._in_mix = Signal(), Signal()
         sh = (D - 1).bit_length()
         width = 64 * LANES
         nl = -(-n_max // D)  # a lane's keys
         chl = groups // D  # a lane's column groups
-        # lane u's banks: keys k = u (mod D) at k // D, value chunks c = u (mod D) at c // D
         kr, vr = [], []
-        kv_slot_key = self.kv_slot * nl + (self.kv_key >> sh)
-        kv_vrow = (self.kv_slot * n_max + self.kv_key) * chl + (self.kv_chunk >> sh)
-        v_data = self.kv_data
-        if self.v32:  # each value to 32 bits: sign, exponent - base (1..254; 0: zero), fraction
-            packed, lost = [], []
-            for j in range(LANES):
-                v = self.kv_data[64 * j : 64 * (j + 1)]
-                e = Signal(signed(13), name=f"v32_e{j}")
-                m.d.comb += e.eq(v[52:63] - self.kv_vbase)
-                zero = v[52:63] == 0
-                packed.append(Cat(v[29:52], Mux(zero, 0, e[0:8]), v[63]))
-                lost.append(Mux(zero, v[0:52] != 0, (e < 1) | (e > 254) | (v[0:29] != 0)))
-            v_data = Cat(*packed)
+        v_width = 32 * LANES if self.v32 else width
+        # s_en / m_en: the scores' (the mix's) side runs this cycle -- with the cache behind
+        # the port, not while it waits for a beat; on-chip, always
+        s_en, m_en = Signal(init=1), Signal(init=1)
+        if self.kv_port:
+            k_rd, v_rd, v_base_rd = self._kv_port(m, s_en, m_en, v_width)
+        # lane u's banks: keys k = u (mod D) at k // D, value chunks c = u (mod D) at c // D
+        kv_slot_key = self.kv_slot * nl + (self.kv_key >> sh) if not self.kv_port else 0
+        kv_vrow = ((self.kv_slot * n_max + self.kv_key) * chl + (self.kv_chunk >> sh)
+                   if not self.kv_port else 0)  # fmt: skip
+        v_data = self.kv_data if not self.kv_port else 0
+        if self.v32 and not self.kv_port:  # each value to 32 bits: sign, exp - base, fraction
+            v_data, lost_any = v32_pack(m, self.kv_data, self.kv_vbase)
             v_lost = Signal()
-            with m.If(self.kv_we[1] & Cat(*lost).any()):
+            with m.If(self.kv_we[1] & lost_any):
                 m.d.sync += v_lost.eq(1)
             m.d.comb += self.v_lost.eq(v_lost)
             vexp = Memory(shape=signed(13), depth=self.slots * n_max, init=[])  # a key's base
@@ -1261,8 +1431,7 @@ class AttnHead(wiring.Component):
             m.d.comb += [xw.addr.eq(self.kv_slot * n_max + self.kv_key),
                          xw.data.eq(self.kv_vbase), xw.en.eq(self.kv_we[1])]  # fmt: skip
             xr = vexp.read_port(domain="sync")
-        v_width = 32 * LANES if self.v32 else width
-        for u in range(D):
+        for u in range(D if not self.kv_port else 0):
             sfx = "" if D == 1 else str(u)
             kmem = Memory(shape=width, depth=self.slots * nl * ch, init=[])
             vmem = Memory(shape=v_width, depth=self.slots * n_max * chl, init=[])
@@ -1296,6 +1465,8 @@ class AttnHead(wiring.Component):
             qr.append(qmem.read_port(domain="sync"))
             pw = pmem.write_port()
             pr.append((pmem.read_port(domain="sync"), pw))
+            # a stopped side's reads keep their data (the units behind them are stopped too)
+            m.d.comb += [qr[h].en.eq(s_en), pr[h][0].en.eq(m_en)]
             sm, mul = Softmax(n_max), Fp64Mul()
             hs = "" if P == 1 else str(h)
             m.submodules[f"softmax{hs}"], m.submodules[f"scale_mul{hs}"] = sm, mul
@@ -1306,7 +1477,11 @@ class AttnHead(wiring.Component):
             for u in range(D):
                 dot, mix = AttnDot8(), AttnMix8(self.mix_round)
                 us = hs if D == 1 else f"{hs}_{u}"
-                m.submodules[f"dot{us}"], m.submodules[f"mix{us}"] = dot, mix
+                if self.kv_port:  # each side's units stop with it
+                    m.submodules[f"dot{us}"] = EnableInserter(s_en)(dot)
+                    m.submodules[f"mix{us}"] = EnableInserter(m_en)(mix)
+                else:
+                    m.submodules[f"dot{us}"], m.submodules[f"mix{us}"] = dot, mix
                 dots[h].append(dot)
                 mixes[h].append(mix)
 
@@ -1327,16 +1502,24 @@ class AttnHead(wiring.Component):
         s_valid, s_first, s_last = Signal(), Signal(), Signal()
         m_valid, m_first, m_last = Signal(), Signal(), Signal()
         s_zero, m_zero = Signal(D), Signal(D)  # a lane's key past n / group past the width
-        m.d.sync += [s_valid.eq(0), m_valid.eq(0)]
+        with m.If(s_en):
+            m.d.sync += s_valid.eq(0)
+        with m.If(m_en):
+            m.d.sync += m_valid.eq(0)
+
+        def k_read(u):  # lane u's key chunk
+            return kr[u].data if not self.kv_port else k_rd[width * u : width * (u + 1)]
 
         def v_read(u):  # lane u's value chunk as float64s (v32: rebuilt with the key's base)
+            raw = vr[u].data if not self.kv_port else v_rd[v_width * u : v_width * (u + 1)]
             if not self.v32:
-                return vr[u].data
+                return raw
+            base = xr.data if not self.kv_port else v_base_rd
             out = []
             for j in range(LANES):
-                w = vr[u].data[32 * j : 32 * (j + 1)]
+                w = raw[32 * j : 32 * (j + 1)]
                 e = Signal(signed(13), name=f"v64_e{u}_{j}")
-                m.d.comb += e.eq(w[23:31] + xr.data)
+                m.d.comb += e.eq(w[23:31] + base)
                 out.append(Mux(w[23:31] == 0, Cat(Const(0, 63), w[31]),
                                Cat(Const(0, 29), w[0:23], e[0:11], w[31])))  # fmt: skip
             return Cat(*out)
@@ -1345,7 +1528,7 @@ class AttnHead(wiring.Component):
             for u in range(D):
                 m.d.comb += [
                     dots[h][u].q.eq(qr[h].data),
-                    dots[h][u].k.eq(Mux(s_zero[u], 0, kr[u].data)),
+                    dots[h][u].k.eq(Mux(s_zero[u], 0, k_read(u))),
                     dots[h][u].first.eq(s_first),
                     dots[h][u].last.eq(s_last),
                     dots[h][u].valid_in.eq(s_valid),
@@ -1360,8 +1543,8 @@ class AttnHead(wiring.Component):
         # base + u + D sub, so a cycle's D lanes are D consecutive keys
         sc_valid = Signal()
         sc = [Signal(64, name=f"score{h}") for h in range(P)]
-        if D == 1:
-            m.d.comb += sc_valid.eq(dots[0][0].valid_out)
+        if D == 1:  # (a stopped dot product's result is taken once, when it runs)
+            m.d.comb += sc_valid.eq(dots[0][0].valid_out & s_en)
             m.d.comb += [sc[h].eq(dots[h][0].y) for h in range(P)]
         else:
             sd = Signal(range(D))  # the lane whose score leaves next
@@ -1371,7 +1554,7 @@ class AttnHead(wiring.Component):
                 m.submodules[f"score_q{u}"] = sq
                 m.d.comb += [
                     sq.w_data.eq(Cat(*[dots[h][u].y for h in range(P)])),
-                    sq.w_en.eq(dots[0][u].valid_out),
+                    sq.w_en.eq(dots[0][u].valid_out & s_en),
                     sq.r_en.eq(sd == u),
                 ]
                 sqs.append(sq)
@@ -1411,7 +1594,7 @@ class AttnHead(wiring.Component):
         out_valid = Signal()
         if D == 1:
             m.d.comb += [
-                out_valid.eq(mixes[0][0].valid_out),
+                out_valid.eq(mixes[0][0].valid_out & m_en),
                 self.y.eq(Cat(*[mixes[h][0].y for h in range(P)])),
             ]
         else:
@@ -1422,7 +1605,7 @@ class AttnHead(wiring.Component):
                 m.submodules[f"mix_q{u}"] = yq
                 m.d.comb += [
                     yq.w_data.eq(Cat(*[mixes[h][u].y for h in range(P)])),
-                    yq.w_en.eq(mixes[0][u].valid_out),
+                    yq.w_en.eq(mixes[0][u].valid_out & m_en),
                     yq.r_en.eq(md == u),
                 ]
                 yqs.append(yq)
@@ -1438,14 +1621,14 @@ class AttnHead(wiring.Component):
 
         rnd_s = (base_s >> sh) + sub_s  # a lane's key within its bank
         rnd_m = (base_m >> sh) + sub_m  # a lane's column group within its bank
-        for u in range(D):
+        for u in range(D if not self.kv_port else 0):
             m.d.comb += [
                 kr[u].addr.eq((slot_s * nl + rnd_s) * ch + step_s),
                 vr[u].addr.eq((slot_m * n_max + step_m) * chl + rnd_m),
             ]
         for h in range(P):
             m.d.comb += [qr[h].addr.eq(qb_s * ch + step_s), pr[h][0].addr.eq(pb_m * n_max + step_m)]
-        if self.v32:  # the base of the key the mix reads, beside its values
+        if self.v32 and not self.kv_port:  # the base of the key the mix reads, beside its values
             m.d.comb += xr.addr.eq(slot_m * n_max + step_m)
         item_s = [base_s + u + D * sub_s for u in range(D)]
         item_m = [base_m + u + D * sub_m for u in range(D)]
@@ -1466,6 +1649,8 @@ class AttnHead(wiring.Component):
             m.d.sync += held.eq(held + 1)
         with m.Elif(m_done & ~take):
             m.d.sync += held.eq(held - 1)
+        if self.kv_port:
+            self._kv_requests(m, take)
         with m.FSM(name="scores"):
             with m.State("IDLE"):
                 m.d.comb += s_idle.eq(1)
@@ -1487,19 +1672,21 @@ class AttnHead(wiring.Component):
                         m.d.sync += [qb_next.eq(~qb_next), pb_next.eq(~pb_next)]
                     m.next = "SCORES"
             with m.State("SCORES"):
-                m.d.sync += [
-                    s_valid.eq(1),
-                    s_first.eq(step_s == 0),
-                    s_last.eq(step_s == ch - 1),
-                    s_zero.eq(Cat(*[k >= n_s for k in item_s])),
-                    sub_s.eq(sub_s + 1),
-                ]
-                with m.If(sub_s == INTERLEAVE - 1):
-                    m.d.sync += [sub_s.eq(0), step_s.eq(step_s + 1)]
-                    with m.If(step_s == ch - 1):
-                        m.d.sync += [step_s.eq(0), base_s.eq(base_s + R)]
-                        with m.If(base_s + R >= n_s):
-                            m.next = "SOFTMAX"
+                m.d.comb += self._in_scores.eq(1)
+                with m.If(s_en):
+                    m.d.sync += [
+                        s_valid.eq(1),
+                        s_first.eq(step_s == 0),
+                        s_last.eq(step_s == ch - 1),
+                        s_zero.eq(Cat(*[k >= n_s for k in item_s])),
+                        sub_s.eq(sub_s + 1),
+                    ]
+                    with m.If(sub_s == INTERLEAVE - 1):
+                        m.d.sync += [sub_s.eq(0), step_s.eq(step_s + 1)]
+                        with m.If(step_s == ch - 1):
+                            m.d.sync += [step_s.eq(0), base_s.eq(base_s + R)]
+                            with m.If(base_s + R >= n_s):
+                                m.next = "SOFTMAX"
             with m.State("SOFTMAX"):
                 with m.If(sms[0].last_out):
                     m.d.comb += s_done.eq(1)
@@ -1528,19 +1715,21 @@ class AttnHead(wiring.Component):
                     ]
                     m.next = "MIX"
             with m.State("MIX"):
-                m.d.sync += [
-                    m_valid.eq(1),
-                    m_first.eq(step_m == 0),
-                    m_last.eq(step_m == n_m - 1),
-                    m_zero.eq(Cat(*[g >= ch for g in item_m])),
-                    sub_m.eq(sub_m + 1),
-                ]
-                with m.If(sub_m == self.mix_round - 1):
-                    m.d.sync += [sub_m.eq(0), step_m.eq(step_m + 1)]
-                    with m.If(step_m == n_m - 1):
-                        m.d.sync += [step_m.eq(0), base_m.eq(base_m + RM)]
-                        with m.If(base_m + RM >= groups):
-                            m.next = "DRAIN"
+                m.d.comb += self._in_mix.eq(1)
+                with m.If(m_en):
+                    m.d.sync += [
+                        m_valid.eq(1),
+                        m_first.eq(step_m == 0),
+                        m_last.eq(step_m == n_m - 1),
+                        m_zero.eq(Cat(*[g >= ch for g in item_m])),
+                        sub_m.eq(sub_m + 1),
+                    ]
+                    with m.If(sub_m == self.mix_round - 1):
+                        m.d.sync += [sub_m.eq(0), step_m.eq(step_m + 1)]
+                        with m.If(step_m == n_m - 1):
+                            m.d.sync += [step_m.eq(0), base_m.eq(base_m + RM)]
+                            with m.If(base_m + RM >= groups):
+                                m.next = "DRAIN"
             with m.State("DRAIN"):
                 with m.If(out_valid & (yo == groups - 1)):
                     m.d.comb += m_done.eq(1)
@@ -1562,4 +1751,5 @@ __all__ = [
     "Rope",
     "SiluMul",
     "Softmax",
+    "v32_pack",
 ]

@@ -175,38 +175,60 @@ def sky130_tile() -> dict:
 # ---- the cycle model -------------------------------------------------------------------
 
 
+# Stage B R rails a cycle (built: stage_b_rate) costs this many cycles more a walk: the R
+# terms' registered sum (results/card_batched_cycles_rate4.json: 84 cycles a group of 64
+# inputs at R = 4, one token; 256 / 4 + 12 + 5 + 3)
+STAGE_B_RATE_EXTRA = 3
+
+
 def stage_b_cycles(batch: int, rate: int = 1) -> float:
     """An output group's Stage B: every rail of every token, ``rate`` rails a cycle.
     Measured at rate 1: 273, 534, 1,056 cycles for 1, 2, 4 tokens (256 x B + 12 + 5 x B
-    gives 273, 534, 1,056)."""
-    return math.ceil(RAILS * batch / rate) + 12 + 5 * batch
+    gives 273, 534, 1,056); at rate 4 (results/card_batched_cycles_rate4.json) 64 B + 12 +
+    5 B + 3."""
+    extra = STAGE_B_RATE_EXTRA if rate > 1 else 0
+    return math.ceil(RAILS * batch / rate) + 12 + 5 * batch + extra
 
 
-def dispatch_fixed_cycles(batch: int, in_f: int, act_words: int = 1) -> float:
+def dispatch_fixed_cycles(batch: int, in_f: int, act_words: int = 1, rate: int = 1) -> float:
     """A dispatch's fixed cycles: the measured per-linear term (start, first group's
-    activations, last Stage B), fitted to the three measured batches: 395 + 63.3 (B - 1)
-    + (0.101 + 1.13 (B - 1) / act_words) (in - 64)."""
-    return 395 + 63.3 * (batch - 1) + (0.101 + 1.13 * (batch - 1) / act_words) * (in_f - 64)
+    activations, last Stage B), fitted to the three measured batches at rate 1: 395 + 63.3
+    (B - 1) + (0.101 + 1.13 (B - 1) / act_words) (in - 64). With overlap a layer of G groups
+    takes C + in + (G - 1) max(in + 8, sb) + sb, so its per-layer term is C + min(in,
+    sb - 8): the last walk shows where the inputs hide the others. Stage B ``rate`` rails a
+    cycle shortens sb, and the per-layer term by min(in, sb_1 - 8) - min(in, sb_R - 8)
+    (checked against results/card_batched_cycles_rate4.json)."""
+    fixed = 395 + 63.3 * (batch - 1) + (0.101 + 1.13 * (batch - 1) / act_words) * (in_f - 64)
+    if rate > 1:
+        fixed -= min(in_f, stage_b_cycles(batch) - 8) - min(in_f, stage_b_cycles(batch, rate) - 8)
+    return fixed
 
 
 def check_fits() -> list:
-    """The fitted terms against the measured ones (results/card_batched_cycles.json)."""
-    fits = load("card_batched_cycles.json")["fits"]
+    """The fitted terms against the measured ones (results/card_batched_cycles.json, and at
+    Stage B 4 rails a cycle results/card_batched_cycles_rate4.json)."""
     rows = []
-    for b in (1, 2, 4):
-        f = fits[f"batch={b}, overlap=True"]
-        for in_f in (64, 2048):
-            measured = f["per_layer_at_small_in"] + f["per_layer_per_input"] * (in_f - 64)
-            rows.append(
-                {
-                    "batch": b,
-                    "in": in_f,
-                    "stage_b_measured": f["stage_b_bound_cycles_per_group"],
-                    "stage_b_model": stage_b_cycles(b),
-                    "fixed_measured": round(measured, 1),
-                    "fixed_model": round(dispatch_fixed_cycles(b, in_f), 1),
-                }
-            )
+    for rate, name in ((1, "card_batched_cycles.json"), (4, "card_batched_cycles_rate4.json")):
+        if not (ROOT / "results" / name).exists():
+            continue
+        fits = load(name)["fits"]
+        for b in (1, 2, 4):
+            f = fits.get(f"batch={b}, overlap=True")
+            if f is None:
+                continue
+            for in_f in (64, 2048):
+                measured = f["per_layer_at_small_in"] + f["per_layer_per_input"] * (in_f - 64)
+                rows.append(
+                    {
+                        "stage_b_rate": rate,
+                        "batch": b,
+                        "in": in_f,
+                        "stage_b_measured": f["stage_b_bound_cycles_per_group"],
+                        "stage_b_model": stage_b_cycles(b, rate),
+                        "fixed_measured": round(measured, 1),
+                        "fixed_model": round(dispatch_fixed_cycles(b, in_f, rate=rate), 1),
+                    }
+                )
     return rows
 
 
@@ -241,9 +263,10 @@ STEPS = [
         "8 + results out of the tile array 8 words a cycle (built: result_words)",
         {"result_words": 8},
     ),
+    ("9 + Stage B 4 rails a cycle (built: stage_b_rate)", {"stage_b_rate": 4}),
     (
-        "9 + short passes: rows split to 288 inputs, Stage B 4 rails a cycle, 4-word merge",
-        {"pass_max": 288, "stage_b_rate": 4, "merge_words": 4},
+        "10 + short passes: rows split to 288 inputs, 4-word merge",
+        {"pass_max": 288, "merge_words": 4},
     ),
 ]
 LAYER_ON_CARD_STEP = 7
@@ -251,7 +274,7 @@ MAIN_STEP = 8  # the main design: every step up to the wide results
 
 
 def options(step: int, **extra) -> dict:
-    """The card's options at a step (1-9): every step's changes up to it, then ``extra``."""
+    """The card's options at a step (1-10): every step's changes up to it, then ``extra``."""
     opts = dict(BASE)
     for _name, delta in STEPS[:step]:
         opts |= delta
@@ -305,7 +328,7 @@ def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, bat
         gather = math.ceil(min(tiles // split, rows) * batch / rw) if rw else 0
         group = max(pass_in + 8 + stall, stage_b, gather) + 1  # + 1: registered route terms
         passes = math.ceil(rows * split / tiles) * group
-        fixed = dispatch_fixed_cycles(batch, pass_in, opts["act_words"])
+        fixed = dispatch_fixed_cycles(batch, pass_in, opts["act_words"], opts["stage_b_rate"])
         load = sum(m["rails"] + m["routes"] + 2 for m in members)
         if opts["engine"] == "serial":  # between linears, w entries a cycle
             engine = math.ceil(load / w)
