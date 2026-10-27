@@ -271,6 +271,7 @@ STEPS = [
 ]
 LAYER_ON_CARD_STEP = 7
 MAIN_STEP = 8  # the main design: every step up to the wide results
+STAGE_B_STEP = 9  # and Stage B 4 rails a cycle (built; up to 4x Stage B's area a tile)
 
 
 def options(step: int, **extra) -> dict:
@@ -605,11 +606,13 @@ def main() -> int:
     as_built = []
     for n in TILES:
         for resident_w in (True, False):
-            for built, label in ((False, "assumed (256 a cycle)"),
-                                 (1, "as built, one attention lane"),
-                                 (AS_BUILT_LANES, "as built (measured)")):  # fmt: skip
-                r = run(options(MAIN_STEP, layer_unit_as_built=built), n,
-                        resident=resident_w)  # fmt: skip
+            for step, built, label in (
+                (MAIN_STEP, False, "assumed (256 a cycle)"),
+                (MAIN_STEP, 1, "as built, one attention lane"),
+                (MAIN_STEP, AS_BUILT_LANES, "as built (measured)"),
+                (STAGE_B_STEP, AS_BUILT_LANES, "as built (measured), Stage B 4 rails a cycle"),
+            ):
+                r = run(options(step, layer_unit_as_built=built), n, resident=resident_w)
                 r["weights"] = "resident" if resident_w else "streamed from one HBM3 stack"
                 r["layer_unit"] = label
                 as_built.append(r)
