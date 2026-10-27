@@ -90,8 +90,9 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
                 rails=rails, codebook_depth=512, resident_words=4096, x_depth=128,
                 prog_words=8192, topk=K)  # fmt: skip
     wide = sim == "amaranth-wide"
-    if wide:
+    if wide:  # and the KV cache's values in 32 bits (AttnHead(v32): Gemma's v is a linear's)
         card |= dict(result_words=8, prog_overlap=True, codebook_banks=2)
+        seq["kv_v32"] = True
     if sim == "verilator":
         if shutil.which("verilator") is None:
             pytest.skip("verilator is not installed")

@@ -120,7 +120,8 @@ class LayerSeq(wiring.Component):
 
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
                  wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1,
-                 res_words=1, unit_clock="enable", batch=1, act="gelu"):  # fmt: skip
+                 res_words=1, unit_clock="enable", batch=1, act="gelu",
+                 kv_v32=False):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -145,6 +146,11 @@ class LayerSeq(wiring.Component):
         if unit_clock not in ("enable", "gated"):
             raise ValueError("unit_clock must be 'enable' or 'gated'")
         self.unit_clock = unit_clock
+        # kv_v32: the KV cache's values in 32 bits each, exactly (AttnHead(v32)): a value is
+        # the card's v_proj output, a float32 times that linear's power of two -- the base
+        # the sequencer hands the cache with them. Not for a model that adds to v before the
+        # cache (Qwen2's bias): those bits are lost, and AttnHead flags it
+        self.kv_v32 = kv_v32
         if act not in ("gelu", "silu"):
             raise ValueError("act must be 'gelu' (Gemma) or 'silu' (Llama, Qwen)")
         self.act = act
@@ -361,8 +367,9 @@ class LayerSeq(wiring.Component):
         ropes = [Rope() for _ in range(W)]
         # the query heads of a key-value head together, sharing its keys' and values' reads
         attn = AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads * B,
-                        heads=group, lanes=self.attn_lanes)  # fmt: skip
+                        heads=group, lanes=self.attn_lanes, v32=self.kv_v32)  # fmt: skip
         sq_slot = sq * (self.layers * self.kv_heads) if B > 1 else 0
+        last_k_now = Signal(signed(16))  # set below, once last_ks exist
         pos_now = self.pos.word_select(sq, 16) if B > 1 else self.pos
         # the units' clock enable: off while the sequencer is idle or a linear runs -- most of a
         # token on a card of few tiles. No unit holds work across those states (every
@@ -488,6 +495,15 @@ class LayerSeq(wiring.Component):
 
         # each sequence's input's largest magnitude (float64 bits without the sign)
         mxs = [Signal(63, name=f"mx{t}" if B > 1 else "mx") for t in range(B)]
+        # each sequence's last linear's power of two (v_proj's, when KVW stores v)
+        last_ks = [Signal(signed(16), name=f"last_k{t}") for t in range(B)]
+        if B == 1:
+            m.d.comb += last_k_now.eq(last_ks[0])
+        else:
+            with m.Switch(sq):
+                for t in range(B):
+                    with m.Case(t):
+                        m.d.comb += last_k_now.eq(last_ks[t])
         mx = mxs[0]
         if B == 1:
             q_word, lin_e = block_fixed_of(ra_word, mx)
@@ -826,6 +842,7 @@ class LayerSeq(wiring.Component):
                         write_spread(f["c"] + j, words, res_count)
                         m.d.sync += j.eq(j + res_count)
                     with m.If(j == f["m"]):
+                        m.d.sync += last_ks[0].eq(lin_e + l_off)
                         with m.If(raw):
                             m.next = "LIN_EXP"
                         with m.Else():
@@ -847,6 +864,7 @@ class LayerSeq(wiring.Component):
                         with m.If(raw & (j_tok + res_count >= f["m"])):
                             m.d.sync += rt.eq(rt + 1)  # the next sequence's words
                     with m.If(Cat(*[x == f["m"] for x in js]).all()):
+                        m.d.sync += [last_ks[t].eq(lin_es[t] + l_off) for t in range(B)]
                         with m.If(raw):
                             m.d.sync += sq.eq(0)
                             m.next = "LIN_EXP"
@@ -889,6 +907,7 @@ class LayerSeq(wiring.Component):
                     ra_row.eq(head_row + qh * ch + i + 1),
                     attn.kv_slot.eq(f["w"] + r + sq_slot),
                     attn.kv_key.eq(pos_now),
+                    *([attn.kv_vbase.eq(896 + last_k_now)] if self.kv_v32 else []),
                     attn.kv_chunk.eq(i),
                     attn.kv_data.eq(ra_data),
                     attn.kv_we.eq(Mux(is_kv, Mux(phase[0], 2, 1), 0)),

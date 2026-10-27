@@ -1179,11 +1179,17 @@ class AttnHead(wiring.Component):
     of their sum; with one (Gemma3 1B) nothing changes."""
 
     def __init__(self, d: int, n_max: int, slots: int = 1, heads: int = 1, lanes: int = 1,
-                 banks: int = 2):  # fmt: skip
+                 banks: int = 2, v32: bool = False):  # fmt: skip
         assert d % LANES == 0
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
         self.banks = banks
+        # v32: the cached values in 32 bits each, exactly -- a value vector the card's linear
+        # output, a float32 (Stage B's one rounding of an integer) times the vector's power
+        # of two: the value's sign, 23 fraction bits and its exponent less ``kv_vbase``
+        # (896 + that power of two: the caller's), the base kept once a key; read back as
+        # the float64 it was. A value those bits cannot hold sets ``v_lost`` (sticky)
+        self.v32 = v32
         self.d, self.n_max, self.slots, self.heads = d, n_max, slots, heads
         self.chunks = d // LANES
         if lanes < 1 or lanes & (lanes - 1) or (lanes > 1 and lanes > self.chunks):
@@ -1218,6 +1224,7 @@ class AttnHead(wiring.Component):
                 "y_group": Out(range(self.groups)),
                 "y_valid": Out(1),
                 "done": Out(1),
+                **({"kv_vbase": In(signed(13)), "v_lost": Out(1)} if v32 else {}),
             }
         )
 
@@ -1233,10 +1240,32 @@ class AttnHead(wiring.Component):
         kr, vr = [], []
         kv_slot_key = self.kv_slot * nl + (self.kv_key >> sh)
         kv_vrow = (self.kv_slot * n_max + self.kv_key) * chl + (self.kv_chunk >> sh)
+        v_data = self.kv_data
+        if self.v32:  # each value to 32 bits: sign, exponent - base (1..254; 0: zero), fraction
+            packed, lost = [], []
+            for j in range(LANES):
+                v = self.kv_data[64 * j : 64 * (j + 1)]
+                e = Signal(signed(13), name=f"v32_e{j}")
+                m.d.comb += e.eq(v[52:63] - self.kv_vbase)
+                zero = v[52:63] == 0
+                packed.append(Cat(v[29:52], Mux(zero, 0, e[0:8]), v[63]))
+                lost.append(Mux(zero, v[0:52] != 0, (e < 1) | (e > 254) | (v[0:29] != 0)))
+            v_data = Cat(*packed)
+            v_lost = Signal()
+            with m.If(self.kv_we[1] & Cat(*lost).any()):
+                m.d.sync += v_lost.eq(1)
+            m.d.comb += self.v_lost.eq(v_lost)
+            vexp = Memory(shape=signed(13), depth=self.slots * n_max, init=[])  # a key's base
+            m.submodules.vexp = vexp
+            xw = vexp.write_port()
+            m.d.comb += [xw.addr.eq(self.kv_slot * n_max + self.kv_key),
+                         xw.data.eq(self.kv_vbase), xw.en.eq(self.kv_we[1])]  # fmt: skip
+            xr = vexp.read_port(domain="sync")
+        v_width = 32 * LANES if self.v32 else width
         for u in range(D):
             sfx = "" if D == 1 else str(u)
             kmem = Memory(shape=width, depth=self.slots * nl * ch, init=[])
-            vmem = Memory(shape=width, depth=self.slots * n_max * chl, init=[])
+            vmem = Memory(shape=v_width, depth=self.slots * n_max * chl, init=[])
             m.submodules[f"kmem{sfx}"], m.submodules[f"vmem{sfx}"] = kmem, vmem
             kw, vw = kmem.write_port(), vmem.write_port()
             k_mine = (self.kv_key % D == u) if D > 1 else 1
@@ -1246,7 +1275,7 @@ class AttnHead(wiring.Component):
                 kw.data.eq(self.kv_data),
                 kw.en.eq(self.kv_we[0] & k_mine),
                 vw.addr.eq(kv_vrow),
-                vw.data.eq(self.kv_data),
+                vw.data.eq(v_data),
                 vw.en.eq(self.kv_we[1] & v_mine),
             ]
             kr.append(kmem.read_port(domain="sync"))
@@ -1299,6 +1328,19 @@ class AttnHead(wiring.Component):
         m_valid, m_first, m_last = Signal(), Signal(), Signal()
         s_zero, m_zero = Signal(D), Signal(D)  # a lane's key past n / group past the width
         m.d.sync += [s_valid.eq(0), m_valid.eq(0)]
+
+        def v_read(u):  # lane u's value chunk as float64s (v32: rebuilt with the key's base)
+            if not self.v32:
+                return vr[u].data
+            out = []
+            for j in range(LANES):
+                w = vr[u].data[32 * j : 32 * (j + 1)]
+                e = Signal(signed(13), name=f"v64_e{u}_{j}")
+                m.d.comb += e.eq(w[23:31] + xr.data)
+                out.append(Mux(w[23:31] == 0, Cat(Const(0, 63), w[31]),
+                               Cat(Const(0, 29), w[0:23], e[0:11], w[31])))  # fmt: skip
+            return Cat(*out)
+
         for h in range(P):
             for u in range(D):
                 m.d.comb += [
@@ -1308,7 +1350,7 @@ class AttnHead(wiring.Component):
                     dots[h][u].last.eq(s_last),
                     dots[h][u].valid_in.eq(s_valid),
                     mixes[h][u].p.eq(pr[h][0].data),
-                    mixes[h][u].v.eq(Mux(m_zero[u], 0, vr[u].data)),
+                    mixes[h][u].v.eq(Mux(m_zero[u], 0, v_read(u))),
                     mixes[h][u].first.eq(m_first),
                     mixes[h][u].last.eq(m_last),
                     mixes[h][u].valid_in.eq(m_valid),
@@ -1403,6 +1445,8 @@ class AttnHead(wiring.Component):
             ]
         for h in range(P):
             m.d.comb += [qr[h].addr.eq(qb_s * ch + step_s), pr[h][0].addr.eq(pb_m * n_max + step_m)]
+        if self.v32:  # the base of the key the mix reads, beside its values
+            m.d.comb += xr.addr.eq(slot_m * n_max + step_m)
         item_s = [base_s + u + D * sub_s for u in range(D)]
         item_m = [base_m + u + D * sub_m for u in range(D)]
 

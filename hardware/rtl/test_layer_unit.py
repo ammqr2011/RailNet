@@ -546,14 +546,15 @@ def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed, n_max):
     np.testing.assert_array_equal(got, want)
 
 
-def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16):
+def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16, vbase=None):
     """AttnHead(heads = len(q), lanes) on one key-value head's keys and values: each head's
-    output bits and the run's cycles."""
+    output bits and the run's cycles. ``vbase`` (a base a key): the values in 32 bits
+    (``v32``), and whether any was lost too."""
     from hardware.rtl.layer_unit import AttnHead
 
     heads, d = q.shape
     n = len(k)
-    dut = AttnHead(d, n_max=n_max, heads=heads, lanes=lanes)
+    dut = AttnHead(d, n_max=n_max, heads=heads, lanes=lanes, v32=vbase is not None)
     out = {}
 
     def word(vals):
@@ -563,6 +564,8 @@ def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16):
 
     async def tb(ctx):
         for t in range(n):
+            if vbase is not None:
+                ctx.set(dut.kv_vbase, int(vbase[t]))
             for c in range(dut.chunks):
                 for we, mat in ((1, k), (2, v)):
                     ctx.set(dut.kv_we, we)
@@ -597,6 +600,8 @@ def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16):
                 break
             assert cycles < 20000
         out["cycles"] = cycles
+        if vbase is not None:
+            out["lost"] = ctx.get(dut.v_lost)
 
     sim = Simulator(dut)
     sim.add_clock(1e-6)
@@ -614,6 +619,8 @@ def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16):
         ],
         np.uint64,
     )
+    if vbase is not None:
+        return got, out["cycles"], out["lost"]
     return got, out["cycles"]
 
 
@@ -826,3 +833,34 @@ def test_silu_mul_is_the_hosts():
     assert len(got) == len(x)
     bad = np.flatnonzero(got != want)
     assert not bad.size, [(x[i], hex(got[i]), hex(want[i])) for i in bad[:5]]
+
+
+@pytest.mark.parametrize("heads,lanes,d,n,seed", [(2, 2, 64, 13, 31), (1, 1, 24, 7, 32)])
+def test_values_in_32_bits_give_the_hosts_bits(heads, lanes, d, n, seed):
+    """AttnHead(v32): the cache's values kept in 32 bits each -- as the card's linears give
+    them, an integer-valued float32 times the vector's power of two (896 + it the key's
+    base) -- read back exactly: every head's output the host's attend() bits, nothing lost;
+    a value with a bit those 32 cannot hold is flagged."""
+    from railnet import hostmath
+    from railnet.transformer import causal_mask, softmax_last
+
+    rng = np.random.default_rng(seed)
+    q_scale = float(d**-0.5)
+    q = rng.standard_normal((heads, d)) * 3.0
+    k = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-3, 3, (n, 1))
+    # a key's values: float32 integers (24-bit significands, Stage B's results) times 2^p
+    p = rng.integers(-60, -20, n)
+    sig = rng.integers(1 << 23, 1 << 24, (n, d)) * rng.choice([-1, 1], (n, d))
+    f32 = sig.astype(np.float64) * 2.0 ** rng.integers(0, 40, (n, d))
+    f32[rng.random((n, d)) < 0.05] = 0.0  # zeros among them
+    v = f32 * 2.0 ** p[:, None]
+    scores = hostmath.attn_scores(q[:, None, :], np.broadcast_to(k, (heads, n, d))) * q_scale
+    scores = causal_mask(scores, 1, n, n - 1)
+    want = hostmath.attn_mix(softmax_last(scores), np.broadcast_to(v, (heads, n, d)))[:, 0]
+    got, _, lost = _attend_rtl(q, k, v, 0, q_scale, lanes=lanes, vbase=896 + p)
+    np.testing.assert_array_equal(got, want.view(np.uint64))
+    assert not lost
+    v2 = v.copy()
+    v2[n // 2, 3] = np.nextafter(v2[n // 2, 3], np.inf)  # a bit below a float32's
+    _, _, lost = _attend_rtl(q, k, v2, 0, q_scale, lanes=lanes, vbase=896 + p)
+    assert lost

@@ -70,7 +70,7 @@ def test_a_qwen2_model_runs_on_the_card_with_the_hosts_bits(qwen_tiny):
                head_dim=ctx.head_dim, layers=L, n_max=4, vdepth=2048, wdepth=1024, pdepth=128,
                act="silu")  # fmt: skip
     card = dict(datapath="bf16w", lanes=3, num_tiles=4, rails=rails, codebook_depth=512,
-                resident_words=8192, x_depth=256, prog_words=8192, topk=K)  # fmt: skip
+                resident_words=32768, x_depth=256, prog_words=8192, topk=K)  # fmt: skip
     bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
