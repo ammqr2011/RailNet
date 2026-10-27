@@ -1150,6 +1150,9 @@ class RailNetBf16wTile(wiring.Component):
         # accumulators R memories each): a pass's reduction takes rails / R cycles
         if stage_b_rate > 1 and stage_b != "exact":
             raise ValueError("Stage B's R rails a cycle are the exact Stage B's")
+        r = stage_b_rate
+        if r < 1 or r & (r - 1) or rails % r or (r > 1 and rails < 2 * r):
+            raise ValueError("stage_b_rate must be a power of two dividing the rails, at most half")
         self.stage_b_rate = stage_b_rate
         # prog_entries > 1: the tile's own codebook takes that many entries a programming
         # write (RouteDecoderN; prog_cb_addr is then a word, prog_cb_mask picks the slots)
