@@ -57,7 +57,7 @@ This paper makes the following contributions.
 \item A \textbf{verification method} that makes billion-parameter RTL simulation practical: a gated simulation clock, verified cycle-equivalent to the synthesized enable, that runs the full card 15.4$\times$ faster, and structural deduplication of the netlist (Section~\ref{sec:verif}).
 \item \textbf{Implementation} on two FPGA families and in sky130 with open-source tools, and a modelled scaling study (Sections~\ref{sec:res-impl},~\ref{sec:res-model}).
 \end{itemize}
-Every number carries one of four evidence tiers: \tier{measured} (CPU runs on real checkpoints), \tier{simulated} (RTL in Amaranth~\cite{amaranth} or Verilator~\cite{verilator}), \tier{placed and routed} (sign-off reports of open tools), and \tier{modelled} (projections from the former three plus stated clock and bandwidth assumptions). All 102 claims are recorded in a machine-readable database with their reproduction commands and are guarded by 1{,}572 automated tests.
+Every number carries one of four evidence tiers: \tier{measured} (CPU runs on real checkpoints), \tier{simulated} (RTL in Amaranth~\cite{amaranth} or Verilator~\cite{verilator}), \tier{placed and routed} (sign-off reports of open tools), and \tier{modelled} (projections from the former three plus stated clock and bandwidth assumptions). All 103 claims are recorded in a machine-readable database with their reproduction commands and are guarded by 1{,}620 automated tests.
 
 % ============================================================
 \section{Related Work}
@@ -383,7 +383,7 @@ Configuration & tokens/s\\
 
 \emph{Design point.} RailNet targets exactness and a model-independent fabric. Its 11.4--13 bits per weight are 19--29\,\% below BF16, complementary to 4-bit quantization where memory size is the only objective. The multiplications fall by 83\,\%, and in silicon the accumulators, not the multipliers, dominate area---which the two-lane tile addresses directly.
 
-\emph{Scope of the evidence.} All hardware results are pre-silicon: RTL simulation and sign-off reports, one seed per configuration, with card memory and PCIe modelled. The eight-wide layer unit has been simulated but not placed and routed; on FPGA boards the layer arithmetic therefore stays on the host. Clock rates and bandwidths in Section~\ref{sec:res-model} are assumptions. The card rounds each layer's outputs to float32, so it reproduces the CPU path's tokens and the host's on-card hidden state exactly, while 262{,}105 of 262{,}144 logits equal the float64 CPU path's BF16 bits.
+\emph{Scope of the evidence.} All hardware results are pre-silicon: RTL simulation and sign-off reports, one seed per configuration, with card memory and PCIe modelled. The eight-wide layer unit is simulated and synthesized (7.1\,M ECP5 LUT4, 72\,\% in its float64 attention), not placed and routed; on FPGA boards the layer arithmetic stays on the host. Clock rates and bandwidths in Section~\ref{sec:res-model} are assumptions. The card rounds each layer's outputs to float32, so it reproduces the CPU path's tokens and the host's on-card hidden state exactly, while 262{,}105 of 262{,}144 logits equal the float64 CPU path's BF16 bits.
 
 \emph{Next steps.} Loading the Artix-7 bitstreams on a PCIe card, where the same tests will measure clock, tokens per second and power; placing and routing the layer unit; compiling larger models.
 

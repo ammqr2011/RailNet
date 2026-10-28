@@ -1505,6 +1505,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "A windowed run takes the same cycles as a global one (the unit walks every cached key and masks those before the window): a cache trimmed to the window, as the host's is (KVCache.trim), would bound a local layer's attention at 512 keys. The 16-lane gain is less than 2x because a lane's mix takes its column groups in rounds of three or more (the adders' latency) and 16 lanes leave two each.",
     },
+    {
+        "claim_id": "CLM-103",
+        "category": "Layer unit: its logic, synthesized",
+        "claim": "The eight-wide layer sequencer with eight attention lanes at Gemma3 1B's widths synthesizes (Yosys synth_ecp5, hierarchy kept) to an ASIC-sized block, most of it the attention: the attention unit alone (four float64 query heads on eight lanes) is about 72 % of its LUTs and 70 % of its multipliers.",
+        "claimed_value": "Whole sequencer: 7,146,236 LUT4, 926,608 FF, 7,455 MULT18X18D, 344 DP16KD (85x / 11x / 48x / 1.7x an ECP5-85F); the attention unit: 5,154,590 LUT4, 526,130 FF, 5,244 MULT18X18D, 60 DP16KD. The one-element sequencer: 253,973 LUT4, 571 MULT18X18D.",
+        "source": "research/layer_seq_synth.py (--native, --attn-only), hardware/rtl/layer_seq.py, hardware/rtl/layer_unit.py; results/layer_seq_synth_ecp5_wide.json, results/layer_seq_synth_ecp5_attn_wide.json, results/layer_seq_synth_ecp5.json",
+        "reproduction_command": "python research/layer_seq_synth.py --attn-lanes 8 --hierarchy --native",
+        "reproduction_timeout_s": 43200,
+        "expected_result": "yosys_exit 0 and the cell counts",
+        "actual_result": "CONFIRMED 2026-10-28: yosys_exit 0 (39 min; the attention unit alone 10 min)",
+        "evidence_tier": "SYNTHESIZED (Yosys synth_ecp5; no placement, routing or timing)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Needs a 64-bit Yosys (apt yosys 0.33 here): yowasp-yosys's 4 GB WebAssembly heap is exceeded. ECP5 cells as a size measure: an FPGA cannot hold the unit; in silicon the float64 multipliers and adders dominate.",
+    },
 ]
 
 

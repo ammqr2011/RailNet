@@ -1,35 +1,41 @@
-# RailNet — İlerleme Durumu (2026-10-26)
+# RailNet — İlerleme Durumu (2026-10-28)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
-## YENİ: kullanıcının onayladığı 9 madde (2026-10-26/27) — durum
+## YENİ: kullanıcının onayladığı 9 madde (2026-10-26/28) — HEPSİ TAMAM
 
-1. **Kartta batch'li decode (SİMÜLE, TAMAM):** iki dizi birlikte her adım host bitleriyle aynı; 9.365 çevrim/adım
-   (iki dizi) vs 6.656 (tek dizi) → **çevrim başına 1,42× token** (CLM-98).
-2. **RMSNorm / dikkat:** yaprak ağacı boru hattında (1.152 satır 452 → 412). Satır örtüşmesi uçtan uca <%1 → ertelendi.
-   Uzun bağlamda dikkat baskın: `research/attn_lanes_cycles.py` (8/16/32 şerit) hazır, koşulmadı.
-3. **Rota kodlaması (ÖLÇÜLDÜ, TAMAM):** Huffman ≤16 bit 10,50 bit/ağırlık (−%7,8).
-4. **Stage B 4 ray/çevrim (SİMÜLE, TAMAM, CLM-97):** 64 girişli grup 273 → 84, 2.048 girişte sabit 596 → 408 (B=2/4:
-   153/291, 2.524/6.756; model %0,4 içinde). MODELLENDİ: Gemma 4.096 karo 1.787 → 1.852 tok/s (8.192: 2.315 → 2.426).
-5. **KV önbelleği (SİMÜLE, TAMAM):** v32 değerler kesin; **kart belleğinde KV**: `AttnHead(kv_port)` 4/4 test
-   (1–37 çevrim gecikme, %0–50 ret, v32), `LayerSeq(kv_port)` sıralayıcı testi geçti (KVW dışarı yazıyor, dikkat geri
-   okuyor, host bitleri). Kart belleği arbitrasyonu (ağırlık getirme ile paylaşım) sıradaki adım.
-6. **8 genişlikli birimin sentezi:** bellek yoğun → makine boşken (henüz koşulmadı).
-7. **Artix-7 bitstream (YERLEŞTİRİLDİ/YÖNLENDİRİLDİ, kullanıcı izniyle):** openXC7 burada derlendi (nextpnr-xilinx,
-   XC7A200T chipdb 333 MB, prjxray xc7frames2bit). **4 karo kart: 62,5 MHz hedefte zamanlama temiz (çekirdek 64,98 MHz,
-   host 129,87), 9.730.802 baytlık bitstream** (senkron kelimesi, IDCODE 0x03636093). P&R düzeneğinin bitstream'i, PCIe
-   kartının değil; karta yüklenmedi. 12 karo sırada.
-8. **Uzun bağlam:** betik hazır; koşulamadı (OOM / yeniden başlatma) → makine boşken.
-9. **Qwen2 kartta (SİMÜLE, TAMAM, CLM-99):** iki katmanlı Qwen2 her token host bitleri (31.321 çevrim/token). İki hata
-   düzeltildi: eps (model 1e-5) ve **birimlerin yalnız kendi komutunun satırlarını alması** (rotary birimleri bias
-   ADD'lerinin satırlarını işleyip qr'ye yazıyordu). Gerçek Qwen2.5-0.5B: 169/169 tensör derlendi, 493,96 M ağırlık
-   0 bit hatası; kart Verilator koşusu (~11 GB, tek başına) **koşuyor**.
-- Regresyonlar (düzeltmeden sonra): test_layer_seq 8/8, test_layer_card 3/3, test_layer_card_batched 2/2,
-  test_layer_card_qwen 1/1, test_stage_b_rate 8/8, test_bf16w_tile (tamamı). Kalan: test_layer_unit.py tamamı ve
-  birim testleri (Qwen koşusundan sonra) → sonra `main` ileri sarma.
-- fp64 fuzz: 10 birim × 10^8 = **1,0 milyar işlenen, 0 uyumsuzluk** (CLM-95). Makale 6 sayfa, 37 kaynak (bibtex!).
-- Konteyner üç kez yeniden başladı; iki OOM (Qwen kart koşusu diğer işlerle birlikte).
+1. **Kartta batch'li decode (SİMÜLE, CLM-98):** iki dizi birlikte her adım host bitleriyle aynı; 9.365 çevrim/adım
+   (iki dizi) vs 6.656 (tek dizi) → **çevrim başına 1,42× token**.
+2. **RMSNorm / dikkat (SİMÜLE + MODELLENDİ):** yaprak ağacı boru hattında (1.152 satır 452 → 412). Dikkat şeritleri
+   (`research/attn_lanes_cycles.py`, Verilator, host bitleri): Gemma3 başı **8 şerit 10,0 → 16 şerit 7,0 çevrim/anahtar**
+   (32 şerit: netlist 14 GB'ye sığmadı, ölçülemedi); Qwen başı 2/4/8 şerit 8,0/5,5/4,5. MODELLENDİ: 4.096 karo, 4.096
+   anahtar 1.340 → 1.504 tok/s. Satır örtüşmesi uçtan uca <%1 → ertelendi.
+3. **Rota kodlaması (ÖLÇÜLDÜ):** Huffman ≤16 bit 10,50 bit/ağırlık (−%7,8).
+4. **Stage B 4 ray/çevrim (SİMÜLE, CLM-97):** 64 girişli grup 273 → 84, 2.048 girişte sabit 596 → 408. MODELLENDİ:
+   Gemma 4.096 karo 1.787 → 1.852 tok/s (8.192: 2.315 → 2.426).
+5. **KV önbelleği kart belleğinde (SİMÜLE):** v32 değerler kesin; `AttnHead(kv_port)` 4/4 test (1–37 çevrim gecikme,
+   %0–50 ret), `LayerSeq(kv_port)` sıralayıcı testi host bitleri. Kart belleği arbitrasyonu (ağırlık getirme ile
+   paylaşım) açık iş.
+6. **8 genişlikli birimin sentezi (SENTEZLENDİ, CLM-103):** `research/layer_seq_synth.py --attn-lanes 8 --hierarchy
+   --native` (apt Yosys 0.33; yowasp'ın 4 GB Wasm yığını yetmedi; RTLIL çatallanmış çocukta): **7.146.236 LUT4,
+   926.608 FF, 7.455 MULT18X18D, 344 DP16KD** (ECP5-85F'in 85×'i: ASIC bloğu). `--attn-only`: dikkat birimi 5.154.590
+   LUT4 / 5.244 çarpıcı → **%72 / %70**. Yerleştirme/zamanlama yok.
+7. **Artix-7 bitstream (YERLEŞTİRİLDİ/YÖNLENDİRİLDİ, CLM-101, kullanıcı izniyle openXC7):** 4 karo 62,5 MHz hedefte
+   zamanlama temiz (64,98 MHz), 12 karo 50 MHz hedefte temiz (**54,69 MHz**; 62,5'te kaçırdı), bitstream'ler
+   9.730.8xx bayt (prjxray). Açık araç tahmini, Vivado değil; PCIe çekirdeği/DRAM yok; karta yüklenmedi.
+8. **Uzun bağlam (SİMÜLE, CLM-102):** AttnHead (Gemma3 başı, 8 şerit) 512/1.024/2.048/4.096 anahtar, global ve 512'lik
+   pencere: her çıktı host'un attend() bitleri; 9,993 çevrim/anahtar, doğrusal. Pencereli koşu globalle aynı süre →
+   yerel katmanın önbelleğini pencereye kırpmak sıradaki kaldıraç.
+9. **Qwen2.5-0.5B tamamen kartta (SİMÜLE, CLM-100):** 169/169 tensör, 493,96 M ağırlık; 12 karolu kesin kart +
+   sıralayıcı, iki decode adımı: gizli durum ve son norm 896/896 bit, top-8 ve açgözlü tokenler (2701, 315) host'unki;
+   52,08 M çevrim/adım. Verilator dışa aktarımı çatallanmış çocukta (`_verilog_isolated`): ebeveyn 10 → 2,25 GB.
+- **Makale** (`paper/railnet_ieee_v2.tex/.pdf`): 6 sayfa, 37 kaynak (bibtex ile: `scratchpad/build_paper.sh`),
+  103 iddia, 1.620 test (tests + hardware); 9 maddenin sonuçları işlendi.
+- fp64 fuzz: 10 birim × 10^8 = **1,0 milyar işlenen, 0 uyumsuzluk** (CLM-95).
+- Sıradaki: kart belleği arbitrasyonu (KV + ağırlık), yerel katman önbelleğini pencereye kırpma (RTL), dikkat
+  şeritlerinin alan/hız ödünleşimi (16 şerit sentezi), Artix-7 bitstream'ini gerçek PCIe kartına yükleme (donanım
+  gerekli), katman biriminin P&R'si (ASIC akışı).
 
 ## YENİ: fp64 birimleri 80 milyon işlenende host'la bit bit aynı; yeni 6 sayfalık IEEE makalesi (2026-10-26)
 

@@ -332,6 +332,11 @@
    uyumsuzluk. **main = 7376142** (fast-forward). GitHub CI faturalandırma yüzünden 2 s'de düşüyor (kod değil).
    Konteyner 2026-10-26'da bir kez yeniden başladı (dosyalar kaldı; 32B ölçümü yeniden başlatıldı).
 
+3zb. **2026-10-27/28 — onaylı 9 maddenin tamamı + makale:** batch'li decode (CLM-98), Stage B 4 ray/çevrim (CLM-97),
+   rota kodlaması 10,50 bit, KV kart belleğinde (`kv_port`), Qwen2.5-0.5B tamamen kartta (CLM-100), Artix-7
+   bitstream'leri 4/12 karo (CLM-101), 4.096 anahtara kadar kesin dikkat (CLM-102), 8 genişlikli birimin sentezi
+   (CLM-103: 7,15 M LUT4, %72'si dikkat). Makale 6 sayfa / 37 kaynak / 103 iddia. main ileri sarıldı.
+
 ## 3. Ölçülen darboğaz (kesin decode, tüm model, 4 vCPU)
 
 2026-09-29: 256-rail derlemede decode aynı süreçte 96-rail'e göre −%9.9 (454 vs 504 ms; bu gün VM
@@ -344,13 +349,12 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
-0. **(2026-10-27) Onaylı 9 madde — ayrıntı PROGRESS'in en üstünde.** Açık işler: KV-port testlerinin ve sentetik
-   Qwen kart testinin sonucu (eps düzeltmesiyle yeniden koşuyor); Qwen2.5-0.5B derlemesi (`compiled_qwen`,
-   `--resume` ile devam) → `research/rtl_token_on_card_verilator.py --artifact compiled_qwen --head compiled_qwen
-   --model model_data_qwen/model.safetensors --attn-lanes 8 --prog-overlap --result-words 8`; Stage B R=4 ölçüm
-   dosyası (`scratchpad/rate4_json.py`) → `main_design.py` yeniden koşturma → makale; `attn_lanes_cycles.py`,
-   `attn_long_context.py`, `layer_seq_synth.py --attn-lanes 8 --hierarchy` (bellek yoğun, tek başına). openXC7
-   derlemesi kullanıcı izni bekliyor (otomatik sınıflandırıcı dış kaynaklı kodu derlemeyi engelledi).
+0. **(2026-10-28) Onaylı 9 madde: hepsi tamam** (ayrıntı PROGRESS'in en üstünde; CLM-97..103). Açık işler: kart
+   belleği arbitrasyonu (KV yazma/okuma ile ağırlık getirme aynı port), yerel katmanın KV önbelleğini pencereye
+   kırpma (RTL'de pencereli koşu globalle aynı çevrim), 16 şeritli dikkatin sentezi (alan/hız), Artix-7 bitstream'i
+   gerçek kartta (donanım gerekli). Ağır işler tek tek: oturumun bellek sınırı 14,3 GB; büyük netlist dışa aktarımı
+   çatallanmış çocukta (`_verilog_isolated`, `layer_seq_synth.py` RTLIL); büyük sentez `--native` (apt yosys).
+   openXC7: /home/user/openxc7 (konteyner geçici).
 
 1. **TTFT kalanı** (18 s): plan kurmada boyutlandırma ve doldurma iki kez zamanlıyor; CompiledTensor
    JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
