@@ -1475,6 +1475,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "Needs compiled_qwen (railnet compile model_data_qwen/model.safetensors --out compiled_qwen --lm-head) and the checkpoint (Qwen/Qwen2.5-0.5B-Instruct). Two positions: the card's KV cache of n_max = 2.",
     },
+    {
+        "claim_id": "CLM-101",
+        "category": "FPGA: the card's Artix-7 bitstreams with open tools",
+        "claim": "The exact card (its P&R harness: LFSR stimulus, signature LEDs, two clock pins) is synthesized (Yosys synth_xilinx), placed and routed (openXC7 nextpnr-xilinx on the Project X-Ray database) and turned into a complete bitstream for the XC7A200T-3 FBG484 (FASM -> Project X-Ray fasm2frames -> xc7frames2bit), timing-clean in the open timing model, for 4 and for 12 tiles.",
+        "claimed_value": "4 tiles at a 62.5 MHz target: core 64.98 MHz, host 129.87 MHz, 15,033 LUT, 31 RAMB18 + 14 RAMB36, 13 DSP, a 9,730,802-byte bitstream (sync word at byte 198, IDCODE 0x03636093, part xc7a200tfbg484-3). 12 tiles (three decoder groups, registered accumulator writes, seed 3) at a 50 MHz target: core 54.69 MHz, host 136.89 MHz, 43,788 LUT, 91 RAMB18 + 38 RAMB36, 37 DSP, a 9,730,814-byte bitstream; at 62.5 MHz the same 54.69 (not met; the worst path 85 % routing).",
+        "source": "research/artix7_card_pnr.py (--bitstream), hardware/fpga/pnr_harness.py; results/artix7_card_pnr_t4_f62.json, results/artix7_card_pnr_t12_cg3_rmwreg_f50_bit.json, results/artix7_card_pnr_t12_cg3_rmwreg_f62_bit.json",
+        "reproduction_command": "python research/artix7_card_pnr.py --tiles 12 --route-code-groups 3 --rmw-reg --freq 50 --seed 3 --nextpnr <nextpnr-xilinx> --chipdb <xc7a200t.bin> --bitstream",
+        "reproduction_timeout_s": 21600,
+        "expected_result": "routed and timing_met true; bitstream with xc7frames2bit_rc 0",
+        "actual_result": "CONFIRMED 2026-10-28: both card sizes routed and timing-clean at their targets, bitstreams written",
+        "evidence_tier": "PLACED & ROUTED (open-source timing on the Project X-Ray database, not Vivado sign-off; not loaded on a board)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Needs openXC7's nextpnr-xilinx and the chipdb (pypy3 bbaexport + bbasm from prjxray-db artix7) and Project X-Ray's fasm2frames / xc7frames2bit; built in /home/user/openxc7 for this run. The harness's bitstream, not the PCIe board's (no PCIe core or DRAM controller). The earlier 63.08 MHz 12-tile record was other RTL and another nextpnr-xilinx build.",
+    },
 ]
 
 
