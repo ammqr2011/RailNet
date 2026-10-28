@@ -1,0 +1,89 @@
+{
+ "description": "Attention at long contexts on the RTL, bit for bit: AttnHead at Gemma3 1B's head shape (4\nquery heads on one key-value head, 256 wide, eight lanes) compiled by Verilator, over caches\nof up to 4,096 keys, each with the whole cache (a global layer) and with Gemma3's 512-key\nsliding window (a local one), every head's output against the host's ``attend``.",
+ "measured": "2026-10-28",
+ "evidence_tier": "SIMULATED (AttnHead RTL, Verilator; outputs against the host's attend)",
+ "shape": {
+  "head_dim": 256,
+  "heads": 4,
+  "kv_heads": 1,
+  "lanes": 8
+ },
+ "window": 512,
+ "build_s": 3663.6,
+ "runs": [
+  {
+   "keys": 512,
+   "window_from": 0,
+   "keys_attended": 512,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 5379,
+   "sim_s": 39.1
+  },
+  {
+   "keys": 512,
+   "window_from": 0,
+   "keys_attended": 512,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 5379,
+   "sim_s": 43.5
+  },
+  {
+   "keys": 1024,
+   "window_from": 0,
+   "keys_attended": 1024,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 10475,
+   "sim_s": 86.3
+  },
+  {
+   "keys": 1024,
+   "window_from": 512,
+   "keys_attended": 512,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 10475,
+   "sim_s": 85.7
+  },
+  {
+   "keys": 2048,
+   "window_from": 0,
+   "keys_attended": 2048,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 20739,
+   "sim_s": 162.6
+  },
+  {
+   "keys": 2048,
+   "window_from": 1536,
+   "keys_attended": 512,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 20739,
+   "sim_s": 170.1
+  },
+  {
+   "keys": 4096,
+   "window_from": 0,
+   "keys_attended": 4096,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 41195,
+   "sim_s": 321.6
+  },
+  {
+   "keys": 4096,
+   "window_from": 3584,
+   "keys_attended": 512,
+   "values_equal": 1024,
+   "of": 1024,
+   "cycles": 41195,
+   "sim_s": 347.9
+  }
+ ],
+ "all_bits_equal": true,
+ "cycles_per_key_global": 9.993
+}
