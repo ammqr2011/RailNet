@@ -55,9 +55,12 @@ def main() -> int:
         help="the system's (64-bit) yosys instead of yowasp-yosys, whose WebAssembly heap of"
         " 4 GB the eight-lane sequencer exceeds",
     )
+    ap.add_argument("--attn-only", action="store_true",
+                    help="the sequencer's attention unit alone (AttnHead), for its share")  # fmt: skip
     args = ap.parse_args()
     if args.out is None:
-        name = "layer_seq_synth_ecp5" + ("_wide" if args.attn_lanes > 1 else "") + ".json"
+        name = ("layer_seq_synth_ecp5" + ("_attn" if args.attn_only else "")
+                + ("_wide" if args.attn_lanes > 1 else "") + ".json")  # fmt: skip
         args.out = str(ROOT / "results" / name)
 
     from amaranth.back import rtlil
@@ -66,9 +69,16 @@ def main() -> int:
     from hardware.rtl.layer_seq import LayerSeq
 
     hidden, inter, heads, kv, hd = 1152, 6912, 4, 1, 256
-    dut = LayerSeq(hidden, inter, heads, kv, hd, args.layers, n_max=2, vdepth=args.vdepth,
-                   wdepth=args.wdepth, pdepth=1024, attn_lanes=args.attn_lanes,
-                   res_words=8 if args.attn_lanes > 1 else 1)  # fmt: skip
+    if args.attn_only:  # the attention unit as the sequencer builds it (heads // kv a run)
+        from hardware.rtl.layer_unit import AttnHead
+
+        dut = AttnHead(hd, 2, slots=args.layers * kv, heads=heads // kv, lanes=args.attn_lanes)
+        top_name = "attn_head"
+    else:
+        dut = LayerSeq(hidden, inter, heads, kv, hd, args.layers, n_max=2, vdepth=args.vdepth,
+                       wdepth=args.wdepth, pdepth=1024, attn_lanes=args.attn_lanes,
+                       res_words=8 if args.attn_lanes > 1 else 1)  # fmt: skip
+        top_name = "layer_seq"
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -78,7 +88,7 @@ def main() -> int:
         if pid == 0:
             code = 1
             try:
-                il = rtlil.convert(dut, name="layer_seq")
+                il = rtlil.convert(dut, name=top_name)
                 if args.hierarchy:
                     from hardware.rtl.verilator_sim import dedupe_rtlil
 
@@ -93,9 +103,9 @@ def main() -> int:
             if status != 0:
                 raise SystemExit(f"the RTLIL export failed in its child (status {status})")
         flat = " -noflatten" if args.hierarchy else ""
-        top = " -top layer_seq" if args.hierarchy else ""
+        top = f" -top {top_name}" if args.hierarchy else ""
         (work / "seq.ys").write_text(
-            f"read_rtlil seq.il\nsynth_ecp5{flat} -top layer_seq\nstat{top}\n"
+            f"read_rtlil seq.il\nsynth_ecp5{flat} -top {top_name}\nstat{top}\n"
             f"tee -o stat.txt stat{top}\n"
         )
         if args.native:
@@ -133,6 +143,7 @@ def main() -> int:
             "vdepth": args.vdepth,
             "wdepth": args.wdepth,
             "attn_lanes": args.attn_lanes,
+            "attention_unit_only": bool(args.attn_only),
             "hierarchy_kept": bool(args.hierarchy),
         },  # fmt: skip
         "yosys_exit": rc,
