@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -71,12 +72,26 @@ def main() -> int:
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        il = rtlil.convert(dut, name="layer_seq")
-        if args.hierarchy:
-            from hardware.rtl.verilator_sim import dedupe_rtlil
+        # the RTLIL in a forked child: its gigabytes (~7 GB at eight lanes) leave with it
+        # instead of sitting beside Yosys for the hours it runs
+        pid = os.fork() if hasattr(os, "fork") else 0
+        if pid == 0:
+            code = 1
+            try:
+                il = rtlil.convert(dut, name="layer_seq")
+                if args.hierarchy:
+                    from hardware.rtl.verilator_sim import dedupe_rtlil
 
-            il = dedupe_rtlil(il)
-        (work / "seq.il").write_text(il)
+                    il = dedupe_rtlil(il)
+                (work / "seq.il").write_text(il)
+                code = 0
+            finally:
+                if hasattr(os, "fork"):
+                    os._exit(code)
+        else:
+            _, status = os.waitpid(pid, 0)
+            if status != 0:
+                raise SystemExit(f"the RTLIL export failed in its child (status {status})")
         flat = " -noflatten" if args.hierarchy else ""
         top = " -top layer_seq" if args.hierarchy else ""
         (work / "seq.ys").write_text(
