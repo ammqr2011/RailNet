@@ -199,8 +199,9 @@ def dispatch_fixed_cycles(batch: int, in_f: int, act_words: int = 1, rate: int =
     cycle shortens sb, and the per-layer term by min(in, sb_1 - 8) - min(in, sb_R - 8)
     (checked against results/card_batched_cycles_rate4.json)."""
     fixed = 395 + 63.3 * (batch - 1) + (0.101 + 1.13 * (batch - 1) / act_words) * (in_f - 64)
-    if rate > 1:
+    if rate > 1:  # the shorter last walk; and the R terms' summing stage, a cycle on its tail
         fixed -= min(in_f, stage_b_cycles(batch) - 8) - min(in_f, stage_b_cycles(batch, rate) - 8)
+        fixed += 1
     return fixed
 
 
