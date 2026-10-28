@@ -201,6 +201,11 @@ def main() -> int:
     L = model.n_layers
     qwen = isinstance(ctx, QwenContext)
     report["model_family"] = "qwen2" if qwen else "gemma3"
+    if qwen:  # (the module's first line names Gemma3, the run it was written for)
+        report["description"] = (
+            f"{Path(args.model).parent.name} decode steps run wholly by the card RTL: "
+            "the layer sequencer's program (Qwen2: SiLU, q / k / v biases, one rotary table)."
+        )
     # the card first: its build (Verilator, its C++ compile some GB) needs only the model's
     # shapes, before the host's reference holds the checkpoint and the LM head too
     inter = int(model._linears[0]["gate_proj"].out_features)

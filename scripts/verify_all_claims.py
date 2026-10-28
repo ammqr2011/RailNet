@@ -1458,7 +1458,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Amaranth simulator)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "The real Qwen2.5-0.5B-Instruct is compiled with its LM head (169 / 169 tensors, 0 bit mismatches against the checkpoint); its decode steps on the 12-tile card RTL (research/rtl_token_on_card_verilator.py on compiled_qwen) are the next run. Two faults fixed to get here: the RMSNorm epsilon is the model's (this one's 1e-5), and the rotary / activation units take only their own instruction's row issues.",
+        "notes": "The real Qwen2.5-0.5B-Instruct on the 12-tile card: CLM-100. Two faults fixed to get here: the RMSNorm epsilon is the model's (this one's 1e-5), and the rotary / activation units take only their own instruction's row issues.",
+    },
+    {
+        "claim_id": "CLM-100",
+        "category": "A second real model family wholly on the card RTL: Qwen2.5-0.5B-Instruct",
+        "claim": "Qwen2.5-0.5B-Instruct, compiled with its LM head (169 / 169 tensors, every one of 493,961,216 weights decoded to the checkpoint's bits), runs its decode steps on the 12-tile exact card RTL with the layer sequencer alone -- all 169 linears resident in card memory and dispatched by the card, the 459-instruction Qwen2 program (SiLU, q / k / v biases, grouped-query attention on eight lanes), the final norm and the LM head through the top-8 unit -- and each step's hidden state, final norm and top-8 words equal the host's, and the greedy token certified from them is the host's, with nothing over the host interface during a step.",
+        "claimed_value": "Two decode steps (tokens 785, 6722): hidden state 896 / 896 and final norm 896 / 896 bits equal at each, the top-8 ids and values the emulator's exactly, the certified tokens 2701 and 315 the host's; 52,079,728 and 52,079,738 cycles a step, of them 63,148 and 63,364 in the layer arithmetic (0.12 %); 36,363,615 card-memory words; Verilator build 39 min (the export in a forked child: the parent's peak 2.25 GB), a step 9.6 min at 90 kcycles/s.",
+        "source": "research/rtl_token_on_card_verilator.py (Qwen2), hardware/rtl/layer_seq.py, hardware/rtl/layer_card.py, hardware/rtl/verilator_sim.py; results/rtl_token_on_card_verilator_qwen.json; railnet/verification/source.py",
+        "reproduction_command": "python research/rtl_token_on_card_verilator.py --artifact compiled_qwen --head compiled_qwen --model model_data_qwen/model.safetensors --ids 785,6722 --attn-lanes 8 --prog-overlap --result-words 8 --resident-log2 26 --out results/rtl_token_on_card_verilator_qwen.json",
+        "reproduction_timeout_s": 14400,
+        "expected_result": "all_exact true",
+        "actual_result": "CONFIRMED 2026-10-28: all_exact true, both steps",
+        "evidence_tier": "SIMULATED (the card RTL with the layer sequencer, Verilator; real checkpoint weights; card memory behind its port, no PCIe link or board)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Needs compiled_qwen (railnet compile model_data_qwen/model.safetensors --out compiled_qwen --lm-head) and the checkpoint (Qwen/Qwen2.5-0.5B-Instruct). Two positions: the card's KV cache of n_max = 2.",
     },
 ]
 
