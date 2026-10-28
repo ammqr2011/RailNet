@@ -1,0 +1,39 @@
+{
+ "description": "Attention's cycles a cached key against its lanes: AttnHead in Verilator, the host's bits.",
+ "measured": "2026-10-28",
+ "evidence_tier": "SIMULATED (AttnHead RTL, Verilator; every head the host's bits)",
+ "keys": [
+  24,
+  120
+ ],
+ "rows": [
+  {
+   "model": "gemma3_1b",
+   "head_dim": 256,
+   "heads_a_kv_head": 4,
+   "kv_heads": 1,
+   "lanes": 8,
+   "cycles": {
+    "24": 451,
+    "120": 1411
+   },
+   "cycles_per_key_a_kv_head": 10.0,
+   "hosts_bits": true,
+   "build_s": 1065.4
+  },
+  {
+   "model": "gemma3_1b",
+   "head_dim": 256,
+   "heads_a_kv_head": 4,
+   "kv_heads": 1,
+   "lanes": 16,
+   "cycles": {
+    "24": 444,
+    "120": 1116
+   },
+   "cycles_per_key_a_kv_head": 7.0,
+   "hosts_bits": true,
+   "build_s": 1814.4
+  }
+ ]
+}

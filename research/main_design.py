@@ -390,7 +390,22 @@ def layer_unit_fit(lanes: int | None = None) -> dict:
     attention's intercept and cycles a key, the rest of the layer math -- for ``lanes``
     attention lanes (AS_BUILT_LANES by default)."""
     fit = load("layer_seq_cycles_context.json")
-    return fit["lanes"][str(lanes or AS_BUILT_LANES)] if "lanes" in fit else fit
+    if "lanes" not in fit:
+        return fit
+    key = str(lanes or AS_BUILT_LANES)
+    if key in fit["lanes"]:
+        return fit["lanes"][key]
+    # lanes the sequencer was not measured at: its eight-lane fit, the cycles a key scaled by
+    # the attention unit's own measured ratio (results/attn_lanes_cycles.json, Gemma3 1B's
+    # head; MODELLED -- the unit alone, not the sequencer)
+    unit = {r["lanes"]: r["cycles_per_key_a_kv_head"]
+            for r in load("attn_lanes_cycles.json")["rows"] if r["model"] == "gemma3_1b"}  # fmt: skip
+    base = fit["lanes"][str(AS_BUILT_LANES)]
+    att = dict(base["attention_fit"])
+    att["cycles_per_key_a_layer"] = round(
+        att["cycles_per_key_a_layer"] * unit[int(key)] / unit[AS_BUILT_LANES], 3
+    )
+    return base | {"attention_fit": att}
 
 
 def layer_unit_cycles_as_built(context: int, batch: int, lanes: int | None = None) -> float:
@@ -612,6 +627,7 @@ def main() -> int:
                 (MAIN_STEP, 1, "as built, one attention lane"),
                 (MAIN_STEP, AS_BUILT_LANES, "as built (measured)"),
                 (STAGE_B_STEP, AS_BUILT_LANES, "as built (measured), Stage B 4 rails a cycle"),
+                (STAGE_B_STEP, 16, "and attention on 16 lanes (the unit's measured ratio)"),
             ):
                 r = run(options(step, layer_unit_as_built=built), n, resident=resident_w)
                 r["weights"] = "resident" if resident_w else "streamed from one HBM3 stack"
@@ -620,6 +636,22 @@ def main() -> int:
     print("layer unit as built:", [(r["tiles"], r["weights"][:3], r["layer_unit"][:8],
                                     r["single_stream_tok_s"]) for r in as_built
                                    if r["tiles"] in (12, 4096)], flush=True)  # fmt: skip
+
+    # 6. long contexts: one sequence on 4,096 tiles, weights resident, Stage B 4 rails a
+    # cycle, the attention on 8 and on 16 lanes -- the attention's cycles grow with the
+    # global layers' keys (the local ones' stop at the window)
+    long_ctx = []
+    for context in (256, 1024, 4096, 8192):
+        for lanes in (AS_BUILT_LANES, 16):
+            row = dict(host_row, context=context)
+            r = evaluate(linears, lm_head, row, bits, clock, hbm,
+                         options(STAGE_B_STEP, layer_unit_as_built=lanes), 4096, 1, True)  # fmt: skip
+            long_ctx.append({"context": context, "attention_lanes": lanes,
+                             "layer_unit_cycles": round(r["card_cycle_parts"]["layer_unit"]),
+                             "card_cycles_per_pass": r["card_cycles_per_pass"],
+                             "single_stream_tok_s": r["single_stream_tok_s"]})  # fmt: skip
+    print("long contexts:", [(r["context"], r["attention_lanes"], r["single_stream_tok_s"])
+                             for r in long_ctx], flush=True)  # fmt: skip
 
     report = {
         "description": __doc__.split("\n\n")[0],
@@ -659,6 +691,7 @@ def main() -> int:
             "assumed_cycles_a_token": round(layer_unit_cycles(host_row["context"], 1)),
             "rows": as_built,
         },
+        "long_contexts_4096_tiles": long_ctx,
         "linears": linears,
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

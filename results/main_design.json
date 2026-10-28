@@ -6686,6 +6686,39 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 84171684,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 84.1717,
+    "weight_memory_ms_per_pass": 0.0,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.9,
+    "aggregate_tok_s": 11.9,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
      "result_words": 8
     },
     "card_cycles_per_pass": 84086807,
@@ -6805,6 +6838,39 @@
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
    },
    {
+    "tiles": 12,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 84171684,
+    "card_cycle_parts": {
+     "passes": 83966790,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 84.1717,
+    "weight_memory_ms_per_pass": 2.1718,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 11.9,
+    "aggregate_tok_s": 11.9,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
     "tiles": 256,
     "tokens_per_pass": 1,
     "options": {
@@ -6942,6 +7008,39 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 4154230,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 4.1542,
+    "weight_memory_ms_per_pass": 0.0,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 240.5,
+    "aggregate_tok_s": 240.5,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
      "result_words": 8
     },
     "card_cycles_per_pass": 4069353,
@@ -7059,6 +7158,39 @@
     "bound": "card compute",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
+   },
+   {
+    "tiles": 256,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 4154230,
+    "card_cycle_parts": {
+     "passes": 3949336,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 4.1542,
+    "weight_memory_ms_per_pass": 2.1718,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 240.5,
+    "aggregate_tok_s": 240.5,
+    "bound": "card compute",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
    },
    {
     "tiles": 1024,
@@ -7198,6 +7330,39 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 1250104,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 1.2501,
+    "weight_memory_ms_per_pass": 0.0,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 798.0,
+    "aggregate_tok_s": 798.0,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
      "result_words": 8
     },
     "card_cycles_per_pass": 1165227,
@@ -7315,6 +7480,39 @@
     "bound": "weight memory",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
+   },
+   {
+    "tiles": 1024,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 1250104,
+    "card_cycle_parts": {
+     "passes": 1045210,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 1.2501,
+    "weight_memory_ms_per_pass": 2.1718,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 453.3,
+    "aggregate_tok_s": 453.3,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
    },
    {
     "tiles": 2048,
@@ -7454,6 +7652,39 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 742592,
+    "card_cycle_parts": {
+     "passes": 537698,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 0.7426,
+    "weight_memory_ms_per_pass": 0.0,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 1341.2,
+    "aggregate_tok_s": 1341.2,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
      "result_words": 8
     },
     "card_cycles_per_pass": 657715,
@@ -7571,6 +7802,39 @@
     "bound": "weight memory",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
+   },
+   {
+    "tiles": 2048,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 742592,
+    "card_cycle_parts": {
+     "passes": 537698,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 0.7426,
+    "weight_memory_ms_per_pass": 2.1718,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 453.3,
+    "aggregate_tok_s": 453.3,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
    },
    {
     "tiles": 4096,
@@ -7710,6 +7974,39 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 517358,
+    "card_cycle_parts": {
+     "passes": 312464,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 0.5174,
+    "weight_memory_ms_per_pass": 0.0,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 1921.8,
+    "aggregate_tok_s": 1921.8,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
      "result_words": 8
     },
     "card_cycles_per_pass": 432481,
@@ -7827,6 +8124,39 @@
     "bound": "weight memory",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
+   },
+   {
+    "tiles": 4096,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 517358,
+    "card_cycle_parts": {
+     "passes": 312464,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 0.5174,
+    "weight_memory_ms_per_pass": 2.1718,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 453.3,
+    "aggregate_tok_s": 453.3,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
    },
    {
     "tiles": 8192,
@@ -7966,6 +8296,39 @@
      "pass_max": 1152,
      "lm_head_on_card": true,
      "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 389648,
+    "card_cycle_parts": {
+     "passes": 184754,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 0.3896,
+    "weight_memory_ms_per_pass": 0.0,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 2546.8,
+    "aggregate_tok_s": 2546.8,
+    "bound": "card compute",
+    "weights": "resident",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
      "result_words": 8
     },
     "card_cycles_per_pass": 304771,
@@ -8083,9 +8446,100 @@
     "bound": "weight memory",
     "weights": "streamed from one HBM3 stack",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
+   },
+   {
+    "tiles": 8192,
+    "tokens_per_pass": 1,
+    "options": {
+     "engine": "overlapped",
+     "engine_w": 8,
+     "fused": true,
+     "pass_max": 1152,
+     "lm_head_on_card": true,
+     "layer_on_card": true,
+     "stage_b_rate": 4,
+     "layer_unit_as_built": 16,
+     "result_words": 8
+    },
+    "card_cycles_per_pass": 389648,
+    "card_cycle_parts": {
+     "passes": 184754,
+     "fixed": 32937,
+     "codebook_engine": 0,
+     "layer_unit": 171957
+    },
+    "card_ms_per_pass": 0.3896,
+    "weight_memory_ms_per_pass": 2.1718,
+    "kv_cache_MB_per_pass": 20.45,
+    "kv_memory_ms_per_pass": 0.0312,
+    "host_ms_per_token": 0.0,
+    "round_trips_ms": 0.003,
+    "single_stream_tok_s": 453.3,
+    "aggregate_tok_s": 453.3,
+    "bound": "weight memory",
+    "weights": "streamed from one HBM3 stack",
+    "layer_unit": "and attention on 16 lanes (the unit's measured ratio)"
    }
   ]
  },
+ "long_contexts_4096_tiles": [
+  {
+   "context": 256,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 191572,
+   "card_cycles_per_pass": 536973,
+   "single_stream_tok_s": 1851.9
+  },
+  {
+   "context": 256,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 171957,
+   "card_cycles_per_pass": 517358,
+   "single_stream_tok_s": 1921.8
+  },
+  {
+   "context": 1024,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 277080,
+   "card_cycles_per_pass": 622481,
+   "single_stream_tok_s": 1598.8
+  },
+  {
+   "context": 1024,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 231814,
+   "card_cycles_per_pass": 577215,
+   "single_stream_tok_s": 1723.5
+  },
+  {
+   "context": 4096,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 397797,
+   "card_cycles_per_pass": 743198,
+   "single_stream_tok_s": 1340.1
+  },
+  {
+   "context": 4096,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 316318,
+   "card_cycles_per_pass": 661720,
+   "single_stream_tok_s": 1504.4
+  },
+  {
+   "context": 8192,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 558754,
+   "card_cycles_per_pass": 904155,
+   "single_stream_tok_s": 1102.3
+  },
+  {
+   "context": 8192,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 428991,
+   "card_cycles_per_pass": 774392,
+   "single_stream_tok_s": 1286.4
+  }
+ ],
  "linears": [
   {
    "name": "model.layers.0.self_attn.q_proj.weight",
