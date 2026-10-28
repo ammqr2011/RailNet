@@ -489,6 +489,31 @@ def _verilog(dut, top: str = TOP) -> str:
     return verilog
 
 
+def _verilog_isolated(dut, top: str = TOP) -> str:
+    """``_verilog`` in a forked child: the netlist, its RTLIL and Yosys's memory -- ~10 GB on
+    the Qwen2.5-0.5B card with its layer unit -- leave with the child, so the C++ compile
+    after it does not run beside them (the session's 14 GB were exceeded). Without fork,
+    in this process."""
+    if not hasattr(os, "fork"):
+        return _verilog(dut, top)
+    out = BUILD / "export" / f"isolated_{os.getpid()}.v"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pid = os.fork()
+    if pid == 0:  # the child: export, write, leave without the parent's cleanup
+        code = 1
+        try:
+            out.write_text(_verilog(dut, top), encoding="utf-8", newline="\n")
+            code = 0
+        finally:
+            os._exit(code)
+    _, status = os.waitpid(pid, 0)
+    if status != 0 or not out.exists():
+        raise RuntimeError(f"the Verilog export failed in its child (status {status})")
+    verilog = out.read_text(encoding="utf-8")
+    out.unlink()
+    return verilog
+
+
 def build_library(
     dut,
     jobs: int | None = None,
@@ -507,7 +532,7 @@ def build_library(
     if shutil.which("verilator") is None:
         raise RuntimeError("verilator is not installed")
     top = TOP if clocks is None else TOP_CARD
-    verilog = _verilog(dut, top)
+    verilog = _verilog_isolated(dut, top)
     ww = -(-dut.word_w // 32)
     lw = -(-dut.load_w // 32)
     host_p, core_p = clocks or (1, 1)

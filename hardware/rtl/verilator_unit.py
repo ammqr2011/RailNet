@@ -96,12 +96,12 @@ def _ports(dut) -> list[tuple[str, int, bool]]:
 
 def build(dut, top: str = "unit", jobs: int | None = None) -> tuple[Path, list]:
     """The compiled bench of ``dut`` (cached) and its ports."""
-    from hardware.rtl.verilator_sim import BUILD, _verilog
+    from hardware.rtl.verilator_sim import BUILD, _verilog_isolated
 
     if shutil.which("verilator") is None:
         raise RuntimeError("verilator is not installed")
     ports = _ports(dut)
-    verilog = _verilog(dut, top)
+    verilog = _verilog_isolated(dut, top)
     sets = "\n".join(
         f"        case {i}: setw(t->{name}, w); break;"
         for i, (name, _w, is_in) in enumerate(ports)
