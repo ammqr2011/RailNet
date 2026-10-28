@@ -1,6 +1,6 @@
 {
  "description": "The main card: a few thousand exact tiles, and what bounds a token on them.",
- "computed": "2026-10-27",
+ "computed": "2026-10-28",
  "evidence_tier": "MODELLED (measured RTL cycles per pass, model shapes, routes and route terms, host work, sky130 tile area; assumed clocks, memory bandwidth, dispatch cost, the layer unit's rate, SRAM density at other nodes)",
  "assumed": {
   "asic_clock_GHz": 1.0,
@@ -184,7 +184,7 @@
     "stage_b_measured": 84.0,
     "stage_b_model": 84,
     "fixed_measured": 396.0,
-    "fixed_model": 395.0
+    "fixed_model": 396.0
    },
    {
     "stage_b_rate": 4,
@@ -193,7 +193,7 @@
     "stage_b_measured": 84.0,
     "stage_b_model": 84,
     "fixed_measured": 407.9,
-    "fixed_model": 406.4
+    "fixed_model": 407.4
    },
    {
     "stage_b_rate": 4,
@@ -202,7 +202,7 @@
     "stage_b_measured": 153.0,
     "stage_b_model": 153,
     "fixed_measured": 459.0,
-    "fixed_model": 458.3
+    "fixed_model": 459.3
    },
    {
     "stage_b_rate": 4,
@@ -211,7 +211,7 @@
     "stage_b_measured": 153.0,
     "stage_b_model": 153,
     "fixed_measured": 2524.3,
-    "fixed_model": 2519.6
+    "fixed_model": 2520.6
    },
    {
     "stage_b_rate": 4,
@@ -220,7 +220,7 @@
     "stage_b_measured": 291.0,
     "stage_b_model": 291,
     "fixed_measured": 586.0,
-    "fixed_model": 584.9
+    "fixed_model": 585.9
    },
    {
     "stage_b_rate": 4,
@@ -229,7 +229,7 @@
     "stage_b_measured": 291.0,
     "stage_b_model": 291,
     "fixed_measured": 6756.2,
-    "fixed_model": 6746.0
+    "fixed_model": 6747.0
    }
   ]
  },
@@ -2724,14 +2724,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84066962,
+    "card_cycles_per_pass": 84067067,
     "card_cycle_parts": {
      "passes": 83966790,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 84.067,
+    "card_ms_per_pass": 84.0671,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -2755,14 +2755,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84066962,
+    "card_cycles_per_pass": 84067067,
     "card_cycle_parts": {
      "passes": 83966790,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 84.067,
+    "card_ms_per_pass": 84.0671,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -2786,14 +2786,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4049508,
+    "card_cycles_per_pass": 4049613,
     "card_cycle_parts": {
      "passes": 3949336,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 4.0495,
+    "card_ms_per_pass": 4.0496,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -2817,14 +2817,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4049508,
+    "card_cycles_per_pass": 4049613,
     "card_cycle_parts": {
      "passes": 3949336,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 4.0495,
+    "card_ms_per_pass": 4.0496,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -2848,21 +2848,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1145382,
+    "card_cycles_per_pass": 1145487,
     "card_cycle_parts": {
      "passes": 1045210,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 1.1454,
+    "card_ms_per_pass": 1.1455,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 870.8,
-    "aggregate_tok_s": 870.8,
+    "single_stream_tok_s": 870.7,
+    "aggregate_tok_s": 870.7,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -2879,14 +2879,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1145382,
+    "card_cycles_per_pass": 1145487,
     "card_cycle_parts": {
      "passes": 1045210,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 1.1454,
+    "card_ms_per_pass": 1.1455,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -2910,21 +2910,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 637870,
+    "card_cycles_per_pass": 637975,
     "card_cycle_parts": {
      "passes": 537698,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.6379,
+    "card_ms_per_pass": 0.638,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1560.4,
-    "aggregate_tok_s": 1560.4,
+    "single_stream_tok_s": 1560.1,
+    "aggregate_tok_s": 1560.1,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -2941,14 +2941,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 637870,
+    "card_cycles_per_pass": 637975,
     "card_cycle_parts": {
      "passes": 537698,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.6379,
+    "card_ms_per_pass": 0.638,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -2972,21 +2972,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 412636,
+    "card_cycles_per_pass": 412741,
     "card_cycle_parts": {
      "passes": 312464,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.4126,
+    "card_ms_per_pass": 0.4127,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 2406.0,
-    "aggregate_tok_s": 2406.0,
+    "single_stream_tok_s": 2405.3,
+    "aggregate_tok_s": 2405.3,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -3003,14 +3003,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 412636,
+    "card_cycles_per_pass": 412741,
     "card_cycle_parts": {
      "passes": 312464,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.4126,
+    "card_ms_per_pass": 0.4127,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3034,21 +3034,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 284926,
+    "card_cycles_per_pass": 285031,
     "card_cycle_parts": {
      "passes": 184754,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.2849,
+    "card_ms_per_pass": 0.285,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 3473.1,
-    "aggregate_tok_s": 3473.1,
+    "single_stream_tok_s": 3471.8,
+    "aggregate_tok_s": 3471.8,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -3065,14 +3065,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 284926,
+    "card_cycles_per_pass": 285031,
     "card_cycle_parts": {
      "passes": 184754,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.2849,
+    "card_ms_per_pass": 0.285,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3099,14 +3099,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 86017837,
+    "card_cycles_per_pass": 86017942,
     "card_cycle_parts": {
      "passes": 85926342,
-     "fixed": 24155,
+     "fixed": 24260,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 86.0178,
+    "card_ms_per_pass": 86.0179,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3131,14 +3131,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 86017837,
+    "card_cycles_per_pass": 86017942,
     "card_cycle_parts": {
      "passes": 85926342,
-     "fixed": 24155,
+     "fixed": 24260,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 86.0178,
+    "card_ms_per_pass": 86.0179,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3163,14 +3163,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4119283,
+    "card_cycles_per_pass": 4119388,
     "card_cycle_parts": {
      "passes": 4027788,
-     "fixed": 24155,
+     "fixed": 24260,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 4.1193,
+    "card_ms_per_pass": 4.1194,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3195,14 +3195,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4119283,
+    "card_cycles_per_pass": 4119388,
     "card_cycle_parts": {
      "passes": 4027788,
-     "fixed": 24155,
+     "fixed": 24260,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 4.1193,
+    "card_ms_per_pass": 4.1194,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3227,21 +3227,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1101887,
+    "card_cycles_per_pass": 1101992,
     "card_cycle_parts": {
      "passes": 1010392,
-     "fixed": 24155,
+     "fixed": 24260,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 1.1019,
+    "card_ms_per_pass": 1.102,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 905.1,
-    "aggregate_tok_s": 905.1,
+    "single_stream_tok_s": 905.0,
+    "aggregate_tok_s": 905.0,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -3259,14 +3259,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1101887,
+    "card_cycles_per_pass": 1101992,
     "card_cycle_parts": {
      "passes": 1010392,
-     "fixed": 24155,
+     "fixed": 24260,
      "codebook_engine": 0,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 1.1019,
+    "card_ms_per_pass": 1.102,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3291,21 +3291,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 607831,
+    "card_cycles_per_pass": 607910,
     "card_cycle_parts": {
      "passes": 512502,
-     "fixed": 24155,
-     "codebook_engine": 3833,
+     "fixed": 24260,
+     "codebook_engine": 3807,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.6078,
+    "card_ms_per_pass": 0.6079,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1637.1,
-    "aggregate_tok_s": 1637.1,
+    "single_stream_tok_s": 1636.9,
+    "aggregate_tok_s": 1636.9,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -3323,14 +3323,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 607831,
+    "card_cycles_per_pass": 607910,
     "card_cycle_parts": {
      "passes": 512502,
-     "fixed": 24155,
-     "codebook_engine": 3833,
+     "fixed": 24260,
+     "codebook_engine": 3807,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.6078,
+    "card_ms_per_pass": 0.6079,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3355,11 +3355,11 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 370469,
+    "card_cycles_per_pass": 370548,
     "card_cycle_parts": {
      "passes": 267418,
-     "fixed": 24155,
-     "codebook_engine": 11555,
+     "fixed": 24260,
+     "codebook_engine": 11529,
      "layer_unit": 67340
     },
     "card_ms_per_pass": 0.3705,
@@ -3368,8 +3368,8 @@
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 2677.6,
-    "aggregate_tok_s": 2677.6,
+    "single_stream_tok_s": 2677.0,
+    "aggregate_tok_s": 2677.0,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -3387,11 +3387,11 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 370469,
+    "card_cycles_per_pass": 370548,
     "card_cycle_parts": {
      "passes": 267418,
-     "fixed": 24155,
-     "codebook_engine": 11555,
+     "fixed": 24260,
+     "codebook_engine": 11529,
      "layer_unit": 67340
     },
     "card_ms_per_pass": 0.3705,
@@ -3419,21 +3419,21 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 248519,
+    "card_cycles_per_pass": 248591,
     "card_cycle_parts": {
      "passes": 137570,
-     "fixed": 24155,
-     "codebook_engine": 19454,
+     "fixed": 24260,
+     "codebook_engine": 19421,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.2485,
+    "card_ms_per_pass": 0.2486,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 3975.8,
-    "aggregate_tok_s": 3975.8,
+    "single_stream_tok_s": 3974.7,
+    "aggregate_tok_s": 3974.7,
     "bound": "card compute",
     "weights": "resident"
    },
@@ -3451,14 +3451,14 @@
      "stage_b_rate": 4,
      "result_words": 8
     },
-    "card_cycles_per_pass": 248519,
+    "card_cycles_per_pass": 248591,
     "card_cycle_parts": {
      "passes": 137570,
-     "fixed": 24155,
-     "codebook_engine": 19454,
+     "fixed": 24260,
+     "codebook_engine": 19421,
      "layer_unit": 67340
     },
-    "card_ms_per_pass": 0.2485,
+    "card_ms_per_pass": 0.2486,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -3664,14 +3664,14 @@
     "stage_b_rate": 2,
     "result_words": 8
    },
-   "card_cycles_per_pass": 419356,
+   "card_cycles_per_pass": 419461,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 39552,
+    "fixed": 39657,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4194,
+   "card_ms_per_pass": 0.4195,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -3701,14 +3701,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 542568,
+   "card_cycles_per_pass": 542673,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 95424,
+    "fixed": 95529,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5426,
+   "card_ms_per_pass": 0.5427,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -3738,14 +3738,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 717302,
+   "card_cycles_per_pass": 717407,
    "card_cycle_parts": {
     "passes": 334148,
-    "fixed": 113794,
+    "fixed": 113899,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.7173,
+   "card_ms_per_pass": 0.7174,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -3775,14 +3775,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1157470,
+   "card_cycles_per_pass": 1157575,
    "card_cycle_parts": {
     "passes": 416282,
-    "fixed": 202468,
+    "fixed": 202573,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.1575,
+   "card_ms_per_pass": 1.1576,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -3812,14 +3812,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 2143784,
+   "card_cycles_per_pass": 2143889,
    "card_cycle_parts": {
     "passes": 796472,
-    "fixed": 269872,
+    "fixed": 269977,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 2.1438,
+   "card_ms_per_pass": 2.1439,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -3849,21 +3849,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 4123293,
+   "card_cycles_per_pass": 4123398,
    "card_cycle_parts": {
     "passes": 1588280,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 4.1233,
+   "card_ms_per_pass": 4.1234,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 242.3,
-   "aggregate_tok_s": 7755.1,
+   "aggregate_tok_s": 7754.9,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 73.487,
    "tile_storage_bits": {
@@ -3885,14 +3885,14 @@
     "stage_b_rate": 4,
     "result_words": 8
    },
-   "card_cycles_per_pass": 412636,
+   "card_cycles_per_pass": 412741,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 32832,
+    "fixed": 32937,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4126,
+   "card_ms_per_pass": 0.4127,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -3922,14 +3922,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 529128,
+   "card_cycles_per_pass": 529233,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 81984,
+    "fixed": 82089,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5291,
+   "card_ms_per_pass": 0.5292,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -3959,14 +3959,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 677110,
+   "card_cycles_per_pass": 677215,
    "card_cycle_parts": {
     "passes": 320836,
-    "fixed": 86914,
+    "fixed": 87019,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.6771,
+   "card_ms_per_pass": 0.6772,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -3996,14 +3996,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1077086,
+   "card_cycles_per_pass": 1077191,
    "card_cycle_parts": {
     "passes": 388436,
-    "fixed": 149930,
+    "fixed": 150035,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0771,
+   "card_ms_per_pass": 1.0772,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -4033,14 +4033,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1869971,
+   "card_cycles_per_pass": 1870076,
    "card_cycle_parts": {
     "passes": 525898,
-    "fixed": 266633,
+    "fixed": 266738,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.87,
+   "card_ms_per_pass": 1.8701,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -4070,21 +4070,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3566237,
+   "card_cycles_per_pass": 3566342,
    "card_cycle_parts": {
     "passes": 1031224,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.5662,
+   "card_ms_per_pass": 3.5663,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 280.2,
-   "aggregate_tok_s": 8965.5,
+   "aggregate_tok_s": 8965.2,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 73.685,
    "tile_storage_bits": {
@@ -4107,21 +4107,21 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6962323,
+   "card_cycles_per_pass": 6962428,
    "card_cycle_parts": {
     "passes": 2057784,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.9623,
+   "card_ms_per_pass": 6.9624,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 1.9968,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 143.6,
-   "aggregate_tok_s": 9188.4,
+   "aggregate_tok_s": 9188.2,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 146.913,
    "tile_storage_bits": {
@@ -4143,14 +4143,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 409276,
+   "card_cycles_per_pass": 409381,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4093,
+   "card_ms_per_pass": 0.4094,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -4180,14 +4180,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 522408,
+   "card_cycles_per_pass": 522513,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5224,
+   "card_ms_per_pass": 0.5225,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -4217,14 +4217,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657014,
+   "card_cycles_per_pass": 657119,
    "card_cycle_parts": {
     "passes": 314180,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.657,
+   "card_ms_per_pass": 0.6571,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -4254,14 +4254,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1036894,
+   "card_cycles_per_pass": 1036999,
    "card_cycle_parts": {
     "passes": 375124,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0369,
+   "card_ms_per_pass": 1.037,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -4291,14 +4291,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1789587,
+   "card_cycles_per_pass": 1789692,
    "card_cycle_parts": {
     "passes": 497012,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7896,
+   "card_ms_per_pass": 1.7897,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -4328,21 +4328,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 303.9,
-   "aggregate_tok_s": 9724.3,
+   "aggregate_tok_s": 9724.0,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 74.079,
    "tile_storage_bits": {
@@ -4365,21 +4365,21 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 1.9968,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 156.0,
-   "aggregate_tok_s": 9987.1,
+   "aggregate_tok_s": 9986.9,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 147.308,
    "tile_storage_bits": {
@@ -4586,14 +4586,14 @@
     "stage_b_rate": 2,
     "result_words": 8
    },
-   "card_cycles_per_pass": 420338,
+   "card_cycles_per_pass": 420443,
    "card_cycle_parts": {
     "passes": 313446,
-    "fixed": 39552,
+    "fixed": 39657,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4203,
+   "card_ms_per_pass": 0.4204,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -4624,14 +4624,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 543550,
+   "card_cycles_per_pass": 543655,
    "card_cycle_parts": {
     "passes": 313446,
-    "fixed": 95424,
+    "fixed": 95529,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5435,
+   "card_ms_per_pass": 0.5437,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -4662,14 +4662,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 718208,
+   "card_cycles_per_pass": 718313,
    "card_cycle_parts": {
     "passes": 335054,
-    "fixed": 113794,
+    "fixed": 113899,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.7182,
+   "card_ms_per_pass": 0.7183,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -4700,14 +4700,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1158320,
+   "card_cycles_per_pass": 1158425,
    "card_cycle_parts": {
     "passes": 417132,
-    "fixed": 202468,
+    "fixed": 202573,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.1583,
+   "card_ms_per_pass": 1.1584,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -4738,14 +4738,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 2143784,
+   "card_cycles_per_pass": 2143889,
    "card_cycle_parts": {
     "passes": 796472,
-    "fixed": 269872,
+    "fixed": 269977,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 2.1438,
+   "card_ms_per_pass": 2.1439,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -4776,21 +4776,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 4123293,
+   "card_cycles_per_pass": 4123398,
    "card_cycle_parts": {
     "passes": 1588280,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 4.1233,
+   "card_ms_per_pass": 4.1234,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 242.3,
-   "aggregate_tok_s": 7755.1,
+   "aggregate_tok_s": 7754.9,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 49.057,
    "tile_storage_bits": {
@@ -4813,14 +4813,14 @@
     "stage_b_rate": 4,
     "result_words": 8
    },
-   "card_cycles_per_pass": 413618,
+   "card_cycles_per_pass": 413723,
    "card_cycle_parts": {
     "passes": 313446,
-    "fixed": 32832,
+    "fixed": 32937,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4136,
+   "card_ms_per_pass": 0.4137,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -4851,14 +4851,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 530110,
+   "card_cycles_per_pass": 530215,
    "card_cycle_parts": {
     "passes": 313446,
-    "fixed": 81984,
+    "fixed": 82089,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5301,
+   "card_ms_per_pass": 0.5302,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -4889,14 +4889,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 678016,
+   "card_cycles_per_pass": 678121,
    "card_cycle_parts": {
     "passes": 321742,
-    "fixed": 86914,
+    "fixed": 87019,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.678,
+   "card_ms_per_pass": 0.6781,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -4927,14 +4927,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1077992,
+   "card_cycles_per_pass": 1078097,
    "card_cycle_parts": {
     "passes": 389342,
-    "fixed": 149930,
+    "fixed": 150035,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.078,
+   "card_ms_per_pass": 1.0781,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -4965,14 +4965,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1870821,
+   "card_cycles_per_pass": 1870926,
    "card_cycle_parts": {
     "passes": 526748,
-    "fixed": 266633,
+    "fixed": 266738,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.8708,
+   "card_ms_per_pass": 1.8709,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -5003,21 +5003,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3566237,
+   "card_cycles_per_pass": 3566342,
    "card_cycle_parts": {
     "passes": 1031224,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.5662,
+   "card_ms_per_pass": 3.5663,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 280.2,
-   "aggregate_tok_s": 8965.5,
+   "aggregate_tok_s": 8965.2,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 49.255,
    "tile_storage_bits": {
@@ -5041,21 +5041,21 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6962323,
+   "card_cycles_per_pass": 6962428,
    "card_cycle_parts": {
     "passes": 2057784,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.9623,
+   "card_ms_per_pass": 6.9624,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 1.9968,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 143.6,
-   "aggregate_tok_s": 9188.4,
+   "aggregate_tok_s": 9188.2,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 98.074,
    "tile_storage_bits": {
@@ -5078,14 +5078,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 410258,
+   "card_cycles_per_pass": 410363,
    "card_cycle_parts": {
     "passes": 313446,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4103,
+   "card_ms_per_pass": 0.4104,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -5116,14 +5116,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 523390,
+   "card_cycles_per_pass": 523495,
    "card_cycle_parts": {
     "passes": 313446,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5234,
+   "card_ms_per_pass": 0.5235,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -5154,14 +5154,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657920,
+   "card_cycles_per_pass": 658025,
    "card_cycle_parts": {
     "passes": 315086,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.6579,
+   "card_ms_per_pass": 0.658,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -5192,14 +5192,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1037800,
+   "card_cycles_per_pass": 1037905,
    "card_cycle_parts": {
     "passes": 376030,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0378,
+   "card_ms_per_pass": 1.0379,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -5230,14 +5230,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1790493,
+   "card_cycles_per_pass": 1790598,
    "card_cycle_parts": {
     "passes": 497918,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7905,
+   "card_ms_per_pass": 1.7906,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -5268,21 +5268,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 303.9,
-   "aggregate_tok_s": 9724.3,
+   "aggregate_tok_s": 9724.0,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 49.649,
    "tile_storage_bits": {
@@ -5306,21 +5306,21 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 1.9968,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 156.0,
-   "aggregate_tok_s": 9987.1,
+   "aggregate_tok_s": 9986.9,
    "bound": "card compute",
    "tile_sky130_instance_mm2": 98.469,
    "tile_storage_bits": {
@@ -5381,21 +5381,21 @@
    "act_words": 64,
    "result_words": 512
   },
-  "card_cycles_per_pass": 6405267,
+  "card_cycles_per_pass": 6405372,
   "card_cycle_parts": {
    "passes": 1500728,
-   "fixed": 594779,
+   "fixed": 594884,
    "codebook_engine": 0,
    "layer_unit": 4309760
   },
-  "card_ms_per_pass": 6.4053,
+  "card_ms_per_pass": 6.4054,
   "weight_memory_ms_per_pass": 2.1718,
   "kv_cache_MB_per_pass": 1308.62,
   "kv_memory_ms_per_pass": 1.9968,
   "host_ms_per_token": 0.0,
   "round_trips_ms": 0.003,
   "single_stream_tok_s": 156.0,
-  "aggregate_tok_s": 9987.1,
+  "aggregate_tok_s": 9986.9,
   "bound": "card compute",
   "tile_sky130_instance_mm2": 147.308,
   "tile_storage_bits": {
@@ -5418,14 +5418,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 409276,
+   "card_cycles_per_pass": 409381,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4093,
+   "card_ms_per_pass": 0.4094,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.9984,
@@ -5450,14 +5450,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 522408,
+   "card_cycles_per_pass": 522513,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5224,
+   "card_ms_per_pass": 0.5225,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 1.9968,
@@ -5482,14 +5482,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657014,
+   "card_cycles_per_pass": 657119,
    "card_cycle_parts": {
     "passes": 314180,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.657,
+   "card_ms_per_pass": 0.6571,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 3.9936,
@@ -5514,14 +5514,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1036894,
+   "card_cycles_per_pass": 1036999,
    "card_cycle_parts": {
     "passes": 375124,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0369,
+   "card_ms_per_pass": 1.037,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 7.9872,
@@ -5546,14 +5546,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1789587,
+   "card_cycles_per_pass": 1789692,
    "card_cycle_parts": {
     "passes": 497012,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7896,
+   "card_ms_per_pass": 1.7897,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 15.9744,
@@ -5578,14 +5578,14 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 31.9488,
@@ -5610,14 +5610,14 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 69.4987,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 63.8976,
@@ -5641,14 +5641,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 409276,
+   "card_cycles_per_pass": 409381,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4093,
+   "card_ms_per_pass": 0.4094,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.1872,
@@ -5673,14 +5673,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 522408,
+   "card_cycles_per_pass": 522513,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5224,
+   "card_ms_per_pass": 0.5225,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.3745,
@@ -5705,14 +5705,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657014,
+   "card_cycles_per_pass": 657119,
    "card_cycle_parts": {
     "passes": 314180,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.657,
+   "card_ms_per_pass": 0.6571,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.749,
@@ -5737,14 +5737,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1036894,
+   "card_cycles_per_pass": 1036999,
    "card_cycle_parts": {
     "passes": 375124,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0369,
+   "card_ms_per_pass": 1.037,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 1.498,
@@ -5769,14 +5769,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1789587,
+   "card_cycles_per_pass": 1789692,
    "card_cycle_parts": {
     "passes": 497012,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7896,
+   "card_ms_per_pass": 1.7897,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 2.9959,
@@ -5801,14 +5801,14 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 5.9919,
@@ -5833,14 +5833,14 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 13.0342,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 11.9837,
@@ -5864,14 +5864,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 409276,
+   "card_cycles_per_pass": 409381,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4093,
+   "card_ms_per_pass": 0.4094,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0499,
@@ -5896,14 +5896,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 522408,
+   "card_cycles_per_pass": 522513,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5224,
+   "card_ms_per_pass": 0.5225,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0998,
@@ -5928,14 +5928,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657014,
+   "card_cycles_per_pass": 657119,
    "card_cycle_parts": {
     "passes": 314180,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.657,
+   "card_ms_per_pass": 0.6571,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1997,
@@ -5960,14 +5960,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1036894,
+   "card_cycles_per_pass": 1036999,
    "card_cycle_parts": {
     "passes": 375124,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0369,
+   "card_ms_per_pass": 1.037,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.3994,
@@ -5992,14 +5992,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1789587,
+   "card_cycles_per_pass": 1789692,
    "card_cycle_parts": {
     "passes": 497012,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7896,
+   "card_ms_per_pass": 1.7897,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.7987,
@@ -6024,14 +6024,14 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 1.5974,
@@ -6056,14 +6056,14 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 3.4749,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 3.1949,
@@ -6087,14 +6087,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 409276,
+   "card_cycles_per_pass": 409381,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4093,
+   "card_ms_per_pass": 0.4094,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0312,
@@ -6119,14 +6119,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 522408,
+   "card_cycles_per_pass": 522513,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5224,
+   "card_ms_per_pass": 0.5225,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0624,
@@ -6151,14 +6151,14 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657014,
+   "card_cycles_per_pass": 657119,
    "card_cycle_parts": {
     "passes": 314180,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.657,
+   "card_ms_per_pass": 0.6571,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.1248,
@@ -6183,14 +6183,14 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1036894,
+   "card_cycles_per_pass": 1036999,
    "card_cycle_parts": {
     "passes": 375124,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0369,
+   "card_ms_per_pass": 1.037,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.2496,
@@ -6215,14 +6215,14 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1789587,
+   "card_cycles_per_pass": 1789692,
    "card_cycle_parts": {
     "passes": 497012,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7896,
+   "card_ms_per_pass": 1.7897,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.4992,
@@ -6247,21 +6247,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.9984,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 303.9,
-   "aggregate_tok_s": 9724.3,
+   "aggregate_tok_s": 9724.0,
    "bound": "card compute",
    "memory": "HBM3 one stack (6.4 Gb/s)"
   },
@@ -6279,21 +6279,21 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 2.1718,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 1.9968,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 156.0,
-   "aggregate_tok_s": 9987.1,
+   "aggregate_tok_s": 9986.9,
    "bound": "card compute",
    "memory": "HBM3 one stack (6.4 Gb/s)"
   },
@@ -6310,14 +6310,14 @@
     "stage_b_rate": 8,
     "result_words": 8
    },
-   "card_cycles_per_pass": 409276,
+   "card_cycles_per_pass": 409381,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 29472,
+    "fixed": 29577,
     "codebook_engine": 0,
     "layer_unit": 67340
    },
-   "card_ms_per_pass": 0.4093,
+   "card_ms_per_pass": 0.4094,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 20.45,
    "kv_memory_ms_per_pass": 0.0078,
@@ -6342,14 +6342,14 @@
     "act_words": 2,
     "result_words": 16
    },
-   "card_cycles_per_pass": 522408,
+   "card_cycles_per_pass": 522513,
    "card_cycle_parts": {
     "passes": 312464,
-    "fixed": 75264,
+    "fixed": 75369,
     "codebook_engine": 0,
     "layer_unit": 134680
    },
-   "card_ms_per_pass": 0.5224,
+   "card_ms_per_pass": 0.5225,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 40.89,
    "kv_memory_ms_per_pass": 0.0156,
@@ -6374,21 +6374,21 @@
     "act_words": 4,
     "result_words": 32
    },
-   "card_cycles_per_pass": 657014,
+   "card_cycles_per_pass": 657119,
    "card_cycle_parts": {
     "passes": 314180,
-    "fixed": 73474,
+    "fixed": 73579,
     "codebook_engine": 0,
     "layer_unit": 269360
    },
-   "card_ms_per_pass": 0.657,
+   "card_ms_per_pass": 0.6571,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 81.79,
    "kv_memory_ms_per_pass": 0.0312,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
-   "single_stream_tok_s": 1515.1,
-   "aggregate_tok_s": 6060.5,
+   "single_stream_tok_s": 1514.9,
+   "aggregate_tok_s": 6059.5,
    "bound": "card compute",
    "memory": "HBM3 four stacks"
   },
@@ -6406,21 +6406,21 @@
     "act_words": 8,
     "result_words": 64
    },
-   "card_cycles_per_pass": 1036894,
+   "card_cycles_per_pass": 1036999,
    "card_cycle_parts": {
     "passes": 375124,
-    "fixed": 123050,
+    "fixed": 123155,
     "codebook_engine": 0,
     "layer_unit": 538720
    },
-   "card_ms_per_pass": 1.0369,
+   "card_ms_per_pass": 1.037,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 163.58,
    "kv_memory_ms_per_pass": 0.0624,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
-   "single_stream_tok_s": 961.6,
-   "aggregate_tok_s": 7693.1,
+   "single_stream_tok_s": 961.5,
+   "aggregate_tok_s": 7692.3,
    "bound": "card compute",
    "memory": "HBM3 four stacks"
   },
@@ -6438,21 +6438,21 @@
     "act_words": 16,
     "result_words": 128
    },
-   "card_cycles_per_pass": 1789587,
+   "card_cycles_per_pass": 1789692,
    "card_cycle_parts": {
     "passes": 497012,
-    "fixed": 215135,
+    "fixed": 215240,
     "codebook_engine": 0,
     "layer_unit": 1077440
    },
-   "card_ms_per_pass": 1.7896,
+   "card_ms_per_pass": 1.7897,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 327.16,
    "kv_memory_ms_per_pass": 0.1248,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
-   "single_stream_tok_s": 557.9,
-   "aggregate_tok_s": 8925.6,
+   "single_stream_tok_s": 557.8,
+   "aggregate_tok_s": 8925.1,
    "bound": "card compute",
    "memory": "HBM3 four stacks"
   },
@@ -6470,21 +6470,21 @@
     "act_words": 32,
     "result_words": 256
    },
-   "card_cycles_per_pass": 3287709,
+   "card_cycles_per_pass": 3287814,
    "card_cycle_parts": {
     "passes": 752696,
-    "fixed": 380133,
+    "fixed": 380238,
     "codebook_engine": 0,
     "layer_unit": 2154880
    },
-   "card_ms_per_pass": 3.2877,
+   "card_ms_per_pass": 3.2878,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 654.31,
    "kv_memory_ms_per_pass": 0.2496,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 303.9,
-   "aggregate_tok_s": 9724.3,
+   "aggregate_tok_s": 9724.0,
    "bound": "card compute",
    "memory": "HBM3 four stacks"
   },
@@ -6502,21 +6502,21 @@
     "act_words": 64,
     "result_words": 512
    },
-   "card_cycles_per_pass": 6405267,
+   "card_cycles_per_pass": 6405372,
    "card_cycle_parts": {
     "passes": 1500728,
-    "fixed": 594779,
+    "fixed": 594884,
     "codebook_engine": 0,
     "layer_unit": 4309760
    },
-   "card_ms_per_pass": 6.4053,
+   "card_ms_per_pass": 6.4054,
    "weight_memory_ms_per_pass": 0.543,
    "kv_cache_MB_per_pass": 1308.62,
    "kv_memory_ms_per_pass": 0.4992,
    "host_ms_per_token": 0.0,
    "round_trips_ms": 0.003,
    "single_stream_tok_s": 156.0,
-   "aggregate_tok_s": 9987.1,
+   "aggregate_tok_s": 9986.9,
    "bound": "card compute",
    "memory": "HBM3 four stacks"
   }
@@ -6657,14 +6657,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84191194,
+    "card_cycles_per_pass": 84191299,
     "card_cycle_parts": {
      "passes": 83966790,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 84.1912,
+    "card_ms_per_pass": 84.1913,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -6785,14 +6785,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 84191194,
+    "card_cycles_per_pass": 84191299,
     "card_cycle_parts": {
      "passes": 83966790,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 84.1912,
+    "card_ms_per_pass": 84.1913,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -6913,14 +6913,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4173740,
+    "card_cycles_per_pass": 4173845,
     "card_cycle_parts": {
      "passes": 3949336,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 4.1737,
+    "card_ms_per_pass": 4.1738,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -7041,14 +7041,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 4173740,
+    "card_cycles_per_pass": 4173845,
     "card_cycle_parts": {
      "passes": 3949336,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 4.1737,
+    "card_ms_per_pass": 4.1738,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -7169,21 +7169,21 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1269614,
+    "card_cycles_per_pass": 1269719,
     "card_cycle_parts": {
      "passes": 1045210,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 1.2696,
+    "card_ms_per_pass": 1.2697,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 785.8,
-    "aggregate_tok_s": 785.8,
+    "single_stream_tok_s": 785.7,
+    "aggregate_tok_s": 785.7,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
@@ -7297,14 +7297,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 1269614,
+    "card_cycles_per_pass": 1269719,
     "card_cycle_parts": {
      "passes": 1045210,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 1.2696,
+    "card_ms_per_pass": 1.2697,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -7425,21 +7425,21 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 762102,
+    "card_cycles_per_pass": 762207,
     "card_cycle_parts": {
      "passes": 537698,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.7621,
+    "card_ms_per_pass": 0.7622,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1307.0,
-    "aggregate_tok_s": 1307.0,
+    "single_stream_tok_s": 1306.8,
+    "aggregate_tok_s": 1306.8,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
@@ -7553,14 +7553,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 762102,
+    "card_cycles_per_pass": 762207,
     "card_cycle_parts": {
      "passes": 537698,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.7621,
+    "card_ms_per_pass": 0.7622,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -7681,21 +7681,21 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 536868,
+    "card_cycles_per_pass": 536973,
     "card_cycle_parts": {
      "passes": 312464,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.5369,
+    "card_ms_per_pass": 0.537,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 1852.3,
-    "aggregate_tok_s": 1852.3,
+    "single_stream_tok_s": 1851.9,
+    "aggregate_tok_s": 1851.9,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
@@ -7809,14 +7809,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 536868,
+    "card_cycles_per_pass": 536973,
     "card_cycle_parts": {
      "passes": 312464,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.5369,
+    "card_ms_per_pass": 0.537,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
@@ -7937,21 +7937,21 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 409158,
+    "card_cycles_per_pass": 409263,
     "card_cycle_parts": {
      "passes": 184754,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.4092,
+    "card_ms_per_pass": 0.4093,
     "weight_memory_ms_per_pass": 0.0,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
     "host_ms_per_token": 0.0,
     "round_trips_ms": 0.003,
-    "single_stream_tok_s": 2426.3,
-    "aggregate_tok_s": 2426.3,
+    "single_stream_tok_s": 2425.6,
+    "aggregate_tok_s": 2425.6,
     "bound": "card compute",
     "weights": "resident",
     "layer_unit": "as built (measured), Stage B 4 rails a cycle"
@@ -8065,14 +8065,14 @@
      "layer_unit_as_built": 8,
      "result_words": 8
     },
-    "card_cycles_per_pass": 409158,
+    "card_cycles_per_pass": 409263,
     "card_cycle_parts": {
      "passes": 184754,
-     "fixed": 32832,
+     "fixed": 32937,
      "codebook_engine": 0,
      "layer_unit": 191572
     },
-    "card_ms_per_pass": 0.4092,
+    "card_ms_per_pass": 0.4093,
     "weight_memory_ms_per_pass": 2.1718,
     "kv_cache_MB_per_pass": 20.45,
     "kv_memory_ms_per_pass": 0.0312,
