@@ -34,6 +34,49 @@
    "cycles_per_key_a_kv_head": 7.0,
    "hosts_bits": true,
    "build_s": 1814.4
+  },
+  {
+   "model": "qwen2_5_0_5b",
+   "head_dim": 64,
+   "heads_a_kv_head": 7,
+   "kv_heads": 2,
+   "lanes": 2,
+   "cycles": {
+    "24": 709,
+    "120": 2245
+   },
+   "cycles_per_key_a_kv_head": 8.0,
+   "hosts_bits": true,
+   "build_s": 643.8
+  },
+  {
+   "model": "qwen2_5_0_5b",
+   "head_dim": 64,
+   "heads_a_kv_head": 7,
+   "kv_heads": 2,
+   "lanes": 4,
+   "cycles": {
+    "24": 606,
+    "120": 1662
+   },
+   "cycles_per_key_a_kv_head": 5.5,
+   "hosts_bits": true,
+   "build_s": 1130.5
+  },
+  {
+   "model": "qwen2_5_0_5b",
+   "head_dim": 64,
+   "heads_a_kv_head": 7,
+   "kv_heads": 2,
+   "lanes": 8,
+   "cycles": {
+    "24": 594,
+    "120": 1458
+   },
+   "cycles_per_key_a_kv_head": 4.5,
+   "hosts_bits": true,
+   "build_s": 2018.5
   }
- ]
+ ],
+ "note": "gemma3_1b at 32 lanes not measured: the netlist (four heads on 32 lanes) ran out of the session's 14 GB in its Verilog export. qwen2_5_0_5b measured in a second run (--models)."
 }
