@@ -1,0 +1,311 @@
+{
+  "description": "The exact card placed and routed on an Artix-7 with open tools (openXC7 nextpnr-xilinx).",
+  "measured": "2026-10-28",
+  "part": "xc7a200tfbg484-3",
+  "flow": "Yosys synth_xilinx -abc9 (yowasp) + nextpnr-xilinx (openXC7, Project X-Ray db)",
+  "card": {
+    "datapath": "bf16w",
+    "rails": 256,
+    "lanes": 3,
+    "codebook_depth": 8192,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "fp16_rails": true,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "rail_share": true,
+    "term_reg": true,
+    "num_tiles": 12,
+    "route_code_groups": 3,
+    "overlap": false,
+    "batch": 1,
+    "rmw_reg": true
+  },
+  "target_mhz": 62.5,
+  "seed": 3,
+  "router": "router2",
+  "placer_beta": 0.3,
+  "routed": true,
+  "exit_code": 0,
+  "clocks": {
+    "card.axi.core_clk": {
+      "post_route_mhz": 54.69,
+      "met": false,
+      "target_mhz": 62.5
+    },
+    "card.axi.host_clk": {
+      "post_route_mhz": 136.89,
+      "met": true,
+      "target_mhz": 62.5
+    }
+  },
+  "timing_met": false,
+  "critical_paths": {
+    "card.axi.core_clk": {
+      "total_ns": 18.3,
+      "logic_ns": 2.8,
+      "routing_ns": 15.5,
+      "source": "$auto$ff.cc:337:slice$36495",
+      "sink": "$auto$ff.cc:337:slice$36088",
+      "through": null
+    },
+    "card.axi.host_clk": {
+      "total_ns": 7.4,
+      "logic_ns": 1.7,
+      "routing_ns": 5.7,
+      "source": "$auto$ff.cc:337:slice$38971",
+      "sink": "$auto$ff.cc:337:slice$80570",
+      "through": "card.y_cdc.fifo.storage.0.4/DPR0_1"
+    }
+  },
+  "utilisation": {
+    "SLICE_LUTX": {
+      "used": 43788,
+      "total": 269200
+    },
+    "SLICE_FFX": {
+      "used": 19247,
+      "total": 269200
+    },
+    "CARRY4": {
+      "used": 1605,
+      "total": 33650
+    },
+    "PSEUDO_GND": {
+      "used": 1,
+      "total": 69165
+    },
+    "PSEUDO_VCC": {
+      "used": 1,
+      "total": 69165
+    },
+    "HARD0": {
+      "used": 0,
+      "total": 3960
+    },
+    "RAMB18E1": {
+      "used": 91,
+      "total": 730
+    },
+    "FIFO18E1": {
+      "used": 0,
+      "total": 365
+    },
+    "RAMBFIFO36E1": {
+      "used": 0,
+      "total": 365
+    },
+    "RAMB36E1": {
+      "used": 38,
+      "total": 365
+    },
+    "DSP48E1": {
+      "used": 37,
+      "total": 740
+    },
+    "PAD": {
+      "used": 7,
+      "total": 1062
+    },
+    "IOB33M_OUTBUF": {
+      "used": 0,
+      "total": 240
+    },
+    "IOB33S_OUTBUF": {
+      "used": 0,
+      "total": 240
+    },
+    "IOB33_OUTBUF": {
+      "used": 4,
+      "total": 500
+    },
+    "IOB33M_INBUF_EN": {
+      "used": 0,
+      "total": 240
+    },
+    "IOB33S_INBUF_EN": {
+      "used": 0,
+      "total": 240
+    },
+    "IOB33_INBUF_EN": {
+      "used": 3,
+      "total": 500
+    },
+    "IOB33M_TERM_OVERRIDE": {
+      "used": 0,
+      "total": 240
+    },
+    "IOB33S_TERM_OVERRIDE": {
+      "used": 0,
+      "total": 240
+    },
+    "IOB33_TERM_OVERRIDE": {
+      "used": 0,
+      "total": 500
+    },
+    "PULL_OR_KEEP1": {
+      "used": 0,
+      "total": 980
+    },
+    "IDELAYE2": {
+      "used": 0,
+      "total": 500
+    },
+    "OLOGICE3_TFF": {
+      "used": 0,
+      "total": 500
+    },
+    "OLOGICE3_OUTFF": {
+      "used": 0,
+      "total": 500
+    },
+    "OLOGICE3_MISR": {
+      "used": 0,
+      "total": 500
+    },
+    "OSERDESE2": {
+      "used": 0,
+      "total": 500
+    },
+    "ILOGICE3_IFF": {
+      "used": 0,
+      "total": 500
+    },
+    "ILOGICE3_ZHOLD_DELAY": {
+      "used": 0,
+      "total": 500
+    },
+    "ISERDESE2": {
+      "used": 0,
+      "total": 500
+    },
+    "BUFR": {
+      "used": 0,
+      "total": 40
+    },
+    "BUFIO": {
+      "used": 0,
+      "total": 40
+    },
+    "IDELAYCTRL": {
+      "used": 0,
+      "total": 10
+    },
+    "BUFGCTRL": {
+      "used": 2,
+      "total": 32
+    },
+    "PCIE_2_1": {
+      "used": 0,
+      "total": 1
+    },
+    "BSCAN": {
+      "used": 0,
+      "total": 4
+    },
+    "BUFG": {
+      "used": 0,
+      "total": 32
+    },
+    "BUFHCE": {
+      "used": 0,
+      "total": 120
+    },
+    "DCIRESET": {
+      "used": 0,
+      "total": 1
+    },
+    "DNA_PORT": {
+      "used": 0,
+      "total": 1
+    },
+    "EFUSE_USR": {
+      "used": 0,
+      "total": 1
+    },
+    "FRAME_ECC": {
+      "used": 0,
+      "total": 1
+    },
+    "GTPE2_CHANNEL": {
+      "used": 0,
+      "total": 16
+    },
+    "GTPE2_COMMON": {
+      "used": 0,
+      "total": 4
+    },
+    "IBUFDS_GTE2": {
+      "used": 0,
+      "total": 8
+    },
+    "ICAP": {
+      "used": 0,
+      "total": 2
+    },
+    "INVERTER": {
+      "used": 0,
+      "total": 240
+    },
+    "MMCME2_ADV": {
+      "used": 0,
+      "total": 10
+    },
+    "OLOGICE2_TFF": {
+      "used": 0,
+      "total": 500
+    },
+    "OLOGICE2_OUTFF": {
+      "used": 0,
+      "total": 500
+    },
+    "PLLE2_ADV": {
+      "used": 0,
+      "total": 10
+    },
+    "SELMUX2_1": {
+      "used": 18,
+      "total": 102950
+    },
+    "STARTUP": {
+      "used": 0,
+      "total": 1
+    },
+    "USR_ACCESS": {
+      "used": 0,
+      "total": 1
+    },
+    "BUFFER": {
+      "used": 0,
+      "total": 82
+    },
+    "ILOGICE2_IFF": {
+      "used": 0,
+      "total": 500
+    },
+    "OLOGICE2_MISR": {
+      "used": 0,
+      "total": 500
+    }
+  },
+  "xc7a200t": {
+    "lut": 133800,
+    "ff": 267600,
+    "bram36": 365,
+    "dsp": 740
+  },
+  "synth_s": 104.8,
+  "pnr_s": 438.0,
+  "pnr_log_tail": null,
+  "bitstream": {
+    "fasm_lines": 979664,
+    "fasm2frames_rc": 0,
+    "xc7frames2bit_rc": 0,
+    "bit_file": "hardware/fpga/build/artix7_card12_cg3_rmwreg.bit",
+    "bit_bytes": 9730814,
+    "bit_sha256": "d06a1d5a348d98a7b70bc99a461d4673fa7f24459008ef531724119abee53284",
+    "frames": 10538,
+    "s": 160.9
+  },
+  "evidence_tier": "PLACED & ROUTED (nextpnr-xilinx timing on the Project X-Ray database: an open-source estimate, not Vivado sign-off; no PCIe core, DRAM controller or board)"
+}
