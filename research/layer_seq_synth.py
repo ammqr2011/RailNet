@@ -27,6 +27,7 @@ import argparse
 import contextlib
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -47,6 +48,12 @@ def main() -> int:
     ap.add_argument("--hierarchy", action="store_true",
                     help="merge identical modules and synthesize without flattening")  # fmt: skip
     ap.add_argument("--out", default=None)
+    ap.add_argument(
+        "--native",
+        action="store_true",
+        help="the system's (64-bit) yosys instead of yowasp-yosys, whose WebAssembly heap of"
+        " 4 GB the eight-lane sequencer exceeds",
+    )
     args = ap.parse_args()
     if args.out is None:
         name = "layer_seq_synth_ecp5" + ("_wide" if args.attn_lanes > 1 else "") + ".json"
@@ -76,8 +83,13 @@ def main() -> int:
             f"read_rtlil seq.il\nsynth_ecp5{flat} -top layer_seq\nstat{top}\n"
             f"tee -o stat.txt stat{top}\n"
         )
-        with contextlib.chdir(work):  # yowasp-yosys sees only the working directory
-            rc = run_yosys(["-q", "-l", "yosys.log", "-s", "seq.ys"])
+        if args.native:
+            rc = subprocess.run(
+                ["yosys", "-q", "-l", "yosys.log", "-s", "seq.ys"], cwd=work
+            ).returncode
+        else:
+            with contextlib.chdir(work):  # yowasp-yosys sees only the working directory
+                rc = run_yosys(["-q", "-l", "yosys.log", "-s", "seq.ys"])
         text = (work / "stat.txt").read_text() if (work / "stat.txt").exists() else ""
         log_tail = (work / "yosys.log").read_text()[-2000:] if rc else ""
     wall = time.perf_counter() - t0
@@ -93,6 +105,7 @@ def main() -> int:
     report = {
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
+        "yosys": "native (system) yosys" if args.native else "yowasp-yosys",
         "evidence_tier": "SYNTHESIZED (Yosys synth_ecp5; no placement, routing or timing)",
         "design": {
             "hidden": hidden,
