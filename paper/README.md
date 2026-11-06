@@ -13,6 +13,6 @@ Every number in both comes from `results/` and the claims database
 Needs TeX Live with IEEEtran and TikZ (pgfplots for the earlier version) (Debian/Ubuntu: `texlive-latex-recommended
 texlive-publishers texlive-pictures texlive-science latexmk`).
 
-Before submission: fill in the department, organization, city and country (the bracketed
-"to be determined" placeholders in the author block), and check the target venue's own
-template and page limit.
+Authors: Ammar Negm (first author) and Mohamed Negm (corresponding author), both at the Arab Open
+University, Muscat, Oman; the author block is in `railnet_ieee_v2.tex`. Before submission, check the
+target venue's own template and page limit.

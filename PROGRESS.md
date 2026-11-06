@@ -30,6 +30,9 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 9. **Qwen2.5-0.5B tamamen kartta (SİMÜLE, CLM-100):** 169/169 tensör, 493,96 M ağırlık; 12 karolu kesin kart +
    sıralayıcı, iki decode adımı: gizli durum ve son norm 896/896 bit, top-8 ve açgözlü tokenler (2701, 315) host'unki;
    52,08 M çevrim/adım. Verilator dışa aktarımı çatallanmış çocukta (`_verilog_isolated`): ebeveyn 10 → 2,25 GB.
+- **Makale yazar bloku (2026-11-06, kullanıcı bilgisi):** Ammar Negm (birinci yazar) ve Mohamed Negm (sorumlu yazar,
+  negmstar2012@gmail.com), ikisi de Arab Open University, Muscat, Oman; bölüm satırı kaldırıldı; PDF üst verisi
+  (başlık, yazarlar) eklendi; yapay zekâ beyanı çoğul. Artık yer tutucu yok.
 - **Makale** (`paper/railnet_ieee_v2.tex/.pdf`): 6 sayfa, 37 kaynak (bibtex ile: `scratchpad/build_paper.sh`),
   103 iddia, 1.620 test (tests + hardware); 9 maddenin sonuçları işlendi.
 - fp64 fuzz: 10 birim × 10^8 = **1,0 milyar işlenen, 0 uyumsuzluk** (CLM-95).

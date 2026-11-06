@@ -10,7 +10,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,calc}
 \usepackage{url}
-\usepackage[hidelinks]{hyperref}
+\usepackage[hidelinks,pdftitle={RailNet: Bit-Exact LLM Inference in Hardware via Lossless Weight Decomposition},pdfauthor={Ammar Negm, Mohamed Negm}]{hyperref}
 \usepackage{microtype}
 
 \newcommand{\tier}[1]{\textup{\textsc{#1}}}
@@ -23,13 +23,17 @@
 
 \begin{document}
 
-\title{RailNet: Bit-Exact Large-Language-Model Inference on Unmodified BF16 Weights with a Reprogrammable Shared-Rail Accelerator}
+\title{RailNet: Bit-Exact LLM Inference in Hardware via Lossless Weight Decomposition}
 
-\author{\IEEEauthorblockN{Ammar Negm}
-\IEEEauthorblockA{\textit{[Department --- to be determined]}\\
-\textit{[Organization --- to be determined]}\\
-{[City, Country --- to be determined]}\\
-ammarnegm2023@gmail.com}}
+\author{\IEEEauthorblockN{Ammar Negm (First author)}
+\IEEEauthorblockA{\textit{Arab Open University}\\
+Muscat, Oman\\
+ammarnegm2023@gmail.com}
+\and
+\IEEEauthorblockN{Mohamed Negm (Corresponding author)}
+\IEEEauthorblockA{\textit{Arab Open University}\\
+Muscat, Oman\\
+negmstar2012@gmail.com}}
 
 \maketitle
 
@@ -393,7 +397,7 @@ Configuration & tokens/s\\
 RailNet writes every weight of a trained network exactly as a signed sum of a few shared scalars, turns a linear layer into integer additions and one multiplication per rail and output, and computes the correctly rounded exact dot product of the original weights. The representation is lossless on every weight of three model families; a complete Gemma~3~1B decode step runs on the card's RTL alone with the host's bits; every float64 operator and the tile's rounding match the host over \FuzzCases{} operand sets; and the design closes timing on FPGAs and across all sky130 corners. A new model is new data, not a new chip, and it computes exactly what its checkpoint defines.
 
 \section*{Acknowledgment}
-In accordance with IEEE policy on the use of artificial intelligence, the author discloses that an AI assistant (Claude Code, Anthropic) was used in developing parts of the software, the RTL and the verification scripts, and in drafting and editing this manuscript. All results were produced by the project's scripts and recorded with reproduction commands; the author takes full responsibility for the content.
+In accordance with IEEE policy on the use of artificial intelligence, the authors disclose that an AI assistant (Claude Code, Anthropic) was used in developing parts of the software, the RTL and the verification scripts, and in drafting and editing this manuscript. All results were produced by the project's scripts and recorded with reproduction commands; the authors take full responsibility for the content.
 
 \section*{Data Availability}
 The compiler, runtime, RTL, verification scripts and the claims database with reproduction commands are available at \url{https://github.com/Ammar2033/RailNet}. Model checkpoints are available from their publishers under their licenses.
