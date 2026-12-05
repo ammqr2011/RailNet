@@ -75,6 +75,7 @@ ASSUMED = {
         "HBM3 four stacks": 3276.8,
     },
     "dispatch_us": 3.0,  # six register writes of 0.5 us (card_throughput_model_bf16w.py)
+    "hbm3_stack_GB": 24.0,  # a 12-high HBM3 stack (published: 16 or 24 GB)
     # step 6: the layer's own math on the card, float64 multiply-adds a cycle (attention's
     # q.k and p.v over the context, norms, rotary, GELU); a unit not designed yet
     "layer_unit_flops_per_cycle": 256,
@@ -688,6 +689,21 @@ def main() -> int:
     print("long contexts:", [(r["context"], r["attention_lanes"], r["local_layers_trimmed"],
                               r["single_stream_tok_s"]) for r in long_ctx], flush=True)  # fmt: skip
 
+    # 7. how many sequences' KV caches one HBM3 stack holds beside the resident weights, a
+    # local layer's in a ring (CardMemory windows) or every key of it
+    coded = sum(lin["out"] * lin["in"] for lin in linears) + lm_head["out"] * lm_head["in"]
+    coded_gb = coded * bits / 8 / 1e9
+    capacity = []
+    for context in (4096, 8192, 32768):
+        row = {"context": context, "coded_weights_GB": round(coded_gb, 3)}
+        for ring in (False, True):
+            per = kv_cache_stored_bytes(context, ring=ring) / 1e9
+            row["sequences_with_rings" if ring else "sequences_every_key"] = int(
+                (ASSUMED["hbm3_stack_GB"] - coded_gb) // per
+            )
+        capacity.append(row)
+    print("sequences a 24 GB HBM3 stack holds:", capacity, flush=True)
+
     report = {
         "description": __doc__.split("\n\n")[0],
         "computed": time.strftime("%Y-%m-%d"),
@@ -727,6 +743,7 @@ def main() -> int:
             "rows": as_built,
         },
         "long_contexts_4096_tiles": long_ctx,
+        "kv_capacity_one_hbm3_stack": capacity,
         "linears": linears,
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

@@ -13,6 +13,7 @@
    "HBM3 four stacks": 3276.8
   },
   "dispatch_us": 3.0,
+  "hbm3_stack_GB": 24.0,
   "layer_unit_flops_per_cycle": 256,
   "pass_max_inputs": 1152,
   "merge_words_per_cycle": 1,
@@ -8632,6 +8633,26 @@
    "kv_read_mb_a_token": 437.3,
    "kv_stored_mb_a_sequence": 471.9,
    "single_stream_tok_s": 688.0
+  }
+ ],
+ "kv_capacity_one_hbm3_stack": [
+  {
+   "context": 4096,
+   "coded_weights_GB": 1.423,
+   "sequences_every_key": 69,
+   "sequences_with_rings": 188
+  },
+  {
+   "context": 8192,
+   "coded_weights_GB": 1.423,
+   "sequences_every_key": 34,
+   "sequences_with_rings": 132
+  },
+  {
+   "context": 32768,
+   "coded_weights_GB": 1.423,
+   "sequences_every_key": 8,
+   "sequences_with_rings": 47
   }
  ],
  "linears": [
