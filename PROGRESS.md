@@ -1,7 +1,32 @@
-# RailNet — İlerleme Durumu (2026-10-28)
+# RailNet — İlerleme Durumu (2026-12-05)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ (2026-12-05): pencere kırpma, tek kart belleği portu, yerel katmanlar için halka
+
+Kullanıcının onayladığı sıra: 0 araçlar → 1 pencere kırpma → 2 kart belleği paylaşımı → 3 16 şerit sentezi → /loop.
+
+0. **Araçlar:** konteyner yeniden kurulmuştu (Verilator, Yosys, openXC7, `compiled/`, `compiled_qwen/` yok). `pip install
+   -e ".[dev,rtl,gemma]"` **Python 3.13'e** kuruyor: testleri `python3.13 -m pytest` ile koşun (`python` 3.11, paketsiz).
+   `apt-get install verilator yosys` (5.020 / 0.33).
+1. **Pencere kırpma (SİMÜLE):** `AttnHead(trim=True)` (varsayılan): pencereli koşunun skorları `lo`'nun max(8, D)'ye
+   aşağı yuvarlanmışından, karışımı `lo`'dan başlıyor; bitler tüm önbelleğinki. 19 eski AttnHead testi + yeni 4 vakalık
+   test (pencere dışında dev değerler, -0.0'lar, 1/4/16 şerit) host bitleri. **MODELLENDİ:** model yerel katmanı zaten
+   pencerede sayıyordu (RTL yapmıyordu); `attention_trim=False` ile eski RTL: 4.096 bağlamda 657,5 → 1.340,1 tok/s
+   (2,0×), 8.192'de 389,6 → 1.102,3 (2,8×), 32.768'de 113,1 → 533,9 (4,7×). Verilator 4.096 anahtar ölçümü
+   (`research/attn_long_context.py` → `results/attn_long_context_trim.json`) koşuyor.
+2. **Tek kart belleği portu (SİMÜLE):** `hardware/rtl/card_mem.py` `CardMemory`: ağırlık getirme, KVW yazmaları,
+   anahtar/değer okumaları tek portta (round robin, sahip FIFO'su, bir vuruş D/U kelime). `windows=`: yerel katmanın
+   anahtarları **halkada** (Gemma3 1B: her bağlamda 1.024 anahtar). Testler: `tests/hardware/test_card_memory.py`
+   (8 geçti: rastgele trafik, yazmadan hemen sonra okuma, **halka 2-3 kez sarıldı, host bitleri**); iki katman +
+   sürekli ağırlık okuyan istemci tek portta (`test_layer_seq.py`, 28 dk, host bitleri); **tam kart Verilator'da KV
+   kart belleğinde** (`test_layer_card.py[verilator-kv]`: 3 token, katmanlar + LM head + token host bitleri, 12 KV
+   yazması). MODELLENDİ: KV/dizi 8.192'de 654 → 170 MB, 32.768'de 2.617 → 472 MB. Çevrim kaybı ölçümü
+   (`research/card_mem_cycles.py`) koşuyor.
+   **Engel:** tam Gemma adımı (`rtl_token_on_card_verilator.py --kv-in-card-memory 8`) checkpoint ister;
+   `model_data/model.safetensors` LFS işaretçisi, LFS uç noktası depoyu `ammqr2011/RailNet`'e yönlendiriyor (depo
+   taşınmış), git-lfs takılıyor; yeni sahibi oturuma ekleme izni verilmedi → kullanıcıya soruldu.
 
 ## YENİ: kullanıcının onayladığı 9 madde (2026-10-26/28) — HEPSİ TAMAM
 
