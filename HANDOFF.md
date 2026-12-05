@@ -349,12 +349,16 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
-0. **(2026-10-28) Onaylı 9 madde: hepsi tamam** (ayrıntı PROGRESS'in en üstünde; CLM-97..103). Açık işler: kart
-   belleği arbitrasyonu (KV yazma/okuma ile ağırlık getirme aynı port), yerel katmanın KV önbelleğini pencereye
-   kırpma (RTL'de pencereli koşu globalle aynı çevrim), 16 şeritli dikkatin sentezi (alan/hız), Artix-7 bitstream'i
-   gerçek kartta (donanım gerekli). Ağır işler tek tek: oturumun bellek sınırı 14,3 GB; büyük netlist dışa aktarımı
-   çatallanmış çocukta (`_verilog_isolated`, `layer_seq_synth.py` RTLIL); büyük sentez `--native` (apt yosys).
-   openXC7: /home/user/openxc7 (konteyner geçici).
+0. **(2026-12-05) Pencere kırpma + tek kart belleği portu + halka** (ayrıntı PROGRESS'in en üstünde). Ortam notu:
+   paketler Python 3.13'te (`python3.13 -m pytest`), Verilator/Yosys apt'tan. Açık işler (öncelik sırasıyla):
+   a) **Tam Gemma adımı KV kart belleğinde** (`research/rtl_token_on_card_verilator.py --kv-in-card-memory 8`):
+      checkpoint gerekli — `model_data/model.safetensors` LFS işaretçisi, LFS uç noktası `ammqr2011/RailNet`'e
+      yönleniyor (depo taşınmış); oturuma eklenmesi kullanıcıya soruldu. Sonra `compiled/` yeniden derlenmeli.
+   b) Değerlerin v32'de bir 512-bit birime iki parça paketlenmesi (CardMemory: değer trafiği yarıya).
+   c) Kart belleğinde öncelik: dikkat koşarken KV okumaları önde (ağırlık ön-getirmesi bekler).
+   d) Prefill kartta (bir istemin tokenları batch yoluyla, nedensel maske ile) — TTFT.
+   e) Makale: kırpma, tek port, halka sonuçları (kullanıcı makaleyi gönderiyor: değişikliği ona sorarak).
+   openXC7: /home/user/openxc7 yok (konteyner yenilendi); gerekirse yeniden kurulur.
 
 1. **TTFT kalanı** (18 s): plan kurmada boyutlandırma ve doldurma iki kez zamanlıyor; CompiledTensor
    JSON'u satır satır dolduruyor (~3 s); isteğe bağlı plan önbelleği (3.8 GB — ölç, karar ver).
