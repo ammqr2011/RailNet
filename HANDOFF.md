@@ -354,10 +354,10 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    a) **Tam Gemma adımı KV kart belleğinde** (`research/rtl_token_on_card_verilator.py --kv-in-card-memory 8`):
       checkpoint gerekli — `model_data/model.safetensors` LFS işaretçisi, LFS uç noktası `ammqr2011/RailNet`'e
       yönleniyor (depo taşınmış); oturuma eklenmesi kullanıcıya soruldu. Sonra `compiled/` yeniden derlenmeli.
-   b) **Prefill'de sorguların anahtar okumalarını paylaşması:** prefill (KVW/ATTN n=1) bit-exact ve 12 karoda
-      TTFT 6,2×; ama 4.096 karoda yalnız 1,29× — katman birimi tokenları sırayla işliyor. B tokenın sorguları
-      bir anahtar okumasını GQA başları gibi paylaşabilir (AttnHead heads × B, baş başına n): mix'te baş başına
-      n'de durmak gerekir (sonda maskeli anahtarın ±0 eklemesi tamamen -0 bir toplamın işaretini değiştirebilir).
+   b) **Prefill, büyük kart:** prefill (KVW/ATTN n=1) bit-exact; 12 karoda TTFT 6,2×, 4.096 karoda 1,29× —
+      orada katman birimi tokenları sırayla işliyor ve dikkat işlem sınırlı. Kaldıraç katman biriminin iş hacmi
+      (şerit/birim); B sorgunun bir anahtar okumasını paylaşması yalnız bellek okumasını azaltır, çarp-topla işini
+      değil (KV bant genişliği sınırlı kartta işe yarar).
    c) Değerlerin v32'de bir 512-bit birime iki parça paketlenmesi (taban 13 bit için yer yok: ayrı bölge?).
    d) `card_mem_cycles` düzeltilmiş genişletici ile (kuyrukta): vuruş/çevrim hatası bulundu ve düzeltildi
       (genişletici her vuruşu bir çevrim fazla tutuyordu → yarı hız); kv_first ağırlık trafiğini tamamen gizliyor.
