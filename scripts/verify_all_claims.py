@@ -1594,6 +1594,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "The [4-2-True] case (two sequences a unit) is in the suite but not yet run (about two hours in Amaranth). A first run of the array tests hung: the array copied its ports without their init, so res_keep started at 0 -- found and fixed (the card drives it, so the card tests had passed). A unit is 7.15 M LUT4 in ECP5 synthesis (the eight-wide sequencer); at a logic budget units of 4 attention lanes go further at 256 keys (layer_units_cheapest). Prefill across units needs the caches in card memory (kv_port).",
     },
+    {
+        "claim_id": "CLM-109",
+        "category": "A whole model on the card RTL, its KV cache in card memory",
+        "claim": "Qwen2.5-0.5B-Instruct runs wholly on the 12-tile exact card RTL with its KV cache in card memory behind the weights' one port (CardMemory): every decode step's hidden state, final norm, top-k and certified token are the host's, bit for bit, at +0.02 % of the cycles with the cache on chip.",
+        "claimed_value": "Two steps (tokens 785, 6722): 896 / 896 hidden and final-norm bits, top-8 ids and values equal, tokens 2701 and 315 the host's; 52,089,664 / 52,090,826 cycles a step (on chip: 52,079,728 / 52,079,738); 768 KV writes a step; no host transaction in a step.",
+        "source": "research/rtl_token_on_card_verilator.py (--kv-in-card-memory); hardware/rtl/card_mem.py; hardware/rtl/layer_card.py; results/rtl_token_on_card_verilator_qwen_kv.json",
+        "reproduction_command": "python research/rtl_token_on_card_verilator.py --artifact compiled_qwen --head compiled_qwen --model model_data_qwen/model.safetensors --ids 785,6722 --attn-lanes 8 --prog-overlap --result-words 8 --resident-log2 26 --kv-in-card-memory 1 --out results/rtl_token_on_card_verilator_qwen_kv.json",
+        "reproduction_timeout_s": 7200,
+        "expected_result": "all_exact: true",
+        "actual_result": "CONFIRMED 2026-12-05: all_exact true (build 1,973 s, two steps of ~650 s)",
+        "evidence_tier": "SIMULATED (card RTL with the layer sequencer and CardMemory, Verilator; card memory a C++ model 12 cycles away)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "The checkpoint comes from Hugging Face (Qwen/Qwen2.5-0.5B-Instruct, not gated) and compiles with railnet compile --lm-head (169 / 169 PASS, 811 s). Gemma3 1B's run waits on its checkpoint (an LFS object behind the repository's move). The memory word is 512 bits: the Verilator bench gives every address a whole word, so a beat-wide word would not fit this session's memory.",
+    },
 ]
 
 

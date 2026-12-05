@@ -363,7 +363,8 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    paketler Python 3.13'te (`python3.13 -m pytest`), Verilator/Yosys apt'tan. Açık işler (öncelik sırasıyla):
    a) **Tam Gemma adımı KV kart belleğinde** (`research/rtl_token_on_card_verilator.py --kv-in-card-memory 1`;
       8 değil: Verilator tezgâhının belleği her adrese tam kelime ayırıyor — 4.096 bitlik kelimeyle Gemma'nın 73 M
-      ağırlık adresi ~37 GB tutar). Qwen2.5-0.5B Hugging Face'ten indirildi (kapısız) ve derlendi (169/169, 811 s):
+      ağırlık adresi ~37 GB tutar). Qwen2.5-0.5B Hugging Face'ten indirildi (kapısız) ve derlendi (169/169, 811 s);
+      **Qwen tam modeli KV kart belleğinde YAPILDI (CLM-109: bit-exact, +%0,02 çevrim).** Gemma için hâlâ:
       checkpoint gerekli — `model_data/model.safetensors` LFS işaretçisi, LFS uç noktası `ammqr2011/RailNet`'e
       yönleniyor (depo taşınmış); oturuma eklenmesi kullanıcıya soruldu. Sonra `compiled/` yeniden derlenmeli.
    b) **Prefill, büyük kart:** prefill (KVW/ATTN n=1) bit-exact; 12 karoda TTFT 6,2×, 4.096 karoda 1,29× —

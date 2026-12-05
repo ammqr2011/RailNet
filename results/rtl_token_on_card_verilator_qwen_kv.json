@@ -1,0 +1,90 @@
+{
+ "description": "model_data_qwen decode steps run wholly by the card RTL: the layer sequencer's program (Qwen2: SiLU, q / k / v biases, one rotary table).",
+ "measured": "2026-12-05",
+ "evidence_tier": "SIMULATED (card RTL with the layer sequencer, Verilator)",
+ "prompt_ids": [
+  785,
+  6722
+ ],
+ "topk": 8,
+ "model_family": "qwen2",
+ "kv_in_card_memory": {
+  "word_bits": 512,
+  "kv_base": 67108864
+ },
+ "verilator_build_s": 1972.5,
+ "sequencer": {
+  "hidden": 896,
+  "inter": 4864,
+  "heads": 14,
+  "kv_heads": 2,
+  "head_dim": 64,
+  "layers": 24,
+  "n_max": 2,
+  "vdepth": 32768,
+  "wdepth": 131072,
+  "pdepth": 512,
+  "ldepth": 256,
+  "attn_lanes": 8,
+  "unit_clock": "gated",
+  "eps": 1e-06,
+  "act": "silu",
+  "program_instructions": 459
+ },
+ "host_s": 4.7,
+ "prog_overlap": true,
+ "layers": 24,
+ "result_words": 8,
+ "unit_clock": "gated",
+ "load": {
+  "linears": 169,
+  "card_memory_words": 36363615,
+  "dispatch_writes": 1691,
+  "bubbles": 0,
+  "s": 57.1,
+  "host_peak_rss_gb": 4.06
+ },
+ "steps": [
+  {
+   "pos": 0,
+   "token_in": 785,
+   "card_cycles": 52089664,
+   "linear_cycles": 52016580,
+   "layer_math_cycles": 73084,
+   "sim_s": 645.8,
+   "sim_kcycles_per_s": 80.7,
+   "host_interface_quiet": true,
+   "card_memory_reads": 37075638,
+   "card_memory_writes": 768,
+   "hidden_bits_equal": 896,
+   "final_norm_bits_equal": 896,
+   "of": 896,
+   "topk_ids_equal": true,
+   "topk_values_equal": true,
+   "token_certified": 2701,
+   "host_token": 2701,
+   "token_equal": true
+  },
+  {
+   "pos": 1,
+   "token_in": 6722,
+   "card_cycles": 52090826,
+   "linear_cycles": 52016374,
+   "layer_math_cycles": 74452,
+   "sim_s": 660.5,
+   "sim_kcycles_per_s": 78.9,
+   "host_interface_quiet": true,
+   "card_memory_reads": 37076790,
+   "card_memory_writes": 768,
+   "hidden_bits_equal": 896,
+   "final_norm_bits_equal": 896,
+   "of": 896,
+   "topk_ids_equal": true,
+   "topk_values_equal": true,
+   "token_certified": 315,
+   "host_token": 315,
+   "token_equal": true
+  }
+ ],
+ "all_exact": true
+}

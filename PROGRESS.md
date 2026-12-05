@@ -5,6 +5,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 ## YENİ (2026-12-05, /loop): yan yana katman birimleri (LayerSeqArray)
 
+- **Tam model, KV kart belleğinde (SİMÜLE, CLM-109):** Qwen2.5-0.5B Hugging Face'ten indirildi (kapısız), derlendi
+  (169/169, 811 s); 12 karoluk kart + sıralayıcı + `CardMemory` (ağırlıklarla tek port), Verilator: iki adımda gizli
+  durum/son norm 896/896 bit, top-8 ve tokenlar (2701, 315) host'un; adım başına 52.089.664 çevrim (KV çipteyken
+  52.079.728: +%0,02), adım başına 768 KV yazması. Gemma3 1B checkpoint'i hâlâ LFS'te (depo taşınması).
+
 - **Darboğaz (MODELLENDİ):** 4.096 karoda toplu decode'da tek sıralayıcı B dizinin katman işini sırayla
   yapıyor → B=64'te geçişin %87'si katman birimi; B 8'den 64'e çıkınca kazanç yalnız 4,0 → 4,55 bin tok/s.
 - **Yapıldı (RTL):** `hardware/rtl/layer_seq_array.py` — P sıralayıcı, her biri B/P dizi; doğrusallarda kilitli
