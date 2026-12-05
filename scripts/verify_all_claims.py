@@ -1550,6 +1550,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "The tokens' linears share each weight pass; their layer math and attention still run one token after another, so the gain is where weights are read per pass (a small card, streamed weights).",
     },
+    {
+        "claim_id": "CLM-106",
+        "category": "Tiles: K-split, a long row summed by several tiles",
+        "claim": "A row of the exact card can be summed in S parts by S tiles and rounded once with the bits of one tile summing every input: each part's exact Stage B integer is on the layer's one scale, so part 0's tile adds the others' before its rounding -- one registered addition a pass, not the rails' accumulators moved. Built on the weight-stream card (a beat carrying S activation words) and the resident card (an input slot's S beats assembled), with the driver's layouts.",
+        "claimed_value": "Tile level: 2 / 3 / 4 parts, cancellation to +0.0, ties to even, two tokens a beat -- one tile's bits (5 tests). Card level: four tiles, S = 2 and 4, weight-stream (3 tests) and resident (2 tests, the later groups replayed) -- the golden model's bits. One row of 384 inputs: 620 / 428 / 332 cycles at S = 1 / 2 / 4 (SIMULATED, with the driver's writes).",
+        "source": "hardware/rtl/bf16w_tile.py (StageBExact partial / merge_parts, KSplitMerge, RailNetBf16wTile k_split), hardware/rtl/grid.py, hardware/rtl/top.py, hardware/rtl/resident.py, railnet/runtime/pcie.py, railnet/runtime/card_caps.py (0xA8 [16:20]); tests/hardware/test_ksplit.py",
+        "reproduction_command": "python -m pytest tests/hardware/test_ksplit.py",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "10 passed",
+        "actual_result": "CONFIRMED 2026-12-05: 10 passed",
+        "evidence_tier": "SIMULATED (tile and card RTL, Amaranth, with the driver)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "The main design's step 5 (rows longer than a pass split across tiles) was an assumption of research/main_design.py; it is now the RTL's, cheaper than modelled (a registered addition instead of a 256-word merge). The layer sequencer still sends a linear's input a word a beat, so a K-split layer is dispatched by the host for now; a split input slot sent eight rows at a time, as LIN_BSEND sends a batch's sequences, is the next step.",
+    },
 ]
 
 

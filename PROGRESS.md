@@ -3,6 +3,22 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ (2026-12-05, /loop): prefill, K-split RTL'de, kart belleği düzeltmesi
+
+- **K-split (ana tasarımın 5. adımı) artık RTL'de (SİMÜLE, CLM-106):** bir satırın S parçasının kesin Stage B
+  tamsayıları aynı ölçekte → 0. parçanın karosu diğerlerini yuvarlamadan önce ekliyor (geçiş başına bir kayıtlı
+  toplama; model 256 kelimelik birleştirme varsaymıştı). Karo düzeyi 5 test, ağırlık akışlı kart 3 test, kalıcı
+  kart 2 test — hepsi altın model/tek karo bitleri. 384 girişli satır: 620 / 428 / 332 çevrim (S = 1 / 2 / 4).
+  Eksik: katman sıralayıcısının doğrusal portu bir vuruşta tek kelime gönderiyor → K-split katmanlar şimdilik
+  host'tan; sıradaki adım LIN_BSEND gibi parçaların satırlarını sekizer göndermek.
+- **Prefill kartta (SİMÜLE, CLM-105):** KVW/ATTN n=1 → batch'in tüm dizileri ilk dizinin yuvasında; 5 tokenlık
+  istem 3 geçişte, her konum host bitleri. MODELLENDİ: TTFT 12 karoda 6,2×, 4.096 karoda 1,29×.
+- **CardMemory hatası bulundu ve düzeltildi:** genişletici her vuruşu bir çevrim fazla tutuyordu (yarı hız);
+  hız testi eski kodda başarısız, yenide geçiyor. `kv_first` ağırlık trafiğini tamamen gizliyor (ölçüldü).
+- **16 şerit sentezi (CLM-104):** 9,68 M LUT4, 1,88× alan / 1,43× hız. Kapasite modeli: 24 GB HBM3, 32K'da
+  halkayla 47 dizi (halkasız 8).
+- Ortam: `python3.13` (paketler orada); ağır işler tek tek (Verilator C++ üretimi 9,5 GB'a çıkıyor).
+
 ## YENİ (2026-12-05): pencere kırpma, tek kart belleği portu, yerel katmanlar için halka
 
 Kullanıcının onayladığı sıra: 0 araçlar → 1 pencere kırpma → 2 kart belleği paylaşımı → 3 16 şerit sentezi → /loop.
