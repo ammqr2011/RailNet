@@ -339,3 +339,30 @@ def test_a_local_layers_ring_holds_its_window_at_any_context(lanes, window, word
         want = host_attend(q, k[:n], v[:n], max(0, n - window), q_scale).view(np.uint64)
         for h in range(heads):
             np.testing.assert_array_equal(got[n][h], want[h], err_msg=f"n {n}, head {h}")
+
+
+@pytest.mark.parametrize("word_units,lanes", [(4, 4), (2, 4), (1, 2)])
+def test_beats_stream_at_the_ports_rate(word_units, lanes):
+    """Key beats asked for every cycle of a memory that takes a request every cycle: the
+    port carries a word every cycle -- a beat a cycle when a beat is a word, one every D / U
+    cycles otherwise (a beat is not held a cycle between its last word and the next)."""
+    attn = AttnHead(64, n_max=40, slots=1, heads=1, lanes=lanes, kv_port=True)
+    cm = CardMemory(attn, word_w=UNIT * word_units, kv_base=0, outstanding=128)  # no answers
+    taken, words, n = [], [], 96
+
+    async def tb(ctx):
+        ctx.set(cm.m_req_ready, 1)
+        ctx.set(cm.k_req_valid, 1)
+        for cyc in range(n):
+            ctx.set(cm.k_req_key, (cyc * lanes) % 32)
+            _, _, ready, valid = await ctx.tick().sample(cm.k_req_ready, cm.m_req_valid)
+            taken.append(ready)
+            words.append(valid)
+
+    sim = Simulator(cm)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    per_beat = lanes // word_units
+    assert sum(words[8:]) == n - 8  # a word every cycle once going
+    assert sum(taken[8:]) >= (n - 8) // per_beat - 1

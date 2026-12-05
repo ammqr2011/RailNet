@@ -238,16 +238,17 @@ class CardMemory(wiring.Component):
             self.kv_wr_ready.eq(grant[1] & self.m_req_ready),
             self.kv_wr_pending.eq(0),
         ]
-        # a beat's words: taken when the side is free, issued as granted
+        # a beat's words: taken when the side is free or its last word goes now (so a beat a
+        # word streams a beat a cycle), issued as granted
         for i, (side, unit) in enumerate((("k", k_unit), ("v", v_unit))):
             busy, addr, left = sides[side]
             r_valid, r_ready = (
                 getattr(self, f"{side}_req_valid"),
                 getattr(self, f"{side}_req_ready"),
             )
-            m.d.comb += r_ready.eq(~busy)
             issued = fire & grant[2 + i]
-            with m.If(r_valid & ~busy):
+            m.d.comb += r_ready.eq(~busy | (issued & (left == 1)))
+            with m.If(r_valid & r_ready):
                 m.d.sync += [busy.eq(1), addr.eq(self.kv_base + (unit >> ush)), left.eq(BW)]
             with m.Elif(issued):
                 m.d.sync += [addr.eq(addr + 1), left.eq(left - 1)]
