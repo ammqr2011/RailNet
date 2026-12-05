@@ -358,7 +358,13 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       orada katman birimi tokenları sırayla işliyor ve dikkat işlem sınırlı. Kaldıraç katman biriminin iş hacmi
       (şerit/birim); B sorgunun bir anahtar okumasını paylaşması yalnız bellek okumasını azaltır, çarp-topla işini
       değil (KV bant genişliği sınırlı kartta işe yarar).
-   c) Değerlerin v32'de bir 512-bit birime iki parça paketlenmesi (taban 13 bit için yer yok: ayrı bölge?).
+   c) **K-split (ana tasarımın 5. adımı) RTL'de:** karo/ızgara/üst modül/kalıcı kart/sürücü/sıralayıcı
+      (CLM-106; `tests/hardware/test_ksplit.py` 10 test, `hardware/rtl/test_layer_seq.py -k k_split`).
+      Tam token katman kartında `test_layer_card.py[amaranth-ksplit]`. İki şeritli karolarla birlikte değil.
+      Sıradaki: Gemma ölçekli bir kartta K-split'in çevrim kazancını ölçmek (12 karo, S = 2/4, down_proj).
+   d) Değerlerin v32'de bir 512-bit birime iki parça paketlenmesi (taban 13 bit için yer yok: ayrı bölge?).
+   e) **Depo taşınmış:** GitHub `Ammar2033/RailNet` → `ammqr2011/RailNet` yönlendiriyor; git push çalışıyor,
+      ama LFS ve GitHub API (Actions) eski adla çalışmıyor. Yeni adın oturuma eklenmesi kullanıcıya soruldu.
    d) `card_mem_cycles` düzeltilmiş genişletici ile (kuyrukta): vuruş/çevrim hatası bulundu ve düzeltildi
       (genişletici her vuruşu bir çevrim fazla tutuyordu → yarı hız); kv_first ağırlık trafiğini tamamen gizliyor.
    e) Makale: kırpma, tek port, halka sonuçları (kullanıcı makaleyi gönderiyor: değişikliği ona sorarak).
