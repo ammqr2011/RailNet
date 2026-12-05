@@ -1010,6 +1010,12 @@ class StageBExact(_StageBBase):
     ``partial``: ``wide_out`` holds each token's acc as well -- the exact integer before
     its one rounding -- with ``done``: a K-split row's part, which ``KSplitMerge`` adds to
     the other parts' before rounding the row once.
+
+    ``merge_parts`` = S > 1 (a tile of a K-split grid): ``acc_now`` is the acc as it is
+    (the other parts' tiles walk the same rails in the same cycles, so theirs are final in
+    the cycle this one's is), and ``merge_in`` -- the row's other parts' accs, summed by the
+    grid -- is added to it, registered, before the rounding: the row's one rounding of its
+    whole exact sum, a cycle later than a tile's own.
     """
 
     def __init__(
@@ -1023,17 +1029,23 @@ class StageBExact(_StageBBase):
         batch: int = 1,
         rate: int = 1,
         partial: bool = False,
+        merge_parts: int = 1,
     ):
         self.shift_max = shift_max
         self.shift_w = max(1, shift_max.bit_length())
         self.fp16_rails = fp16_rails
         self.partial = partial
         self.wide_w = stage_b_wide_w(acc_w, rails, shift_max, fp16_rails)
+        self.merge_parts = merge_parts
+        self.merge_w = self.wide_w + (merge_parts - 1).bit_length()  # S parts' sum
         extra = {"rail_exp_base": In(8), "range_error": Out(1)}
         if fp16_rails:
             extra["rail_fp16"] = In(1)
         if partial:
             extra["wide_out"] = Out(unsigned(self.wide_w * batch))
+        if merge_parts > 1:
+            extra["acc_now"] = Out(signed(self.wide_w))
+            extra["merge_in"] = In(signed(self.merge_w))
         super().__init__(
             rails, acc_w, lanes, extra, external_rails=external_rails, batch=batch, rate=rate
         )
@@ -1048,7 +1060,7 @@ class StageBExact(_StageBBase):
         wide_w = term_w + max(1, self.rails.bit_length())  # room for summing every rail
         assert wide_w == self.wide_w
         rail_data, issued_valid, issued_last = self._issue(m)
-        m.submodules.to_f = to_f = IntToFp32Pipe(wide_w)
+        m.submodules.to_f = to_f = IntToFp32Pipe(self.merge_w)
 
         s1_valid, s1_last = Signal(), Signal()
         s1_first, s2_first, s3_first = Signal(), Signal(), Signal()
@@ -1147,7 +1159,13 @@ class StageBExact(_StageBBase):
             m.d.sync += pending.eq(1)
         with m.If(t_valid):
             m.d.sync += [acc.eq(Mux(t_first, t_sum, acc + t_sum)), acc_done.eq(t_last)]
-        m.d.comb += [to_f.i.eq(acc), to_f.valid_in.eq(acc_done)]
+        if self.merge_parts > 1:  # the row's other parts' sums added, then the one rounding
+            whole, whole_valid = Signal(signed(self.merge_w)), Signal()
+            m.d.comb += self.acc_now.eq(acc)
+            m.d.sync += [whole.eq(acc + self.merge_in), whole_valid.eq(acc_done)]
+            m.d.comb += [to_f.i.eq(whole), to_f.valid_in.eq(whole_valid)]
+        else:
+            m.d.comb += [to_f.i.eq(acc), to_f.valid_in.eq(acc_done)]
         if self.partial:  # each token's exact sum, in token order, as it goes to be rounded
             wide_all = Signal(self.wide_w * self.batch)
             in_b = Signal(range(max(2, self.batch)))
@@ -1202,6 +1220,7 @@ class RailNetBf16wTile(wiring.Component):
         prog_entries: int = 1,
         stage_b_rate: int = 1,
         partial: bool = False,
+        k_split: int = 1,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -1241,6 +1260,12 @@ class RailNetBf16wTile(wiring.Component):
             raise ValueError("a K-split part needs the exact Stage B")
         self.partial = partial
         self.wide_w = stage_b_wide_w(acc_w, rails, shift_max, fp16_rails)
+        # k_split = S > 1: a tile of a K-split grid (RailNetGrid k_split): acc_now out to the
+        # row's other tiles, merge_in (their sum) added before the rounding (StageBExact)
+        if k_split > 1 and stage_b != "exact":
+            raise ValueError("K-split needs the exact Stage B")
+        self.k_split = k_split
+        self.merge_w = self.wide_w + (k_split - 1).bit_length()
         # prog_entries > 1: the tile's own codebook takes that many entries a programming
         # write (RouteDecoderN; prog_cb_addr is then a word, prog_cb_mask picks the slots)
         self.prog_entries = prog_entries
@@ -1322,6 +1347,11 @@ class RailNetBf16wTile(wiring.Component):
                 "rail_exp_base": In(8),  # exact Stage B only
                 "range_error": Out(1),  # exact Stage B only
                 **({"y_wide": Out(unsigned(self.wide_w * batch))} if partial else {}),
+                **(
+                    {"acc_now": Out(signed(self.wide_w)), "merge_in": In(signed(self.merge_w))}
+                    if k_split > 1
+                    else {}
+                ),
                 **({"defer_overflow": Out(1)} if acc_lanes < lanes else {}),
                 "active_bank": In(1, init=0),
                 "prog_bank": In(1, init=0),
@@ -1438,6 +1468,7 @@ class RailNetBf16wTile(wiring.Component):
                 batch=self.batch,
                 rate=self.stage_b_rate,
                 partial=self.partial,
+                merge_parts=self.k_split,
             )
             m.d.comb += [
                 stg_b.rail_exp_base.eq(self.rail_exp_base),
@@ -1445,6 +1476,8 @@ class RailNetBf16wTile(wiring.Component):
             ]
             if self.partial:
                 m.d.comb += self.y_wide.eq(stg_b.wide_out)
+            if self.k_split > 1:
+                m.d.comb += [self.acc_now.eq(stg_b.acc_now), stg_b.merge_in.eq(self.merge_in)]
             if self.external_rails:
                 m.d.comb += [
                     self.rail_addr.eq(stg_b.g_addr),

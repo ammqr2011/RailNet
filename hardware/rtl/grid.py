@@ -62,7 +62,16 @@ class RailNetGrid(wiring.Component):
         defer_depth: int = 32,
         prog_entries: int = 1,
         stage_b_rate: int = 1,
+        k_split: int = 1,
     ):
+        # k_split = S > 1: a row of more inputs than a pass should take is summed in S parts by
+        # S tiles -- tile p * (num_tiles / S) + r holds row r's part p (its own activation
+        # word, in_x of its part) -- and tile r adds the other parts' exact sums to its own
+        # before the row's one rounding (RailNetBf16wTile k_split): the same float32 as one
+        # tile summing every input, from passes S times shorter. Rows a pass: num_tiles / S.
+        if k_split > 1 and (datapath != "bf16w" or num_tiles % k_split):
+            raise ValueError("K-split needs BF16-weight tiles and a tile count it divides")
+        self.k_split = k_split
         # stage_b_rate = R > 1: every tile's Stage B walks R rails a cycle (RailNetBf16wTile);
         # the shared rail memory then gives R rails a read (_rail_group_memory)
         if stage_b_rate > 1 and datapath != "bf16w":
@@ -364,6 +373,7 @@ class RailNetGrid(wiring.Component):
                     defer_depth=self.defer_depth,
                     prog_entries=self.prog_entries,
                     stage_b_rate=self.stage_b_rate,
+                    k_split=self.k_split,
                 )
                 if self.acc_lanes < self.lanes:
                     defer_flags.append(tile.defer_overflow)
@@ -466,6 +476,17 @@ class RailNetGrid(wiring.Component):
                 for k in range(self.lanes):
                     for f in ("rail", "sign", "valid"):
                         m.d.comb += getattr(t, f"t{k}_{f}").eq(getattr(dec, f"{side}_t{k}_{f}"))
+
+        # K-split: row r's other parts' exact sums into tile r, before its rounding
+        S = self.k_split  # noqa: N806
+        if S > 1:
+            rows = self.num_tiles // S
+            for t, tile in enumerate(tiles):
+                if t < rows:
+                    m.d.comb += tile.merge_in.eq(sum(tiles[p * rows + t].acc_now
+                                                     for p in range(1, S)))  # fmt: skip
+                else:
+                    m.d.comb += tile.merge_in.eq(0)
 
         # all_done flag: 1 when all tiles assert done
         all_d = Signal(1)

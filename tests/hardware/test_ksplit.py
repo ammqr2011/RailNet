@@ -205,3 +205,37 @@ def test_a_batch_of_tokens_merges_token_by_token():
     )
     want = [int(exact_tile_row(x[b], rids, codebook, rails_bf16)) for b in range(2)]
     assert _merge(wide_w, sums, batch=2) == want
+
+
+@pytest.mark.parametrize("split,out_f,in_f,seed", [(2, 6, 40, 21), (4, 3, 63, 22), (2, 2, 96, 23)])
+def test_a_k_split_card_gives_the_golden_models_bits_in_shorter_passes(split, out_f, in_f, seed):
+    """A four-tile BF16-weight card with K-split (RailNetTop k_split, the weights streamed
+    with the activations): each row summed in ``split`` parts by as many tiles, a beat
+    carrying one activation word a part -- every output the golden model's (one tile, the
+    whole row, rounded once), input counts the split does not divide included (the last
+    part padded); and a layer of few rows takes fewer cycles than on the same card unsplit,
+    its pass ``split`` times shorter."""
+    from hardware.rtl.cosim import RtlSimBridge
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    rng = np.random.default_rng(seed)
+    ct = bf16_tensor(rng, out_f, in_f, rails=16, routes=24, max_terms=3)
+    x = rng.standard_normal(in_f) * 2.0 ** rng.integers(-8, 4, in_f)
+    cycles = {}
+    for s in (1, split):
+        bridge = RtlSimBridge(num_tiles=4, rails=16, codebook_depth=32, route_depth=16,
+                              datapath="bf16w", lanes=3, weight_stream=True, k_split=s,
+                              max_wait_cycles=200_000)  # fmt: skip
+        try:
+            drv = RailNetPCIeDriver(bridge=bridge)
+            assert drv.hw_caps()["k_split"] == s
+            c0 = bridge.cycles
+            y = drv.dispatch_linear(x, ct)
+            cycles[s] = bridge.cycles - c0
+            np.testing.assert_array_equal(y, golden(ct, x, lanes=3), err_msg=f"split {s}")
+            assert drv.last_dispatch["output_groups"] == -(-out_f // (4 // s))
+        finally:
+            bridge.close()
+    if out_f <= 4 // split:  # one pass either way: the split one is shorter
+        assert cycles[split] < cycles[1] - in_f * (1 - 1 / split) // 2, cycles

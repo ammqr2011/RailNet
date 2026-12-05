@@ -83,6 +83,7 @@ class RtlSimBridge:
         result_words: int = 1,
         wide_x: bool = False,
         stage_b_rate: int = 1,
+        k_split: int = 1,
     ):
         # wide_x (batch > 1): the activations go in on the card's wide port (x_axis), an
         # input's B activations a beat, as the card's own dispatcher sends them -- the host's
@@ -208,6 +209,7 @@ class RtlSimBridge:
                 defer_depth=defer_depth,
                 prog_entries=prog_entries,
                 stage_b_rate=stage_b_rate,
+                k_split=k_split,
             )
         # The configuration the RTL reports in its capability registers (0x60-0x7C,
         # railnet/runtime/card_caps.py), which a driver can also read back itself.

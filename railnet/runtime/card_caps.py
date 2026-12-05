@@ -30,7 +30,9 @@ configuration in read-only registers of BAR0, fixed at synthesis:
            prog_overlap [11] (the programming engine loads a layer's codebook into the
            bank the tiles do not read while the layer before runs; CTRL bit 6 swaps),
            result_words [12:16] (results out of the tile array a beat on the card's own
-           path to its layer sequencer; 0 on a card built before: one)
+           path to its layer sequencer; 0 on a card built before: one), k_split [16:20]
+           (the parts a row's inputs are summed in, each by its own tiles, a beat carrying
+           one activation word a part; 0 on a card built before: one)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -88,6 +90,7 @@ _FIELDS: Dict[str, tuple] = {
     "topk": (0xA8, 5, 6, "int"),
     "prog_overlap": (0xA8, 11, 1, "bool"),
     "result_words": (0xA8, 12, 4, "int"),
+    "k_split": (0xA8, 16, 4, "int"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -205,7 +208,7 @@ def check_caps(card: Dict[str, Any], claimed: Dict[str, Any]) -> List[str]:
             bad = bool(value) and not have
         elif key == "route_code_short":
             bad = bool(value) and value != have
-        elif key in ("route_code_groups", "batch", "prog_entries", "result_words"):  # 0 ~ 1
+        elif key in ("route_code_groups", "batch", "prog_entries", "result_words", "k_split"):
             bad = value is not None and (int(value) or 1) != (int(have) or 1)
         elif key == "acc_lanes":  # 0 (an older card): as many as its lanes
             bad = value is not None and (

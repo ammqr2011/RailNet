@@ -1724,14 +1724,22 @@ class RailNetPCIeDriver:
         from on-card memory. When the tensor's distinct routes fit the tile
         codebook they are programmed once per dispatch and every output group
         is a single pass over all inputs; otherwise each chunk gets its own
-        local codebook, as in the route-table path."""
+        local codebook, as in the route-table path.
+
+        A K-split card (``k_split`` = S > 1, RailNetTop k_split) sums each row in S parts:
+        a pass takes num_tiles / S rows, ceil(in / S) beats, beat k carrying input
+        p * ceil(in / S) + k for part p (0 past the end) and tile p * rows + r the route id
+        of row r at that input -- the tiles of part 0 round each row's whole sum once."""
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
         if in_f > 0xFFFF:
             raise ValueError(f"{in_f} inputs exceed the 16-bit REG_IN_FEATURES")
-        tiles = caps["num_tiles"]
+        split = int(caps.get("k_split") or 1)
+        tiles = caps["num_tiles"] // split  # rows a pass
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         used = np.unique(route_ids)
         global_cb = used.size <= caps["codebook_depth"]
+        if split > 1 and not global_cb:
+            raise ValueError("a K-split card needs the tensor's routes in one codebook")
         if global_cb:
             entries = [self._cb_entry(compiled, int(r), caps) for r in used]
             self._write_prog_block(None, 1, 0, entries, caps)
@@ -1759,17 +1767,24 @@ class RailNetPCIeDriver:
                         entries = [self._cb_entry(compiled, int(r), caps) for r in u]
                         self._write_prog_block(t0, 1, 0, entries, caps)
                         ids[t0 : t0 + len(group)] = local
-                self.write_csr(REG_IN_FEATURES, k1 - k0)
+                length = -(-(k1 - k0) // split)  # a part's inputs: the pass's beats
+                self.write_csr(REG_IN_FEATURES, length)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
                 self.write_csr(REG_CTRL, self._ctrl_word(c_idx, len(chunks)))
-                xw = int(caps.get("act_w", 16))  # activation field, then route_w bits per tile
+                xw = int(caps.get("act_w", 16))  # activation fields, then route_w bits a tile
                 rw = int(caps.get("route_w", 16))
                 beats = []
-                for k in range(k1 - k0):
-                    word = int(x16[k0 + k]) & ((1 << xw) - 1)
-                    for t in range(n):
-                        word |= (int(ids[t, k]) & ((1 << rw) - 1)) << (xw + rw * t)
+                for k in range(length):
+                    word = 0
+                    for p in range(split):
+                        i = p * length + k  # part p's input this beat (none past the end)
+                        if i >= k1 - k0:
+                            continue
+                        word |= (int(x16[k0 + i]) & ((1 << xw) - 1)) << (xw * p)
+                        for t in range(n):
+                            tile = p * tiles + t
+                            word |= (int(ids[t, i]) & ((1 << rw) - 1)) << (xw * split + rw * tile)
                     beats.append(word)
                 self._stream_words(beats)
                 part = self.read_results(n, scale=1.0)

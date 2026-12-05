@@ -57,6 +57,7 @@ class RailNetTop(wiring.Component):
         prog_entries: int = 1,
         result_words: int = 1,
         stage_b_rate: int = 1,
+        k_split: int = 1,
     ):
         # stage_b_rate = R > 1: Stage B walks R rails a cycle (RailNetGrid); the lanes'
         # flush, R memories at once, then takes rails / R cycles
@@ -126,7 +127,13 @@ class RailNetTop(wiring.Component):
                 f"route_w must hold a {codebook_depth}-entry codebook address (>= {cb_bits}) and be <= 16"
             )
         self.route_w = route_w
-        self.x_w = self.act_w * batch  # activation bits per beat
+        # k_split = S > 1 (BF16-weight grid): a beat carries S activation words, part p's
+        # at bits [p * part_w, ...), for the tiles of part p (RailNetGrid k_split)
+        if k_split > 1 and datapath != "bf16w":
+            raise ValueError("K-split needs the BF16-weight datapath")
+        self.k_split = k_split
+        self.part_w = self.act_w * batch  # a part's activations a beat: B tokens'
+        self.x_w = self.part_w * k_split  # activation bits per beat
         self.stream_w = self.x_w + route_w * num_tiles if weight_stream else max(32, self.act_w)
         self.tidx_w = max(1, (num_tiles - 1).bit_length())
         rail_shape = signed(8) if datapath == "int8" else unsigned(16)
@@ -256,6 +263,7 @@ class RailNetTop(wiring.Component):
             "topk": 0,  # the top-k unit sits on the resident card's results
             "prog_overlap": False,  # codebooks load between layers (ResidentWeightTop)
             "result_words": int(self.result_words),
+            "k_split": int(self.k_split),
         }
 
     def elaborate(self, platform):
@@ -289,6 +297,7 @@ class RailNetTop(wiring.Component):
             defer_depth=self.defer_depth,
             prog_entries=self.prog_entries,
             stage_b_rate=self.stage_b_rate,
+            k_split=self.k_split,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather
@@ -407,9 +416,15 @@ class RailNetTop(wiring.Component):
         ]
 
         # 4. Connect Broadcaster outputs to Grid inputs
+        rows = self.num_tiles // self.k_split  # K-split: tile i takes part i // rows's word
         for i in range(self.num_tiles):
+            part = i // rows
             m.d.comb += [
-                getattr(grid, f"in_x_{i}").eq(getattr(broadcaster, f"out_x_{i}")),
+                getattr(grid, f"in_x_{i}").eq(
+                    getattr(broadcaster, f"out_x_{i}")[
+                        part * self.part_w : (part + 1) * self.part_w
+                    ]
+                ),
                 getattr(grid, f"in_valid_{i}").eq(getattr(broadcaster, f"out_valid_{i}")),
             ]
             if self.weight_stream:
