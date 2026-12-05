@@ -1,0 +1,72 @@
+{
+ "description": "What one card-memory port costs the attention: AttnHead's cache behind CardMemory, shared\nwith a weight fetch, in Verilator, every output the host's bits.",
+ "measured": "2026-12-05",
+ "evidence_tier": "SIMULATED (AttnHead + CardMemory RTL, Verilator; a Python memory model answering in order after the latency, ready every cycle)",
+ "shape": {
+  "head_dim": 256,
+  "heads": 4,
+  "kv_heads": 1,
+  "lanes": 8
+ },
+ "keys": 512,
+ "latency": 20,
+ "on_chip_cycles": 5379,
+ "rows": [
+  {
+   "word_bits": 4096,
+   "words_a_beat": 1,
+   "weight_fetch_every_cycle": false,
+   "global_cycles": 9552,
+   "global_vs_on_chip": 1.776,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 1432,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 0,
+   "build_s": 1596.9
+  },
+  {
+   "word_bits": 4096,
+   "words_a_beat": 1,
+   "weight_fetch_every_cycle": true,
+   "global_cycles": 9568,
+   "global_vs_on_chip": 1.779,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 1448,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 6568,
+   "build_s": 1596.9
+  },
+  {
+   "word_bits": 512,
+   "words_a_beat": 8,
+   "weight_fetch_every_cycle": false,
+   "global_cycles": 38672,
+   "global_vs_on_chip": 7.189,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 5240,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 0,
+   "build_s": 1079.5
+  },
+  {
+   "word_bits": 512,
+   "words_a_beat": 8,
+   "weight_fetch_every_cycle": true,
+   "global_cycles": 67696,
+   "global_vs_on_chip": 12.585,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 8952,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 39272,
+   "build_s": 1079.5
+  }
+ ]
+}
