@@ -131,7 +131,7 @@ reaching half the most any gives (`layer_units_cheapest`): 8 units of 4 lanes at
 sequence's KV slots: across units they need the caches in card memory (`kv_port`; the slots
 shared, each prefill attention started on every unit once all keys are written) -- a
 4,096-token prompt's first token in 1,415 ms on one unit (64 tokens a pass) and 374 ms on
-eight (`prefill_over_layer_units_4096_tiles`, MODELLED). Units do not take a K-split card.
+eight (`prefill_over_layer_units_4096_tiles`, MODELLED, with the same unbuilt result path). Units do not take a K-split card.
 
 ## 4. The tile
 
