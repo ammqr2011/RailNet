@@ -744,7 +744,8 @@ def main() -> int:
     # logic as synthesized (Yosys, ECP5 LUT4: an FPGA's count, not an ASIC's area). The
     # results return eight words a cycle for every token at once (result_words 8 B) -- NOT
     # built: as built (8 a beat, a token's after another's) they take rows x B / 8 cycles a
-    # pass, the column aggregate_tok_s_results_as_built
+    # pass, the column aggregate_tok_s_results_as_built; with result lanes (a stream a unit,
+    # 8 words each a cycle: rows x B / (8 P)) aggregate_tok_s_result_lanes
     unit_lut4 = load("layer_seq_synth_ecp5_wide.json")["cells"]["LUT4"]
     units_rows = []
     for context in (256, 4096):
@@ -761,8 +762,15 @@ def main() -> int:
                                  result_words=8, layer_units=units)  # fmt: skip
                     r8 = evaluate(linears, lm_head, dict(host_row, context=context), bits, clock,
                                   hbm, o8, 4096, b, resident_w)  # fmt: skip
+                    # result lanes (ResultGatherConcentrator lanes = the units): 8 words a
+                    # cycle a unit, every unit's token a beat
+                    ol = options(STAGE_B_STEP, layer_unit_as_built=AS_BUILT_LANES, act_words=b,
+                                 result_words=8 * units, layer_units=units)  # fmt: skip
+                    rl = evaluate(linears, lm_head, dict(host_row, context=context), bits, clock,
+                                  hbm, ol, 4096, b, resident_w)  # fmt: skip
                     units_rows.append({
                         "aggregate_tok_s_results_as_built": r8["aggregate_tok_s"],
+                        "aggregate_tok_s_result_lanes": rl["aggregate_tok_s"],
                         "context": context,
                         "weights": "resident" if resident_w else "streamed from one HBM3 stack",
                         "tokens_per_pass": b, "layer_units": units,

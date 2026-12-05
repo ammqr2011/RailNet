@@ -84,6 +84,7 @@ class RtlSimBridge:
         wide_x: bool = False,
         stage_b_rate: int = 1,
         k_split: int = 1,
+        result_lanes: int = 1,
     ):
         # wide_x (batch > 1): the activations go in on the card's wide port (x_axis), an
         # input's B activations a beat, as the card's own dispatcher sends them -- the host's
@@ -185,6 +186,7 @@ class RtlSimBridge:
                 result_words=result_words,
                 stage_b_rate=stage_b_rate,
                 **({"k_split": k_split} if k_split > 1 else {}),
+                **({"result_lanes": result_lanes} if result_lanes > 1 else {}),
             )
         else:
             if topk:
