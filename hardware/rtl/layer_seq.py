@@ -208,6 +208,16 @@ class LayerSeq(wiring.Component):
                 "lin_last": Out(1),
                 "lin_id": Out(16),
                 "lin_rows": Out(16),
+                # the linear's results are raw (the top-k unit's words, a token's after
+                # another's, without the beat's token): valid with lin_valid
+                "lin_raw": Out(1),
+                # a prefill ATTN (n = 1) waits at its start (attn_wait) until attn_go: several
+                # layer units (LayerSeqArray) start it together, once every one has written
+                # its tokens' keys; kv_shared: the KVW / ATTN running is a prefill one (its
+                # slots the first sequence's, shared by every unit's tokens)
+                "attn_go": In(1, init=1),
+                "attn_wait": Out(1),
+                "kv_shared": Out(1),
                 "res_data": In(32 * res_words),
                 "res_keep": In(res_words, init=(1 << res_words) - 1),
                 "res_valid": In(1),
@@ -223,10 +233,12 @@ class LayerSeq(wiring.Component):
             }
         )
 
-    def attn_probe(self) -> AttnHead:
+    def attn_probe(self, batch: int | None = None) -> AttnHead:
         """An attention unit as this sequencer builds it with its cache in card memory: its
-        ports' shapes, and what ``CardMemory`` (hardware/rtl/card_mem.py) lays out by."""
-        return AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads * self.batch,
+        ports' shapes, and what ``CardMemory`` (hardware/rtl/card_mem.py) lays out by
+        (``batch``: the slots of that many sequences, not this sequencer's)."""
+        slots = self.layers * self.kv_heads * (batch or self.batch)
+        return AttnHead(self.d_pad, self.n_max, slots=slots,
                         heads=self.heads // self.kv_heads, lanes=self.attn_lanes, v32=self.kv_v32,
                         kv_port=True, kv_fifo=self.kv_fifo)  # fmt: skip
 
@@ -724,9 +736,16 @@ class LayerSeq(wiring.Component):
                     with m.Case(KVW):
                         m.next = "GATHER"
                     with m.Case(ATTN):
-                        m.next = "GATHER"
+                        with m.If(field(pr.data, "n")[0]):  # prefill: every unit's keys first
+                            m.next = "ATTN_WAIT"
+                        with m.Else():
+                            m.next = "GATHER"
                     with m.Case(GELU, ADD):
                         m.next = "EW"
+            with m.State("ATTN_WAIT"):
+                m.d.comb += [self.busy.eq(1), self.attn_wait.eq(1)]
+                with m.If(self.attn_go):
+                    m.next = "GATHER"
             if B > 1:
                 with m.State("NEXT_SEQ"):  # its maximum kept; the next sequence's run, or done
                     m.d.comb += self.busy.eq(1)
@@ -1129,6 +1148,8 @@ class LayerSeq(wiring.Component):
         # performance counters: cleared when a run starts
         run_c, lin_c = Signal(48), Signal(48)
         m.d.comb += [self.perf_run.eq(run_c), self.perf_lin.eq(lin_c), self.perf_pc.eq(pc)]
+        m.d.comb += self.lin_raw.eq(f["aux"][0])
+        m.d.comb += self.kv_shared.eq(f["n"][0] & ((f["op"] == KVW) | (f["op"] == ATTN)))
         in_lin = (
             fsm.ongoing("LIN_MAX")
             | fsm.ongoing("LIN_PRIME")

@@ -255,6 +255,10 @@ BASE = {
     # results out of the tile array a cycle, every token's (the RTL's gather and top-k unit:
     # one); at thousands of tiles a pass's thousands of results outlast the pass
     "result_words": 1,
+    # layer units side by side (LayerSeqArray, built: SIMULATED bit-exact on a batched layer
+    # card), a batch's sequences shared among them: its layer math ceil(B / units) sequences
+    # long, not B
+    "layer_units": 1,
 }
 STEPS = [
     ("1 as built", {}),
@@ -456,11 +460,12 @@ def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tile
     parts = cyc["parts"]
     if opts["layer_on_card"]:
         built = opts.get("layer_unit_as_built")  # False, True (AS_BUILT_LANES) or lanes
+        per_unit = math.ceil(batch / opts["layer_units"])  # the sequences a unit runs in turn
         parts["layer_unit"] = (
-            layer_unit_cycles_as_built(host_row["context"], batch,
+            layer_unit_cycles_as_built(host_row["context"], per_unit,
                                        None if built is True else built, opts["attention_trim"])
             if built
-            else layer_unit_cycles(host_row["context"], batch)
+            else layer_unit_cycles(host_row["context"], per_unit)
         )  # fmt: skip
     cycles = sum(parts.values())
     card_s = cycles / clock_hz
@@ -731,6 +736,85 @@ def main() -> int:
         capacity.append(row)
     print("sequences a 24 GB HBM3 stack holds:", capacity, flush=True)
 
+    # 9. layer units side by side (LayerSeqArray): B sequences a pass on 4,096 tiles, Stage B
+    # 4 rails a cycle, the layer unit as built (eight attention lanes), its B / P sequences a
+    # unit -- one sequencer runs a batch's layer math one sequence after another, so past a
+    # few sequences it, not the tiles, bounds a pass. Weights resident or streamed from one
+    # HBM3 stack (the KV caches read from it either way), contexts 256 and 4,096; each unit's
+    # logic as synthesized (Yosys, ECP5 LUT4: an FPGA's count, not an ASIC's area)
+    unit_lut4 = load("layer_seq_synth_ecp5_wide.json")["cells"]["LUT4"]
+    units_rows = []
+    for context in (256, 4096):
+        for resident_w in (True, False):
+            for b in (8, 16, 64):
+                for units in (1, 2, 4, 8, 16, 64):
+                    if units > b:
+                        continue
+                    o = options(STAGE_B_STEP, layer_unit_as_built=AS_BUILT_LANES, act_words=b,
+                                result_words=8 * b, layer_units=units)  # fmt: skip
+                    r = evaluate(linears, lm_head, dict(host_row, context=context), bits, clock,
+                                 hbm, o, 4096, b, resident_w)  # fmt: skip
+                    units_rows.append({
+                        "context": context,
+                        "weights": "resident" if resident_w else "streamed from one HBM3 stack",
+                        "tokens_per_pass": b, "layer_units": units,
+                        "layer_unit_cycles": r["card_cycle_parts"]["layer_unit"],
+                        "card_cycles_per_pass": r["card_cycles_per_pass"],
+                        "aggregate_tok_s": r["aggregate_tok_s"], "bound": r["bound"],
+                        "layer_units_lut4_ecp5": units * unit_lut4,
+                    })  # fmt: skip
+    for row in units_rows:
+        one = next(x for x in units_rows if x["layer_units"] == 1
+                   and all(x[k] == row[k] for k in ("context", "weights", "tokens_per_pass")))  # fmt: skip
+        row["gain_vs_one_unit"] = round(row["aggregate_tok_s"] / one["aggregate_tok_s"], 2)
+    # and at a logic budget: units of fewer attention lanes, more of them -- the norms,
+    # rotary and GELU (two thirds of a unit's cycles at 256 keys) run no faster on more
+    # lanes. A unit's LUT4: the eight-lane sequencer's less its attention (both synthesized)
+    # plus the attention on its lanes -- synthesized at 8 and 16, a line through them at 1
+    # and 4 (MODELLED); 64 sequences a pass, weights resident
+    att8 = load("layer_seq_synth_ecp5_attn_wide.json")["cells"]["LUT4"]
+    att16 = load("layer_seq_synth_ecp5_attn16_wide.json")["cells"]["LUT4"]
+    rest = unit_lut4 - att8
+
+    def unit_lut(lanes):
+        return rest + att8 + (att16 - att8) * (lanes - 8) / 8
+
+    by_lanes = []
+    for context in (256, 4096):
+        for lanes in (1, 4, 8, 16):
+            for units in (1, 2, 4, 8, 16, 32, 64):
+                o = options(STAGE_B_STEP, layer_unit_as_built=lanes, act_words=64,
+                            result_words=8 * 64, layer_units=units)  # fmt: skip
+                r = evaluate(linears, lm_head, dict(host_row, context=context), bits, clock,
+                             hbm, o, 4096, 64, True)  # fmt: skip
+                lut = units * unit_lut(lanes)
+                by_lanes.append({
+                    "context": context, "attention_lanes": lanes, "layer_units": units,
+                    "aggregate_tok_s": r["aggregate_tok_s"], "bound": r["bound"],
+                    "layer_units_lut4_ecp5": round(lut),
+                    "lut4_synthesized": lanes in (8, 16),
+                    "tok_s_per_million_lut4": round(r["aggregate_tok_s"] / (lut / 1e6), 1),
+                })  # fmt: skip
+    # the fewest LUT4 reaching a share of the most any of them gives (the memory's bound)
+    cheapest = []
+    for context in (256, 4096):
+        rows = [x for x in by_lanes if x["context"] == context]
+        top = max(x["aggregate_tok_s"] for x in rows)
+        for frac in (0.5, 0.75, 0.9):
+            fit = [x for x in rows if x["aggregate_tok_s"] >= frac * top]
+            c = min(fit, key=lambda x: x["layer_units_lut4_ecp5"])
+            cheapest.append({"context": context, "share_of_most": frac, "most_tok_s": top,
+                             "attention_lanes": c["attention_lanes"],
+                             "layer_units": c["layer_units"],
+                             "aggregate_tok_s": c["aggregate_tok_s"],
+                             "layer_units_lut4_ecp5": c["layer_units_lut4_ecp5"]})  # fmt: skip
+    print("cheapest layer units:", [(c["context"], c["share_of_most"], c["layer_units"],
+                                     c["attention_lanes"], c["aggregate_tok_s"])
+                                    for c in cheapest], flush=True)  # fmt: skip
+    print("layer units:", [(r["context"], r["weights"][:3], r["tokens_per_pass"],
+                            r["layer_units"], r["aggregate_tok_s"], r["bound"][:4])
+                           for r in units_rows if r["tokens_per_pass"] == 64], flush=True)  # fmt: skip
+
     report = {
         "description": __doc__.split("\n\n")[0],
         "computed": time.strftime("%Y-%m-%d"),
@@ -772,6 +856,9 @@ def main() -> int:
         "long_contexts_4096_tiles": long_ctx,
         "kv_capacity_one_hbm3_stack": capacity,
         "prefill_4096_tiles": prefill,
+        "layer_units_4096_tiles": units_rows,
+        "layer_units_by_lanes_4096_tiles_64_sequences": by_lanes,
+        "layer_units_cheapest": cheapest,
         "linears": linears,
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

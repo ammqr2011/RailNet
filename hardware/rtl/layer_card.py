@@ -279,7 +279,17 @@ class LayerCardTop(wiring.Component):
             raise ValueError("a batched layer card takes its results on the wide stream "
                              "(result_words > 1: each beat's token with it)")  # fmt: skip
         S = getattr(self.card, "k_split", 1)  # noqa: N806
-        self.seq = LayerSeq(**(seq | {"res_words": R, "batch": B, "k_split": S}))
+        # seq["units"] = P > 1: P layer units side by side, B / P sequences each
+        # (LayerSeqArray), not one sequencer running the batch's sequences in turn
+        units = seq.get("units", 1)
+        args = {k: v for k, v in seq.items() if k != "units"}
+        args |= {"res_words": R, "batch": B, "k_split": S}
+        if units > 1:
+            from hardware.rtl.layer_seq_array import LayerSeqArray
+
+            self.seq = LayerSeqArray(units, **args)
+        else:
+            self.seq = LayerSeq(**args)
         self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B, k_split=S)
         # kv_memory: {"word_w", "kv_base", "windows" (a layer's sliding window or None),
         # "kv_first" (the attention's reads before the weight fetch)}

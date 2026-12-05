@@ -24,10 +24,12 @@ from hardware.rtl.test_layer_seq import TINY, _bits  # noqa: E402
 from tests.hardware.test_layer_card import tiny  # noqa: E402, F401 (the fixture)
 
 
-@pytest.mark.parametrize("B", [2, 1])
-def test_sequences_decoded_together_are_each_the_hosts(tiny, B):  # noqa: F811
+@pytest.mark.parametrize(("B", "units"), [(2, 1), (1, 1), (2, 2), (4, 2)])
+def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units):  # noqa: F811
     """B = 2: two sequences decoded together; B = 1 the same card one sequence at a time,
-    the cycles a step to compare (the test prints both)."""
+    the cycles a step to compare (the test prints both). ``units`` = 2: two layer units side
+    by side (``LayerSeqArray``), B / 2 sequences each, meeting at every linear -- each
+    sequence's bits the same, the layer math of the batch's halves at once."""
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
@@ -47,7 +49,7 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B):  # noqa: F811
     head_id = L * len(ROLES)
     prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
     # each sequence its own tokens; the host decodes each alone (its linears on the emulator)
-    tokens = [[3, 1, 4], [2, 7, 1]][:B]
+    tokens = [[3, 1, 4], [2, 7, 1], [5, 9, 2], [6, 5, 3]][:B]
     want, want_hn, want_top = [], [], []
     for seq_tokens in tokens:
         caches: list = [None] * L
@@ -66,6 +68,8 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B):  # noqa: F811
     seq = dict(hidden=ctx.hidden, inter=TINY["intermediate_size"], heads=ctx.heads,
                kv_heads=ctx.kv_heads, head_dim=ctx.head_dim, layers=L, n_max=4,
                vdepth=vdepth, wdepth=256, pdepth=64)  # fmt: skip
+    if units > 1:
+        seq["units"] = units
     card = dict(datapath="bf16w", lanes=3, num_tiles=4, rails=rails, codebook_depth=512,
                 resident_words=4096, x_depth=128, prog_words=8192, topk=K, result_words=8,
                 batch=B)  # fmt: skip
@@ -143,7 +147,7 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B):  # noqa: F811
             vals = words[1::2].view(np.float32).astype(np.float64) * 2.0**scale
             np.testing.assert_array_equal(ids, want_top[sq][pos][0][0], msg)
             np.testing.assert_array_equal(vals, want_top[sq][pos][1][0], msg)
-    print(f"cycles a step, {B} sequence(s):", cycles)
+    print(f"cycles a step, {B} sequence(s) on {units} layer unit(s):", cycles)
 
 
 def test_a_prompt_prefilled_B_tokens_a_weight_pass_is_the_hosts(tiny):  # noqa: F811

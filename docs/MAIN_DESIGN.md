@@ -99,6 +99,34 @@ pass are the on-card layer unit (an assumed 256 multiply-adds a cycle; attention
 256-token context for each of the B sequences) -- **the layer unit has to grow with B** just
 as the tiles' Stage B does.
 
+### 3b. Layer units side by side (built: `LayerSeqArray`)
+
+`hardware/rtl/layer_seq_array.py`: P sequencers of B / P sequences each behind one batched
+sequencer's ports -- each its own vector memory, units and KV slots, the same program; they
+meet at every linear (one beat of all B sequences' words) and run apart in between, the
+results routed back by token (raw top-k words by count). With `kv_port` their caches share
+the card-memory port (`CardMemory`, the batch's slots; round robin, an owner FIFO a side).
+Each sequence's bits are one sequencer's (SIMULATED; CLM-108). Section `layer_units_4096_tiles`
+(4,096 tiles, Stage B 4 rails a cycle, the layer unit as built on eight attention lanes, one
+HBM3 stack; MODELLED from the sequencer's measured cycles a sequence):
+
+| 64 sequences a pass | 1 unit | 2 | 4 | 8 | 16 | 64 |
+|---|---:|---:|---:|---:|---:|---:|
+| context 256, weights resident | 4,551 | 8,067 | 13,146 | **19,185** | 24,905 | 32,003 (KV memory) |
+| context 256, weights streamed | 4,551 | 8,067 | 13,146 | 15,342 (weights) | 15,342 | 15,342 |
+| context 4,096, weights resident | 2,348 | 4,404 | **7,713 (KV memory)** | 7,713 | 7,713 | 7,713 |
+
+One sequencer runs a batch's layer math a sequence after another, so past a few sequences it,
+not the tiles, bounds a pass (87 % of the cycles at B = 64): 1 to 8 units is 4.2x at 256 keys;
+at 4,096 keys four units reach the KV cache's bandwidth. A unit is 7.15 M LUT4 in ECP5
+synthesis (the eight-wide sequencer, of which 5.15 M its attention): at a logic budget, units
+of fewer attention lanes go further at short contexts -- the norms, rotary and GELU, two thirds
+of a unit's cycles at 256 keys, run no faster on more lanes. The cheapest configuration
+reaching half the most any gives (`layer_units_cheapest`): 8 units of 4 lanes at 256 keys
+(17,054 tok/s, 39 M LUT4 -- the 4-lane unit's LUT4 interpolated between the synthesized 8 and 16),
+2 units of 8 lanes at 4,096 (4,404). Limits: a prefill batch's tokens share the first
+sequence's KV slots, so they stay on one unit; units do not take a K-split card.
+
 ## 4. The tile
 
 The sky130 tile is **88 % accumulator SRAM** (six OpenRAM macros: three lanes x 256 rails x
