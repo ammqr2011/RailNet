@@ -14,9 +14,11 @@ bound, applied in this order (each step keeps the ones before):
    entries a cycle while the current linear runs;
 3. **linears that share an input in one dispatch** (q, k, v; gate, up): each on its own
    tiles, with its own codebook;
-4. **long rows split across tiles** (K-split): a row of more than ``pass_max`` inputs is
-   summed in parts by several tiles; the parts' accumulators are exact integers, added in a
-   chain before the row's one Stage B -- the same sum, so the same bits;
+4. **long rows split across tiles** (K-split, built: ``RailNetTop(k_split)``, SIMULATED on a
+   four-tile card): a row of more than ``pass_max`` inputs is summed in parts by several
+   tiles, a beat carrying a part's activation word to each; the parts' exact Stage B
+   integers are added into part 0's before the row's one rounding -- the same sum, so the
+   same bits, and one registered addition a pass (not the rails' accumulators moved);
 5. **the LM head on the card**: 262,144 x 1,152 weights with 6,094 distinct values (one
    codebook), measured; the host's 15.8 ms LM head goes;
 6. **the layer's host work on the card** (norms, rotary, attention, GELU, residual): one
@@ -262,7 +264,7 @@ STEPS = [
         {"engine": "overlapped"},
     ),
     ("4 + linears sharing an input in one dispatch", {"fused": True}),
-    ("5 + rows longer than 1,152 inputs split across tiles", {"pass_max": 1152}),
+    ("5 + rows longer than 1,152 inputs split across tiles (built: k_split)", {"pass_max": 1152}),
     ("6 + LM head on the card", {"lm_head_on_card": True}),
     ("7 + the layer's own math on the card", {"layer_on_card": True}),
     (
@@ -327,7 +329,9 @@ def token_cycles(linears: list[dict], lm_head: dict, tiles: int, opts: dict, bat
                 m.get("two_lane_bubbles", math.ceil(m["three_term_per_row_max"] / split))
                 for m in members
             )
-        merge = RAILS * batch / opts["merge_words"] + split if split > 1 else 0
+        # K-split as built: the parts' exact sums added into part 0's tile, a registered
+        # addition before its rounding (RailNetBf16wTile k_split) -- a cycle a pass
+        merge = 1 if split > 1 else 0
         stage_b = stage_b_cycles(batch, opts["stage_b_rate"]) + merge
         # a pass's results leave the tile array result_words a cycle (the RTL's gather: one),
         # every token's; None: not counted (the model before this term)
