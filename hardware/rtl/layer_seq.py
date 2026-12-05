@@ -79,9 +79,10 @@ class Op:
           values), then at c + m the results' power of two (the scale's + the offset)
     ROPE  a: heads, c: rotated (not a), b: cos then sin (head width each), m: heads
     KVW   a: keys, b: values (key-value heads one after the other), w: first slot,
-          m: key-value heads; the key is written at position ``pos``
+          m: key-value heads; the key is written at position ``pos``; n 1 (batched): the
+          first sequence's slots for every sequence (a prompt's tokens prefilled together)
     ATTN  a: queries, c: output, w: first slot, m: heads, aux: sliding window (0: none),
-          imm: the query scale (float64 bits)
+          imm: the query scale (float64 bits); n 1: the first sequence's slots, as KVW
     GELU  a: gate, b: up, c: act(gate) * up, n: length -- the MLP's activation, the tanh GELU
           (Gemma) or SiLU (Llama, Qwen: ``LayerSeq(act="silu")``)
     ADD   a + b -> c, n: length; aux 1: b from wmem at w instead (a linear's bias)
@@ -421,7 +422,6 @@ class LayerSeq(wiring.Component):
         kv_lost = Signal()  # kv_port, kv_v32: a value KVW wrote had bits the 32 lose (sticky)
         if self.kv_port and self.kv_v32:
             m.d.comb += self.kv_lost.eq(kv_lost)
-        sq_slot = sq * (self.layers * self.kv_heads) if B > 1 else 0
         last_k_now = Signal(signed(16))  # set below, once last_ks exist
         pos_now = self.pos.word_select(sq, 16) if B > 1 else self.pos
         # the units' clock enable: off while the sequencer is idle or a linear runs -- most of a
@@ -453,6 +453,12 @@ class LayerSeq(wiring.Component):
 
         # the instruction being run
         f = {name: Signal(width, name=f"i_{name}") for name, (_, width) in _FIELDS.items()}
+        # batched: each sequence its own KV slots -- or, a KVW / ATTN with n = 1 (a prompt's
+        # tokens prefilled together), every one the first sequence's: token s at its own
+        # position, each key written before any token attends, and a token reading only the
+        # keys up to its position (n = pos + 1), so the cache and each token's attention are
+        # what feeding the tokens one at a time gives
+        sq_slot = Mux(f["n"][0], 0, sq * (self.layers * self.kv_heads)) if B > 1 else 0
         pc = Signal(range(self.pdepth))
         i = Signal(16)  # element / chunk index
         j = Signal(16)  # results written (rows, or words)
@@ -1161,7 +1167,11 @@ def linear_id(layer: int, role: str) -> int:
 
 
 def gemma3_program(
-    lay: Gemma3Layout, q_scale: float, windows: list, head_id: int | None = None
+    lay: Gemma3Layout,
+    q_scale: float,
+    windows: list,
+    head_id: int | None = None,
+    prefill: bool = False,
 ) -> list[Op]:
     """Every layer of a Gemma3 decode step (``GemmaContext.forward_block``, one token), then
     END. ``windows[l]``: layer l's sliding window (None: a global layer, whose rotary is
@@ -1189,9 +1199,10 @@ def gemma3_program(
         prog.append(Op(NORM, a=v["k"], c=v["k"], n=1, m=lay.kv_heads, w=lay.w(layer, "k_norm")))
         prog.append(Op(ROPE, a=v["q"], c=v["qr"], b=rope, m=lay.heads))
         prog.append(Op(ROPE, a=v["k"], c=v["kr"], b=rope, m=lay.kv_heads))
-        prog.append(Op(KVW, a=v["kr"], b=v["v"], w=layer * lay.kv_heads, m=lay.kv_heads))
+        prog.append(Op(KVW, a=v["kr"], b=v["v"], w=layer * lay.kv_heads, m=lay.kv_heads,
+                       n=int(prefill)))  # fmt: skip
         prog.append(Op(ATTN, a=v["qr"], c=v["att"], w=layer * lay.kv_heads, m=lay.heads,
-                       aux=win or 0, imm=scale))  # fmt: skip
+                       n=int(prefill), aux=win or 0, imm=scale))  # fmt: skip
         lin("o_proj", v["att"], q_n, v["o"], lay.hidden)
         prog.append(Op(NORM, a=v["o"], c=v["o"], n=0, m=1,
                        w=lay.w(layer, "post_attention_layernorm")))  # fmt: skip
@@ -1261,7 +1272,9 @@ class Qwen2Layout:
         return base + 2 * self.hidden + {"q_proj": 0, "k_proj": q, "v_proj": q + kv}[name]
 
 
-def qwen2_program(lay: Qwen2Layout, q_scale: float, head_id: int | None = None) -> list[Op]:
+def qwen2_program(
+    lay: Qwen2Layout, q_scale: float, head_id: int | None = None, prefill: bool = False
+) -> list[Op]:
     """Every layer of a Qwen2 (or Llama) decode step (``QwenContext.forward_block``, one
     token), then END: the input norm, q / k / v and their biases (wmem), rotary, the KV cache,
     the attention, o and the residual add, the post-attention norm, gate and up, SiLU(gate) *
@@ -1286,9 +1299,10 @@ def qwen2_program(lay: Qwen2Layout, q_scale: float, head_id: int | None = None) 
                 prog.append(Op(ADD, a=v[vec], c=v[vec], n=size, w=lay.w(layer, role), aux=1))
         prog.append(Op(ROPE, a=v["q"], c=v["qr"], b=v["rope"], m=lay.heads))
         prog.append(Op(ROPE, a=v["k"], c=v["kr"], b=v["rope"], m=lay.kv_heads))
-        prog.append(Op(KVW, a=v["kr"], b=v["v"], w=layer * lay.kv_heads, m=lay.kv_heads))
+        prog.append(Op(KVW, a=v["kr"], b=v["v"], w=layer * lay.kv_heads, m=lay.kv_heads,
+                       n=int(prefill)))  # fmt: skip
         prog.append(Op(ATTN, a=v["qr"], c=v["att"], w=layer * lay.kv_heads, m=lay.heads,
-                       imm=scale))  # fmt: skip
+                       n=int(prefill), imm=scale))  # fmt: skip
         lin("o_proj", v["att"], q_n, v["o"], lay.hidden)
         prog.append(Op(ADD, a=v["h"], b=v["o"], c=v["h"], n=lay.hidden))
         prog.append(Op(NORM, a=v["h"], c=v["hn"], n=0, m=1,

@@ -144,3 +144,104 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B):  # noqa: F811
             np.testing.assert_array_equal(ids, want_top[sq][pos][0][0], msg)
             np.testing.assert_array_equal(vals, want_top[sq][pos][1][0], msg)
     print(f"cycles a step, {B} sequence(s):", cycles)
+
+
+def test_a_prompt_prefilled_B_tokens_a_weight_pass_is_the_hosts(tiny):  # noqa: F811
+    """Prefill on the card: a prompt's tokens B = 2 at a time through the batched card, the
+    program's KVW and ATTN with n = 1 (``gemma3_program(prefill=True)``) -- each token its
+    own position and vmem, every key in the one sequence's slots, a token attending only to
+    the keys up to its own -- then a decode step the same way (both lanes the same token, as
+    a prompt of odd length pads its last pass). Every position's hidden state and final norm
+    are the host's token-by-token decode, bit for bit -- the five-token prompt in three
+    weight passes (each linear dispatched once for two tokens) instead of five."""
+    from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from railnet.runtime.transformer import RailNetModel
+    from railnet.transformer import rms_norm, rope_cos_sin
+
+    B = 2  # noqa: N806
+    src, out, rails = tiny
+    model = RailNetModel.load(str(out))
+    emu = Bf16wCardEmulator(str(src))
+    model.attach_card(emu)
+    ctx = model.ctx
+    L = model.n_layers
+    K = 4
+    windows = [ctx.attn_window(b) for b in range(L)]
+    lay = Gemma3Layout(ctx.hidden, TINY["intermediate_size"], ctx.heads, ctx.kv_heads,
+                       ctx.head_dim, L, topk=K)  # fmt: skip
+    head = model.lm_head_linear()
+    prog = gemma3_program(lay, ctx.q_scale, windows, head_id=L * len(ROLES), prefill=True)
+    tokens = [3, 1, 4, 1, 5, 9]  # a prompt of five, then a decode step
+    caches: list = [None] * L
+    want, want_hn = [], []
+    for pos, t in enumerate(tokens):  # the host: one token at a time
+        h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
+        want.append(h[0].copy())
+        want_hn.append(rms_norm(h[-1:], model._final_norm, ctx)[0].copy())
+    passes = [(0, 1), (2, 3), (4, 4), (5, 5)]  # the last two: one token each, padded
+
+    vdepth = 512
+    seq = dict(hidden=ctx.hidden, inter=TINY["intermediate_size"], heads=ctx.heads,
+               kv_heads=ctx.kv_heads, head_dim=ctx.head_dim, layers=L, n_max=8,
+               vdepth=vdepth, wdepth=256, pdepth=64)  # fmt: skip
+    card = dict(datapath="bf16w", lanes=3, num_tiles=4, rails=rails, codebook_depth=512,
+                resident_words=4096, x_depth=128, prog_words=8192, topk=K, result_words=8,
+                batch=B)  # fmt: skip
+    bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
+    got, got_hn = {}, {}
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        writes, bubbles, tab, offsets = [], [], [], []
+        order = [model._linears[b][role] for b in range(L) for role in ROLES] + [head]
+        for compiled in order:
+            drv.load_resident(compiled)
+        for n, compiled in enumerate(order):
+            d = drv.resident_dispatch(compiled, topk=n == len(order) - 1)
+            tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
+                                len(d["bubbles"]), d["beats"]))  # fmt: skip
+            writes += [dispatch_word(o, v) for o, v in d["writes"]]
+            bubbles += d["bubbles"]
+            offsets.append(d["exp_offset"] & 0xFFFF)
+        bridge.seq_write("t0", enumerate(tab))
+        bridge.seq_write("t1", enumerate(writes))
+        bridge.seq_write("t2", enumerate(bubbles))
+        bridge.seq_write("l", enumerate(offsets))
+        norms = []
+        for b in range(L):
+            for name in (*lay.norms, "q_norm", "k_norm"):
+                w = model._norms[b][name]
+                scale = (1.0 + w) if ctx.norm_offset != 0.0 else w
+                norms += [(lay.w(b, name) + k, _bits(s))
+                          for k, s in enumerate(np.asarray(scale, dtype=np.float64))]  # fmt: skip
+        final = (1.0 + model._final_norm) if ctx.norm_offset != 0.0 else model._final_norm
+        norms += [(lay.w(None, "final") + k, _bits(s))
+                  for k, s in enumerate(np.asarray(final, dtype=np.float64))]  # fmt: skip
+        bridge.seq_write("w", norms)
+        bridge.seq_write("p", [(k, op.word()) for k, op in enumerate(prog)])
+        for ps in passes:
+            vec = []
+            for s, pos in enumerate(ps):  # token s of the pass: its embedding and rotary
+                base = s * vdepth
+                emb = model.embed([tokens[pos]])[0]
+                vec += [(base + lay.v["h"] + k, _bits(x)) for k, x in enumerate(emb)]
+                for key, rb in (("rope_local", ctx.rope_local_base),
+                                ("rope_global", ctx.rope_global_base)):  # fmt: skip
+                    cos, sin = rope_cos_sin(np.array([pos]), ctx, base=rb)
+                    table = np.concatenate([cos[0], sin[0]])
+                    vec += [(base + lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
+            bridge.seq_write("host", vec)
+            bridge.seq_run(list(ps))
+            for s, pos in enumerate(ps):
+                base = s * vdepth
+                got[pos] = np.array(
+                    bridge.seq_read([base + lay.v["h"] + k for k in range(ctx.hidden)]), np.uint64
+                )
+                got_hn[pos] = np.array(
+                    bridge.seq_read([base + lay.v["hf"] + k for k in range(ctx.hidden)]), np.uint64
+                )
+    finally:
+        bridge.close()
+    for pos in range(len(tokens)):
+        np.testing.assert_array_equal(got[pos], want[pos].view(np.uint64), f"pos {pos}")
+        np.testing.assert_array_equal(got_hn[pos], want_hn[pos].view(np.uint64), f"pos {pos}")
