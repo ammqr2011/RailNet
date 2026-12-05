@@ -125,7 +125,9 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
         for n, compiled in enumerate(order[:-1]):
             nxt = order[n + 1] if wide else None  # its codebook loads under this one
             d = drv.resident_dispatch(compiled, next_compiled=nxt)
-            assert d["beats"] == int(compiled.in_features) + len(d["bubbles"])
+            n_in, parts = int(compiled.in_features), int(card.get("k_split", 1))
+            want_beats = n_in if parts == 1 else -(-n_in // (8 * parts)) * 8  # a part's
+            assert d["beats"] == want_beats + len(d["bubbles"])
             tab.append(tab_word(len(writes), len(d["writes"]), len(bubbles),
                                 len(d["bubbles"]), d["beats"]))  # fmt: skip
             writes += [dispatch_word(o, v) for o, v in d["writes"]]
