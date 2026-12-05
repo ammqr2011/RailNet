@@ -12,6 +12,8 @@ host with the card's arithmetic -- token after token, and no host transaction in
 
 from __future__ import annotations
 
+import shutil
+
 import numpy as np
 import pytest
 
@@ -24,12 +26,18 @@ from hardware.rtl.test_layer_seq import TINY, _bits  # noqa: E402
 from tests.hardware.test_layer_card import tiny  # noqa: E402, F401 (the fixture)
 
 
-@pytest.mark.parametrize(("B", "units"), [(2, 1), (1, 1), (2, 2), (4, 2)])
-def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units):  # noqa: F811
+@pytest.mark.parametrize(
+    ("B", "units", "sim"),
+    [(2, 1, "amaranth"), (1, 1, "amaranth"), (2, 2, "amaranth"), (4, 2, "amaranth"),
+     (2, 2, "verilator-kv")],
+)  # fmt: skip
+def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units, sim):  # noqa: F811
     """B = 2: two sequences decoded together; B = 1 the same card one sequence at a time,
     the cycles a step to compare (the test prints both). ``units`` = 2: two layer units side
     by side (``LayerSeqArray``), B / 2 sequences each, meeting at every linear -- each
-    sequence's bits the same, the layer math of the batch's halves at once."""
+    sequence's bits the same, the layer math of the batch's halves at once. ``verilator-kv``:
+    the card compiled by Verilator with every unit's KV cache in card memory on the weights'
+    one port (CardMemory, the batch's slots) -- the whole path, card memory 12 cycles away."""
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
@@ -75,7 +83,15 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units):  # noqa:
                 batch=B)  # fmt: skip
     if B == 1:  # (the batched card's wide port and token tags exist only batched)
         card.pop("batch")
-    bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
+    if sim == "verilator-kv":
+        if shutil.which("verilator") is None:
+            pytest.skip("verilator is not installed")
+        from hardware.rtl.verilator_sim import VerilatorBridge
+
+        kv = dict(word_w=512, kv_base=1 << 20, windows=windows)
+        bridge = VerilatorBridge(layer_seq=seq, kv_memory=kv, **card)
+    else:
+        bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
         caps = drv.hw_caps()
@@ -134,8 +150,10 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units):  # noqa:
             got.append([r[0] for r in row])
             got_hn.append([r[1] for r in row])
             got_top.append([r[2] for r in row])
+        written = bridge.dram_writes if sim == "verilator-kv" else None
     finally:
         bridge.close()
+    assert written is None or written > 0  # the keys and values went to card memory
     for pos in range(len(tokens[0])):
         for sq in range(B):
             msg = f"sequence {sq}, pos {pos}"
@@ -147,7 +165,7 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units):  # noqa:
             vals = words[1::2].view(np.float32).astype(np.float64) * 2.0**scale
             np.testing.assert_array_equal(ids, want_top[sq][pos][0][0], msg)
             np.testing.assert_array_equal(vals, want_top[sq][pos][1][0], msg)
-    print(f"cycles a step, {B} sequence(s) on {units} layer unit(s):", cycles)
+    print(f"cycles a step, {B} sequence(s) on {units} layer unit(s), {sim}:", cycles)
 
 
 def test_a_prompt_prefilled_B_tokens_a_weight_pass_is_the_hosts(tiny):  # noqa: F811

@@ -377,10 +377,11 @@ void sim_seq_perf(void* p, uint64_t* out) {
     out[2] = (uint64_t)s->t->seq_perf_pc;
 }
 
-// the program for position pos started (sim_seq_wait runs it)
-void sim_seq_go(void* p, uint32_t pos) {
+// the program for position pos started (sim_seq_wait runs it); pos: 32-bit words, low first
+// (a batched sequencer's: sequence s's position at bits [16 s, 16 s + 16))
+void sim_seq_go(void* p, const uint32_t* pos) {
     Sim* s = (Sim*)p;
-    s->t->seq_pos = pos;
+    setw(s->t->seq_pos, pos);
     s->t->seq_start = 1;
     tick(s);
     s->t->seq_start = 0;
@@ -402,10 +403,10 @@ uint64_t sim_seq_wait(void* p, uint64_t max_wait) {
 }
 
 // the program for position pos: the cycles to its END (RtlSimBridge._seq_run), or 0
-uint64_t sim_seq_run(void* p, uint32_t pos, uint64_t max_wait) {
+uint64_t sim_seq_run(void* p, const uint32_t* pos, uint64_t max_wait) {
     Sim* s = (Sim*)p;
     V__TOP__* t = s->t;
-    t->seq_pos = pos;
+    setw(t->seq_pos, pos);
     t->seq_start = 1;
     tick(s);
     t->seq_start = 0;
@@ -761,8 +762,8 @@ class VerilatorBridge:
             L.sim_seq_read.argtypes = [ctypes.c_void_p, u64p, u64p, ctypes.c_uint64]
             L.sim_seq_perf.argtypes = [ctypes.c_void_p, u64p]
             L.sim_seq_run.restype = ctypes.c_uint64
-            L.sim_seq_run.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64]
-            L.sim_seq_go.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            L.sim_seq_run.argtypes = [ctypes.c_void_p, u32p, ctypes.c_uint64]
+            L.sim_seq_go.argtypes = [ctypes.c_void_p, u32p]
             L.sim_seq_wait.restype = ctypes.c_uint64
             L.sim_seq_wait.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
         self._sim = L.sim_new(int(dram_latency), int(dram_interval))
@@ -846,13 +847,16 @@ class VerilatorBridge:
     def seq_run(
         self, pos: int, max_cycles: int = 2_000_000_000, progress=None, every: int = 10_000_000
     ) -> int:
-        """Run the program for position ``pos``; the cycles to its END. ``progress``: called
-        with ``seq_perf()`` every ``every`` cycles of the run (a long one shows where it is,
-        and a hang shows at once)."""
+        """Run the program for position ``pos`` (a batched sequencer: each sequence's, a list);
+        the cycles to its END. ``progress``: called with ``seq_perf()`` every ``every`` cycles
+        of the run (a long one shows where it is, and a hang shows at once)."""
+        if not isinstance(pos, int):
+            pos = sum(int(q) << (16 * s) for s, q in enumerate(pos))
+        words = np.array([(pos >> (32 * i)) & 0xFFFFFFFF for i in range(8)], dtype=np.uint32)
         if progress is None:
-            n = int(self._lib.sim_seq_run(self._sim, int(pos), int(max_cycles)))
+            n = int(self._lib.sim_seq_run(self._sim, self._u32(words), int(max_cycles)))
         else:
-            self._lib.sim_seq_go(self._sim, int(pos))
+            self._lib.sim_seq_go(self._sim, self._u32(words))
             n, ran = 0, 0  # the cycles counted as sim_seq_run counts them
             while not n and ran < max_cycles - 1:
                 k = min(int(every), int(max_cycles) - 1 - ran)
