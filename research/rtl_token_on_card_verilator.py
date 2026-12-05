@@ -29,6 +29,15 @@ LM head the tied embedding) runs the same way on ``LayerSeq(act="silu")`` with
         --head compiled_qwen --model model_data_qwen/model.safetensors --ids 785,6722 \
         --out results/rtl_token_on_card_verilator_qwen.json
 
+Several sequences decoded together (a batched card, ``--ids`` one list a sequence, separated
+by ``;``), on several layer units side by side (``--units``: ``LayerSeqArray``), their KV
+caches in card memory (``--kv-in-card-memory``): each sequence's every step the host's,
+decoded alone:
+
+    python research/rtl_token_on_card_verilator.py --artifact compiled_qwen \
+        --head compiled_qwen --model model_data_qwen/model.safetensors \
+        --ids "785,6722;9707,13" --units 2 --kv-in-card-memory 8 --result-words 8 ...
+
 SIMULATED (the RTL compiled by Verilator; card memory behind its port, 12 cycles away; no
 PCIe link or board).
 """
@@ -131,7 +140,11 @@ def main() -> int:
     ap.add_argument("--artifact", default=str(ROOT / "compiled"))
     ap.add_argument("--head", default=str(ROOT / "compiled_lmhead"))
     ap.add_argument("--model", default=str(ROOT / "model_data" / "model.safetensors"))
-    ap.add_argument("--ids", default="2,9259", help="prompt token ids, one decode step each")
+    ap.add_argument("--ids", default="2,9259",
+                    help="prompt token ids, one decode step each; several sequences decoded "
+                    "together: a list each, separated by ';'")  # fmt: skip
+    ap.add_argument("--units", type=int, default=1,
+                    help="layer units side by side (LayerSeqArray), the sequences shared out")  # fmt: skip
     ap.add_argument("--k", type=int, default=8, help="the card's top-k unit")
     ap.add_argument("--tiles", type=int, default=12)
     ap.add_argument("--out", default=str(ROOT / "results" / "rtl_token_on_card_verilator.json"))
@@ -168,7 +181,13 @@ def main() -> int:
                     "memory word of UNITS 512-bit units (at most the attention's lanes); 0: "
                     "the cache in the attention unit")  # fmt: skip
     args = ap.parse_args()
-    ids = [int(t) for t in args.ids.split(",")]
+    seqs_ids = [[int(t) for t in part.split(",")] for part in args.ids.split(";")]
+    B = len(seqs_ids)  # noqa: N806
+    if len({len(x) for x in seqs_ids}) != 1:
+        raise SystemExit("every sequence takes as many steps")
+    if B > 1 and args.result_words < 2:
+        raise SystemExit("a batched card takes its results on the wide stream: --result-words 8")
+    ids = seqs_ids[0]
     K = int(args.k)
 
     from hardware.rtl.layer_card import dispatch_word, tab_word
@@ -190,8 +209,9 @@ def main() -> int:
         "description": __doc__.split("\n\n")[0],
         "measured": time.strftime("%Y-%m-%d"),
         "evidence_tier": "SIMULATED (card RTL with the layer sequencer, Verilator)",
-        "prompt_ids": ids,
+        "prompt_ids": ids if B == 1 else seqs_ids,
         "topk": K,
+        **({"sequences": B, "layer_units": args.units} if B > 1 else {}),
     }
     out = Path(args.out)
 
@@ -228,7 +248,8 @@ def main() -> int:
                head_dim=ctx.head_dim, layers=L, n_max=max(2, len(ids)), vdepth=vdepth,
                wdepth=wdepth, pdepth=pdepth, ldepth=256,
                attn_lanes=args.attn_lanes, unit_clock=args.unit_clock, eps=ctx.eps,
-               **({"act": "silu"} if qwen else {}))  # fmt: skip
+               **({"act": "silu"} if qwen else {}),
+               **({"units": args.units} if args.units > 1 else {}))  # fmt: skip
     card = dict(
         num_tiles=args.tiles,
         rails=256,
@@ -248,6 +269,7 @@ def main() -> int:
         topk=K,
         prog_overlap=args.prog_overlap,
         result_words=args.result_words,
+        **({"batch": B} if B > 1 else {}),
     )
     kv_memory = None
     if args.kv_in_card_memory:  # above the weights and programs (2^resident_log2 words)
@@ -274,21 +296,24 @@ def main() -> int:
 
     # the host: each step with the card's software model for the linears
     t0 = time.perf_counter()
-    caches: list = [None] * L
-    want = []
-    for pos, t in enumerate(ids if not args.bench_cycles else []):
-        h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
-        hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
-        top_ids, top_vals = emu.lm_head_topk(head_name, hn[None], K)
-        want.append(
-            {
-                "h": h[0].copy(),
-                "hn": hn.copy(),
-                "token": int(model.next_token(h)),
-                "ids": top_ids[0],
-                "vals": top_vals[0],
-            }
-        )
+    wants = []  # each sequence's, decoded alone
+    for sq_ids in seqs_ids if not args.bench_cycles else []:
+        caches: list = [None] * L
+        want = []
+        for pos, t in enumerate(sq_ids):
+            h, _ = model.run_layers(model.embed([t]), caches, pos, backend="card")
+            hn = rms_norm(h[-1:], model._final_norm, ctx)[0]
+            top_ids, top_vals = emu.lm_head_topk(head_name, hn[None], K)
+            want.append(
+                {
+                    "h": h[0].copy(),
+                    "hn": hn.copy(),
+                    "token": int(model.next_token(h)),
+                    "ids": top_ids[0],
+                    "vals": top_vals[0],
+                }
+            )
+        wants.append(want)
     report["host_s"] = round(time.perf_counter() - t0, 1)
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
@@ -352,16 +377,22 @@ def main() -> int:
             return _bench(bridge, lay, model, ctx, args, report, save, qwen)
         argmax = CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=K)
         steps = []
-        for pos, t in enumerate(ids):
-            vec = [(lay.v["h"] + k, _bits(x)) for k, x in enumerate(model.embed([t])[0])]
-            for key, table in _rope_tables(ctx, qwen, pos):
-                vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
+        vdepth_seq = seq["vdepth"]
+        for pos in range(len(ids)):
+            vec = []
+            for sq in range(B):  # each sequence's embedding and rotary tables, in its vmem
+                base = sq * vdepth_seq
+                t = seqs_ids[sq][pos]
+                vec += [(base + lay.v["h"] + k, _bits(x))
+                        for k, x in enumerate(model.embed([t])[0])]  # fmt: skip
+                for key, table in _rope_tables(ctx, qwen, pos):
+                    vec += [(base + lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
             bridge.seq_write("host", vec)
             host_io = bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out
             mem0 = (bridge.dram_reads, bridge.dram_writes)
             t1 = time.perf_counter()
             cycles = bridge.seq_run(
-                pos,
+                pos if B == 1 else [pos] * B,
                 progress=lambda p, pos=pos: print(json.dumps({"pos": pos, "at": p}), flush=True),
                 every=20_000_000,
             )  # where a step is, every 20 M cycles (about ten minutes)
@@ -370,40 +401,47 @@ def main() -> int:
             quiet = (
                 bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out == host_io
             )
-            h = np.array(bridge.seq_read([lay.v["h"] + k for k in range(ctx.hidden)]), np.uint64)
-            hf = np.array(bridge.seq_read([lay.v["hf"] + k for k in range(ctx.hidden)]), np.uint64)
-            top = bridge.seq_read([lay.v["top"] + k for k in range(2 * K + 1)])
-            words_k = np.array(top[: 2 * K], dtype=np.uint64).astype(np.uint32)
-            scale = int(np.array(top[2 * K], dtype=np.uint64).view(np.int64))
-            filled = (words_k[0::2] >> 31).astype(bool)
-            top_ids = (words_k[0::2] & ((1 << TOPK_ID_W) - 1)).astype(np.int64)[filled]
-            top_vals = words_k[1::2].view(np.float32).astype(np.float64)[filled] * 2.0**scale
-            w = want[pos]
-            token = argmax.token(w["hn"], top_ids, top_vals)
-            step = {
-                "pos": pos,
-                "token_in": t,
-                "card_cycles": int(cycles),
-                "linear_cycles": perf["lin"],
-                "layer_math_cycles": perf["run"] - perf["lin"],
-                "sim_s": round(run_s, 1),
-                "sim_kcycles_per_s": round(cycles / run_s / 1e3, 1),
-                "host_interface_quiet": bool(quiet),
-                "card_memory_reads": bridge.dram_reads - mem0[0],
-                "card_memory_writes": bridge.dram_writes - mem0[1],
-                "hidden_bits_equal": int(np.count_nonzero(h == w["h"].view(np.uint64))),
-                "final_norm_bits_equal": int(np.count_nonzero(hf == w["hn"].view(np.uint64))),
-                "of": int(ctx.hidden),
-                "topk_ids_equal": bool(np.array_equal(top_ids, w["ids"])),
-                "topk_values_equal": bool(np.array_equal(top_vals, w["vals"])),
-                "token_certified": token,
-                "host_token": w["token"],
-                "token_equal": token == w["token"],
-            }
-            steps.append(step)
-            report["steps"] = steps
-            print(json.dumps(step), flush=True)
-            save()
+            for sq in range(B):
+                base = sq * vdepth_seq
+                h = np.array(
+                    bridge.seq_read([base + lay.v["h"] + k for k in range(ctx.hidden)]), np.uint64
+                )
+                hf = np.array(
+                    bridge.seq_read([base + lay.v["hf"] + k for k in range(ctx.hidden)]), np.uint64
+                )
+                top = bridge.seq_read([base + lay.v["top"] + k for k in range(2 * K + 1)])
+                words_k = np.array(top[: 2 * K], dtype=np.uint64).astype(np.uint32)
+                scale = int(np.array(top[2 * K], dtype=np.uint64).view(np.int64))
+                filled = (words_k[0::2] >> 31).astype(bool)
+                top_ids = (words_k[0::2] & ((1 << TOPK_ID_W) - 1)).astype(np.int64)[filled]
+                top_vals = words_k[1::2].view(np.float32).astype(np.float64)[filled] * 2.0**scale
+                w = wants[sq][pos]
+                token = argmax.token(w["hn"], top_ids, top_vals)
+                step = {
+                    **({"sequence": sq} if B > 1 else {}),
+                    "pos": pos,
+                    "token_in": seqs_ids[sq][pos],
+                    "card_cycles": int(cycles),
+                    "linear_cycles": perf["lin"],
+                    "layer_math_cycles": perf["run"] - perf["lin"],
+                    "sim_s": round(run_s, 1),
+                    "sim_kcycles_per_s": round(cycles / run_s / 1e3, 1),
+                    "host_interface_quiet": bool(quiet),
+                    "card_memory_reads": bridge.dram_reads - mem0[0],
+                    "card_memory_writes": bridge.dram_writes - mem0[1],
+                    "hidden_bits_equal": int(np.count_nonzero(h == w["h"].view(np.uint64))),
+                    "final_norm_bits_equal": int(np.count_nonzero(hf == w["hn"].view(np.uint64))),
+                    "of": int(ctx.hidden),
+                    "topk_ids_equal": bool(np.array_equal(top_ids, w["ids"])),
+                    "topk_values_equal": bool(np.array_equal(top_vals, w["vals"])),
+                    "token_certified": token,
+                    "host_token": w["token"],
+                    "token_equal": token == w["token"],
+                }
+                steps.append(step)
+                report["steps"] = steps
+                print(json.dumps(step), flush=True)
+                save()
     finally:
         bridge.close()
     report["all_exact"] = all(
