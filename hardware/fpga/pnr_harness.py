@@ -716,12 +716,15 @@ def _seed_sweep(args, seeds: list[int]) -> int:
     for seed in seeds:
         res = build_card(**_card_kwargs(args), seed=seed)
         clocks = res.get("clocks") or {}
+        # the core clock's net: $glbnet$core_clk, or under the card's CDC wrapper
+        # $glbnet$card.axi.core_clk
+        core = next((v for k, v in clocks.items() if k.endswith("core_clk")), {})
         runs.append(
             {
                 "seed": seed,
                 "status": res.get("status"),
                 "timing_met": bool(res.get("timing_met")),
-                "core_mhz": (clocks.get("$glbnet$core_clk") or {}).get("post_route_mhz"),
+                "core_mhz": core.get("post_route_mhz"),
                 "host_mhz": (clocks.get("$glbnet$clk$TRELLIS_IO_IN") or {}).get("post_route_mhz"),
                 "resources": res.get("resources"),
             }
