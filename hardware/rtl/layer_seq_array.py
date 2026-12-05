@@ -38,7 +38,7 @@ the cycle it is taken, so a unit's reads after its writes find them.
 
 from __future__ import annotations
 
-from amaranth.hdl import Cat, Module, Mux, Signal
+from amaranth.hdl import Cat, Const, Module, Mux, Signal
 from amaranth.lib import wiring
 from amaranth.lib.fifo import SyncFIFO
 from amaranth.lib.wiring import In, Out
@@ -54,9 +54,15 @@ class LayerSeqArray(wiring.Component):
     """``units`` sequencers ``LayerSeq(**seq, batch=batch // units)`` behind one batched
     sequencer's ports (see the module docstring)."""
 
-    def __init__(self, units: int, batch: int, **seq):
+    def __init__(self, units: int, batch: int, result_lanes: int = 1, **seq):
         if units < 2 or batch % units:
             raise ValueError("units: at least two, each the same number of the batch's sequences")
+        # result_lanes = units: a result beat may carry every unit's token (res_par: the card's
+        # result lanes, ResultGatherConcentrator lanes), unit u's words in lane u, the round
+        # (its token there) on res_user -- each unit takes its own the same cycle
+        if result_lanes not in (1, units):
+            raise ValueError("result lanes: one a unit")
+        self.result_lanes = result_lanes
         if seq.get("k_split", 1) > 1:
             raise ValueError("several layer units take no K-split")
         self.kv_port = bool(seq.get("kv_port"))
@@ -77,6 +83,11 @@ class LayerSeqArray(wiring.Component):
             "lin_data": Out(32 * B),
             "res_user": In(range(B)),
         }
+        if result_lanes > 1:
+            members |= {
+                "res_data": In(len(u0.res_data) * result_lanes),
+                "res_par": In(1),
+            }
         if self.kv_port:  # the batch's slots on the one port
             self.unit_slots = self.layers * self.kv_heads * self.per
             nslot = range(max(2, self.unit_slots * units))
@@ -169,16 +180,22 @@ class LayerSeqArray(wiring.Component):
                 m.d.comb += t_unit.eq(u)
         to = Mux(raw, r_unit, t_unit)
         ready = 0
+        lanes = self.result_lanes > 1
+        par = self.res_par if lanes else Const(0, 1)
+        rw = len(u0.res_data)  # a unit's words a beat
         for u, sq in enumerate(seqs):
+            lane = self.res_data[rw * u : rw * (u + 1)] if lanes else self.res_data
             m.d.comb += [
-                sq.res_data.eq(self.res_data),
+                # a lanes beat: every unit its lane; else the beat's token's unit, lane 0
+                sq.res_data.eq(Mux(par, lane, self.res_data[:rw])),
                 sq.res_keep.eq(self.res_keep),
-                sq.res_valid.eq(self.res_valid & (to == u)),
+                sq.res_valid.eq(self.res_valid & (par | (to == u))),
             ]
-            if per > 1:
-                m.d.comb += sq.res_user.eq(self.res_user - u * per)
+            if per > 1:  # lanes: the round is each unit's token
+                m.d.comb += sq.res_user.eq(Mux(par, self.res_user, self.res_user - u * per))
             ready = Mux(to == u, sq.res_ready, ready)
-        m.d.comb += self.res_ready.eq(ready)
+        all_ready = Cat(*[sq.res_ready for sq in seqs]).all()
+        m.d.comb += self.res_ready.eq(Mux(par, all_ready, ready))
         with m.If(raw & self.res_valid & self.res_ready):
             with m.If(r_got + count >= rows * per):
                 m.d.sync += [r_unit.eq(r_unit + 1), r_got.eq(0)]

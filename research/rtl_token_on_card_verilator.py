@@ -143,6 +143,11 @@ def main() -> int:
     ap.add_argument("--ids", default="2,9259",
                     help="prompt token ids, one decode step each; several sequences decoded "
                     "together: a list each, separated by ';'")  # fmt: skip
+    ap.add_argument(
+        "--result-lanes",
+        action="store_true",
+        help="the card's results a stream a layer unit (result_lanes = units)",
+    )
     ap.add_argument("--units", type=int, default=1,
                     help="layer units side by side (LayerSeqArray), the sequences shared out")  # fmt: skip
     ap.add_argument("--k", type=int, default=8, help="the card's top-k unit")
@@ -270,6 +275,7 @@ def main() -> int:
         prog_overlap=args.prog_overlap,
         result_words=args.result_words,
         **({"batch": B} if B > 1 else {}),
+        **({"result_lanes": args.units} if args.result_lanes else {}),
     )
     kv_memory = None
     if args.kv_in_card_memory:  # above the weights and programs (2^resident_log2 words)

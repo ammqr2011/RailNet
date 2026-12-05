@@ -171,7 +171,16 @@ class ResidentWeightTop(wiring.Component):
         result_words: int = 1,
         stage_b_rate: int = 1,
         k_split: int = 1,
+        result_lanes: int = 1,
     ):
+        # result_lanes = P > 1 (batched, result_words > 1): while r_axis_sel and no top-k is
+        # armed, the core's results leave P tokens a beat on r_axis (r_axis_tpar; lane u's R
+        # words token u B / P + t in round t, r_axis_tuser = t) -- a stream a layer unit; the
+        # host's path and the top-k unit take them token by token as before (lane 0)
+        if result_lanes > 1 and (batch % result_lanes or result_words < 2):
+            raise ValueError("result lanes: a batched card with results R > 1 a beat, the lanes "
+                             "dividing the batch")  # fmt: skip
+        self.result_lanes = result_lanes
         # k_split = S > 1: each row summed in S parts by its tiles (RailNetTop k_split): the
         # host sends an input slot's S activations (part 0's input k, part 1's, ...) as S
         # consecutive beats, assembled into one activation word as a batch's tokens are, and
@@ -263,6 +272,7 @@ class ResidentWeightTop(wiring.Component):
             # Stage B walks stage_b_rate rails a cycle
             stage_b_rate=stage_b_rate,
             k_split=k_split,
+            result_lanes=result_lanes,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails
@@ -323,13 +333,14 @@ class ResidentWeightTop(wiring.Component):
             ports.update(
                 {
                     "r_axis_sel": In(1),
-                    "r_axis_tdata": Out(ACC_W * result_words),
+                    "r_axis_tdata": Out(ACC_W * result_words * result_lanes),
                     "r_axis_tkeep": Out(result_words),
                     "r_axis_tvalid": Out(1),
                     "r_axis_tready": In(1),
                     "r_axis_tlast": Out(1),
                     # batched: the beat's token (the gather sends them token by token)
                     **({"r_axis_tuser": Out(range(batch))} if batch > 1 else {}),
+                    **({"r_axis_tpar": Out(1)} if result_lanes > 1 else {}),
                 }
             )
         if weight_port == "external":
@@ -1118,7 +1129,8 @@ class ResidentWeightTop(wiring.Component):
         # ---- results: to the host (a word a beat), into the top-k unit, or -- R a beat --
         # to the card's own consumer on r_axis (an abort drops them) ----
         R = self.result_words  # noqa: N806
-        c_data, c_valid, c_last = core.m_axis_tdata, core.m_axis_tvalid, core.m_axis_tlast
+        c_wide, c_valid, c_last = core.m_axis_tdata, core.m_axis_tvalid, core.m_axis_tlast
+        c_data = c_wide[: ACC_W * R] if self.result_lanes > 1 else c_wide  # lane 0
         c_keep = core.m_axis_tkeep if R > 1 else Const(1, 1)
         c_ready = Signal()
         m.d.comb += core.m_axis_tready.eq(c_ready | aborting)
@@ -1158,12 +1170,14 @@ class ResidentWeightTop(wiring.Component):
         wide = self.r_axis_sel if R > 1 else Const(0, 1)
         if R > 1:
             m.d.comb += [
-                self.r_axis_tdata.eq(c_data),
+                self.r_axis_tdata.eq(c_wide),
                 self.r_axis_tkeep.eq(c_keep),
                 self.r_axis_tlast.eq(c_last),
             ]
             if self.batch > 1:
                 m.d.comb += self.r_axis_tuser.eq(core.m_axis_tuser)
+            if self.result_lanes > 1:
+                m.d.comb += self.r_axis_tpar.eq(core.m_axis_tpar)
         out_data = Signal(ACC_W)
         out_valid, out_last = Signal(), Signal()
         m.d.comb += [
@@ -1172,6 +1186,8 @@ class ResidentWeightTop(wiring.Component):
             self.m_axis_tlast.eq(out_last),
         ]
         if not self.topk:
+            if self.result_lanes > 1:  # the dispatcher's stream: every lane's token a beat
+                m.d.comb += core.result_parallel.eq(wide)
             m.d.comb += [out_data.eq(h_data), out_valid.eq(h_valid), out_last.eq(h_last),
                          h_ready.eq(self.m_axis_tready), to_host.eq(~wide)]  # fmt: skip
             if R > 1:
@@ -1196,6 +1212,8 @@ class ResidentWeightTop(wiring.Component):
                 m.submodules[f"topk{b}" if B > 1 else "topk"] = u
                 units.append(u)
             rows = Signal(TOPK_ID_W + 1)  # armed: the layer's rows; 0: results pass through
+            if self.result_lanes > 1:  # lanes for the dispatcher's stream, not the top-k unit
+                m.d.comb += core.result_parallel.eq(wide & (rows == 0))
             seen = [Signal(TOPK_ID_W + 1, name=f"seen{b}") for b in range(B)]
             total = Signal(TOPK_ID_W + 1 + B.bit_length())  # every token's results in
             merging = Signal()  # every row in: the lanes merge, then the entries go out

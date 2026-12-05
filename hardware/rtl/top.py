@@ -58,6 +58,7 @@ class RailNetTop(wiring.Component):
         result_words: int = 1,
         stage_b_rate: int = 1,
         k_split: int = 1,
+        result_lanes: int = 1,
     ):
         # stage_b_rate = R > 1: Stage B walks R rails a cycle (RailNetGrid); the lanes'
         # flush, R memories at once, then takes rails / R cycles
@@ -66,6 +67,11 @@ class RailNetTop(wiring.Component):
         # active ones) -- a pass of N tiles empties in N / R cycles (ResultGatherConcentrator),
         # batched: token by token
         self.result_words = result_words
+        # result_lanes = P > 1 (batched): with ``result_parallel`` high when a pass's gather
+        # starts, a beat carries P tokens' R results at once (m_axis_tpar; lane u token
+        # u B / P + t in round t, m_axis_tuser = t) -- a stream a layer unit
+        # (ResultGatherConcentrator lanes)
+        self.result_lanes = result_lanes
         if batch > 1 and (datapath != "bf16w" or not weight_stream):
             raise ValueError("batched passes need BF16-weight tiles and the weight stream")
         # batch = B > 1: a beat carries B activations (token b at bits [b * act_w, ...)) and
@@ -171,12 +177,15 @@ class RailNetTop(wiring.Component):
                 # -----------------------------------------------------
                 # AXI4-Stream Master Interface (Output Results)
                 # -----------------------------------------------------
-                "m_axis_tdata": Out(signed(ACC_W) if result_words == 1 else ACC_W * result_words),
+                "m_axis_tdata": Out(
+                    signed(ACC_W) if result_words == 1 else ACC_W * result_words * result_lanes
+                ),
                 "m_axis_tvalid": Out(1),
                 "m_axis_tready": In(1),
                 "m_axis_tlast": Out(1),
                 **({"m_axis_tkeep": Out(result_words)} if result_words > 1 else {}),
                 **({"m_axis_tuser": Out(range(batch))} if batch > 1 else {}),
+                **({"result_parallel": In(1), "m_axis_tpar": Out(1)} if result_lanes > 1 else {}),
                 # -----------------------------------------------------
                 # Direct Weight/Route Programming Interface
                 # -----------------------------------------------------
@@ -318,7 +327,10 @@ class RailNetTop(wiring.Component):
         m.submodules.broadcaster = broadcaster
 
         gather = ResultGatherConcentrator(
-            num_tiles=self.num_tiles, batch=self.batch, words=self.result_words
+            num_tiles=self.num_tiles,
+            batch=self.batch,
+            words=self.result_words,
+            lanes=self.result_lanes,
         )
         m.submodules.gather = gather
 
@@ -450,6 +462,11 @@ class RailNetTop(wiring.Component):
             gather.m_axis_tready.eq(self.m_axis_tready),
             *([self.m_axis_tkeep.eq(gather.m_axis_tkeep)] if self.result_words > 1 else []),
             *([self.m_axis_tuser.eq(gather.m_axis_tuser)] if self.batch > 1 else []),
+            *(
+                [gather.parallel.eq(self.result_parallel), self.m_axis_tpar.eq(gather.m_axis_tpar)]
+                if self.result_lanes > 1
+                else []
+            ),
         ]
         mask_now = Mux(self.seq_mask_en, self.seq_tile_mask, csr.tile_mask)
 

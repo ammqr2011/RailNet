@@ -7,7 +7,7 @@ Provides:
   results from completed tiles and streams them sequentially onto AXI4-Stream.
 """
 
-from amaranth import Cat, Const, Module, Signal, signed, unsigned
+from amaranth import Cat, Const, Module, Mux, Signal, signed, unsigned
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
@@ -82,7 +82,7 @@ class ResultGatherConcentrator(wiring.Component):
         m_axis_tlast: AXI4-Stream last packet flag.
     """
 
-    def __init__(self, num_tiles: int = 4, batch: int = 1, words: int = 1):
+    def __init__(self, num_tiles: int = 4, batch: int = 1, words: int = 1, lanes: int = 1):
         self.num_tiles = num_tiles
         # batch = B > 1: each tile_y holds B results (token b at bits [32 b, 32 b + 32)); the
         # gather sends them token by token -- token 0 of every active tile, then token 1, ...
@@ -93,13 +93,21 @@ class ResultGatherConcentrator(wiring.Component):
         # tiles empties in N / W cycles; with batch B, token by token (every beat of token 0,
         # then of token 1, ...), tlast on the last token's last beat
         self.words = words
+        # lanes = P > 1 (batched, W > 1): with ``parallel`` high at start_gather, a beat
+        # carries the W tiles' results of P tokens at once -- lane u (bits [32 W u, 32 W (u+1)))
+        # token u B / P + t in round t, the rounds' index on m_axis_tuser -- so a pass of N
+        # tiles empties in N B / (W P) cycles (a stream a layer unit: LayerSeqArray); low, as
+        # without lanes (token by token, lane 0)
+        if lanes > 1 and (words < 2 or batch % lanes):
+            raise ValueError("result lanes: W > 1 words a beat and lanes dividing the batch")
+        self.lanes = lanes
 
         ports = {
             "tile_mask": In(num_tiles),
             "start_gather": In(1),
             "busy": Out(1),
             "all_gathered": Out(1),
-            "m_axis_tdata": Out(signed(ACC_W) if words == 1 else unsigned(ACC_W * words)),
+            "m_axis_tdata": Out(signed(ACC_W) if words == 1 else unsigned(ACC_W * words * lanes)),
             "m_axis_tvalid": Out(1),
             "m_axis_tready": In(1),
             "m_axis_tlast": Out(1),
@@ -108,6 +116,9 @@ class ResultGatherConcentrator(wiring.Component):
             ports["m_axis_tkeep"] = Out(words)
         if batch > 1:
             ports["m_axis_tuser"] = Out(range(batch))  # the beat's token
+        if lanes > 1:
+            ports["parallel"] = In(1)  # sampled at start_gather
+            ports["m_axis_tpar"] = Out(1)  # the beats carry every lane's token
         for i in range(num_tiles):
             ports[f"tile_done_{i}"] = In(1)
             ports[f"tile_y_{i}"] = In(signed(ACC_W) if batch == 1 else unsigned(ACC_W * batch))
@@ -209,7 +220,7 @@ class ResultGatherConcentrator(wiring.Component):
         beats = -(-N // W)
         g = Signal(range(beats + 1))  # the beat whose tiles go out next
         gathering, tvalid, tlast, done_pulse = Signal(), Signal(), Signal(), Signal()
-        tdata, tkeep = Signal(ACC_W * W), Signal(W)
+        tdata, tkeep = Signal(ACC_W * W * self.lanes), Signal(W)
         m.d.comb += [
             self.busy.eq(gathering),
             self.m_axis_tvalid.eq(tvalid),
@@ -223,28 +234,45 @@ class ResultGatherConcentrator(wiring.Component):
         for i in range(N):
             with m.If(self.tile_mask[i]):
                 m.d.comb += last_beat.eq(i // W)
-        B = self.batch  # noqa: N806
-        tok = Signal(range(max(2, B)))  # the token whose results go out (batched)
-        last_tok = tok == B - 1 if B > 1 else Const(1, 1)
-        tuser = Signal(range(max(2, B)))  # the token of the beat on the stream
+        B, P = self.batch, self.lanes  # noqa: N806
+        per = B // P
+        tok = Signal(range(max(2, B)))  # the token (lanes: the round) whose results go out
+        par = Signal()  # this gather's beats carry every lane's token
+        if P > 1:
+            m.d.comb += self.m_axis_tpar.eq(par)
+            last_tok = Mux(par, tok == per - 1, tok == B - 1)
+        else:
+            last_tok = tok == B - 1 if B > 1 else Const(1, 1)
+        tuser = Signal(range(max(2, B)))  # the token (lanes: the round) of the beat on the stream
         if B > 1:
             m.d.comb += self.m_axis_tuser.eq(tuser)
 
-        def y_of(t):
+        def y_of(t, lane=0):
             y = getattr(self, f"tile_y_{t}")
-            return y if B == 1 else y.word_select(tok, ACC_W)
+            if B == 1:
+                return y
+            if lane == 0:  # lane 0: token tok (the round's first lane's, tok, with lanes)
+                return y.word_select(tok, ACC_W)
+            return y.word_select(tok + lane * per, ACC_W)
 
-        beat_data, beat_keep = Signal(ACC_W * W), Signal(W)
+        beat_data, beat_keep = Signal(ACC_W * W * P), Signal(W)
         with m.Switch(g):
             for b in range(beats):
                 tiles = range(b * W, min(N, (b + 1) * W))
+                # a short last beat's missing tiles: zeros, so each lane stays W words
+                pad = [Const(0, ACC_W * (W - len(tiles)))] if len(tiles) < W else []
+                lanes_data = [Cat(*[y_of(t) for t in tiles], *pad)]
+                for u in range(1, P):
+                    lanes_data.append(Mux(par, Cat(*[y_of(t, u) for t in tiles], *pad), 0))
                 with m.Case(b):
                     m.d.comb += [
-                        beat_data.eq(Cat(*[y_of(t) for t in tiles])),
+                        beat_data.eq(Cat(*lanes_data)),
                         beat_keep.eq(Cat(*[self.tile_mask[t] for t in tiles])),
                     ]
         with m.If(self.start_gather & ~gathering):
             m.d.sync += [gathering.eq(1), g.eq(0), tok.eq(0), tvalid.eq(0), tlast.eq(0)]
+            if P > 1:
+                m.d.sync += par.eq(self.parallel)
         with m.Elif(gathering):
             with m.If(~tvalid | self.m_axis_tready):
                 with m.If(g < beats):

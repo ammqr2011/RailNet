@@ -29,7 +29,7 @@ from tests.hardware.test_layer_card import tiny  # noqa: E402, F401 (the fixture
 @pytest.mark.parametrize(
     ("B", "units", "sim"),
     [(2, 1, "amaranth"), (1, 1, "amaranth"), (2, 2, "amaranth"), (4, 2, "amaranth"),
-     (2, 2, "verilator-kv")],
+     (2, 2, "verilator-kv"), (2, 2, "amaranth-lanes"), (4, 2, "amaranth-lanes")],
 )  # fmt: skip
 def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units, sim):  # noqa: F811
     """B = 2: two sequences decoded together; B = 1 the same card one sequence at a time,
@@ -37,7 +37,9 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units, sim):  # 
     by side (``LayerSeqArray``), B / 2 sequences each, meeting at every linear -- each
     sequence's bits the same, the layer math of the batch's halves at once. ``verilator-kv``:
     the card compiled by Verilator with every unit's KV cache in card memory on the weights'
-    one port (CardMemory, the batch's slots) -- the whole path, card memory 12 cycles away."""
+    one port (CardMemory, the batch's slots) -- the whole path, card memory 12 cycles away.
+    ``amaranth-lanes``: the card's results a stream a unit (``result_lanes`` = units): a beat
+    carries every unit's token's eight words, each unit taking its own the same cycle."""
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
@@ -83,6 +85,8 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units, sim):  # 
                 batch=B)  # fmt: skip
     if B == 1:  # (the batched card's wide port and token tags exist only batched)
         card.pop("batch")
+    if sim == "amaranth-lanes":
+        card["result_lanes"] = units
     if sim == "verilator-kv":
         if shutil.which("verilator") is None:
             pytest.skip("verilator is not installed")

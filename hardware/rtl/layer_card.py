@@ -65,8 +65,12 @@ class LinDispatch(wiring.Component):
     """The sequencer's linear port driven onto the resident top (module docstring)."""
 
     def __init__(self, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024, words: int = 1,
-                 batch: int = 1, k_split: int = 1):  # fmt: skip
+                 batch: int = 1, k_split: int = 1, lanes: int = 1):  # fmt: skip
         self.ldepth, self.ddepth, self.bdepth = ldepth, ddepth, bdepth
+        # lanes = P > 1: a result beat may carry P tokens' words (y_par: the card's result
+        # lanes, a stream a layer unit), passed on whole (res_par) and counted P times
+        self.lanes = lanes
+        P = lanes  # noqa: N806
         # k_split = S (one sequence): an input slot's S parts a beat (the card's wide port),
         # the results as unsplit
         self.k_split = k_split
@@ -90,11 +94,12 @@ class LinDispatch(wiring.Component):
                 "lin_last": In(1),
                 "lin_id": In(16),
                 "lin_rows": In(16),
-                "res_data": Out(32 * words),
+                "res_data": Out(32 * words * P),
                 "res_keep": Out(words),
                 "res_valid": Out(1),
                 "res_ready": In(1),
                 **({"res_user": Out(range(B)), "y_user": In(range(B))} if B > 1 else {}),
+                **({"res_par": Out(1), "y_par": In(1)} if P > 1 else {}),
                 # the card's side: an AXI-Lite master (writes), the activation stream, results
                 "awaddr": Out(12),
                 "awvalid": Out(1),
@@ -108,7 +113,7 @@ class LinDispatch(wiring.Component):
                 "x_valid": Out(1),
                 "x_ready": In(1),
                 "x_last": Out(1),
-                "y_data": In(32 * words),
+                "y_data": In(32 * words * P),
                 "y_keep": In(words, init=(1 << words) - 1),
                 "y_valid": In(1),
                 "y_ready": Out(1),
@@ -237,10 +242,16 @@ class LinDispatch(wiring.Component):
                 ]
                 if self.batch > 1:
                     m.d.comb += self.res_user.eq(self.y_user)
-                count = Signal(range(self.words + 1))  # the beat's results (a prefix)
+                count = Signal(range(self.words * self.lanes + 1))  # the beat's results
                 for n in range(self.words):
-                    with m.If(self.y_keep[n]):
+                    with m.If(self.y_keep[n]):  # (a prefix of a lane's words)
                         m.d.comb += count.eq(n + 1)
+                if self.lanes > 1:  # every lane's token's: P times as many
+                    m.d.comb += self.res_par.eq(self.y_par)
+                    with m.If(self.y_par):
+                        for n in range(self.words):
+                            with m.If(self.y_keep[n]):
+                                m.d.comb += count.eq((n + 1) * self.lanes)
                 with m.If(self.y_valid & self.res_ready):
                     m.d.sync += got.eq(got + count)
                     with m.If(got + count >= rows * self.batch):  # every token's
@@ -284,13 +295,17 @@ class LayerCardTop(wiring.Component):
         units = seq.get("units", 1)
         args = {k: v for k, v in seq.items() if k != "units"}
         args |= {"res_words": R, "batch": B, "k_split": S}
+        # the card's result lanes (result_lanes = P): a stream a layer unit
+        P = getattr(self.card, "result_lanes", 1)  # noqa: N806
+        if P > 1 and units != P:
+            raise ValueError("result lanes: one a layer unit (seq['units'] = result_lanes)")
         if units > 1:
             from hardware.rtl.layer_seq_array import LayerSeqArray
 
-            self.seq = LayerSeqArray(units, **args)
+            self.seq = LayerSeqArray(units, **args, result_lanes=P)
         else:
             self.seq = LayerSeq(**args)
-        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B, k_split=S)
+        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B, k_split=S, lanes=P)
         # kv_memory: {"word_w", "kv_base", "windows" (a layer's sliding window or None),
         # "kv_first" (the attention's reads before the weight fetch)}
         self.cm = None
@@ -412,6 +427,9 @@ class LayerCardTop(wiring.Component):
             ]
             if card.batch > 1:  # each result beat's token
                 m.d.comb += [disp.y_user.eq(card.r_axis_tuser), seq.res_user.eq(disp.res_user)]
+            if getattr(card, "result_lanes", 1) > 1:  # a beat of every unit's token
+                m.d.comb += [disp.y_par.eq(card.r_axis_tpar & card.r_axis_tvalid),
+                             seq.res_par.eq(disp.res_par)]  # fmt: skip
         # results: to the dispatcher while it runs a linear -- R a beat on the card's wide
         # stream, or (the top-k unit's entries) a word a beat
         if card.result_words == 1:
