@@ -68,8 +68,8 @@ class LayerSeqArray(wiring.Component):
                      "kv_v32", "kv_fifo"):  # fmt: skip
             setattr(self, attr, getattr(u0, attr))
         members = {}
-        for name, mem in u0.signature.members.items():
-            members[name] = (In if mem.flow == wiring.In else Out)(mem.shape)
+        for name, mem in u0.signature.members.items():  # with their init (res_keep: all)
+            members[name] = (In if mem.flow == wiring.In else Out)(mem.shape, init=mem.init)
         B = batch  # noqa: N806
         members |= {
             "host_addr": In(range(self.vdepth * B)),
