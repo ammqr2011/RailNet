@@ -1558,12 +1558,12 @@ CLAIMS_DATABASE = [
         "source": "hardware/rtl/bf16w_tile.py (StageBExact partial / merge_parts, KSplitMerge, RailNetBf16wTile k_split), hardware/rtl/grid.py, hardware/rtl/top.py, hardware/rtl/resident.py, railnet/runtime/pcie.py, railnet/runtime/card_caps.py (0xA8 [16:20]); tests/hardware/test_ksplit.py",
         "reproduction_command": "python -m pytest tests/hardware/test_ksplit.py",
         "reproduction_timeout_s": 3600,
-        "expected_result": "10 passed",
-        "actual_result": "CONFIRMED 2026-12-05: 10 passed",
+        "expected_result": "10 passed (and the K-split layer card's token)",
+        "actual_result": "CONFIRMED 2026-12-05: 10 passed; the layer card's token 1 passed",
         "evidence_tier": "SIMULATED (tile and card RTL, Amaranth, with the driver)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "The main design's step 5 (rows longer than a pass split across tiles) was an assumption of research/main_design.py; it is now the RTL's, cheaper than modelled (a registered addition instead of a 256-word merge). The layer sequencer still sends a linear's input a word a beat, so a K-split layer is dispatched by the host for now; a split input slot sent eight rows at a time, as LIN_BSEND sends a batch's sequences, is the next step.",
+        "notes": "The main design's step 5 (rows longer than a pass split across tiles) was an assumption of research/main_design.py; it is now the RTL's, cheaper than modelled (a registered addition instead of a 256-word merge). The layer sequencer sends a K-split input slot's parts a beat (LayerSeq k_split): a whole token on a K-split layer card (tests/hardware/test_layer_card.py[amaranth-ksplit]) gives the host's bits.",
     },
 ]
 
