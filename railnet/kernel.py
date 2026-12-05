@@ -144,7 +144,7 @@ class CompiledTensor:
         """Let the route-id map go where it can be read again; True if it was let go."""
         if self.route_ids_loader is None or self.__dict__.get("_route_ids") is None:
             return False
-        self._route_ids = None
+        self.__dict__["_route_ids"] = None  # (the getter reads it again on demand)
         self.__dict__.pop("_route_ids_i32", None)
         return True
 

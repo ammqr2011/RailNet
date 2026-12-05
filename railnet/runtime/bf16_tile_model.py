@@ -158,7 +158,7 @@ def rail_parts(rails_bf16, exp_base: int, fmt: str = "bf16") -> list[tuple[int, 
         if not b & 0x7FFF:
             parts.append((0, 0))
             continue
-        e, m = (int(v) for v in _rail_fields(np.int64(b), fmt))
+        e, m = (int(v) for v in _rail_fields(np.asarray(b, dtype=np.int64), fmt))
         sig = m | ((1 << mant_bits) if e else 0)
         parts.append((-sig if b & 0x8000 else sig, max(e, 1) - exp_base))
     return parts
