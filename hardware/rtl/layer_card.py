@@ -65,8 +65,11 @@ class LinDispatch(wiring.Component):
     """The sequencer's linear port driven onto the resident top (module docstring)."""
 
     def __init__(self, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024, words: int = 1,
-                 batch: int = 1):  # fmt: skip
+                 batch: int = 1, k_split: int = 1):  # fmt: skip
         self.ldepth, self.ddepth, self.bdepth = ldepth, ddepth, bdepth
+        # k_split = S (one sequence): an input slot's S parts a beat (the card's wide port),
+        # the results as unsplit
+        self.k_split = k_split
         # words = R: the card's results come R a beat (y_keep / res_keep: a prefix of them)
         self.words = words
         # batch = B: B sequences' activations a beat (the card's wide port), every token's
@@ -81,7 +84,7 @@ class LinDispatch(wiring.Component):
                 "t_addr": In(16),
                 "t_data": In(TAB_W),
                 # the sequencer's side
-                "lin_data": In(32 * B),
+                "lin_data": In(32 * B * k_split),
                 "lin_valid": In(1),
                 "lin_ready": Out(1),
                 "lin_last": In(1),
@@ -101,7 +104,7 @@ class LinDispatch(wiring.Component):
                 "wready": In(1),
                 "bvalid": In(1),
                 "bready": Out(1),
-                "x_data": Out(32 * B),
+                "x_data": Out(32 * B * k_split),
                 "x_valid": Out(1),
                 "x_ready": In(1),
                 "x_last": Out(1),
@@ -275,8 +278,9 @@ class LayerCardTop(wiring.Component):
         if B > 1 and R < 2:
             raise ValueError("a batched layer card takes its results on the wide stream "
                              "(result_words > 1: each beat's token with it)")  # fmt: skip
-        self.seq = LayerSeq(**(seq | {"res_words": R, "batch": B}))
-        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B)
+        S = getattr(self.card, "k_split", 1)  # noqa: N806
+        self.seq = LayerSeq(**(seq | {"res_words": R, "batch": B, "k_split": S}))
+        self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B, k_split=S)
         # kv_memory: {"word_w", "kv_base", "windows" (a layer's sliding window or None),
         # "kv_first" (the attention's reads before the weight fetch)}
         self.cm = None
@@ -376,7 +380,7 @@ class LayerCardTop(wiring.Component):
             disp.bvalid.eq(card.s_axi_bvalid),
             self.m_axis_tvalid.eq(~own & card.m_axis_tvalid),
         ]
-        if card.batch == 1:  # activations: the host's, or the dispatcher's while it runs
+        if card.batch == 1 and getattr(card, "k_split", 1) == 1:  # the host's, or the dispatcher's
             m.d.comb += [
                 card.s_axis_tdata.eq(Mux(own, disp.x_data, self.s_axis_tdata)),
                 card.s_axis_tvalid.eq(Mux(own, disp.x_valid, self.s_axis_tvalid)),
@@ -395,9 +399,9 @@ class LayerCardTop(wiring.Component):
                 card.x_axis_tvalid.eq(disp.x_valid),
                 card.x_axis_tlast.eq(disp.x_last),
                 disp.x_ready.eq(card.x_axis_tready),
-                disp.y_user.eq(card.r_axis_tuser),
-                seq.res_user.eq(disp.res_user),
             ]
+            if card.batch > 1:  # each result beat's token
+                m.d.comb += [disp.y_user.eq(card.r_axis_tuser), seq.res_user.eq(disp.res_user)]
         # results: to the dispatcher while it runs a linear -- R a beat on the card's wide
         # stream, or (the top-k unit's entries) a word a beat
         if card.result_words == 1:

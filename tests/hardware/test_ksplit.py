@@ -262,7 +262,7 @@ def test_a_k_split_resident_card_gives_the_golden_models_bits(split, out_f, in_f
         drv = RailNetPCIeDriver(bridge=bridge)
         assert drv.hw_caps()["k_split"] == split
         handle = drv.load_resident(ct)
-        assert handle["in_features"] == -(-in_f // split)
+        assert handle["in_features"] == -(-in_f // (8 * split)) * 8  # whole rows a part
         for _ in range(2):
             x = rng.standard_normal(in_f) * 2.0 ** rng.integers(-8, 4, in_f)
             y = drv.dispatch_linear(x, ct)

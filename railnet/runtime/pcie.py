@@ -954,6 +954,12 @@ def _codebook_index(route_ids: np.ndarray, frequent_first: bool) -> tuple:
     return used[order], local.reshape(np.shape(route_ids))
 
 
+def _split_length(n: int, split: int) -> int:
+    """A K-split part's inputs: whole rows of eight, as the layer sequencer sends them
+    (``LayerSeq(k_split)``: part p is inputs [p L, (p + 1) L), 0 past n)."""
+    return -(-n // (8 * split)) * 8 if split > 1 else n
+
+
 class RailNetPCIeDriver:
     """User-space PCIe Driver for RailNet Accelerator Cards (Gate 2 Hardened).
 
@@ -1767,7 +1773,7 @@ class RailNetPCIeDriver:
                         entries = [self._cb_entry(compiled, int(r), caps) for r in u]
                         self._write_prog_block(t0, 1, 0, entries, caps)
                         ids[t0 : t0 + len(group)] = local
-                length = -(-(k1 - k0) // split)  # a part's inputs: the pass's beats
+                length = _split_length(k1 - k0, split)  # a part's inputs: the pass's beats
                 self.write_csr(REG_IN_FEATURES, length)
                 self.write_csr(REG_OUT_FEATURES, n)
                 self.write_csr(REG_TILE_MASK, (1 << n) - 1)
@@ -1990,7 +1996,7 @@ class RailNetPCIeDriver:
             if bubbles is not None:
                 raise ValueError("two-lane tiles and K-split are not combined")
             tiles, rows = int(caps["num_tiles"]), int(caps["num_tiles"]) // split
-            length, groups = -(-in_f // split), -(-out_f // rows)
+            length, groups = _split_length(in_f, split), -(-out_f // rows)
             virt = np.zeros((groups * tiles, length), dtype=np.asarray(local).dtype)
             for g in range(groups):
                 for p in range(split):
@@ -2370,12 +2376,10 @@ class RailNetPCIeDriver:
         out_f = int(compiled.out_features)
         if topk and not int(caps.get("topk") or 0):
             raise RuntimeError("this card has no top-k unit (caps topk = 0)")
-        if int(handle.get("k_split") or 1) > 1:
-            raise NotImplementedError(
-                "K-split layers are dispatched by the host for now: the layer sequencer's "
-                "activations go out a word a beat, not a K-split input slot's parts"
-            )
-        writes += self._sequencer_writes(out_f, handle, int(caps["num_tiles"]), topk)
+        # K-split: a group is num_tiles / S rows; the sequencer sends an input slot's S parts
+        # in one beat (LayerSeq k_split), so ``beats`` is a part's length
+        rows_a_group = int(caps["num_tiles"]) // int(handle.get("k_split") or 1)
+        writes += self._sequencer_writes(out_f, handle, rows_a_group, topk)
         bubbles = handle.get("bubbles")
         return {
             "writes": writes,

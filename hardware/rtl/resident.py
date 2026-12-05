@@ -305,14 +305,15 @@ class ResidentWeightTop(wiring.Component):
                 "s_axis_load_tready": Out(1),
             }
         )
-        if batch > 1:
+        if batch > 1 or k_split > 1:
             # the card's own producer (the layer sequencer's dispatcher): an input's B
             # activations in one beat (token b at bits [32 b, 32 b + 32)) while x_axis_sel,
-            # where the host sends them as B beats of s_axis
+            # where the host sends them as B beats of s_axis (K-split: an input slot's S
+            # parts, the same way)
             ports.update(
                 {
                     "x_axis_sel": In(1),
-                    "x_axis_tdata": In(32 * batch),
+                    "x_axis_tdata": In(32 * batch * k_split),
                     "x_axis_tvalid": In(1),
                     "x_axis_tready": Out(1),
                     "x_axis_tlast": In(1),
@@ -758,12 +759,13 @@ class ResidentWeightTop(wiring.Component):
         host_x = Signal(self.x_w)
         asm_full = Signal()
         # the card's producer's beats (batched)
-        x_wide = self.x_axis_sel if self.batch > 1 else Const(0, 1)
+        wide_port = self.batch > 1 or self.k_split > 1
+        x_wide = self.x_axis_sel if wide_port else Const(0, 1)
         if B > 1:
             asm_n = Signal(range(B))  # beats of the current input held
             asm = Signal((B - 1) * AW)
             m.d.comb += asm_full.eq((asm_n == B - 1) | x_wide)
-            if self.batch > 1:  # the producer's B tokens in one beat, or the host's assembled
+            if wide_port:  # the producer's B tokens (S parts) in one beat, or the host's assembled
                 m.d.comb += [
                     host_valid.eq(Mux(x_wide, self.x_axis_tvalid, self.s_axis_tvalid & asm_full)),
                     host_x.eq(
@@ -773,11 +775,6 @@ class ResidentWeightTop(wiring.Component):
                             Cat(asm, self.s_axis_tdata[0:AW]),
                         )
                     ),
-                ]
-            else:  # K-split: the host's S beats assembled
-                m.d.comb += [
-                    host_valid.eq(self.s_axis_tvalid & asm_full),
-                    host_x.eq(Cat(asm, self.s_axis_tdata[0:AW])),
                 ]
             with m.If(self.s_axis_tvalid & self.s_axis_tready & ~asm_full & ~aborting):
                 m.d.sync += [
@@ -802,7 +799,7 @@ class ResidentWeightTop(wiring.Component):
                     replaying,
                     k + 1 >= in_features,
                     Mux(x_wide, self.x_axis_tlast, self.s_axis_tlast)
-                    if self.batch > 1
+                    if wide_port
                     else self.s_axis_tlast,
                 )
             ),  # fmt: skip
@@ -891,7 +888,7 @@ class ResidentWeightTop(wiring.Component):
         else:
             m.d.comb += [w_ok.eq(fifo.r_rdy), w_word.eq(fifo.r_data), fifo.r_en.eq(take)]
         s_ready = Signal()  # the activation beat (s_axis, or x_axis while x_axis_sel) taken
-        if self.batch > 1:
+        if wide_port:
             m.d.comb += self.x_axis_tready.eq(s_ready & x_wide)
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),

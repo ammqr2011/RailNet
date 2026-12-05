@@ -46,13 +46,17 @@ def tiny(tmp_path_factory):
     return src, out, max(int(e["rails"]) for e in report["tensors"].values())
 
 
-@pytest.mark.parametrize("sim", ["amaranth", "verilator", "amaranth-wide", "verilator-kv"])
+@pytest.mark.parametrize(
+    "sim", ["amaranth", "verilator", "amaranth-wide", "verilator-kv", "amaranth-ksplit"]
+)
 def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
     """``sim``: the card in Amaranth's simulator (on-chip card memory) or compiled by Verilator
     (card memory behind its external port, 12 cycles away) -- the same host bits either way.
     ``verilator-kv``: the KV cache in card memory as well, on the weights' one port
     (CardMemory): the sequencer writes each key and value there and the attention reads them
-    back through it, between the weight fetch's reads.
+    back through it, between the weight fetch's reads. ``amaranth-ksplit``: a K-split card
+    (two parts a row, RailNetTop k_split): the sequencer sends each linear's input as two
+    parts a beat, every row summed by two tiles and rounded once.
     ``amaranth-wide``: the card's results eight a beat to the sequencer (and the LM head's
     into an eight-lane top-k unit), and each linear's codebook loaded under the one before
     (two banks; the dispatcher's tables swap and load, the first preloaded)."""
@@ -93,6 +97,9 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
                 rails=rails, codebook_depth=512, resident_words=4096, x_depth=128,
                 prog_words=8192, topk=K)  # fmt: skip
     wide = sim == "amaranth-wide"
+    if sim == "amaranth-ksplit":  # every route term a lane (two-lane tiles are not split)
+        card = {k: v for k, v in card.items() if k not in ("acc_lanes", "defer_depth")}
+        card["k_split"] = 2
     if wide:  # and the KV cache's values in 32 bits (AttnHead(v32): Gemma's v is a linear's)
         card |= dict(result_words=8, prog_overlap=True, codebook_banks=2)
         seq["kv_v32"] = True

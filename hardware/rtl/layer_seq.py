@@ -130,7 +130,7 @@ class LayerSeq(wiring.Component):
     def __init__(self, hidden, inter, heads, kv_heads, head_dim, layers, n_max, vdepth=1024,
                  wdepth=1024, pdepth=256, ldepth=256, eps=1e-6, attn_lanes=1,
                  res_words=1, unit_clock="enable", batch=1, act="gelu",
-                 kv_v32=False, kv_port=False, kv_fifo=16):  # fmt: skip
+                 kv_v32=False, kv_port=False, kv_fifo=16, k_split=1):  # fmt: skip
         if heads % kv_heads:
             raise ValueError("query heads must be a multiple of key-value heads")
         self.hidden, self.inter, self.heads, self.kv_heads = hidden, inter, heads, kv_heads
@@ -174,6 +174,13 @@ class LayerSeq(wiring.Component):
             raise ValueError(f"batch must be 1 to {LANES} (a row of each sequence a beat-row)")
         self.batch = batch
         B = batch  # noqa: N806
+        # k_split = S > 1 (a K-split card, RailNetTop k_split): a linear's input goes out as
+        # S parts of L = 8 ceil(n / 8S) words, a beat carrying word k of each (lin_data: part
+        # p's at bits [32 p, 32 p + 32)), on the one scale of the whole vector, 0 past n --
+        # loaded a row of each part at a time into a double buffer, as a batch's sequences
+        if k_split > 1 and (batch > 1 or k_split & (k_split - 1) or k_split > LANES):
+            raise ValueError("K-split: one sequence, a power of two parts, at most eight")
+        self.k_split = k_split
         super().__init__(
             {
                 "host_we": In(1),
@@ -194,7 +201,7 @@ class LayerSeq(wiring.Component):
                 "l_we": In(1),
                 "l_addr": In(range(ldepth)),
                 "l_data": In(signed(16)),
-                "lin_data": Out(32 * B),
+                "lin_data": Out(32 * max(B, k_split)),
                 "lin_exp": Out(signed(12)),
                 "lin_valid": Out(1),
                 "lin_ready": In(1),
@@ -569,10 +576,28 @@ class LayerSeq(wiring.Component):
                     with m.Case(t):
                         m.d.comb += last_k_now.eq(last_ks[t])
         mx = mxs[0]
+        S = self.k_split  # noqa: N806
+        P = B if B > 1 else S  # noqa: N806 -- the inputs a beat carries a word of
         if B == 1:
             q_word, lin_e = block_fixed_of(ra_word, mx)
             lin_es = [lin_e]
-        else:
+        if B == 1 and S > 1:
+            # K-split: a row of each part in a bank of the double buffer, a word of each a
+            # beat (LIN_BSEND); every part on the vector's one scale, 0 past its length
+            bufs = [[Signal(64 * W, name=f"xbuf{bk}_{t}") for t in range(S)] for bk in (0, 1)]
+            full = [Signal(name=f"xfull{bk}") for bk in (0, 1)]
+            ld_row, ld_t, ld_bank = Signal(16), Signal(range(S)), Signal()
+            ld_v, ld_t_d, ld_bank_d = Signal(), Signal(range(S)), Signal()
+            em_row, em_i, em_bank = Signal(16), Signal(range(W)), Signal()
+            part_rows = Signal(16)  # L / 8: a part's rows
+            q_words = []
+            for t in range(S):
+                row = Mux(em_bank, bufs[1][t], bufs[0][t])
+                q, _ = block_fixed_of(row.word_select(em_i, 64), mx, f"s{t}")
+                idx = Signal(17, name=f"split_idx{t}")  # the input this word is
+                m.d.comb += idx.eq(((t * part_rows + em_row) << 3) + em_i)
+                q_words.append(Mux(idx < f["n"], q, 0))
+        elif B > 1:
             # the linear's inputs, a row of each sequence in a bank of the double buffer,
             # sent a word of each a beat (the loader and the emitter, in LIN_BSEND)
             bufs = [[Signal(64 * W, name=f"xbuf{bk}_{t}") for t in range(B)] for bk in (0, 1)]
@@ -828,7 +853,13 @@ class LayerSeq(wiring.Component):
                             m.d.sync += sq.eq(sq + 1)
             with m.State("LIN_PRIME"):  # the first word's read, the linear's exponent offset's
                 m.d.comb += [self.busy.eq(1), lr.addr.eq(f["w"])]
-                if B == 1:
+                if B == 1 and S > 1:
+                    m.d.sync += [ld_row.eq(0), ld_t.eq(0), ld_bank.eq(0), ld_v.eq(0),
+                                 em_row.eq(0), em_i.eq(0), em_bank.eq(0),
+                                 part_rows.eq((f["n"] + 8 * S - 1) >> (8 * S - 1).bit_length())]  # fmt: skip
+                    m.d.sync += [x.eq(0) for x in full]
+                    m.next = "LIN_BSEND"
+                elif B == 1:
                     read_a(f["a"])
                     m.next = "LIN_SEND"
                 else:
@@ -836,9 +867,10 @@ class LayerSeq(wiring.Component):
                                  em_row.eq(0), em_i.eq(0), em_bank.eq(0), rt.eq(0)]  # fmt: skip
                     m.d.sync += [x.eq(0) for x in full] + [x.eq(0) for x in js]
                     m.next = "LIN_BSEND"
-            if B > 1:
+            if P > 1:
                 with m.State("LIN_BSEND"):  # B inputs: a row of each loaded, 8 beats sent a row
-                    rows_n = f["n"] >> 3
+                    # (K-split: the S parts of one input, L / 8 rows each)
+                    rows_n = f["n"] >> 3 if B > 1 else part_rows
                     m.d.comb += [self.busy.eq(1), self.lin_id.eq(f["w"]),
                                  self.lin_rows.eq(f["m"]), self.lin_exp.eq(lin_e),
                                  lr.addr.eq(f["w"])]  # fmt: skip
@@ -846,9 +878,12 @@ class LayerSeq(wiring.Component):
                     # the loader: row ld_row of sequence ld_t into bank ld_bank, if it is free
                     ld_free = Mux(ld_bank, ~full[1], ~full[0])
                     with m.If((ld_row < rows_n) & ld_free):
-                        m.d.comb += [ra_row.eq((f["a"] >> 3) + ld_row), a_base.eq(ld_t * vrows)]
+                        if B > 1:
+                            m.d.comb += [ra_row.eq((f["a"] >> 3) + ld_row), a_base.eq(ld_t * vrows)]
+                        else:
+                            m.d.comb += ra_row.eq((f["a"] >> 3) + ld_t * part_rows + ld_row)
                         m.d.sync += [ld_v.eq(1), ld_t_d.eq(ld_t), ld_bank_d.eq(ld_bank)]
-                        with m.If(ld_t == B - 1):
+                        with m.If(ld_t == P - 1):
                             m.d.sync += [ld_t.eq(0), ld_row.eq(ld_row + 1), ld_bank.eq(~ld_bank)]
                         with m.Else():
                             m.d.sync += ld_t.eq(ld_t + 1)
@@ -856,10 +891,10 @@ class LayerSeq(wiring.Component):
                         m.d.sync += ld_v.eq(0)
                     with m.If(ld_v):  # the row read last cycle
                         for bk in (0, 1):
-                            for t in range(B):
+                            for t in range(P):
                                 with m.If((ld_bank_d == bk) & (ld_t_d == t)):
                                     m.d.sync += bufs[bk][t].eq(ra_data)
-                            with m.If((ld_bank_d == bk) & (ld_t_d == B - 1)):
+                            with m.If((ld_bank_d == bk) & (ld_t_d == P - 1)):
                                 m.d.sync += full[bk].eq(1)
                     # the emitter: word em_i of every sequence's row in bank em_bank, a beat
                     em_full = Mux(em_bank, full[1], full[0])
@@ -1097,7 +1132,7 @@ class LayerSeq(wiring.Component):
         in_lin = (
             fsm.ongoing("LIN_MAX")
             | fsm.ongoing("LIN_PRIME")
-            | (fsm.ongoing("LIN_BSEND") if B > 1 else Const(0, 1))
+            | (fsm.ongoing("LIN_BSEND") if P > 1 else Const(0, 1))
             | fsm.ongoing("LIN_SEND")
             | fsm.ongoing("LIN_RECV")
             | fsm.ongoing("LIN_EXP")

@@ -396,6 +396,81 @@ def test_the_linear_port_speaks_the_tile_grids_format():
         np.testing.assert_array_equal(back, want.view(np.uint64))
 
 
+@pytest.mark.parametrize("split,n", [(2, 24), (4, 40), (2, 16)])
+def test_a_k_split_linear_goes_out_in_parts_on_one_scale(split, n):
+    """LayerSeq(k_split=S): a linear's input leaves as S parts of L = 8 ceil(n / 8S) words, a
+    beat carrying word k of each part -- part p's word k the input's word p L + k, 0 past n
+    (the vector memory there holds other values) -- every part on the whole vector's one
+    scale (block_fixed of the whole input); the results come back as unsplit."""
+    from railnet.runtime.bf16_tile_model import block_fixed
+
+    from hardware.rtl.layer_seq import END, LIN, Op
+
+    rng = np.random.default_rng(40 + split + n)
+    x = rng.standard_normal(n) * 2.0 ** rng.integers(-30, 30, n)
+    rows = 6
+    length = -(-n // (8 * split)) * 8
+    dut = LayerSeq(16, 32, 2, 1, 8, 1, n_max=4, vdepth=128, wdepth=64, pdepth=8, ldepth=8,
+                   k_split=split)  # fmt: skip
+    beats, seen = [], {}
+    f32 = (rng.standard_normal(rows) * 2.0 ** rng.integers(-20, 20, rows)).astype(np.float32)
+
+    async def tb(c):
+        async def write(we, a, d, addr, val):
+            c.set(we, 1)
+            c.set(a, addr)
+            c.set(d, val)
+            await c.tick()
+            c.set(we, 0)
+
+        await write(dut.p_we, dut.p_addr, dut.p_data, 0,
+                    Op(LIN, a=0, n=n, c=96, m=rows, w=3).word())  # fmt: skip
+        await write(dut.p_we, dut.p_addr, dut.p_data, 1, Op(END).word())
+        await write(dut.l_we, dut.l_addr, dut.l_data, 3, -133)
+        for k, v in enumerate(x):
+            await write(dut.host_we, dut.host_addr, dut.host_wdata, k, _bits(v))
+        for k in range(n, split * length):  # past the input: values that must not go out
+            await write(dut.host_we, dut.host_addr, dut.host_wdata, k, _bits(1e300))
+        c.set(dut.start, 1)
+        await c.tick()
+        c.set(dut.start, 0)
+        c.set(dut.lin_ready, 1)
+        while not c.get(dut.done):
+            valid, last = c.get(dut.lin_valid), c.get(dut.lin_last)
+            if valid:
+                beats.append(c.get(dut.lin_data))
+                seen["exp"] = c.get(dut.lin_exp)
+            await c.tick()
+            if valid and last:
+                for v in f32.view(np.uint32):
+                    c.set(dut.res_data, int(v))
+                    c.set(dut.res_valid, 1)
+                    await c.tick()
+                c.set(dut.res_valid, 0)
+        await c.tick()
+        back = []
+        for k in range(rows):
+            c.set(dut.host_addr, 96 + k)
+            await c.tick()
+            back.append(c.get(dut.host_rdata))
+        seen["back"] = np.array(back, dtype=np.uint64)
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    assert len(beats) == length
+    q, scale = block_fixed(x)
+    want = np.zeros(split * length, dtype=np.int64)
+    want[:n] = q
+    got = np.array([[(b >> (32 * p)) & 0xFFFFFFFF for b in beats] for p in range(split)],
+                   dtype=np.uint32).view(np.int32).reshape(-1)  # fmt: skip
+    np.testing.assert_array_equal(got, want)
+    assert 2.0 ** seen["exp"] == scale
+    back_want = f32.astype(np.float64) * 2.0 ** (seen["exp"] - 133)
+    np.testing.assert_array_equal(seen["back"], back_want.view(np.uint64))
+
+
 @pytest.mark.parametrize("res_words,raw,c", [(1, True, 32), (8, False, 35), (8, True, 37)])
 def test_results_r_a_beat_and_raw_ones_land_where_they_belong(res_words, raw, c):
     """The results come back ``res_words`` a beat (the last beat short) and are written the
