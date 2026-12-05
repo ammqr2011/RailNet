@@ -1,0 +1,80 @@
+{
+ "description": "What one card-memory port costs the attention: AttnHead's cache behind CardMemory, shared\nwith a weight fetch, in Verilator, every output the host's bits.",
+ "measured": "2026-12-05",
+ "evidence_tier": "SIMULATED (AttnHead + CardMemory RTL, Verilator; a Python memory model answering in order after the latency, ready every cycle)",
+ "shape": {
+  "head_dim": 256,
+  "heads": 4,
+  "kv_heads": 1,
+  "lanes": 8
+ },
+ "keys": 512,
+ "latency": 20,
+ "on_chip_cycles": 5379,
+ "rows": [
+  {
+   "word_bits": 4096,
+   "words_a_beat": 1,
+   "kv_fifo": 64,
+   "kv_first": true,
+   "weight_fetch_every_cycle": false,
+   "global_cycles": 9456,
+   "global_vs_on_chip": 1.758,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 1336,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 0,
+   "build_s": 980.8
+  },
+  {
+   "word_bits": 4096,
+   "words_a_beat": 1,
+   "kv_fifo": 64,
+   "kv_first": true,
+   "weight_fetch_every_cycle": true,
+   "global_cycles": 9456,
+   "global_vs_on_chip": 1.758,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 1336,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 6344,
+   "build_s": 980.8
+  },
+  {
+   "word_bits": 512,
+   "words_a_beat": 8,
+   "kv_fifo": 64,
+   "kv_first": true,
+   "weight_fetch_every_cycle": false,
+   "global_cycles": 38576,
+   "global_vs_on_chip": 7.172,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 5144,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 0,
+   "build_s": 1000.2
+  },
+  {
+   "word_bits": 512,
+   "words_a_beat": 8,
+   "kv_fifo": 64,
+   "kv_first": true,
+   "weight_fetch_every_cycle": true,
+   "global_cycles": 38576,
+   "global_vs_on_chip": 7.172,
+   "global_hosts_bits": true,
+   "windowed_keys": 64,
+   "ring_keys": 128,
+   "windowed_cycles": 5144,
+   "windowed_hosts_bits": true,
+   "weight_words_read": 6344,
+   "build_s": 1000.2
+  }
+ ]
+}
