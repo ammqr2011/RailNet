@@ -47,6 +47,7 @@ EXACT_CARD = {
     "topk": 16,  # a top-k unit on the results (the LM head on the card)
     "prog_overlap": True,  # codebooks load under the layer before
     "result_words": 8,  # results out to the sequencer eight a beat
+    "k_split": 2,  # each row summed in two parts by its tiles
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -83,6 +84,7 @@ GRID = EXACT_CARD | {
     "topk": 0,  # no top-k unit
     "prog_overlap": False,  # codebooks load between layers
     "result_words": 0,  # built before wide results: one
+    "k_split": 0,  # built before K-split: one part a row
     "word_w": None,
     "load_w": None,
 }
