@@ -30,7 +30,9 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   İlk koşuda bulunan hata: dizi portları init'siz kopyalıyordu (`res_keep` 0) → düzeltildi.
 - **Model (MODELLENDİ, `layer_units_4096_tiles`):** B=64, 256 anahtar, ağırlıklar kalıcı: 1 birim 4.551 →
   2: 8.067 → 4: 13.146 → **8: 19.185** → 16: 24.905 tok/s (4,2× / 5,5×); 4.096 anahtarda 4 birim KV bant
-  genişliğine (7.713) dayanıyor. Mantık bütçesinde 4 şeritli birimler daha verimli (8×4 şerit: 17.054 tok/s,
+  genişliğine (7.713) dayanıyor. **DİKKAT: bu satırlar sonuçların her token için aynı anda 8 kelime/çevrim
+  döndüğünü varsayıyor (8×B) — YAPILMADI.** Kartın toplayıcısı yapıldığı haliyle 8 kelime/vuruş, token token:
+  B=64'te 1 birim 3.332 → 8 birim 7.548 tok/s (2,3×). Sıradaki RTL adımı: token-paralel sonuç yolu. Mantık bütçesinde 4 şeritli birimler daha verimli (8×4 şerit: 17.054 tok/s,
   39 M LUT4). Prefill (MODELLENDİ, `prefill_over_layer_units_4096_tiles`): 4.096 tokenlık istemde TTFT tek birimle
   en iyi 1,42 s (B=64; token token 2,73 s) → 8 birimle 0,37 s (3,8×).
 - **Kart belleği düzeltmesi ölçüldü (CLM-107):** vuruş genişliğinde kelime + 64 vuruş önden: 1,016× (eskiden

@@ -8677,6 +8677,7 @@
  ],
  "layer_units_4096_tiles": [
   {
+   "aggregate_tok_s_results_as_built": 3194.6,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -8689,6 +8690,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 4603.2,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -8701,6 +8703,7 @@
    "gain_vs_one_unit": 1.62
   },
   {
+   "aggregate_tok_s_results_as_built": 5905.0,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -8713,6 +8716,7 @@
    "gain_vs_one_unit": 2.35
   },
   {
+   "aggregate_tok_s_results_as_built": 6877.5,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -8725,6 +8729,7 @@
    "gain_vs_one_unit": 3.04
   },
   {
+   "aggregate_tok_s_results_as_built": 3250.6,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -8737,6 +8742,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 4720.4,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -8749,6 +8755,7 @@
    "gain_vs_one_unit": 1.72
   },
   {
+   "aggregate_tok_s_results_as_built": 6099.3,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -8761,6 +8768,7 @@
    "gain_vs_one_unit": 2.7
   },
   {
+   "aggregate_tok_s_results_as_built": 7142.5,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -8773,6 +8781,7 @@
    "gain_vs_one_unit": 3.77
   },
   {
+   "aggregate_tok_s_results_as_built": 7810.4,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -8785,6 +8794,7 @@
    "gain_vs_one_unit": 4.7
   },
   {
+   "aggregate_tok_s_results_as_built": 3332.2,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -8797,6 +8807,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 4894.4,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -8809,6 +8820,7 @@
    "gain_vs_one_unit": 1.77
   },
   {
+   "aggregate_tok_s_results_as_built": 6392.9,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -8821,6 +8833,7 @@
    "gain_vs_one_unit": 2.89
   },
   {
+   "aggregate_tok_s_results_as_built": 7548.4,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -8833,6 +8846,7 @@
    "gain_vs_one_unit": 4.22
   },
   {
+   "aggregate_tok_s_results_as_built": 8298.5,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -8845,6 +8859,7 @@
    "gain_vs_one_unit": 5.47
   },
   {
+   "aggregate_tok_s_results_as_built": 8966.6,
    "context": 256,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -8857,6 +8872,7 @@
    "gain_vs_one_unit": 7.03
   },
   {
+   "aggregate_tok_s_results_as_built": 3194.6,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -8869,6 +8885,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3299.7,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -8881,6 +8898,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3299.7,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -8893,6 +8911,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3299.7,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -8905,6 +8924,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3250.6,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -8917,6 +8937,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 4720.4,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -8929,6 +8950,7 @@
    "gain_vs_one_unit": 1.36
   },
   {
+   "aggregate_tok_s_results_as_built": 5983.5,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -8941,6 +8963,7 @@
    "gain_vs_one_unit": 1.36
   },
   {
+   "aggregate_tok_s_results_as_built": 5983.5,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -8953,6 +8976,7 @@
    "gain_vs_one_unit": 1.36
   },
   {
+   "aggregate_tok_s_results_as_built": 5983.5,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -8965,6 +8989,7 @@
    "gain_vs_one_unit": 1.36
   },
   {
+   "aggregate_tok_s_results_as_built": 3332.2,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -8977,6 +9002,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 4894.4,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -8989,6 +9015,7 @@
    "gain_vs_one_unit": 1.77
   },
   {
+   "aggregate_tok_s_results_as_built": 6392.9,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9001,6 +9028,7 @@
    "gain_vs_one_unit": 2.89
   },
   {
+   "aggregate_tok_s_results_as_built": 7548.4,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9013,6 +9041,7 @@
    "gain_vs_one_unit": 3.37
   },
   {
+   "aggregate_tok_s_results_as_built": 8298.5,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9025,6 +9054,7 @@
    "gain_vs_one_unit": 3.37
   },
   {
+   "aggregate_tok_s_results_as_built": 8966.6,
    "context": 256,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9037,6 +9067,7 @@
    "gain_vs_one_unit": 3.37
   },
   {
+   "aggregate_tok_s_results_as_built": 1925.8,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -9049,6 +9080,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3121.5,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -9061,6 +9093,7 @@
    "gain_vs_one_unit": 1.77
   },
   {
+   "aggregate_tok_s_results_as_built": 4526.8,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -9073,6 +9106,7 @@
    "gain_vs_one_unit": 2.89
   },
   {
+   "aggregate_tok_s_results_as_built": 5841.8,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 8,
@@ -9085,6 +9119,7 @@
    "gain_vs_one_unit": 3.51
   },
   {
+   "aggregate_tok_s_results_as_built": 1946.1,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -9097,6 +9132,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3175.0,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -9109,6 +9145,7 @@
    "gain_vs_one_unit": 1.84
   },
   {
+   "aggregate_tok_s_results_as_built": 4640.2,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -9121,6 +9158,7 @@
    "gain_vs_one_unit": 3.19
   },
   {
+   "aggregate_tok_s_results_as_built": 6031.9,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -9133,6 +9171,7 @@
    "gain_vs_one_unit": 3.35
   },
   {
+   "aggregate_tok_s_results_as_built": 7096.1,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 16,
@@ -9145,6 +9184,7 @@
    "gain_vs_one_unit": 3.35
   },
   {
+   "aggregate_tok_s_results_as_built": 1975.0,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -9157,6 +9197,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3252.8,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -9169,6 +9210,7 @@
    "gain_vs_one_unit": 1.88
   },
   {
+   "aggregate_tok_s_results_as_built": 4808.1,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -9181,6 +9223,7 @@
    "gain_vs_one_unit": 3.29
   },
   {
+   "aggregate_tok_s_results_as_built": 6318.9,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -9193,6 +9236,7 @@
    "gain_vs_one_unit": 3.29
   },
   {
+   "aggregate_tok_s_results_as_built": 7496.6,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -9205,6 +9249,7 @@
    "gain_vs_one_unit": 3.29
   },
   {
+   "aggregate_tok_s_results_as_built": 7713.3,
    "context": 4096,
    "weights": "resident",
    "tokens_per_pass": 64,
@@ -9217,6 +9262,7 @@
    "gain_vs_one_unit": 3.29
   },
   {
+   "aggregate_tok_s_results_as_built": 1925.8,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -9229,6 +9275,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 2490.9,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -9241,6 +9288,7 @@
    "gain_vs_one_unit": 1.14
   },
   {
+   "aggregate_tok_s_results_as_built": 2490.9,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -9253,6 +9301,7 @@
    "gain_vs_one_unit": 1.14
   },
   {
+   "aggregate_tok_s_results_as_built": 2490.9,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 8,
@@ -9265,6 +9314,7 @@
    "gain_vs_one_unit": 1.14
   },
   {
+   "aggregate_tok_s_results_as_built": 1946.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -9277,6 +9327,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3175.0,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -9289,6 +9340,7 @@
    "gain_vs_one_unit": 1.64
   },
   {
+   "aggregate_tok_s_results_as_built": 3766.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -9301,6 +9353,7 @@
    "gain_vs_one_unit": 1.64
   },
   {
+   "aggregate_tok_s_results_as_built": 3766.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -9313,6 +9366,7 @@
    "gain_vs_one_unit": 1.64
   },
   {
+   "aggregate_tok_s_results_as_built": 3766.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 16,
@@ -9325,6 +9379,7 @@
    "gain_vs_one_unit": 1.64
   },
   {
+   "aggregate_tok_s_results_as_built": 1975.0,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9337,6 +9392,7 @@
    "gain_vs_one_unit": 1.0
   },
   {
+   "aggregate_tok_s_results_as_built": 3252.8,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9349,6 +9405,7 @@
    "gain_vs_one_unit": 1.88
   },
   {
+   "aggregate_tok_s_results_as_built": 4808.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9361,6 +9418,7 @@
    "gain_vs_one_unit": 2.6
   },
   {
+   "aggregate_tok_s_results_as_built": 6113.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9373,6 +9431,7 @@
    "gain_vs_one_unit": 2.6
   },
   {
+   "aggregate_tok_s_results_as_built": 6113.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,
@@ -9385,6 +9444,7 @@
    "gain_vs_one_unit": 2.6
   },
   {
+   "aggregate_tok_s_results_as_built": 6113.1,
    "context": 4096,
    "weights": "streamed from one HBM3 stack",
    "tokens_per_pass": 64,

@@ -27,7 +27,7 @@ a board.
 
 | Result | Numbers | Source |
 |---|---|---|
-| Layer units, 64 sequences a pass, 256 keys | 1 unit 4,551 tok/s; 8 units **19,185** (4.2x); 16 units 24,905; at 4,096 keys four units reach the KV cache's bandwidth (7,713) | `results/main_design.json` `layer_units_4096_tiles` |
+| Layer units, 64 sequences a pass, 256 keys | 1 unit 4,551 tok/s; 8 units **19,185** (4.2x); 16 units 24,905; at 4,096 keys four units reach the KV cache's bandwidth (7,713) -- **assuming every token's results return at once (8 words a cycle each), not built**; with the gather as built (8 a beat, token by token) 3,332 -> 7,548 (2.3x) | `results/main_design.json` `layer_units_4096_tiles` |
 | A 4,096-token prompt's first token | 1,415 ms on one unit, 374 ms on eight | `prefill_over_layer_units_4096_tiles` |
 | Units at a logic budget | units of four attention lanes go further at 256 keys (8 x 4 lanes: 17,054 tok/s in 39 M LUT4; the 4-lane LUT4 interpolated, not synthesized) | `layer_units_cheapest` |
 

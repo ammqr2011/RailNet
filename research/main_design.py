@@ -741,7 +741,10 @@ def main() -> int:
     # unit -- one sequencer runs a batch's layer math one sequence after another, so past a
     # few sequences it, not the tiles, bounds a pass. Weights resident or streamed from one
     # HBM3 stack (the KV caches read from it either way), contexts 256 and 4,096; each unit's
-    # logic as synthesized (Yosys, ECP5 LUT4: an FPGA's count, not an ASIC's area)
+    # logic as synthesized (Yosys, ECP5 LUT4: an FPGA's count, not an ASIC's area). The
+    # results return eight words a cycle for every token at once (result_words 8 B) -- NOT
+    # built: as built (8 a beat, a token's after another's) they take rows x B / 8 cycles a
+    # pass, the column aggregate_tok_s_results_as_built
     unit_lut4 = load("layer_seq_synth_ecp5_wide.json")["cells"]["LUT4"]
     units_rows = []
     for context in (256, 4096):
@@ -754,7 +757,12 @@ def main() -> int:
                                 result_words=8 * b, layer_units=units)  # fmt: skip
                     r = evaluate(linears, lm_head, dict(host_row, context=context), bits, clock,
                                  hbm, o, 4096, b, resident_w)  # fmt: skip
+                    o8 = options(STAGE_B_STEP, layer_unit_as_built=AS_BUILT_LANES, act_words=b,
+                                 result_words=8, layer_units=units)  # fmt: skip
+                    r8 = evaluate(linears, lm_head, dict(host_row, context=context), bits, clock,
+                                  hbm, o8, 4096, b, resident_w)  # fmt: skip
                     units_rows.append({
+                        "aggregate_tok_s_results_as_built": r8["aggregate_tok_s"],
                         "context": context,
                         "weights": "resident" if resident_w else "streamed from one HBM3 stack",
                         "tokens_per_pass": b, "layer_units": units,

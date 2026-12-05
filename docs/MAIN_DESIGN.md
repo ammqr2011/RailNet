@@ -113,8 +113,11 @@ HBM3 stack; MODELLED from the sequencer's measured cycles a sequence):
 | 64 sequences a pass | 1 unit | 2 | 4 | 8 | 16 | 64 |
 |---|---:|---:|---:|---:|---:|---:|
 | context 256, weights resident | 4,551 | 8,067 | 13,146 | **19,185** | 24,905 | 32,003 (KV memory) |
+| the same, results as built (8 a beat, token by token) | 3,332 | 4,894 | 6,393 | 7,548 | 8,299 | 8,967 |
 | context 256, weights streamed | 4,551 | 8,067 | 13,146 | 15,342 (weights) | 15,342 | 15,342 |
 | context 4,096, weights resident | 2,348 | 4,404 | **7,713 (KV memory)** | 7,713 | 7,713 | 7,713 |
+
+**The rows above assume the results return eight words a cycle for every token at once (`result_words` 8 B) -- not built**: as built the card's gather sends 8 a beat, one token's after another's, and a pass of 4,096 rows for 64 tokens then takes 32,768 cycles to empty -- the "results as built" row (`aggregate_tok_s_results_as_built`): eight units give 2.3x, not 4.2x. A gather sending every token's results at once, each unit taking its own, is the next step.
 
 One sequencer runs a batch's layer math a sequence after another, so past a few sequences it,
 not the tiles, bounds a pass (87 % of the cycles at B = 64): 1 to 8 units is 4.2x at 256 keys;
