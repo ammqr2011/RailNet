@@ -168,7 +168,8 @@ def test_sequences_decoded_together_are_each_the_hosts(tiny, B, units, sim):  # 
     print(f"cycles a step, {B} sequence(s) on {units} layer unit(s), {sim}:", cycles)
 
 
-def test_a_prompt_prefilled_B_tokens_a_weight_pass_is_the_hosts(tiny):  # noqa: F811
+@pytest.mark.parametrize("sim", ["amaranth", "verilator-kv-units"])
+def test_a_prompt_prefilled_B_tokens_a_weight_pass_is_the_hosts(tiny, sim):  # noqa: F811
     """Prefill on the card: a prompt's tokens B = 2 at a time through the batched card, the
     program's KVW and ATTN with n = 1 (``gemma3_program(prefill=True)``) -- each token its
     own position and vmem, every key in the one sequence's slots, a token attending only to
@@ -210,7 +211,18 @@ def test_a_prompt_prefilled_B_tokens_a_weight_pass_is_the_hosts(tiny):  # noqa: 
     card = dict(datapath="bf16w", lanes=3, num_tiles=4, rails=rails, codebook_depth=512,
                 resident_words=4096, x_depth=128, prog_words=8192, topk=K, result_words=8,
                 batch=B)  # fmt: skip
-    bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
+    if sim == "verilator-kv-units":  # the pass's two tokens on two layer units, their keys
+        # in the one sequence's slots in card memory (kv_shared), each attention started once
+        # both are written (attn_go)
+        if shutil.which("verilator") is None:
+            pytest.skip("verilator is not installed")
+        from hardware.rtl.verilator_sim import VerilatorBridge
+
+        seq["units"] = 2
+        bridge = VerilatorBridge(layer_seq=seq, kv_memory=dict(word_w=512, kv_base=1 << 20,
+                                                               windows=windows), **card)  # fmt: skip
+    else:
+        bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
     got, got_hn = {}, {}
     try:
         drv = RailNetPCIeDriver(bridge=bridge)
