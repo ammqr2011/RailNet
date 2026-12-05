@@ -93,16 +93,17 @@ def _chunk(rng):
 
 
 @pytest.mark.parametrize(
-    "lanes,word_units,v32,latency,ready_p,seed",
+    "lanes,word_units,v32,latency,ready_p,seed,kv_first",
     [
-        (4, 4, False, 1, 1.0, 1),  # a beat a word, a memory that answers next cycle
-        (4, 1, False, 12, 0.7, 2),  # four words a beat, latency, refusals
-        (8, 2, True, 25, 0.5, 3),  # values in 32 bits with their key's base, a slow memory
-        (2, 2, False, 3, 0.9, 4),
+        (4, 4, False, 1, 1.0, 1, False),  # a beat a word, a memory that answers next cycle
+        (4, 1, False, 12, 0.7, 2, False),  # four words a beat, latency, refusals
+        (8, 2, True, 25, 0.5, 3, False),  # values in 32 bits with their key's base, slow
+        (2, 2, False, 3, 0.9, 4, False),
+        (4, 1, False, 12, 0.7, 5, True),  # the attention's words first
     ],
 )
 def test_every_client_gets_its_own_answers_in_order(lanes, word_units, v32, latency, ready_p,
-                                                    seed):  # fmt: skip
+                                                    seed, kv_first):  # fmt: skip
     """Random KV writes, key and value beats asked for and weight words read, all at once
     and at random: every key beat is the chunk of its D keys last written, every value beat
     its key's D column groups (and, v32, the key's base), every weight word the one at its
@@ -110,7 +111,8 @@ def test_every_client_gets_its_own_answers_in_order(lanes, word_units, v32, late
     write sees that write."""
     rng = np.random.default_rng(seed)
     attn = AttnHead(64, n_max=12, slots=3, heads=1, lanes=lanes, v32=v32, kv_port=True)
-    cm = CardMemory(attn, weight_w=40, word_w=UNIT * word_units, kv_base=4096, outstanding=16)
+    cm = CardMemory(attn, weight_w=40, word_w=UNIT * word_units, kv_base=4096, outstanding=16,
+                    kv_first=kv_first)  # fmt: skip
     D, ch = lanes, attn.chunks  # noqa: N806
     weights = {a: int(rng.integers(0, 1 << 40)) for a in range(64)}
     keys: dict = {}  # (slot, key, chunk) -> bits, as written so far

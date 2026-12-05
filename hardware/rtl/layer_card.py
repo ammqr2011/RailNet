@@ -277,7 +277,8 @@ class LayerCardTop(wiring.Component):
                              "(result_words > 1: each beat's token with it)")  # fmt: skip
         self.seq = LayerSeq(**(seq | {"res_words": R, "batch": B}))
         self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B)
-        # kv_memory: {"word_w", "kv_base", "windows" (a layer's sliding window or None)}
+        # kv_memory: {"word_w", "kv_base", "windows" (a layer's sliding window or None),
+        # "kv_first" (the attention's reads before the weight fetch)}
         self.cm = None
         if bool(kv_memory) != bool(seq.get("kv_port")):
             raise ValueError("kv_memory goes with the sequencer's kv_port")
@@ -293,6 +294,7 @@ class LayerCardTop(wiring.Component):
                 word_w=kv_memory.get("word_w"),
                 kv_base=kv_memory["kv_base"],
                 windows=slot_windows(windows, self.seq.kv_heads, B) if windows else None,
+                kv_first=kv_memory.get("kv_first", False),
             )
         members = {}
         for name, mem in self.card.signature.members.items():

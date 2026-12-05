@@ -29,7 +29,10 @@ puts the three on that port:
   takes the place of one no run reads any more. A Gemma3 1B local layer then holds 1,024
   keys at any context, where a global one holds the context.
 * **Arbitration**: round robin over the weight read, the KV write, the key words and the
-  value words, one request a cycle. A read's owner (and whether it ends a beat) goes into a
+  value words, one request a cycle -- or, with ``kv_first``, the attention's key and value
+  words before the others (round robin between the two): a run's reads are what the units
+  wait for, while the weight fetch only fills its prefetch FIFO until the next linear, which
+  starts once the attention is done (the two do not wait on each other). A read's owner (and whether it ends a beat) goes into a
   FIFO, which routes each in-order answer back: the weight's to ``w_resp_*``, a beat's words
   gathered and handed to ``k_rsp_*`` / ``v_rsp_*`` on its last. Reads wait while
   ``outstanding`` are in flight.
@@ -62,7 +65,7 @@ class CardMemory(wiring.Component):
 
     def __init__(self, attn, *, weight_w: int = 64, word_w: int | None = None,
                  kv_base: int = 1 << 24, addr_w: int = 32, outstanding: int = 64,
-                 windows=None):  # fmt: skip
+                 windows=None, kv_first: bool = False):  # fmt: skip
         D, chunks, groups, n_max = attn.lanes, attn.chunks, attn.groups, attn.n_max  # noqa: N806
         slots, v32, step = attn.slots, attn.v32, attn.step
         word_w = word_w or UNIT * D
@@ -75,6 +78,7 @@ class CardMemory(wiring.Component):
         self.slots, self.v32, self.weight_w, self.word_w = slots, v32, weight_w, word_w
         self.units, self.beat_words = U, D // U
         self.kv_base, self.addr_w, self.outstanding = kv_base, addr_w, outstanding
+        self.kv_first = kv_first
         # a slot's chunk: room for every key a request names (a round may run past n_max),
         # a whole number of beats
         self.n_pad = -(-(n_max + step) // D) * D
@@ -183,11 +187,13 @@ class CardMemory(wiring.Component):
                                sides["k"][0] & room, sides["v"][0] & room))  # fmt: skip
         ptr = Signal(2)  # the requester first in line
         grant = Signal(4)
-        # the first requesting one from ptr on
+        # the first requesting one from ptr on (kv_first: the key and value words' first)
         with m.Switch(ptr):
             for p in range(4):
                 with m.Case(p):
                     order = [(p + i) % 4 for i in range(4)]
+                    if self.kv_first:
+                        order = [r for r in order if r >= 2] + [r for r in order if r < 2]
                     for i, r in enumerate(order):
                         cond = req[r]
                         for earlier in order[:i]:

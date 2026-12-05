@@ -10,7 +10,8 @@ traffic and with a weight fetch asking every cycle, a memory answering 20 cycles
 and a local layer's cache in a ring at a context of several rings. The cycles a key against
 the on-chip unit's (results/attn_long_context.json) are what sharing costs.
 
-    python research/card_mem_cycles.py [--units 8 1] -> results/card_mem_cycles.json
+    python research/card_mem_cycles.py [--units 8 1] [--kv-fifo 16 64]
+        -> results/card_mem_cycles.json
 
 SIMULATED (AttnHead + CardMemory RTL, Verilator; a Python memory model on the port).
 """
@@ -33,7 +34,8 @@ _ATTN_PORTS = ("q_we", "q_head", "q_chunk", "q_data", "scale", "n", "lo", "slot"
                "ready", "q_ready", "busy", "y", "y_group", "y_valid", "done")  # fmt: skip
 
 
-def attn_on_card_memory(d, n_max, heads, lanes, word_units, windows):
+def attn_on_card_memory(d, n_max, heads, lanes, word_units, windows, kv_fifo=16,
+                        kv_first=False):  # fmt: skip
     """A component: AttnHead(kv_port) on CardMemory, the unit's query and run ports and the
     memory's port, weight port and KV write port outside."""
     from amaranth import Module
@@ -46,9 +48,9 @@ def attn_on_card_memory(d, n_max, heads, lanes, word_units, windows):
     class AttnOnCardMemory(wiring.Component):
         def __init__(self):
             self.attn = AttnHead(d, n_max, slots=len(windows), heads=heads, lanes=lanes,
-                                 kv_port=True)  # fmt: skip
+                                 kv_port=True, kv_fifo=kv_fifo)  # fmt: skip
             self.cm = CardMemory(self.attn, weight_w=64, word_w=UNIT * word_units,
-                                 kv_base=1 << 20, windows=windows)  # fmt: skip
+                                 kv_base=1 << 20, windows=windows, kv_first=kv_first)  # fmt: skip
             members = {}
             for name in _ATTN_PORTS:
                 mem = self.attn.signature.members[name]
@@ -187,6 +189,10 @@ def main() -> int:
     ap.add_argument("--keys", type=int, default=512)
     ap.add_argument("--window", type=int, default=64, help="the ring slot's window")
     ap.add_argument("--latency", type=int, default=20)
+    ap.add_argument("--kv-first", action="store_true",
+                    help="the attention's reads before the weight fetch's (CardMemory kv_first)")  # fmt: skip
+    ap.add_argument("--kv-fifo", type=int, nargs="+", default=[16],
+                    help="the attention's beats asked for ahead of use (AttnHead kv_fifo)")  # fmt: skip
     ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--out", default=str(OUT))
     args = ap.parse_args()
@@ -212,10 +218,12 @@ def main() -> int:
         "on_chip_cycles": ref["cycles"],
         "rows": [],
     }
-    for units in args.units:
+    for units, kv_fifo in ((u, f) for u in args.units for f in args.kv_fifo):
         t0 = time.perf_counter()
-        dut = attn_on_card_memory(d, n + 8, heads, lanes, units, [None, args.window])
-        vc = VerilatedComponent(dut, top=f"attn_card_mem_u{units}")
+        dut = attn_on_card_memory(d, n + 8, heads, lanes, units, [None, args.window], kv_fifo,
+                                  args.kv_first)  # fmt: skip
+        vc = VerilatedComponent(dut, top=f"attn_card_mem_u{units}_f{kv_fifo}"
+                                + ("_kvfirst" if args.kv_first else ""))  # fmt: skip
         build_s = time.perf_counter() - t0
         try:
             b = Bench(vc, 512 * units, args.latency, rng)
@@ -232,6 +240,8 @@ def main() -> int:
                 row = {
                     "word_bits": 512 * units,
                     "words_a_beat": lanes // units,
+                    "kv_fifo": kv_fifo,
+                    "kv_first": args.kv_first,
                     "weight_fetch_every_cycle": weights_on,
                     "global_cycles": cyc,
                     "global_vs_on_chip": round(cyc / ref["cycles"], 3),
