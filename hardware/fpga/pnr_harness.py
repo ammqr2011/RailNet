@@ -261,6 +261,7 @@ def build_card(
     acc_lanes: int | None = None,
     defer_depth: int = 16,
     prog_entries: int = 1,
+    k_split: int = 1,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -281,6 +282,7 @@ def build_card(
         + ("_noabort" if not abort else "")
         + (f"_acc{acc_lanes}d{defer_depth}" if acc_lanes not in (None, lanes) else "")
         + (f"_pw{prog_entries}" if prog_entries > 1 else "")
+        + (f"_ks{k_split}" if k_split > 1 else "")
         + (f"_b{batch}" if batch > 1 else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
@@ -317,6 +319,7 @@ def build_card(
             else {}
         ),
         **({"prog_entries": prog_entries} if prog_entries > 1 else {}),
+        **({"k_split": k_split} if k_split > 1 else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -586,6 +589,12 @@ def main() -> int:
         default=1,
         help="--card, bf16w: codebook entries / rails the engine writes a cycle",
     )
+    ap.add_argument(
+        "--k-split",
+        type=int,
+        default=1,
+        help="--card, bf16w: each row summed in this many parts by its tiles (RailNetTop k_split)",
+    )
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -694,6 +703,7 @@ def _card_kwargs(args) -> dict:
         acc_lanes=args.acc_lanes,
         defer_depth=args.defer_depth,
         prog_entries=args.prog_entries,
+        k_split=args.k_split,
     )
 
 
