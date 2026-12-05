@@ -1,6 +1,6 @@
 {
   "module": "railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_r256_l3",
-  "measured": "2026-09-30",
+  "measured": "2026-12-05",
   "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5, one run per seed)",
   "harness": {
     "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
@@ -23,6 +23,12 @@
     "rail_share": true,
     "route_code_groups": 1,
     "term_reg": true,
+    "batch": 1,
+    "rmw_reg": false,
+    "abort": true,
+    "acc_lanes": 3,
+    "defer_depth": 0,
+    "prog_entries": 1,
     "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
   },
   "seeds": [
@@ -35,11 +41,11 @@
       "seed": 1,
       "status": "PNR_COMPLETED",
       "timing_met": true,
-      "core_mhz": 95.17,
-      "host_mhz": 140.31,
+      "core_mhz": 90.26,
+      "host_mhz": 136.24,
       "resources": {
-        "lut4": 16418,
-        "dff": 7740,
+        "lut4": 16983,
+        "dff": 8403,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
@@ -49,11 +55,11 @@
       "seed": 2,
       "status": "PNR_COMPLETED",
       "timing_met": true,
-      "core_mhz": 91.67,
-      "host_mhz": 133.33,
+      "core_mhz": 84.44,
+      "host_mhz": 133.98,
       "resources": {
-        "lut4": 16418,
-        "dff": 7740,
+        "lut4": 16983,
+        "dff": 8403,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
@@ -63,11 +69,11 @@
       "seed": 3,
       "status": "PNR_COMPLETED",
       "timing_met": true,
-      "core_mhz": 94.18,
-      "host_mhz": 142.76,
+      "core_mhz": 89.5,
+      "host_mhz": 132.96,
       "resources": {
-        "lut4": 16418,
-        "dff": 7740,
+        "lut4": 16983,
+        "dff": 8403,
         "dist_ram16": 0,
         "ebr_bram18k": 59,
         "dsp_mult18x18": 13
@@ -75,10 +81,10 @@
     }
   ],
   "core_mhz": {
-    "min": 91.67,
-    "median": 94.18,
-    "max": 95.17
+    "min": 84.44,
+    "median": 89.5,
+    "max": 90.26
   },
   "all_met_timing": true,
-  "wall_s": 1084.3
+  "wall_s": 845.3
 }

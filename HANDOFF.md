@@ -357,8 +357,8 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       8 ile 16 arasından doğrusal tahmin).
    c) Tek port P birimin KV'sini taşıyor: P×(anahtar+değer) istemcisi bant genişliğini paylaşıyor — çok kanallı
       bellek (HBM'in 16+ kanalı) için CardMemory'yi kanallara bölmek.
-   d) ECP5 P&R: K-split kartın zamanlaması (`pnr_harness --k-split 2 --seeds 1,2,3`, taban 93,65 MHz medyan) —
-      işçi yeniden başlayınca kesildi, yeniden koşulmalı.
+   d) ECP5 P&R: K-split kartın zamanlaması YAPILDI — medyan 86,07 MHz (K-split'siz aynı RTL 89,50), +%1,4 LUT,
+      62,5 MHz hedefi her tohumda karşılandı.
 0. **(2026-12-05) Pencere kırpma + tek kart belleği portu + halka** (ayrıntı PROGRESS'in en üstünde). Ortam notu:
    paketler Python 3.13'te (`python3.13 -m pytest`), Verilator/Yosys apt'tan. Açık işler (öncelik sırasıyla):
    a) **Tam Gemma adımı KV kart belleğinde** (`research/rtl_token_on_card_verilator.py --kv-in-card-memory 1`;

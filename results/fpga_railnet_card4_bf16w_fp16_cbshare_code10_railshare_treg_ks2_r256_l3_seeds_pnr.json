@@ -1,0 +1,91 @@
+{
+ "module": "railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_ks2_r256_l3",
+ "measured": "2026-12-05",
+ "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5, one run per seed)",
+ "harness": {
+  "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+  "host_clock": "clk pin P3, 100.0 MHz (LPF FREQUENCY)",
+  "core_clock": "EHXPLLL from the 100 MHz pin, 62.5 MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = (8, 5, 10))",
+  "num_tiles": 4,
+  "rails": 256,
+  "codebook_depth": 8192,
+  "x_depth": 2048,
+  "prog_words": 1024,
+  "datapath": "bf16w",
+  "lanes": 3,
+  "codebook_banks": 1,
+  "route_w": 13,
+  "prog_port": "external",
+  "fp16_rails": true,
+  "overlap": false,
+  "codebook_share": 2,
+  "route_code_short": 10,
+  "rail_share": true,
+  "route_code_groups": 1,
+  "term_reg": true,
+  "batch": 1,
+  "rmw_reg": false,
+  "abort": true,
+  "acc_lanes": 3,
+  "defer_depth": 0,
+  "prog_entries": 1,
+  "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
+ },
+ "seeds": [
+  1,
+  2,
+  3
+ ],
+ "runs": [
+  {
+   "seed": 1,
+   "status": "PNR_COMPLETED",
+   "timing_met": true,
+   "core_mhz": 87.09,
+   "host_mhz": 149.19,
+   "resources": {
+    "lut4": 17213,
+    "dff": 8990,
+    "dist_ram16": 0,
+    "ebr_bram18k": 63,
+    "dsp_mult18x18": 13
+   }
+  },
+  {
+   "seed": 2,
+   "status": "PNR_COMPLETED",
+   "timing_met": true,
+   "core_mhz": 86.07,
+   "host_mhz": 160.36,
+   "resources": {
+    "lut4": 17213,
+    "dff": 8990,
+    "dist_ram16": 0,
+    "ebr_bram18k": 63,
+    "dsp_mult18x18": 13
+   }
+  },
+  {
+   "seed": 3,
+   "status": "PNR_COMPLETED",
+   "timing_met": true,
+   "core_mhz": 85.42,
+   "host_mhz": 133.46,
+   "resources": {
+    "lut4": 17213,
+    "dff": 8990,
+    "dist_ram16": 0,
+    "ebr_bram18k": 63,
+    "dsp_mult18x18": 13
+   }
+  }
+ ],
+ "core_mhz": {
+  "min": 85.42,
+  "median": 86.07,
+  "max": 87.09
+ },
+ "all_met_timing": true,
+ "wall_s": 3840.0,
+ "note": "core_mhz read from the nextpnr logs (the harness then looked the clock up as $glbnet$core_clk; the card's wrapper names it $glbnet$card.axi.core_clk -- fixed)"
+}

@@ -1563,7 +1563,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (tile and card RTL, Amaranth, with the driver)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "The main design's step 5 (rows longer than a pass split across tiles) was an assumption of research/main_design.py; it is now the RTL's, cheaper than modelled (a registered addition instead of a 256-word merge). The layer sequencer sends a K-split input slot's parts a beat (LayerSeq k_split): a whole token on a K-split layer card (tests/hardware/test_layer_card.py[amaranth-ksplit]) gives the host's bits.",
+        "notes": "The main design's step 5 (rows longer than a pass split across tiles) was an assumption of research/main_design.py; it is now the RTL's, cheaper than modelled (a registered addition instead of a 256-word merge). The layer sequencer sends a K-split input slot's parts a beat (LayerSeq k_split): a whole token on a K-split layer card (tests/hardware/test_layer_card.py[amaranth-ksplit]) gives the host's bits. PLACED & ROUTED (ECP5, 4 tiles, seeds 1-3): core median 86.07 MHz against 89.50 without K-split from the same RTL, +1.4 % LUT4, timing met at 62.5 MHz.",
     },    {
         "claim_id": "CLM-107",
         "category": "Card memory: the KV cache and the weights on one port",
