@@ -170,7 +170,15 @@ class ResidentWeightTop(wiring.Component):
         prog_overlap: bool = False,
         result_words: int = 1,
         stage_b_rate: int = 1,
+        k_split: int = 1,
     ):
+        # k_split = S > 1: each row summed in S parts by its tiles (RailNetTop k_split): the
+        # host sends an input slot's S activations (part 0's input k, part 1's, ...) as S
+        # consecutive beats, assembled into one activation word as a batch's tokens are, and
+        # a group is num_tiles / S rows
+        if k_split > 1 and batch > 1:
+            raise ValueError("a K-split resident card takes one token a pass")
+        self.k_split = k_split
         if prog_overlap and (datapath != "bf16w" or codebook_banks != 2):
             raise ValueError("loading a codebook under a pass needs the exact card (bf16w) "
                              "and two codebook banks")  # fmt: skip
@@ -254,6 +262,7 @@ class ResidentWeightTop(wiring.Component):
             result_words=result_words,
             # Stage B walks stage_b_rate rails a cycle
             stage_b_rate=stage_b_rate,
+            k_split=k_split,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails
@@ -742,26 +751,34 @@ class ResidentWeightTop(wiring.Component):
         src_x = Signal(self.x_w)
         src_last = Signal()
         # batch = B > 1: the host sends an input's B activations as B consecutive beats; the
-        # first B - 1 wait in asm, and the input goes to the core with the B-th
-        B, AW = self.batch, self.act_w  # noqa: N806
+        # first B - 1 wait in asm, and the input goes to the core with the B-th (K-split: its
+        # S parts' activations, the same way)
+        B, AW = self.batch * self.k_split, self.act_w  # noqa: N806
         host_valid = Signal()
         host_x = Signal(self.x_w)
         asm_full = Signal()
-        x_wide = self.x_axis_sel if B > 1 else Const(0, 1)  # the card's producer's beats
+        # the card's producer's beats (batched)
+        x_wide = self.x_axis_sel if self.batch > 1 else Const(0, 1)
         if B > 1:
             asm_n = Signal(range(B))  # beats of the current input held
             asm = Signal((B - 1) * AW)
-            m.d.comb += [
-                asm_full.eq((asm_n == B - 1) | x_wide),
-                host_valid.eq(Mux(x_wide, self.x_axis_tvalid, self.s_axis_tvalid & asm_full)),
-                host_x.eq(
-                    Mux(
-                        x_wide,
-                        Cat(*[self.x_axis_tdata.word_select(b, 32)[0:AW] for b in range(B)]),
-                        Cat(asm, self.s_axis_tdata[0:AW]),
-                    )
-                ),
-            ]
+            m.d.comb += asm_full.eq((asm_n == B - 1) | x_wide)
+            if self.batch > 1:  # the producer's B tokens in one beat, or the host's assembled
+                m.d.comb += [
+                    host_valid.eq(Mux(x_wide, self.x_axis_tvalid, self.s_axis_tvalid & asm_full)),
+                    host_x.eq(
+                        Mux(
+                            x_wide,
+                            Cat(*[self.x_axis_tdata.word_select(b, 32)[0:AW] for b in range(B)]),
+                            Cat(asm, self.s_axis_tdata[0:AW]),
+                        )
+                    ),
+                ]
+            else:  # K-split: the host's S beats assembled
+                m.d.comb += [
+                    host_valid.eq(self.s_axis_tvalid & asm_full),
+                    host_x.eq(Cat(asm, self.s_axis_tdata[0:AW])),
+                ]
             with m.If(self.s_axis_tvalid & self.s_axis_tready & ~asm_full & ~aborting):
                 m.d.sync += [
                     asm.word_select(asm_n, AW).eq(self.s_axis_tdata[0:AW]),
@@ -785,7 +802,7 @@ class ResidentWeightTop(wiring.Component):
                     replaying,
                     k + 1 >= in_features,
                     Mux(x_wide, self.x_axis_tlast, self.s_axis_tlast)
-                    if B > 1
+                    if self.batch > 1
                     else self.s_axis_tlast,
                 )
             ),  # fmt: skip
@@ -874,7 +891,7 @@ class ResidentWeightTop(wiring.Component):
         else:
             m.d.comb += [w_ok.eq(fifo.r_rdy), w_word.eq(fifo.r_data), fifo.r_en.eq(take)]
         s_ready = Signal()  # the activation beat (s_axis, or x_axis while x_axis_sel) taken
-        if B > 1:
+        if self.batch > 1:
             m.d.comb += self.x_axis_tready.eq(s_ready & x_wide)
         m.d.comb += [
             load.eq(~out_valid | core.s_axis_tready),
@@ -922,8 +939,11 @@ class ResidentWeightTop(wiring.Component):
         seq_wbase = Signal(w_addr_w)
         last_group = seq_g + 1 == seq_groups
         mask = Signal(self.num_tiles)
+        rows = self.num_tiles // self.k_split  # a group's rows (K-split: part 0's tiles)
         for i in range(self.num_tiles):
-            m.d.comb += mask[i].eq(~last_group | (seq_last_n == 0) | (i < seq_last_n))
+            m.d.comb += mask[i].eq(
+                (i < rows) & (~last_group | (seq_last_n == 0) | (i < seq_last_n))
+            )
         m.d.comb += [
             core.seq_mask_en.eq(seq_active),
             core.seq_tile_mask.eq(mask),

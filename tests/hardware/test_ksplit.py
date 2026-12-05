@@ -239,3 +239,34 @@ def test_a_k_split_card_gives_the_golden_models_bits_in_shorter_passes(split, ou
             bridge.close()
     if out_f <= 4 // split:  # one pass either way: the split one is shorter
         assert cycles[split] < cycles[1] - in_f * (1 - 1 / split) // 2, cycles
+
+
+@pytest.mark.parametrize("split,out_f,in_f,seed", [(2, 5, 40, 31), (4, 2, 70, 32)])
+def test_a_k_split_resident_card_gives_the_golden_models_bits(split, out_f, in_f, seed):
+    """The resident card (weights in card memory, the host sending activations once) with
+    K-split: the driver lays each output group's words out as rows x parts (tile p x rows
+    + r: row r's inputs [p L, (p + 1) L)) and sends an input slot's S activations as S
+    beats, which the card assembles as it does a batch's tokens; the card's own sequencer
+    runs the groups -- every output the golden model's, twice (the activations replayed for
+    the later groups)."""
+    from hardware.rtl.cosim import RtlSimBridge
+    from railnet.runtime.pcie import RailNetPCIeDriver
+    from tests.hardware.test_bf16w_card_cosim import bf16_tensor, golden
+
+    rng = np.random.default_rng(seed)
+    ct = bf16_tensor(rng, out_f, in_f, rails=16, routes=24, max_terms=3)
+    bridge = RtlSimBridge(num_tiles=4, rails=16, codebook_depth=32, datapath="bf16w", lanes=3,
+                          resident_words=1024, x_depth=128, prog_words=1024, k_split=split,
+                          max_wait_cycles=200_000)  # fmt: skip
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        assert drv.hw_caps()["k_split"] == split
+        handle = drv.load_resident(ct)
+        assert handle["in_features"] == -(-in_f // split)
+        for _ in range(2):
+            x = rng.standard_normal(in_f) * 2.0 ** rng.integers(-8, 4, in_f)
+            y = drv.dispatch_linear(x, ct)
+            np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+        assert drv.last_dispatch["output_groups"] == -(-out_f // (4 // split))
+    finally:
+        bridge.close()

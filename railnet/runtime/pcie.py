@@ -1981,9 +1981,28 @@ class RailNetPCIeDriver:
             entries.append(0)
             local = np.insert(local, bubbles, len(entries) - 1, axis=1)
             in_f += len(bubbles)
+        split = int(caps.get("k_split") or 1)
+        out_words = out_f
+        if split > 1:
+            # K-split: a group's tiles are rows x parts -- tile p * rows + r holds row r's
+            # inputs [p L, (p + 1) L) -- so the words are those of a tensor of groups x tiles
+            # "rows" of L inputs each (address 0 past the end: its activation is 0)
+            if bubbles is not None:
+                raise ValueError("two-lane tiles and K-split are not combined")
+            tiles, rows = int(caps["num_tiles"]), int(caps["num_tiles"]) // split
+            length, groups = -(-in_f // split), -(-out_f // rows)
+            virt = np.zeros((groups * tiles, length), dtype=np.asarray(local).dtype)
+            for g in range(groups):
+                for p in range(split):
+                    seg = np.asarray(
+                        local[g * rows : (g + 1) * rows, p * length : (p + 1) * length]
+                    )
+                    at = g * tiles + p * rows
+                    virt[at : at + seg.shape[0], : seg.shape[1]] = seg
+            local, out_words, in_f = virt, groups * tiles, length
         handle = self._load_resident_parts(
             id(compiled),
-            out_f,
+            out_words,
             in_f,
             local,
             rails,
@@ -1994,6 +2013,7 @@ class RailNetPCIeDriver:
             pad_id=len(entries) - 1 if bubbles is not None else 0,
         )
         handle["bubbles"] = bubbles
+        handle["k_split"] = split
         if bf16w:
             handle["rail_exp_base"] = int(exp_base)
             handle["rail_format"] = rail_format
@@ -2178,7 +2198,13 @@ class RailNetPCIeDriver:
             # the layer's bubbles, as loaded: an activation of 0 at each (load_resident)
             x16 = np.insert(np.asarray(x16), bubbles, 0, axis=-1)
         out_f, in_f = int(compiled.out_features), int(handle["in_features"])
-        tiles = caps["num_tiles"]
+        split = int(handle.get("k_split") or 1)
+        tiles = caps["num_tiles"] // split  # a group's rows
+        if split > 1:  # an input slot's S beats: part 0's input k, part 1's, ... (0 past the end)
+            x_in = np.asarray(x16)
+            padded = np.zeros(split * in_f, dtype=x_in.dtype)
+            padded[: x_in.shape[-1]] = x_in
+            x16 = padded.reshape(split, in_f).T.reshape(-1)
         prog = handle.get("prog")
         if prog is not None:
             for offset, value in self._load_writes(handle, caps, getattr(self, "_next_up", None)):
@@ -2344,6 +2370,11 @@ class RailNetPCIeDriver:
         out_f = int(compiled.out_features)
         if topk and not int(caps.get("topk") or 0):
             raise RuntimeError("this card has no top-k unit (caps topk = 0)")
+        if int(handle.get("k_split") or 1) > 1:
+            raise NotImplementedError(
+                "K-split layers are dispatched by the host for now: the layer sequencer's "
+                "activations go out a word a beat, not a K-split input slot's parts"
+            )
         writes += self._sequencer_writes(out_f, handle, int(caps["num_tiles"]), topk)
         bubbles = handle.get("bubbles")
         return {

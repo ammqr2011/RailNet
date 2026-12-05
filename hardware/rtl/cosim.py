@@ -184,6 +184,7 @@ class RtlSimBridge:
                 prog_overlap=prog_overlap,
                 result_words=result_words,
                 stage_b_rate=stage_b_rate,
+                **({"k_split": k_split} if k_split > 1 else {}),
             )
         else:
             if topk:
