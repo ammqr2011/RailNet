@@ -124,8 +124,11 @@ of fewer attention lanes go further at short contexts -- the norms, rotary and G
 of a unit's cycles at 256 keys, run no faster on more lanes. The cheapest configuration
 reaching half the most any gives (`layer_units_cheapest`): 8 units of 4 lanes at 256 keys
 (17,054 tok/s, 39 M LUT4 -- the 4-lane unit's LUT4 interpolated between the synthesized 8 and 16),
-2 units of 8 lanes at 4,096 (4,404). Limits: a prefill batch's tokens share the first
-sequence's KV slots, so they stay on one unit; units do not take a K-split card.
+2 units of 8 lanes at 4,096 (4,404). A prefill batch's tokens share the first
+sequence's KV slots: across units they need the caches in card memory (`kv_port`; the slots
+shared, each prefill attention started on every unit once all keys are written) -- a
+4,096-token prompt's first token in 1,415 ms on one unit (64 tokens a pass) and 374 ms on
+eight (`prefill_over_layer_units_4096_tiles`, MODELLED). Units do not take a K-split card.
 
 ## 4. The tile
 

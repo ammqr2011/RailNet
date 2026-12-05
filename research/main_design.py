@@ -795,6 +795,29 @@ def main() -> int:
                     "lut4_synthesized": lanes in (8, 16),
                     "tok_s_per_million_lut4": round(r["aggregate_tok_s"] / (lut / 1e6), 1),
                 })  # fmt: skip
+    # a prompt prefilled over the units (built: LayerSeqArray with its caches in card memory,
+    # a prefill's slots shared and its attention started together): B of its tokens a pass,
+    # P units, the tile's ports B words wide; weights resident, attention on eight lanes
+    prefill_units = []
+    for prompt in (256, 1024, 4096):
+        for units in (1, 2, 4, 8, 16):
+            best_ms, best_b = None, None
+            for b in (1, 2, 4, 8, 16, 32, 64):
+                if units > b:
+                    continue
+                o = options(STAGE_B_STEP, layer_unit_as_built=AS_BUILT_LANES, act_words=b,
+                            result_words=8 * b, layer_units=units)  # fmt: skip
+                r = evaluate(linears, lm_head, dict(host_row, context=prompt // 2), bits, clock,
+                             hbm, o, 4096, b, True)  # fmt: skip
+                pass_s = b / r["aggregate_tok_s"] if b > 1 else 1 / r["single_stream_tok_s"]
+                ms = -(-prompt // b) * pass_s * 1e3
+                if best_ms is None or ms < best_ms:
+                    best_ms, best_b = ms, b
+            prefill_units.append({"prompt_tokens": prompt, "layer_units": units,
+                                  "best_tokens_a_pass": best_b, "ttft_ms": round(best_ms, 1)})  # fmt: skip
+    print("prefill over units:", [(r["prompt_tokens"], r["layer_units"], r["ttft_ms"])
+                                  for r in prefill_units], flush=True)  # fmt: skip
+
     # the fewest LUT4 reaching a share of the most any of them gives (the memory's bound)
     cheapest = []
     for context in (256, 4096):
@@ -859,6 +882,7 @@ def main() -> int:
         "layer_units_4096_tiles": units_rows,
         "layer_units_by_lanes_4096_tiles_64_sequences": by_lanes,
         "layer_units_cheapest": cheapest,
+        "prefill_over_layer_units_4096_tiles": prefill_units,
         "linears": linears,
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

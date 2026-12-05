@@ -349,6 +349,16 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
+0a. **(2026-12-05, /loop) Yan yana katman birimleri** (`LayerSeqArray`, CLM-108; PROGRESS'in en üstü). Toplu decode'da
+   tek sıralayıcı darboğazdı (B=64'te geçişin %87'si); 8 birim 4,2× (MODELLENDİ). Açık işler:
+   a) Birimler × KV kart belleğinde, Gemma ölçeğinde çevrim ölçümü (Verilator köprüsü toplu kartı henüz sürmüyor:
+      `seq_run` tek konum, `pos` 64 bit) — köprüyü B ≤ 4 için genişletmek.
+   b) Birim başına daha az dikkat şeridi (4) mantık bütçesinde daha verimli: sentezle doğrulamak (4 şerit LUT4'ü
+      8 ile 16 arasından doğrusal tahmin).
+   c) Tek port P birimin KV'sini taşıyor: P×(anahtar+değer) istemcisi bant genişliğini paylaşıyor — çok kanallı
+      bellek (HBM'in 16+ kanalı) için CardMemory'yi kanallara bölmek.
+   d) ECP5 P&R: K-split kartın zamanlaması (`pnr_harness --k-split 2 --seeds 1,2,3`, taban 93,65 MHz medyan) —
+      işçi yeniden başlayınca kesildi, yeniden koşulmalı.
 0. **(2026-12-05) Pencere kırpma + tek kart belleği portu + halka** (ayrıntı PROGRESS'in en üstünde). Ortam notu:
    paketler Python 3.13'te (`python3.13 -m pytest`), Verilator/Yosys apt'tan. Açık işler (öncelik sırasıyla):
    a) **Tam Gemma adımı KV kart belleğinde** (`research/rtl_token_on_card_verilator.py --kv-in-card-memory 8`):
@@ -365,8 +375,8 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    d) Değerlerin v32'de bir 512-bit birime iki parça paketlenmesi (taban 13 bit için yer yok: ayrı bölge?).
    e) **Depo taşınmış:** GitHub `Ammar2033/RailNet` → `ammqr2011/RailNet` yönlendiriyor; git push çalışıyor,
       ama LFS ve GitHub API (Actions) eski adla çalışmıyor. Yeni adın oturuma eklenmesi kullanıcıya soruldu.
-   d) `card_mem_cycles` düzeltilmiş genişletici ile (kuyrukta): vuruş/çevrim hatası bulundu ve düzeltildi
-      (genişletici her vuruşu bir çevrim fazla tutuyordu → yarı hız); kv_first ağırlık trafiğini tamamen gizliyor.
+   d) `card_mem_cycles` düzeltilmiş genişletici ile ÖLÇÜLDÜ (CLM-107): 1,016× (64 vuruş önden), 1,391× (16),
+      512 bit kelime 6,42×; kv_first ağırlık trafiğini tamamen gizliyor. 4.096 anahtarlık koşu kesildi (yeniden).
    e) Makale: kırpma, tek port, halka sonuçları (kullanıcı makaleyi gönderiyor: değişikliği ona sorarak).
    openXC7: /home/user/openxc7 yok (konteyner yenilendi); gerekirse yeniden kurulur.
 

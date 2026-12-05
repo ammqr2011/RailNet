@@ -737,12 +737,12 @@ class LayerSeq(wiring.Component):
                         m.next = "GATHER"
                     with m.Case(ATTN):
                         with m.If(field(pr.data, "n")[0]):  # prefill: every unit's keys first
-                            m.next = "ATTN_WAIT"
+                            m.next = "ATTN_BARRIER"
                         with m.Else():
                             m.next = "GATHER"
                     with m.Case(GELU, ADD):
                         m.next = "EW"
-            with m.State("ATTN_WAIT"):
+            with m.State("ATTN_BARRIER"):
                 m.d.comb += [self.busy.eq(1), self.attn_wait.eq(1)]
                 with m.If(self.attn_go):
                     m.next = "GATHER"
