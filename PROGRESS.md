@@ -5,6 +5,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 ## YENİ (2026-12-05, /loop): yan yana katman birimleri (LayerSeqArray)
 
+- **main ileri sarıldı → 3e7dfce** (regresyon: tek sıralayıcı 12 test + tam token kartları + yetenek kayıtları, 6
+  parçada paralel, hepsi geçti). Kart düzeyinde iki birime yayılmış prefill (Verilator, KV kart belleğinde) geçti.
+- **ECP5 P&R ayrıştırıcısı düzeltildi:** çekirdek saat ağı artık `$glbnet$card.axi.core_clk`; K-split=2'li 4 karo
+  tohum 1: çekirdek 87,09 MHz (62,5 hedef, karşılandı). Tohumlar ve K-split'siz karşılaştırma sürüyor.
+
 - **Tam model, KV kart belleğinde (SİMÜLE, CLM-109):** Qwen2.5-0.5B Hugging Face'ten indirildi (kapısız), derlendi
   (169/169, 811 s); 12 karoluk kart + sıralayıcı + `CardMemory` (ağırlıklarla tek port), Verilator: iki adımda gizli
   durum/son norm 896/896 bit, top-8 ve tokenlar (2701, 315) host'un; adım başına 52.089.664 çevrim (KV çipteyken
