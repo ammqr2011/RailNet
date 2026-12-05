@@ -19,6 +19,11 @@ linear, with no host step in between:
 * ``LayerCardTop`` is ``ResidentWeightTop`` with the sequencer and the dispatcher: the
   host's AXI-Lite and streams pass through while the dispatcher is idle; while it runs a
   linear it owns them (the host does not use them while a token runs).
+* With ``kv_memory`` (the sequencer's ``kv_port``) the KV cache is in card memory too:
+  ``CardMemory`` (hardware/rtl/card_mem.py) puts the weight fetch and the sequencer's KV
+  writes and reads on the one memory port, which keeps the weight port's names
+  (``w_req_*`` / ``w_resp_*``, a word of ``kv_memory["word_w"]`` bits) and adds a write
+  (``w_req_we``, ``w_req_mask``, ``w_req_data``); a local layer's keys in a ring.
 
 Evidence tier: SIMULATED.
 """
@@ -260,7 +265,7 @@ class LayerCardTop(wiring.Component):
              "x_axis_tready", "x_axis_tlast")  # fmt: skip
 
     def __init__(self, seq: dict, ldepth: int = 256, ddepth: int = 1024, bdepth: int = 1024,
-                 **card):  # fmt: skip
+                 kv_memory: dict | None = None, **card):  # fmt: skip
         from hardware.rtl.resident import ResidentWeightTop
 
         if card.get("datapath") != "bf16w":
@@ -272,11 +277,35 @@ class LayerCardTop(wiring.Component):
                              "(result_words > 1: each beat's token with it)")  # fmt: skip
         self.seq = LayerSeq(**(seq | {"res_words": R, "batch": B}))
         self.disp = LinDispatch(ldepth, ddepth, bdepth, words=R, batch=B)
+        # kv_memory: {"word_w", "kv_base", "windows" (a layer's sliding window or None)}
+        self.cm = None
+        if bool(kv_memory) != bool(seq.get("kv_port")):
+            raise ValueError("kv_memory goes with the sequencer's kv_port")
+        if kv_memory:
+            from hardware.rtl.card_mem import CardMemory, slot_windows
+
+            if self.card.weight_port != "external":
+                raise ValueError("the KV cache shares the card-memory port: weight_port external")
+            windows = kv_memory.get("windows")
+            self.cm = CardMemory(
+                self.seq.attn_probe(),
+                weight_w=self.card.word_w,
+                word_w=kv_memory.get("word_w"),
+                kv_base=kv_memory["kv_base"],
+                windows=slot_windows(windows, self.seq.kv_heads, B) if windows else None,
+            )
         members = {}
         for name, mem in self.card.signature.members.items():
             if name in self._WIDE:
                 continue
             members[name] = (In if mem.flow == wiring.In else Out)(mem.shape)
+        if self.cm is not None:  # the one memory port, under the weight port's names
+            for name, mem in self.cm.signature.members.items():
+                if name.startswith("m_"):
+                    port = {"m_rsp_valid": "w_resp_valid", "m_rsp_data": "w_resp_data"}.get(
+                        name, "w_" + name[2:]
+                    )
+                    members[port] = (In if mem.flow == wiring.In else Out)(mem.shape)
         for name in self._SEQ_PORTS:
             mem = self.seq.signature.members[name]
             members[f"seq_{name}"] = (In if mem.flow == wiring.In else Out)(mem.shape)
@@ -287,6 +316,8 @@ class LayerCardTop(wiring.Component):
         for attr in ("act_w", "stream_w", "word_w", "load_w"):
             if hasattr(self.card, attr):
                 setattr(self, attr, getattr(self.card, attr))
+        if self.cm is not None:  # the card memory's words, the weights' in their low bits
+            self.word_w = self.cm.word_w
 
     def hw_caps(self) -> dict:
         return self.card.hw_caps()
@@ -296,8 +327,32 @@ class LayerCardTop(wiring.Component):
         card, seq, disp = self.card, self.seq, self.disp
         m.submodules.card, m.submodules.seq, m.submodules.disp = card, seq, disp
         own = disp.busy
+        cm = self.cm
+        if cm is not None:
+            m.submodules.cm = cm
+            for name, mem in cm.signature.members.items():
+                if name.startswith("w_"):  # the weight fetch's side
+                    if mem.flow == wiring.In:
+                        m.d.comb += getattr(cm, name).eq(getattr(card, name))
+                    else:
+                        m.d.comb += getattr(card, name).eq(getattr(cm, name))
+                elif name.startswith("m_"):  # the memory's side: the card's port
+                    port = {"m_rsp_valid": "w_resp_valid", "m_rsp_data": "w_resp_data"}.get(
+                        name, "w_" + name[2:]
+                    )
+                    if mem.flow == wiring.In:
+                        m.d.comb += getattr(cm, name).eq(getattr(self, port))
+                    else:
+                        m.d.comb += getattr(self, port).eq(getattr(cm, name))
+                else:  # the sequencer's KV write, the attention's requests and answers
+                    if seq.signature.members[name].flow == wiring.Out:
+                        m.d.comb += getattr(cm, name).eq(getattr(seq, name))
+                    else:
+                        m.d.comb += getattr(seq, name).eq(getattr(cm, name))
         for name, mem in card.signature.members.items():
             if name in self._OWNED or name in self._WIDE:
+                continue
+            if cm is not None and name.startswith(("w_req", "w_resp")):
                 continue
             if mem.flow == wiring.In:
                 m.d.comb += getattr(card, name).eq(getattr(self, name))

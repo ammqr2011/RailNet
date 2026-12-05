@@ -56,6 +56,9 @@ template <std::size_t N> static inline void setw(VlWide<N>& p, const uint32_t* w
 
 static const int WW = __WW__;   // 32-bit words per card-memory word
 static const int LW = __LW__;   // 32-bit words per load-stream word
+// the card writes its memory too (LayerCardTop with kv_memory: the KV cache, a 512-bit unit
+// of a word at a time, w_req_we / w_req_mask / w_req_data)
+#define MEM_WRITES __MEM_WRITES__
 
 struct Sim {
     VerilatedContext* ctx;
@@ -68,7 +71,7 @@ struct Sim {
     int latency = 12, interval = 1;
     int64_t last_accept = -1000000000;
     std::deque<uint32_t> out;
-    uint64_t dram_reads = 0, beats_in = 0, beats_out = 0;
+    uint64_t dram_reads = 0, dram_writes = 0, beats_in = 0, beats_out = 0;
     uint64_t core_cycles = 0, t_host = 0, t_core = 0;  // the card top's two clocks
     uint32_t zero[WW > LW ? WW : LW] = {0};
 };
@@ -81,6 +84,23 @@ static const uint32_t* dram_word(Sim* s, uint64_t addr) {
     return &s->dram[page][(addr % PAGE) * WW];
 }
 
+#if MEM_WRITES
+// A write of the card's: the 512-bit units its mask names, done when taken (in order with
+// the reads: a read after it returns it)
+static void dram_store(Sim* s) {
+    V__TOP__* t = s->t;
+    uint64_t addr = (uint64_t)t->w_req_addr, page = addr / PAGE;
+    if (page >= s->dram.size()) s->dram.resize(page + 1);
+    if (!s->dram[page]) s->dram[page].reset(new uint32_t[PAGE * WW]());
+    uint32_t* word = &s->dram[page][(addr % PAGE) * WW];
+    uint32_t mask = (uint32_t)t->w_req_mask;
+    for (int j = 0; j * 16 < WW; j++)
+        if (mask >> j & 1)
+            for (int i = 0; i < 16; i++) word[16 * j + i] = t->w_req_data[16 * j + i];
+    s->dram_writes++;
+}
+#endif
+
 // The card-memory port for the coming edge of its clock (RtlSimBridge._dram_edge): true if
 // a response transfers at it. ``now`` counts that clock's cycles.
 static bool dram_before_edge(Sim* s, int64_t now) {
@@ -88,6 +108,12 @@ static bool dram_before_edge(Sim* s, int64_t now) {
     bool ready = now - s->last_accept >= s->interval;
     t->w_req_ready = ready;
     t->eval();
+#if MEM_WRITES
+    if (ready && t->w_req_valid && t->w_req_we) {
+        dram_store(s);
+        s->last_accept = now;
+    } else
+#endif
     if (ready && t->w_req_valid) {
         s->q.push_back({(uint64_t)(now + s->latency), (uint64_t)t->w_req_addr});
         s->last_accept = now;
@@ -199,6 +225,7 @@ void sim_free(void* p) {
 
 uint64_t sim_cycles(void* p) { return ((Sim*)p)->cycles; }
 uint64_t sim_dram_reads(void* p) { return ((Sim*)p)->dram_reads; }
+uint64_t sim_dram_writes(void* p) { return ((Sim*)p)->dram_writes; }
 uint64_t sim_beats_in(void* p) { return ((Sim*)p)->beats_in; }
 
 // Card memory, written by the host (a DMA into DRAM): n words of WW 32-bit words each.
@@ -544,6 +571,7 @@ def build_library(
         .replace("__HOST_P__", str(int(host_p)))
         .replace("__CORE_P__", str(int(core_p)))
         .replace("__SEQ__", "1" if seq else "0")
+        .replace("__MEM_WRITES__", "1" if "w_req_we" in dut.signature.members else "0")
     )
     threads = int(threads or os.environ.get("RAILNET_VERILATOR_THREADS") or 1)
     flags = ["--threads", str(threads)] if threads > 1 else []
@@ -641,6 +669,7 @@ class VerilatorBridge:
         layer_seq: dict | None = None,
         layer_tables: dict | None = None,
         threads: int | None = None,
+        kv_memory: dict | None = None,
         **card_kwargs: Any,
     ):
         """``card_top``: the board's card (``RailNetCardTop``: the core behind the PCIe-side
@@ -662,9 +691,11 @@ class VerilatorBridge:
             layer_seq = {"unit_clock": "gated", **layer_seq}
             if card_top:
                 raise ValueError("the layer card is built on the resident top, one clock")
+            # kv_memory: the KV cache in card memory, on the weights' port (CardMemory)
             self.dut = LayerCardTop(
-                layer_seq,
+                layer_seq | ({"kv_port": True} if kv_memory else {}),
                 **(layer_tables or {}),
+                kv_memory=kv_memory,
                 weight_port="external",
                 prog_port="external",
                 **card_kwargs,
@@ -694,8 +725,8 @@ class VerilatorBridge:
         L.sim_new.restype = ctypes.c_void_p
         L.sim_new.argtypes = [ctypes.c_int, ctypes.c_int]
         L.sim_free.argtypes = [ctypes.c_void_p]
-        for name in ("sim_cycles", "sim_dram_reads", "sim_beats_in", "sim_beats_out",
-                     "sim_core_cycles"):  # fmt: skip
+        for name in ("sim_cycles", "sim_dram_reads", "sim_dram_writes", "sim_beats_in",
+                     "sim_beats_out", "sim_core_cycles"):  # fmt: skip
             getattr(L, name).restype = ctypes.c_uint64
             getattr(L, name).argtypes = [ctypes.c_void_p]
         u32p = ctypes.POINTER(ctypes.c_uint32)
@@ -759,6 +790,11 @@ class VerilatorBridge:
     @property
     def dram_reads(self) -> int:
         return int(self._lib.sim_dram_reads(self._sim))
+
+    @property
+    def dram_writes(self) -> int:
+        """The card's own writes to its memory (the KV cache in card memory)."""
+        return int(self._lib.sim_dram_writes(self._sim))
 
     @property
     def beats_in(self) -> int:

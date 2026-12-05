@@ -46,10 +46,13 @@ def tiny(tmp_path_factory):
     return src, out, max(int(e["rails"]) for e in report["tensors"].values())
 
 
-@pytest.mark.parametrize("sim", ["amaranth", "verilator", "amaranth-wide"])
+@pytest.mark.parametrize("sim", ["amaranth", "verilator", "amaranth-wide", "verilator-kv"])
 def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
     """``sim``: the card in Amaranth's simulator (on-chip card memory) or compiled by Verilator
     (card memory behind its external port, 12 cycles away) -- the same host bits either way.
+    ``verilator-kv``: the KV cache in card memory as well, on the weights' one port
+    (CardMemory): the sequencer writes each key and value there and the attention reads them
+    back through it, between the weight fetch's reads.
     ``amaranth-wide``: the card's results eight a beat to the sequencer (and the LM head's
     into an eight-lane top-k unit), and each linear's codebook loaded under the one before
     (two banks; the dispatcher's tables swap and load, the first preloaded)."""
@@ -93,12 +96,13 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
     if wide:  # and the KV cache's values in 32 bits (AttnHead(v32): Gemma's v is a linear's)
         card |= dict(result_words=8, prog_overlap=True, codebook_banks=2)
         seq["kv_v32"] = True
-    if sim == "verilator":
+    if sim in ("verilator", "verilator-kv"):
         if shutil.which("verilator") is None:
             pytest.skip("verilator is not installed")
         from hardware.rtl.verilator_sim import VerilatorBridge
 
-        bridge = VerilatorBridge(layer_seq=seq, **card)
+        kv = dict(word_w=512, kv_base=1 << 20, windows=windows) if sim == "verilator-kv" else None
+        bridge = VerilatorBridge(layer_seq=seq, kv_memory=kv, **card)
     else:
         bridge = RtlSimBridge(max_wait_cycles=200_000, layer_seq=seq, **card)
     try:
@@ -182,6 +186,9 @@ def test_the_card_runs_a_whole_token_layers_linears_and_lm_head(tiny, sim):
             got_hn.append(np.array(hf, dtype=np.uint64))
             got_top.append(bridge.seq_read([lay.v["top"] + k for k in range(2 * K + 1)]))
         assert not drv.read_csr(0x04) & 0x20  # REG_STATUS bit 5: no deferred-term overflow
+        if sim == "verilator-kv":  # every key and value chunk written to card memory
+            per_token = 2 * L * ctx.kv_heads * (ctx.head_dim // 8)
+            assert bridge.dram_writes == per_token * len(tokens), bridge.dram_writes
     finally:
         bridge.close()
     argmax = CardArgmax(model._lm_head._rows, model._lm_head.fmt, k=K)

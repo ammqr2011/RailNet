@@ -163,6 +163,10 @@ def main() -> int:
                     help="card memory of 2^N words (Gemma3 1B needs 73.1 M: 27; Qwen2.5-0.5B 26)")  # fmt: skip
     ap.add_argument("--bench-cycles", type=int, default=0,
                     help="only time this many cycles of the first step (no host reference)")  # fmt: skip
+    ap.add_argument("--kv-in-card-memory", type=int, default=0, metavar="UNITS",
+                    help="the KV cache in card memory on the weights' port (CardMemory), a "
+                    "memory word of UNITS 512-bit units (at most the attention's lanes); 0: "
+                    "the cache in the attention unit")  # fmt: skip
     args = ap.parse_args()
     ids = [int(t) for t in args.ids.split(",")]
     K = int(args.k)
@@ -210,11 +214,11 @@ def main() -> int:
     # shapes, before the host's reference holds the checkpoint and the LM head too
     inter = int(model._linears[0]["gate_proj"].out_features)
     head_id = L * len(ROLES)
+    windows = [None if qwen else ctx.attn_window(b) for b in range(L)]
     if qwen:
         lay = Qwen2Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
         prog = qwen2_program(lay, ctx.q_scale, head_id=head_id)
     else:
-        windows = [ctx.attn_window(b) for b in range(L)]
         lay = Gemma3Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
         prog = gemma3_program(lay, ctx.q_scale, windows, head_id=head_id)
     vdepth = 1 << max(10, (lay.vwords - 1).bit_length())
@@ -245,12 +249,19 @@ def main() -> int:
         prog_overlap=args.prog_overlap,
         result_words=args.result_words,
     )
+    kv_memory = None
+    if args.kv_in_card_memory:  # above the weights and programs (2^resident_log2 words)
+        kv_memory = dict(word_w=512 * args.kv_in_card_memory, kv_base=1 << args.resident_log2,
+                         windows=windows)  # fmt: skip
+        report["kv_in_card_memory"] = {"word_bits": kv_memory["word_w"],
+                                       "kv_base": kv_memory["kv_base"]}  # fmt: skip
     t0 = time.perf_counter()
     bridge = VerilatorBridge(
         resident_words=1 << args.resident_log2,
         layer_seq=seq,
         layer_tables=dict(ldepth=256, ddepth=4096, bdepth=1024),
         threads=args.threads,
+        kv_memory=kv_memory,
         **card,
     )
     report["verilator_build_s"] = round(time.perf_counter() - t0, 1)
@@ -347,6 +358,7 @@ def main() -> int:
                 vec += [(lay.v[key] + k, _bits(x)) for k, x in enumerate(table)]
             bridge.seq_write("host", vec)
             host_io = bridge.csr_writes + bridge.csr_reads + bridge.beats_in + bridge.beats_out
+            mem0 = (bridge.dram_reads, bridge.dram_writes)
             t1 = time.perf_counter()
             cycles = bridge.seq_run(
                 pos,
@@ -377,6 +389,8 @@ def main() -> int:
                 "sim_s": round(run_s, 1),
                 "sim_kcycles_per_s": round(cycles / run_s / 1e3, 1),
                 "host_interface_quiet": bool(quiet),
+                "card_memory_reads": bridge.dram_reads - mem0[0],
+                "card_memory_writes": bridge.dram_writes - mem0[1],
                 "hidden_bits_equal": int(np.count_nonzero(h == w["h"].view(np.uint64))),
                 "final_norm_bits_equal": int(np.count_nonzero(hf == w["hn"].view(np.uint64))),
                 "of": int(ctx.hidden),
