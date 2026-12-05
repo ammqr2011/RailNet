@@ -689,7 +689,30 @@ def main() -> int:
     print("long contexts:", [(r["context"], r["attention_lanes"], r["local_layers_trimmed"],
                               r["single_stream_tok_s"]) for r in long_ctx], flush=True)  # fmt: skip
 
-    # 7. how many sequences' KV caches one HBM3 stack holds beside the resident weights, a
+    # 7. a prompt prefilled on the card (gemma3_program(prefill=True), SIMULATED bit-exact on
+    # a B = 2 card): B of its tokens a weight pass, each attending over the keys up to its
+    # own -- the time to the first token against feeding the prompt a token a pass. One
+    # sequence on 4,096 tiles, weights resident, Stage B 4 rails a cycle, eight attention
+    # lanes; a pass's attention at the prompt's middle position (its mean)
+    # -- and on the 12-tile card as built, its weights read from one HBM3 stack every pass
+    prefill = []
+    for tiles, resident in ((4096, True), (12, False)):
+        for prompt in (256, 1024, 4096):
+            row = {"tiles": tiles, "weights": "resident" if resident else "streamed",
+                   "prompt_tokens": prompt}  # fmt: skip
+            for b in (1, 2, 4, 8):
+                r = evaluate(linears, lm_head, dict(host_row, context=prompt // 2), bits, clock,
+                             hbm, options(STAGE_B_STEP, layer_unit_as_built=AS_BUILT_LANES),
+                             tiles, b, resident)  # fmt: skip
+                pass_s = b / r["aggregate_tok_s"] if b > 1 else 1 / r["single_stream_tok_s"]
+                row[f"ttft_ms_B{b}"] = round(-(-prompt // b) * pass_s * 1e3, 2)
+            best = min((1, 2, 4, 8), key=lambda b: row[f"ttft_ms_B{b}"])
+            row["best_B"] = best
+            row["gain_best"] = round(row["ttft_ms_B1"] / row[f"ttft_ms_B{best}"], 2)
+            prefill.append(row)
+    print("prefill:", prefill, flush=True)
+
+    # 8. how many sequences' KV caches one HBM3 stack holds beside the resident weights, a
     # local layer's in a ring (CardMemory windows) or every key of it
     coded = sum(lin["out"] * lin["in"] for lin in linears) + lm_head["out"] * lm_head["in"]
     coded_gb = coded * bits / 8 / 1e9
@@ -744,6 +767,7 @@ def main() -> int:
         },
         "long_contexts_4096_tiles": long_ctx,
         "kv_capacity_one_hbm3_stack": capacity,
+        "prefill_4096_tiles": prefill,
         "linears": linears,
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")

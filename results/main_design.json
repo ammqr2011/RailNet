@@ -5331,43 +5331,7 @@
    "aggregate_tok_s_per_mm2_of_tiles_sky130": 0.0248
   }
  ],
- "best_tile_per_area": {
-  "tiles": 4096,
-  "tokens_per_pass": 2,
-  "options": {
-   "engine": "overlapped",
-   "engine_w": 8,
-   "fused": true,
-   "pass_max": 1152,
-   "lm_head_on_card": true,
-   "layer_on_card": true,
-   "lanes": 2,
-   "act_words": 2,
-   "result_words": 16
-  },
-  "card_cycles_per_pass": 570115,
-  "card_cycle_parts": {
-   "passes": 313446,
-   "fixed": 121989,
-   "codebook_engine": 0,
-   "layer_unit": 134680
-  },
-  "card_ms_per_pass": 0.5701,
-  "weight_memory_ms_per_pass": 2.1718,
-  "kv_cache_MB_per_pass": 40.89,
-  "kv_memory_ms_per_pass": 0.0624,
-  "host_ms_per_token": 0.0,
-  "round_trips_ms": 0.003,
-  "single_stream_tok_s": 447.0,
-  "aggregate_tok_s": 894.0,
-  "bound": "weight memory",
-  "tile_sky130_instance_mm2": 3.191,
-  "tile_storage_bits": {
-   "accumulator_bits": 98304,
-   "codebook_bits": 163840
-  },
-  "aggregate_tok_s_per_mm2_of_tiles_sky130": 0.0684
- },
+ "best_tile_per_area": 8,
  "fastest_tile": {
   "tiles": 4096,
   "tokens_per_pass": 64,
@@ -6522,19 +6486,7 @@
    "memory": "HBM3 four stacks"
   }
  ],
- "resident_weights": {
-  "weights": 999751680,
-  "bits_per_weight": 11.3895,
-  "weight_Gbit": 11.39,
-  "entropy_floor_Gbit": 10.44,
-  "per_tile_kbit_at_4096": 2779.9,
-  "sram_mm2_by_node": {
-   "N28 (0.127 um^2 cell)": 2423,
-   "N7 (0.027 um^2)": 513,
-   "N5 (0.021 um^2)": 398
-  },
-  "sram_mm2_sky130_openram_1kB": 265068
- },
+ "resident_weights": false,
  "sky130_card": {
   "tile_die_mm2": 2.4,
   "tiles_per_100_mm2": 41,
@@ -8653,6 +8605,74 @@
    "coded_weights_GB": 1.423,
    "sequences_every_key": 8,
    "sequences_with_rings": 47
+  }
+ ],
+ "prefill_4096_tiles": [
+  {
+   "tiles": 4096,
+   "weights": "resident",
+   "prompt_tokens": 256,
+   "ttft_ms_B1": 129.86,
+   "ttft_ms_B2": 99.58,
+   "ttft_ms_B4": 94.56,
+   "ttft_ms_B8": 98.76,
+   "best_B": 4,
+   "gain_best": 1.37
+  },
+  {
+   "tiles": 4096,
+   "weights": "resident",
+   "prompt_tokens": 1024,
+   "ttft_ms_B1": 619.89,
+   "ttft_ms_B2": 498.76,
+   "ttft_ms_B4": 478.68,
+   "ttft_ms_B8": 495.48,
+   "best_B": 4,
+   "gain_best": 1.29
+  },
+  {
+   "tiles": 4096,
+   "weights": "resident",
+   "prompt_tokens": 4096,
+   "ttft_ms_B1": 2726.85,
+   "ttft_ms_B2": 2242.29,
+   "ttft_ms_B4": 2161.93,
+   "ttft_ms_B8": 2229.12,
+   "best_B": 4,
+   "gain_best": 1.26
+  },
+  {
+   "tiles": 12,
+   "weights": "streamed",
+   "prompt_tokens": 256,
+   "ttft_ms_B1": 21512.61,
+   "ttft_ms_B2": 10801.69,
+   "ttft_ms_B4": 5589.52,
+   "ttft_ms_B8": 3459.46,
+   "best_B": 8,
+   "gain_best": 6.22
+  },
+  {
+   "tiles": 12,
+   "weights": "streamed",
+   "prompt_tokens": 1024,
+   "ttft_ms_B1": 86050.42,
+   "ttft_ms_B2": 43389.83,
+   "ttft_ms_B4": 22456.14,
+   "ttft_ms_B8": 13931.97,
+   "best_B": 8,
+   "gain_best": 6.18
+  },
+  {
+   "tiles": 12,
+   "weights": "streamed",
+   "prompt_tokens": 4096,
+   "ttft_ms_B1": 344201.68,
+   "ttft_ms_B2": 173559.32,
+   "ttft_ms_B4": 90220.26,
+   "ttft_ms_B8": 55956.28,
+   "best_B": 8,
+   "gain_best": 6.15
   }
  ],
  "linears": [
