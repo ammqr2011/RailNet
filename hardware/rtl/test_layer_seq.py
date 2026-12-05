@@ -3,6 +3,7 @@ the host's hidden state bit for bit, token after token (its KV cache on the card
 
 import numpy as np
 import pytest
+from amaranth.lib import wiring
 from amaranth.sim import Simulator
 
 import tests.exactness.test_end_to_end_runtime as e2e
@@ -80,6 +81,61 @@ def test_the_kv_cache_in_card_memory_gives_the_hosts_layers(wide_heads):
     past the local layer's window: the host's bits at every position."""
     _layers_on_the_sequencer(wide_heads, WIDE_HEADS, [3, 1, 4, 1], attn_lanes=2,
                              kv=dict(latency=20, ready_p=0.6, visible=9, seed=5))  # fmt: skip
+
+
+def test_the_kv_cache_and_the_weights_share_one_card_memory_port(wide_heads):
+    """LayerSeq(kv_port) behind CardMemory (hardware/rtl/card_mem.py): KVW's writes, the
+    attention's key and value reads and a weight fetch reading all along go through one
+    memory port -- in order, after 20 cycles, refusing at random, a memory word one 512-bit
+    unit (two words a beat on two attention lanes). The host's bits at every position past
+    the local layer's window, and every weight word read is the one at its address."""
+    _layers_on_the_sequencer(wide_heads, WIDE_HEADS, [3, 1, 4, 1], attn_lanes=2,
+                             kv=dict(latency=20, ready_p=0.6, seed=6, shared=True))  # fmt: skip
+
+
+def _shared_memory(dut, kv):
+    """The sequencer's KV ports on CardMemory, its port on a memory model, and a weight fetch
+    of its own reading the weight region all along; returns the top and a check of the
+    weight words read."""
+    from amaranth import Module
+
+    from hardware.rtl.card_mem import UNIT, CardMemory
+    from tests.hardware.test_card_memory import memory_model
+
+    rng = np.random.default_rng(kv["seed"])
+    cm = CardMemory(dut.attn_probe(), weight_w=40, word_w=UNIT, kv_base=1 << 12)
+    top = Module()
+    top.submodules.seq, top.submodules.cm = dut, cm
+    for name in cm.signature.members:
+        if name.startswith(("kv_wr", "k_req", "k_rsp", "v_req", "v_rsp")):
+            if dut.signature.members[name].flow == wiring.Out:
+                top.d.comb += getattr(cm, name).eq(getattr(dut, name))
+            else:
+                top.d.comb += getattr(dut, name).eq(getattr(cm, name))
+    weights = {a: int(rng.integers(0, 1 << 40)) for a in range(256)}
+    got: dict = {"w": [], "k": [], "v": []}
+    want: list = []
+
+    async def fetch(ctx):
+        while True:
+            a = int(rng.integers(0, 256))
+            ctx.set(cm.w_req_addr, a)
+            ctx.set(cm.w_req_valid, 1)
+            await ctx.tick().until(cm.w_req_ready)
+            ctx.set(cm.w_req_valid, 0)
+            want.append(weights[a])
+            for _ in range(int(rng.integers(0, 6))):
+                await ctx.tick()
+
+    def check():
+        assert len(got["w"]) > 100 and got["w"] == want[: len(got["w"])]
+
+    def add(sim_):
+        sim_.add_testbench(memory_model(cm, kv["latency"], kv["ready_p"], rng, weights, [], got,
+                                        dut.kv_v32), background=True)  # fmt: skip
+        sim_.add_testbench(fetch, background=True)
+
+    return top, add, check
 
 
 def _kv_memory(dut, lanes, latency, ready_p, visible, seed):
@@ -244,12 +300,19 @@ def _layers_on_the_sequencer(compiled, cfg, tokens, attn_lanes=1, kv=None):
                 h.append(ctx_.get(dut.host_rdata))
             got.append(np.array(h, dtype=np.uint64))
 
-    sim = Simulator(dut)
+    shared = None
+    if kv is not None and kv.get("shared"):
+        shared = _shared_memory(dut, kv)
+    sim = Simulator(shared[0] if shared else dut)
     sim.add_clock(1e-6)
-    if kv is not None:
+    if shared:
+        shared[1](sim)
+    elif kv is not None:
         sim.add_testbench(_kv_memory(dut, attn_lanes, **kv), background=True)
     sim.add_testbench(tb)
     sim.run()
+    if shared:
+        shared[2]()
     for pos in range(len(tokens)):
         np.testing.assert_array_equal(got[pos], want[pos].view(np.uint64), err_msg=f"pos {pos}")
     assert INSTR_W == 188 and len(prog) == 1 + 20 * L

@@ -546,7 +546,7 @@ def test_attention_head_is_the_hosts_decode_step(d, n, lo, seed, n_max):
     np.testing.assert_array_equal(got, want)
 
 
-def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16, vbase=None):
+def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16, vbase=None, trim=True):
     """AttnHead(heads = len(q), lanes) on one key-value head's keys and values: each head's
     output bits and the run's cycles. ``vbase`` (a base a key): the values in 32 bits
     (``v32``), and whether any was lost too."""
@@ -554,7 +554,7 @@ def _attend_rtl(q, k, v, lo, q_scale, lanes=1, n_max=16, vbase=None):
 
     heads, d = q.shape
     n = len(k)
-    dut = AttnHead(d, n_max=n_max, heads=heads, lanes=lanes, v32=vbase is not None)
+    dut = AttnHead(d, n_max=n_max, heads=heads, lanes=lanes, v32=vbase is not None, trim=trim)
     out = {}
 
     def word(vals):
@@ -665,6 +665,54 @@ def test_grouped_attention_heads_are_the_hosts(heads, lanes, d, n, lo, seed):
         ch = d // LANES
         lane_part = 2 * ch * n * (1 - 1 / lanes)
         assert cycles <= one - 0.7 * lane_part + 40, (cycles, one)
+
+
+@pytest.mark.parametrize(
+    "heads,lanes,d,n,lo,seed",
+    [
+        (2, 1, 24, 40, 27, 31),  # the scores from key 24 (a multiple of eight), the mix from 27
+        (2, 4, 64, 48, 40, 32),  # lo a multiple of eight: nothing before it walked
+        (1, 16, 128, 64, 37, 33),  # sixteen lanes: the scores from key 32, a multiple of 16
+        (3, 2, 64, 33, 1, 34),  # a window that drops one key: the scores still from key 0
+    ],
+)
+def test_a_windowed_run_walks_only_its_window_and_keeps_the_hosts_bits(heads, lanes, d, n, lo,
+                                                                       seed):  # fmt: skip
+    """A local layer's run (keys before ``lo`` outside the window): AttnHead(trim) walks the
+    scores from ``lo`` rounded down to a multiple of max(8, lanes) and the mix from ``lo`` --
+    every head the host's attend() over the whole cache, bit for bit, as the untrimmed unit's
+    is -- in fewer cycles, about the keys it no longer walks. The keys outside the window
+    hold what would most disturb a sum that saw them (huge values, a score far above the
+    window's), and some of the window's values are -0.0, so a masked key added as anything
+    but +0.0 would show."""
+    from railnet import hostmath
+    from railnet.transformer import causal_mask, softmax_last
+
+    rng = np.random.default_rng(seed)
+    q = rng.standard_normal((heads, d)) * 3.0
+    k = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-3, 3, (n, 1))
+    v = rng.standard_normal((n, d)) * 2.0 ** rng.integers(-6, 6, (n, d))
+    k[:lo] *= 64.0  # outside the window: scores far above the window's
+    v[:lo] = 1e300 * rng.choice([-1.0, 1.0], (lo, d))
+    v[lo:][rng.random((n - lo, d)) < 0.1] = -0.0
+    q_scale = float(d**-0.5)
+    scores = hostmath.attn_scores(q[:, None, :], np.broadcast_to(k, (heads, n, d))) * q_scale
+    scores = causal_mask(scores, 1, n, n - 1, sliding_window=n - lo)
+    want = hostmath.attn_mix(softmax_last(scores), np.broadcast_to(v, (heads, n, d)))[:, 0]
+    want = want.view(np.uint64)
+
+    got, cycles = _attend_rtl(q, k, v, lo, q_scale, lanes=lanes, n_max=n + 8)
+    whole, whole_cycles = _attend_rtl(q, k, v, lo, q_scale, lanes=lanes, n_max=n + 8, trim=False)
+    for h in range(heads):
+        np.testing.assert_array_equal(got[h], want[h], err_msg=f"head {h}")
+        np.testing.assert_array_equal(whole[h], want[h], err_msg=f"head {h}, untrimmed")
+    s0 = lo // max(LANES, lanes) * max(LANES, lanes)
+    if s0 == 0 and lo < 2:
+        assert cycles <= whole_cycles, (cycles, whole_cycles)
+    else:  # the mix's keys before lo and the scores' before s0, each about a cycle a lane
+        ch = d // LANES
+        saved = ch * (lo + s0) / lanes
+        assert whole_cycles - cycles >= 0.6 * saved, (cycles, whole_cycles, saved)
 
 
 def _attend_runs_rtl(runs, q_scale, lanes, banks, n_max):
@@ -937,6 +985,7 @@ def _attend_port_rtl(runs, q_scale, lanes, latency, ready_p, seed, banks=2, vbas
         (2, 2, 64, 13, 20, 0.7, False, 42),  # card memory: latency, and refusals
         (1, 4, 64, 11, 37, 0.5, True, 43),  # values in 32 bits, a slow and busy memory
         (4, 8, 64, 9, 5, 0.9, False, 44),  # a lane a column chunk, keys padded to the round
+        (2, 2, 64, 40, 9, 0.8, False, 45),  # a window from key 13: keys asked for from 8
     ],
 )
 def test_the_cache_in_card_memory_gives_the_hosts_bits(heads, lanes, d, n, latency, ready_p,

@@ -245,6 +245,10 @@ BASE = {
     "stage_b_rate": 1,  # rails a cycle
     "act_words": 1,  # activation words a cycle into the tiles
     "layer_unit_as_built": False,  # the layer math at the sequencer's measured cycles
+    # a local layer's attention walks (and its KV reads cover) only its window
+    # (AttnHead(trim), SIMULATED: results/attn_long_context_trim.json); False: the whole
+    # cache with the keys before the window masked, as the unit did before
+    "attention_trim": True,
     # results out of the tile array a cycle, every token's (the RTL's gather and top-k unit:
     # one); at thousands of tiles a pass's thousands of results outlast the pass
     "result_words": 1,
@@ -379,6 +383,23 @@ def kv_cache_bytes(context: int, batch: int = 1, layers: int = LAYERS, kv_heads:
     return batch * keys * kv_heads * head_dim * (KV_KEY_BYTES + KV_VALUE_BYTES)
 
 
+# a local layer's keys kept in card memory with CardMemory(windows) (hardware/rtl/card_mem.py):
+# a ring of the next power of two over what a trimmed run reads -- the window, a round of
+# keys (3 x the lanes) and the window's start rounded down to max(8, lanes): 1,024 keys
+def kv_ring(lanes: int = 8, window: int = WINDOW) -> int:
+    return 1 << (window + max(8, lanes) + 3 * lanes - 1).bit_length()
+
+
+def kv_cache_stored_bytes(context: int, ring: bool = True, lanes: int = 8) -> int:
+    """The KV cache one sequence keeps in card memory: every key of a global layer, a local
+    layer's ring (``ring``) or every key too."""
+    keys = sum(
+        context if (b + 1) % GLOBAL_EVERY == 0 or not ring else min(context, kv_ring(lanes))
+        for b in range(LAYERS)
+    )
+    return keys * KV_HEADS * HEAD_DIM * (KV_KEY_BYTES + KV_VALUE_BYTES)
+
+
 # the main design's attention lanes (AttnHead(lanes=)): Gemma3 1B's four heads on one
 # key-value head, eight lanes each, eight multiply-adds a lane -- the 256 multiply-adds a
 # cycle of the assumed unit, in the dot products and again in the mixes
@@ -408,16 +429,18 @@ def layer_unit_fit(lanes: int | None = None) -> dict:
     return base | {"attention_fit": att}
 
 
-def layer_unit_cycles_as_built(context: int, batch: int, lanes: int | None = None) -> float:
+def layer_unit_cycles_as_built(context: int, batch: int, lanes: int | None = None,
+                               trim: bool = True) -> float:  # fmt: skip
     """A token's layer math on the layer sequencer as built (hardware/rtl/layer_seq.py),
     from its measured cycles (results/layer_seq_cycles_context.json, SIMULATED): per layer
     the norms, rotary, GELU and adds, eight elements a cycle, and the attention's intercept
-    plus its cycles a key over the layer's keys (the window's in a local layer) -- one
-    sequence after another. Its linears' port (a word a cycle) is not counted here."""
+    plus its cycles a key over the layer's keys (the window's in a local layer; with
+    ``trim`` False every cached key) -- one sequence after another. Its linears' port (a
+    word a cycle) is not counted here."""
     fit = layer_unit_fit(lanes)
     per_key = fit["attention_fit"]["cycles_per_key_a_layer"]
     fixed = fit["other_layer_math_a_layer"] + fit["attention_fit"]["intercept"]
-    keys = [context if (b + 1) % GLOBAL_EVERY == 0 else min(context, WINDOW)
+    keys = [context if (b + 1) % GLOBAL_EVERY == 0 or not trim else min(context, WINDOW)
             for b in range(LAYERS)]  # fmt: skip
     return batch * sum(fixed + per_key * k for k in keys)
 
@@ -429,16 +452,21 @@ def evaluate(linears, lm_head, host_row, bits, clock_hz, memory_GBps, opts, tile
     if opts["layer_on_card"]:
         built = opts.get("layer_unit_as_built")  # False, True (AS_BUILT_LANES) or lanes
         parts["layer_unit"] = (
-            layer_unit_cycles_as_built(host_row["context"], batch, None if built is True else built)
+            layer_unit_cycles_as_built(host_row["context"], batch,
+                                       None if built is True else built, opts["attention_trim"])
             if built
             else layer_unit_cycles(host_row["context"], batch)
-        )
+        )  # fmt: skip
     cycles = sum(parts.values())
     card_s = cycles / clock_hz
     memory_s = 0.0 if resident else cyc["weights"] * bits / 8 / (memory_GBps * 1e9)
     # with the layer math on the card its KV cache is in card memory (resident weights or
     # not), read once a step under compute like the weights
-    kv_bytes = kv_cache_bytes(host_row["context"], batch) if opts["layer_on_card"] else 0
+    kv_bytes = (
+        kv_cache_bytes(host_row["context"], batch,
+                       window=WINDOW if opts["attention_trim"] else None)
+        if opts["layer_on_card"] else 0
+    )  # fmt: skip
     kv_s = kv_bytes / (memory_GBps * 1e9) if memory_GBps else 0.0
     pass_s = max(card_s, memory_s + kv_s)  # weights stream under compute (the prefetch FIFO)
     host_s = (
@@ -640,18 +668,25 @@ def main() -> int:
     # 6. long contexts: one sequence on 4,096 tiles, weights resident, Stage B 4 rails a
     # cycle, the attention on 8 and on 16 lanes -- the attention's cycles grow with the
     # global layers' keys (the local ones' stop at the window)
+    # -- and, for comparison, on 8 lanes walking every cached key in a local layer too (the
+    # unit before it trimmed a windowed run to its window)
     long_ctx = []
-    for context in (256, 1024, 4096, 8192):
-        for lanes in (AS_BUILT_LANES, 16):
+    for context in (256, 1024, 4096, 8192, 32768):
+        for lanes, trim in ((AS_BUILT_LANES, False), (AS_BUILT_LANES, True), (16, True)):
             row = dict(host_row, context=context)
-            r = evaluate(linears, lm_head, row, bits, clock, hbm,
-                         options(STAGE_B_STEP, layer_unit_as_built=lanes), 4096, 1, True)  # fmt: skip
+            opts = options(STAGE_B_STEP, layer_unit_as_built=lanes, attention_trim=trim)
+            r = evaluate(linears, lm_head, row, bits, clock, hbm, opts, 4096, 1, True)
             long_ctx.append({"context": context, "attention_lanes": lanes,
+                             "local_layers_trimmed": trim,
                              "layer_unit_cycles": round(r["card_cycle_parts"]["layer_unit"]),
                              "card_cycles_per_pass": r["card_cycles_per_pass"],
+                             "kv_read_mb_a_token": round(kv_cache_bytes(
+                                 context, window=WINDOW if trim else None) / 1e6, 1),
+                             "kv_stored_mb_a_sequence": round(kv_cache_stored_bytes(
+                                 context, ring=trim, lanes=lanes) / 1e6, 1),
                              "single_stream_tok_s": r["single_stream_tok_s"]})  # fmt: skip
-    print("long contexts:", [(r["context"], r["attention_lanes"], r["single_stream_tok_s"])
-                             for r in long_ctx], flush=True)  # fmt: skip
+    print("long contexts:", [(r["context"], r["attention_lanes"], r["local_layers_trimmed"],
+                              r["single_stream_tok_s"]) for r in long_ctx], flush=True)  # fmt: skip
 
     report = {
         "description": __doc__.split("\n\n")[0],

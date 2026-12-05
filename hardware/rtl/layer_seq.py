@@ -215,12 +215,17 @@ class LayerSeq(wiring.Component):
             }
         )
 
+    def attn_probe(self) -> AttnHead:
+        """An attention unit as this sequencer builds it with its cache in card memory: its
+        ports' shapes, and what ``CardMemory`` (hardware/rtl/card_mem.py) lays out by."""
+        return AttnHead(self.d_pad, self.n_max, slots=self.layers * self.kv_heads * self.batch,
+                        heads=self.heads // self.kv_heads, lanes=self.attn_lanes, v32=self.kv_v32,
+                        kv_port=True, kv_fifo=self.kv_fifo)  # fmt: skip
+
     def _kv_ports(self) -> dict:
         """kv_port: the cache's write port and AttnHead's request and answer ports."""
         slots = range(max(2, self.layers * self.kv_heads * self.batch))
-        probe = AttnHead(self.d_pad, self.n_max, slots=slots.stop, heads=self.heads // self.kv_heads,
-                         lanes=self.attn_lanes, v32=self.kv_v32, kv_port=True,
-                         kv_fifo=self.kv_fifo)  # fmt: skip
+        probe = self.attn_probe()
         through = {name: (In if mem.flow == wiring.In else Out)(mem.shape)
                    for name, mem in probe.signature.members.items()
                    if name.startswith(("k_req", "k_rsp", "v_req", "v_rsp"))}  # fmt: skip

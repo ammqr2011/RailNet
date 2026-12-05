@@ -8,8 +8,12 @@ here the unit that holds the cache and its softmax over every key is run at the 
 real conversation reaches, with the window's mask moving through the cache. It also gives
 the cycles a key at length (the slope between lengths).
 
-    python research/attn_long_context.py [--ns 512 1024 2048 4096] [--window 512]
-        -> results/attn_long_context.json
+A windowed run walks only its window's keys (``AttnHead(trim=True)``, the default) or, with
+``--no-trim``, the whole cache with the keys before the window masked, as the unit did
+before (results/attn_long_context.json: a windowed run cost what a global one does).
+
+    python research/attn_long_context.py [--ns 512 1024 2048 4096] [--window 512] [--no-trim]
+        -> results/attn_long_context_trim.json
 
 SIMULATED (AttnHead RTL, Verilator).
 """
@@ -27,7 +31,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "research"))
-OUT = ROOT / "results" / "attn_long_context.json"
+OUT = ROOT / "results" / "attn_long_context_trim.json"
 
 
 def main() -> int:
@@ -43,13 +47,15 @@ def main() -> int:
     ap.add_argument("--heads", type=int, default=4)
     ap.add_argument("--lanes", type=int, default=8)
     ap.add_argument("--seed", type=int, default=3)
+    ap.add_argument("--no-trim", action="store_true", help="walk the whole cache, masked")
     ap.add_argument("--out", default=str(OUT))
     args = ap.parse_args()
     d, heads = args.head_dim, args.heads
     q_scale = float(d**-0.5)
     t0 = time.perf_counter()
-    dut = AttnHead(d, n_max=max(args.ns), slots=1, heads=heads, lanes=args.lanes)
-    vc = VerilatedComponent(dut, top="attn_head_long")
+    trim = not args.no_trim
+    dut = AttnHead(d, n_max=max(args.ns), slots=1, heads=heads, lanes=args.lanes, trim=trim)
+    vc = VerilatedComponent(dut, top="attn_head_long" + ("_trim" if trim else ""))
     build_s = time.perf_counter() - t0
     rng = np.random.default_rng(args.seed)
     runs = []
@@ -84,12 +90,20 @@ def main() -> int:
         "evidence_tier": "SIMULATED (AttnHead RTL, Verilator; outputs against the host's attend)",
         "shape": {"head_dim": d, "heads": heads, "kv_heads": 1, "lanes": args.lanes},
         "window": args.window,
+        "trim": trim,
         "build_s": round(build_s, 1),
         "runs": runs,
         "all_bits_equal": all(r["values_equal"] == r["of"] for r in runs),
         "cycles_per_key_global": round(slope, 3),
     }
     Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+    loc = [r for r in runs if r["window_from"] > 0]
+    if loc:  # a windowed run's cycles against the global run at the same length
+        report["windowed_vs_global"] = [
+            {"keys": r["keys"], "global": g["cycles"], "windowed": r["cycles"],
+             "ratio": round(g["cycles"] / r["cycles"], 2)}
+            for r in loc for g in glob if g["keys"] == r["keys"]
+        ]  # fmt: skip
     print(json.dumps({k: report[k] for k in ("all_bits_equal", "cycles_per_key_global")}))
     return 0 if report["all_bits_equal"] else 1
 

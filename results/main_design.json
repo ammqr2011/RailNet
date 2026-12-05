@@ -1,6 +1,6 @@
 {
  "description": "The main card: a few thousand exact tiles, and what bounds a token on them.",
- "computed": "2026-10-28",
+ "computed": "2026-12-05",
  "evidence_tier": "MODELLED (measured RTL cycles per pass, model shapes, routes and route terms, host work, sky130 tile area; assumed clocks, memory bandwidth, dispatch cost, the layer unit's rate, SRAM density at other nodes)",
  "assumed": {
   "asic_clock_GHz": 1.0,
@@ -8486,58 +8486,152 @@
   {
    "context": 256,
    "attention_lanes": 8,
+   "local_layers_trimmed": false,
    "layer_unit_cycles": 191572,
    "card_cycles_per_pass": 536973,
+   "kv_read_mb_a_token": 20.4,
+   "kv_stored_mb_a_sequence": 20.4,
+   "single_stream_tok_s": 1851.9
+  },
+  {
+   "context": 256,
+   "attention_lanes": 8,
+   "local_layers_trimmed": true,
+   "layer_unit_cycles": 191572,
+   "card_cycles_per_pass": 536973,
+   "kv_read_mb_a_token": 20.4,
+   "kv_stored_mb_a_sequence": 20.4,
    "single_stream_tok_s": 1851.9
   },
   {
    "context": 256,
    "attention_lanes": 16,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 171957,
    "card_cycles_per_pass": 517358,
+   "kv_read_mb_a_token": 20.4,
+   "kv_stored_mb_a_sequence": 20.4,
    "single_stream_tok_s": 1921.8
   },
   {
    "context": 1024,
    "attention_lanes": 8,
+   "local_layers_trimmed": false,
+   "layer_unit_cycles": 387737,
+   "card_cycles_per_pass": 733138,
+   "kv_read_mb_a_token": 81.8,
+   "kv_stored_mb_a_sequence": 81.8,
+   "single_stream_tok_s": 1358.4
+  },
+  {
+   "context": 1024,
+   "attention_lanes": 8,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 277080,
    "card_cycles_per_pass": 622481,
+   "kv_read_mb_a_token": 47.2,
+   "kv_stored_mb_a_sequence": 81.8,
    "single_stream_tok_s": 1598.8
   },
   {
    "context": 1024,
    "attention_lanes": 16,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 231814,
    "card_cycles_per_pass": 577215,
+   "kv_read_mb_a_token": 47.2,
+   "kv_stored_mb_a_sequence": 81.8,
    "single_stream_tok_s": 1723.5
   },
   {
    "context": 4096,
    "attention_lanes": 8,
+   "local_layers_trimmed": false,
+   "layer_unit_cycles": 1172400,
+   "card_cycles_per_pass": 1517801,
+   "kv_read_mb_a_token": 327.2,
+   "kv_stored_mb_a_sequence": 327.2,
+   "single_stream_tok_s": 657.5
+  },
+  {
+   "context": 4096,
+   "attention_lanes": 8,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 397797,
    "card_cycles_per_pass": 743198,
+   "kv_read_mb_a_token": 84.9,
+   "kv_stored_mb_a_sequence": 119.5,
    "single_stream_tok_s": 1340.1
   },
   {
    "context": 4096,
    "attention_lanes": 16,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 316318,
    "card_cycles_per_pass": 661720,
+   "kv_read_mb_a_token": 84.9,
+   "kv_stored_mb_a_sequence": 119.5,
    "single_stream_tok_s": 1504.4
   },
   {
    "context": 8192,
    "attention_lanes": 8,
+   "local_layers_trimmed": false,
+   "layer_unit_cycles": 2218617,
+   "card_cycles_per_pass": 2564018,
+   "kv_read_mb_a_token": 654.3,
+   "kv_stored_mb_a_sequence": 654.3,
+   "single_stream_tok_s": 389.6
+  },
+  {
+   "context": 8192,
+   "attention_lanes": 8,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 558754,
    "card_cycles_per_pass": 904155,
+   "kv_read_mb_a_token": 135.3,
+   "kv_stored_mb_a_sequence": 169.9,
    "single_stream_tok_s": 1102.3
   },
   {
    "context": 8192,
    "attention_lanes": 16,
+   "local_layers_trimmed": true,
    "layer_unit_cycles": 428991,
    "card_cycles_per_pass": 774392,
+   "kv_read_mb_a_token": 135.3,
+   "kv_stored_mb_a_sequence": 169.9,
    "single_stream_tok_s": 1286.4
+  },
+  {
+   "context": 32768,
+   "attention_lanes": 8,
+   "local_layers_trimmed": false,
+   "layer_unit_cycles": 8495917,
+   "card_cycles_per_pass": 8841318,
+   "kv_read_mb_a_token": 2617.2,
+   "kv_stored_mb_a_sequence": 2617.2,
+   "single_stream_tok_s": 113.1
+  },
+  {
+   "context": 32768,
+   "attention_lanes": 8,
+   "local_layers_trimmed": true,
+   "layer_unit_cycles": 1524492,
+   "card_cycles_per_pass": 1869893,
+   "kv_read_mb_a_token": 437.3,
+   "kv_stored_mb_a_sequence": 471.9,
+   "single_stream_tok_s": 533.9
+  },
+  {
+   "context": 32768,
+   "attention_lanes": 16,
+   "local_layers_trimmed": true,
+   "layer_unit_cycles": 1105028,
+   "card_cycles_per_pass": 1450429,
+   "kv_read_mb_a_token": 437.3,
+   "kv_stored_mb_a_sequence": 471.9,
+   "single_stream_tok_s": 688.0
   }
  ],
  "linears": [
