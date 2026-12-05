@@ -1,0 +1,45 @@
+# Results since the submitted paper (2026-12-05)
+
+The submitted paper (`paper/railnet_ieee_v2.tex`) ends with the whole Gemma 3 1B decode step
+on the 12-tile card, the eight-wide layer unit and Qwen2.5-0.5B's linears. Since then the
+following has been built and checked. Every line names its evidence tier and its claim in
+`scripts/verify_all_claims.py`; none of it is in the paper. Nothing here has run on silicon or
+a board.
+
+## Built and checked bit for bit (SIMULATED)
+
+| Result | Numbers | Claim |
+|---|---|---|
+| **A whole model with its KV cache in card memory.** Qwen2.5-0.5B-Instruct on the 12-tile card RTL, every key and value written to card memory and read back through the weights' one port (`CardMemory`) | two decode steps: hidden state and final norm 896 / 896 bits, top-8 and certified tokens the host's; 52,089,664 cycles a step against 52,079,728 with the cache on chip (+0.02 %) | CLM-109 |
+| **One card-memory port for weights and KV cache**, the attention's reads first | Gemma 3 1B's attention over 512 keys: 1.016x its on-chip cycles with a beat-wide word and 64 beats asked ahead; a weight fetch asking every cycle costs it nothing | CLM-107 |
+| **A local layer's attention walks only its window**, and its keys live in a ring in card memory | the host's bits at every length, the ring wrapped several times; MODELLED: one 24 GB HBM3 stack holds 47 sequences' caches at 32,768 tokens instead of 8 | CLM-102 (lanes / long context), CHANGELOG |
+| **Prefill on the card**: a prompt's tokens B a weight pass | every position the host's token-by-token decode; MODELLED: time to first token of a 1,024-token prompt 6.2x shorter on the 12-tile card | CLM-105 |
+| **K-split**: a long row summed in parts by several tiles, rounded once | one tile's bits at 2-4 parts; a whole token on a K-split layer card the host's | CLM-106 |
+| **Layer units side by side** (`LayerSeqArray`): a batch's layer math not run one sequence after another; a prompt spread over the units | B = 2 on two units: the host's bits on the layer card (Amaranth, and Verilator with both units' caches in card memory); a prompt prefilled over two units | CLM-108 |
+
+## Synthesized
+
+| Result | Numbers | Claim |
+|---|---|---|
+| The attention unit on 16 lanes | 9.68 M LUT4 against 5.15 M on 8 lanes (1.88x) for 1.43x the keys a cycle | CLM-104 |
+
+## Modelled (4,096 tiles, 1 GHz assumed, one HBM3 stack)
+
+| Result | Numbers | Source |
+|---|---|---|
+| Layer units, 64 sequences a pass, 256 keys | 1 unit 4,551 tok/s; 8 units **19,185** (4.2x); 16 units 24,905; at 4,096 keys four units reach the KV cache's bandwidth (7,713) | `results/main_design.json` `layer_units_4096_tiles` |
+| A 4,096-token prompt's first token | 1,415 ms on one unit, 374 ms on eight | `prefill_over_layer_units_4096_tiles` |
+| Units at a logic budget | units of four attention lanes go further at 256 keys (8 x 4 lanes: 17,054 tok/s in 39 M LUT4; the 4-lane LUT4 interpolated, not synthesized) | `layer_units_cheapest` |
+
+## Faults found and fixed on the way
+
+- `CardMemory`'s expander passed a beat every other cycle (half the port's rate): found by
+  measuring, a rate test now guards it (CLM-107).
+- `LayerSeqArray` copied its ports without their initial values (`res_keep` started at 0): its
+  own tests hung; the card, which drives the signal, had hidden it (CLM-108 notes).
+
+## Still open
+
+Gemma 3 1B's whole step with the cache in card memory (its checkpoint is an LFS object behind
+the repository's move); the K-split card's FPGA timing; the 4-lane attention unit's synthesis;
+two sequences of Qwen on two units at full scale (queued).
