@@ -12,10 +12,12 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   sayılarak dağıtılıyor. `kv_port` ile önbellekler tek kart belleği portunda (round robin + sahip FIFO'su).
   **Prefill birimlere yayılıyor:** prefill KVW/ATTN yuvaları paylaşılıyor (`kv_shared`), ATTN her birimde
   tüm anahtarlar yazılınca birlikte başlıyor (`attn_go`/`attn_wait` bariyeri). `LayerCardTop(seq["units"])`.
-- **Doğrulandı (SİMÜLE):** toplu katman kartı B=2, 2 birim: 3 token, katmanlar/son norm/top-k host bitleri;
-  adım başına 7.364-7.379 çevrim (tek birimde 9.365-9.404). Sıralayıcı dizisi testleri
-  (`tests/hardware/test_layer_seq_array.py`: B=2/4 kart belleğinde + ağırlık okuma, B=2 birim içi KV, 2 birime
-  yayılmış prefill) — sonuçlar CLM-108'de.
+- **Doğrulandı (SİMÜLE, CLM-108):** toplu katman kartı B=2, 2 birim: 3 token, katmanlar/son norm/top-k host
+  bitleri; adım başına 7.364-7.379 çevrim (tek birimde 9.365-9.404). **Aynı kart Verilator'da, iki birimin KV'si
+  kart belleğinde** (ağırlıklarla tek port): host bitleri, 7.729-7.753 çevrim. Sıralayıcı dizisi
+  (`tests/hardware/test_layer_seq_array.py`): B=2/2 birim KV kart belleğinde + ağırlık okuma, KV birim içinde,
+  **2 birime yayılmış prefill** — hepsi geçti (Amaranth'ta ~55 dk). [4-2-True] henüz koşulmadı.
+  İlk koşuda bulunan hata: dizi portları init'siz kopyalıyordu (`res_keep` 0) → düzeltildi.
 - **Model (MODELLENDİ, `layer_units_4096_tiles`):** B=64, 256 anahtar, ağırlıklar kalıcı: 1 birim 4.551 →
   2: 8.067 → 4: 13.146 → **8: 19.185** → 16: 24.905 tok/s (4,2× / 5,5×); 4.096 anahtarda 4 birim KV bant
   genişliğine (7.713) dayanıyor. Mantık bütçesinde 4 şeritli birimler daha verimli (8×4 şerit: 17.054 tok/s,
