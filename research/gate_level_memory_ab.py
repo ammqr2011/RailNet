@@ -149,6 +149,8 @@ def main() -> int:
     ap.add_argument("--rows", type=int, default=8)
     ap.add_argument("--tokens", type=int, default=2)
     ap.add_argument("--rails", default="256,128")
+    ap.add_argument("--hot", type=int, default=0,
+                    help="a lane's N busiest rails in a separate N-word register file (0: none)")
     ap.add_argument("--energy", default="results/gate_level_energy_ab.json")
     ap.add_argument("--prompt", default="The quick brown fox jumps over the lazy dog, and then it runs back home")
     ap.add_argument("--out", default="results/gate_level_memory_ab.json")
@@ -163,7 +165,7 @@ def main() -> int:
     arith = {r["tensor"]: r["switched_cap_per_op"] for r in json.load(open(a.energy))["rows"]}
     work = Path(tempfile.mkdtemp(prefix="gate_mem_"))
     sims, trans = {}, {}
-    for R in rail_counts:
+    for R in rail_counts + ([a.hot] if a.hot else []):
         for kind, comp in (("read", RailRead(R)), ("dec", RailWriteDecode(R))):
             syn = gl.synthesize(f"{kind}{R}", work, comp)
             sims[(kind, R)] = gl.GateSim(syn["netlist"])
@@ -221,31 +223,56 @@ def main() -> int:
             routes = ct.routes
             rail_vals = gl.bf16_value(np.asarray(ct.rails_bits, dtype=np.uint16)).astype(np.float64)
             sign = route_sign_convention(routes, rail_vals)
+            # --hot N: each lane's N busiest rails (over the whole tensor: a compile-time choice; the
+            # compiler numbers them 0..N-1, so "hot" is one compare) live in an N-word register file
+            N = a.hot
+            hot_map: list[dict] = [{} for _ in range(LANES)]
+            if N:
+                ids, counts = np.unique(wbits, return_counts=True)
+                use = np.zeros((LANES, R), dtype=np.int64)
+                for u, c in zip(ids, counts):
+                    for t_i, (r, _s) in enumerate(routes[int(u)]):
+                        use[t_i, r] += c
+                for t_i in range(LANES):
+                    hot_map[t_i] = {int(r): h for h, r in enumerate(np.argsort(-use[t_i])[:N])}
             lanes_a = [Lane(R) for _ in range(LANES)]
             lanes_b = [Lane(R) for _ in range(LANES)]
-            terms = 0
+            hot_a = [Lane(N) for _ in range(LANES)] if N else []
+            hot_b = [Lane(N) for _ in range(LANES)] if N else []
+            terms = hot_terms = 0
             for xi in xi_all:
                 for i in rows:
-                    for ln in lanes_a:
+                    for ln in lanes_a + hot_a:
                         ln.state[:] = 0
                     for j in range(k):
                         for t_i, (r, s) in enumerate(routes[int(wbits[i, j])]):
-                            ln = lanes_a[t_i]
-                            old = int(ln.state[r])
-                            ln.access(r, old - int(xi[j]) if sign(s) < 0 else old + int(xi[j]))
+                            h = hot_map[t_i].get(r)
+                            ln, addr = (hot_a[t_i], h) if h is not None else (lanes_a[t_i], r)
+                            old = int(ln.state[addr])
+                            ln.access(addr, old - int(xi[j]) if sign(s) < 0 else old + int(xi[j]))
                             terms += 1
+                            hot_terms += h is not None
                     # Stage B: every rail read once from each lane, and cleared
-                    for la, lb in zip(lanes_a, lanes_b):
+                    for t_i, (la, lb) in enumerate(zip(lanes_a, lanes_b)):
                         lb.state[:] = la.state
                         for r in range(R):
-                            lb.access(r, 0)
+                            if r not in hot_map[t_i]:
+                                lb.access(r, 0)
+                    for ha, hb in zip(hot_a, hot_b):
+                        hb.state[:] = ha.state
+                        for r in range(N):
+                            hb.access(r, 0)
             res = {"terms_per_weight": round(terms / weights, 4)}
+            if N:
+                res["hot_rails"] = N
+                res["hot_share_of_terms"] = round(hot_terms / terms, 4)
             tot = {}
-            for stage, lanes in (("a", lanes_a), ("b", lanes_b)):
+            for stage, lanes in (("a", [(ln, R) for ln in lanes_a] + [(ln, N) for ln in hot_a]),
+                                 ("b", [(ln, R) for ln in lanes_b] + [(ln, N) for ln in hot_b])):
                 er = ed = 0.0
                 n = flips = writes = 0
-                for ln in lanes:
-                    r_, d_, c_ = simulate_lane(ln, sims[("read", R)], sims[("dec", R)])
+                for ln, words in lanes:
+                    r_, d_, c_ = simulate_lane(ln, sims[("read", words)], sims[("dec", words)])
                     er, ed, n = er + r_, ed + d_, n + c_
                     flips, writes = flips + ln.flip, writes + ln.writes
                 tot[stage] = {"reads": n, "read": er, "decode": ed, "flips": flips, "writes": writes}
