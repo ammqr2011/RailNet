@@ -1639,6 +1639,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "Host side: Qwen3Context in create_context (MoE checkpoints refused). The whole-model RTL step for a real Qwen3 checkpoint (Qwen3-0.6B) is still to do.",
     },
+    {
+        "claim_id": "CLM-112",
+        "category": "Arithmetic energy a weight, gate level: dense MAC against RailNet",
+        "claim": "Synthesized to static CMOS gates and simulated on real Gemma 3 1B weights, routes and activations, RailNet's arithmetic (route-term adds plus one multiply-add a rail) switches less capacitance a weight than a dense MAC of the same exactness, and less than an inexact BF16 MAC on long rows.",
+        "claimed_value": "Transistors: BF16 MAC 15,914, exact dense MAC 21,076, Stage A term 3,084, Stage B rail 38,032. Per weight, RailNet / exact dense MAC 0.63 (q_proj, K = 1,152) and 0.41 (down_proj, K = 6,912); / BF16 MAC 1.03 and 0.69. Energy-optimal rails 128 (q_proj) and 256 (down_proj). 0 netlist mismatches.",
+        "source": "research/gate_level_energy_ab.py; hardware/research/gate_level_energy.md; results/gate_level_energy_ab.json; tests/unit/test_gate_level_ab.py",
+        "reproduction_command": "python research/gate_level_energy_ab.py --rows 24 --tokens 4 --out results/gate_level_energy_ab.json",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "railnet_vs_dense_exact below 0.7 for both tensors; netlist_output_mismatches all 0",
+        "actual_result": "CONFIRMED 2026-12-08: 0.626 / 0.408 against the exact MAC, 1.031 / 0.689 against the BF16 MAC; 0 mismatches in 3.06 M operations (83 s)",
+        "evidence_tier": "MEASURED (gate counts, Yosys 0.33) / SIMULATED (zero-delay switching on real operands) / MODELLED (energy as switched capacitance; whole-model rows from shapes)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Arithmetic only: Stage A's accumulator SRAM traffic (~1.9 x 96 bits a weight a token), weight / route fetch, clock and glitches are not counted (zero delay undercounts multipliers more than adders). Needs model_data_gemma3_1b (checkpoint and tokenizer) and transformers for the activations. A power analysis with a PDK's cells and SRAM macros is still to do.",
+    },
 ]
 
 

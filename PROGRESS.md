@@ -3,6 +3,25 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ (2026-12-08, /loop, ikinci yarı): kapı düzeyinde enerji A/B'si + kampanya veri panosu
+
+- **"Toplama arttı, kazanç ne?" kapı düzeyinde cevaplandı (CLM-112; kapı sayısı ÖLÇÜLDÜ, anahtarlama SİMÜLE,
+  enerji MODELLENDİ).** `research/gate_level_energy_ab.py`: dört veri yolu RTL genişliklerinde Amaranth'ta yazılıp
+  Yosys ile CMOS kapılarına (`abc -g cmos3`) sentezlendi, Gemma 3 1B katman 0'ın gerçek ağırlık, rota ve
+  aktivasyonlarıyla kapı kapı koşuldu (q_proj K=1.152, down_proj K=6.912; 24 satır × 4 token; 3,06 M işlem, her
+  netlist referansla 0 fark). Transistör: BF16 MAC 15.914, aynı kesinlikte yoğun MAC 21.076, **Aşama A terimi 3.084**,
+  Aşama B raili 38.032. **Ağırlık başına aritmetik enerji: RailNet / kesin yoğun MAC 0,63 (kısa satır) – 0,41 (uzun);
+  / BF16 MAC 1,03 – 0,69.** Model izdüşümü (MODELLENDİ): kesin MAC'e göre 0,87× (SmolLM2-135M) … 0,38× (Llama 70B);
+  BF16'ya göre başabaş ~1B (135M'de 1,45×, Gemma 3 1B 0,97×, Mistral 7B 0,70×).
+- **Rail sayısı düzeltmesi:** bir Aşama B raili 7–8 Aşama A terimi kadar enerji → enerjice en iyi rail kısa satırda
+  128, uzun satırda **256** (1024 uzun satırda %24 daha pahalı). Rail deneyinin "30B'de 1024" okuması yalnız toplama
+  sayısı için doğruydu; sunum sayfaları (TR/EN Sorular) düzeltildi ve yeniden yayımlandı.
+- **Sayılmayan (açık soru):** Aşama A her terimde sayaç SRAM'inde 48 bit oku-yaz (~1,9 × 96 bit/ağırlık/token);
+  şerit grubu başına 36.864 bit sayaç (6T'de 221 k transistör, yoğun MAC'in 10 katı). PDK'lı güç analizi hâlâ
+  araç kurulumunu bekliyor.
+- **Kampanya veri panosu** (claude.ai Data panosu "RailNet Model Kampanyası"): 11 model, özet kartları, çarpma
+  azalması / bilgi / rail deneyi grafikleri, tablo; her sayı `models.json` / `rail_sweep.json`'dan.
+
 ## YENİ (2026-12-08, /loop): tanıtım sunumu demosu + kampanya ilerlemesi
 
 - **Kampanya tamam (ÖLÇÜLDÜ, `results/model_campaign.json`):** beş aileden 11 model uçtan uca bit bit kesin —

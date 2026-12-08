@@ -363,9 +363,14 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    c) **Bulunan/düzeltilen ölçek hataları:** Gemma3 `layer_types`; kaynak kontrolü parça parça; `stream_layers`
       (hafif kesinlik koşusu); derleme döngüsü her tensörü tutuyordu (13,6 GB → 0,29 GB); parçalı indirme parça
       parça siliyor; `~/.cache/railnet/plans` tam modda büyüyor (17 GB'ı silindi) — kampanyada temizlenmeli.
-   d) **Rail sayısı satır uzunluğuna göre** (`results/rail_count_sweep.json`): kısa satırda en az toplama 256, uzun
-      satırda (K=6.912) 1024 railde. Derleyicide tensör başına K'ya göre rail seçimi + donanım maliyeti (sayaç
-      belleği R ile büyür) — tasarım iyileştirmesi adayı.
+   a2) **Kapı düzeyi enerji A/B'si YAPILDI (CLM-112, `hardware/research/gate_level_energy.md`):** aritmetik
+      ağırlık başına kesin yoğun MAC'in 0,41–0,63'ü, BF16 MAC'in 0,69–1,03'ü. Kalan: bellek (Aşama A sayaç SRAM
+      oku-yaz) dahil güç — sky130 araçları (a) ile; ya da sayaç trafiğini azaltan tasarım: rotaları satır içinde
+      raile göre sıralayıp her rail için yazmaçta toplamak (sayaç belleği yok, ama aktivasyon rastgele okunur ve
+      terim başına girdi indeksi saklanır) — ödünleşim ölçülmeli.
+   d) **Rail sayısı** (`results/rail_count_sweep.json` + CLM-112): toplama sayısına göre uzun satırda 1024, ama
+      **enerjiye göre kısa satırda 128, uzun satırda 256** (Aşama B raili = 7–8 Aşama A terimi). Derleyicide tensör
+      başına enerjiye göre rail seçimi (kısa satırlara 128; küçük modellerde BF16'ya karşı fark kapanır) — aday.
    e) **Sunum:** TR `docs/presentation/railnet_hikaye.html`, EN `railnet_story_en.html` (claude.ai'de yayımlı, birbirine
       bağlı). Kullanıcıya açık sorular: okuduğu nörobilim kitabının adı; eski slayt destesi silinsin mi.
    f) Hâlâ açık: Qwen'in iki birim + şeritlerle Verilator tam modeli (yalnız koşulmalı), Qwen3-0.6B kart üstü tam

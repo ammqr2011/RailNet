@@ -1,0 +1,116 @@
+# What one weight costs: dense multiply-accumulate against RailNet, at the gate level
+
+`research/gate_level_energy_ab.py` → `results/gate_level_energy_ab.json` (CLM-112).
+
+RailNet trades multiplies for adds: a row of K inputs costs R multiplies (Stage B, one a rail)
+and about K·t + R adds (Stage A, t route terms a weight), against a dense unit's K multiplies
+and K adds. With t ≈ 1.9 the adds roughly double. This note answers what that trade is worth
+in the arithmetic. It uses gates synthesized from our own RTL widths and real data, not
+per-operation energies from the literature.
+
+## Method
+
+Four combinational datapaths are written in Amaranth at the RTL's own widths and synthesized
+by Yosys 0.33 to static CMOS gates (`synth -flatten; abc -g cmos3`: NAND, NOR, AOI3, OAI3, NOT):
+
+| Datapath | What it does | Transistors |
+|---|---|---|
+| `dense_bf16` | BF16 activation × BF16 weight, the product added into an FP32 accumulator: a typical accelerator's MAC, **not exact** | 15,914 |
+| `dense_exact` | 32-bit block-fixed activation × BF16 weight, shifted by the weight's exponent, added into a 101-bit integer accumulator: a dense MAC **as exact as RailNet** | 21,076 |
+| `rail_a` | RailNet Stage A, one route term: acc ± x (48-bit accumulator, 32-bit activation), as in `StageALaneBatched` | **3,084** |
+| `rail_b` | RailNet Stage B, one rail: s = G0 + G1 + G2, s × (± significand), shifted, added into the 115-bit accumulator, as in `StageBExact` | 38,032 |
+
+Each netlist is then simulated gate by gate on the operand stream that real rows produce.
+The data are Gemma 3 1B layer 0's `q_proj` (K = 1,152) and `down_proj` (K = 6,912): their
+real BF16 weights, their real 256-rail routes from the compiler, and real activations (the
+layer's inputs for a short English prompt, from transformers in fp32, its last four positions).
+Twenty-four rows of each tensor were simulated, 110,592 and 663,552 weights.
+
+Each gate output's toggles are counted and weighted by the capacitance it switches: 2 units
+for each gate input it drives, plus its driver's drains. This is a zero-delay
+switched-capacitance proxy. Per weight, a dense unit does 1 operation. RailNet does t Stage A
+operations, where t is the measured route terms per weight (1.84 and 1.90), plus R / K
+Stage B operations.
+
+**Every netlist's output matched its Python golden model on every simulated operation** (0
+mismatches in 3.06 M operations). That includes the FP32 adder, which matches numpy's float32
+rounding.
+
+## Results
+
+| | q_proj, K = 1,152 | down_proj, K = 6,912 |
+|---|---|---|
+| switched capacitance / op: dense BF16 | 7,299 | 7,244 |
+| dense exact | 12,015 | 12,233 |
+| RailNet Stage A (one term) | 2,218 | 2,278 |
+| RailNet Stage B (one rail) | 15,550 | 17,900 |
+| **per weight: RailNet** (Stage A + Stage B) | 7,527 (4,072 + 3,456) | 4,991 (4,328 + 663) |
+| **RailNet / dense exact** | **0.63** | **0.41** |
+| **RailNet / dense BF16** | **1.03** | **0.69** |
+| logic for one weight a cycle: RailNet / dense exact | 0.84 | 0.51 |
+| RailNet / dense BF16 | 1.11 | 0.67 |
+
+- **The gain is real, and it is in the adder.** A Stage A term costs about a fifth of an exact
+  dense MAC and less than a third of a BF16 MAC. Two of them per weight still cost less than
+  one dense operation.
+- **Stage B is the expensive operation.** One rail's multiply-add costs 7 to 8 Stage A terms. It
+  is cheap per weight only because a row needs R of them, not K. On the short row it is
+  46 % of RailNet's arithmetic; on the long row it is 13 %.
+- **Against a BF16 MAC that is not exact,** RailNet is level on short rows and about 30 % lower on
+  long rows, while being bit-exact.
+
+### Rails, by energy rather than by adds
+
+The rail sweep (`results/rail_count_sweep.json`) counted adds: on the long row they keep
+falling up to 1,024 rails. Weighted by the energies above (t(R) Stage A terms + R / K Stage B
+rails a weight):
+
+| rails | q_proj: / dense exact | down_proj: / dense exact |
+|---|---|---|
+| 128 | **0.536** | 0.472 |
+| 256 | 0.627 | **0.408** |
+| 512 | 0.894 | 0.441 |
+| 1,024 | 1.448 | 0.505 |
+
+The energy optimum is at fewer rails than the add optimum: 128 for the short row, 256 for the
+long one. On the long row, 1,024 rails cost 24 % more than 256. **This corrects the earlier
+reading of the sweep** (CHANGELOG, the story pages' Questions) that 30B-scale rows should use
+1,024 rails. That holds for add counts, not for energy. Choosing rails per tensor by energy
+(128 for short rows) is the design step this suggests.
+
+### Whole models (MODELLED)
+
+The per-weight Stage B rate of a model is 1 minus its multiply saving (`results/mul_reduction_by_model.json`).
+With t = 1.886, the campaign's mean route terms (1.928 at most), and the per-op energies above:
+
+| model | RailNet / dense exact | RailNet / dense BF16 |
+|---|---|---|
+| SmolLM2-135M | 0.87 | 1.45 |
+| Gemma 3 270M | 0.79 | 1.31 |
+| Qwen2.5-0.5B | 0.65 | 1.08 |
+| Gemma 3 1B | 0.58 | 0.97 |
+| Gemma 3 4B | 0.46 | 0.77 |
+| Mistral 7B | 0.42 | 0.70 |
+| Qwen2.5-32B | 0.40 | 0.67 |
+| Llama 3.1 70B | 0.38 | 0.64 |
+
+RailNet always needs less arithmetic energy than a dense unit of the same exactness. Against an
+inexact BF16 unit it breaks even around 1B parameters and costs more below that, because short
+rows make Stage B frequent. Below that size, 128 rails would help.
+
+## What this does not count
+
+- **Memory.** RailNet's Stage A reads and writes a 48-bit rail accumulator for every term:
+  about 1.9 × 96 bits a weight per token, in SRAM next to the adder. A dense unit keeps its
+  accumulator in one register. Both read their weights: 16 bits a weight, or RailNet's
+  11.39-bit coded routes, once for a batch of tokens. Those accumulators are 3 × 256 × 48 =
+  36,864 bits a lane group; in 6-transistor cells that is 221,184 transistors, ten times the
+  dense MAC. This is the cost a full power analysis (sky130, with the SRAM macros) has to
+  weigh against the arithmetic gain. It is the open question.
+- **Glitches.** Zero-delay simulation misses them, and they are largest in multipliers. The
+  dense designs, and Stage B, are undercounted more than Stage A's adder.
+- **The clock and the registers,** and anything outside the four datapaths.
+
+Evidence tier: gate counts MEASURED (synthesis); switching SIMULATED (zero-delay, real
+operands); energy per weight MODELLED (switched capacitance, not a power analysis with a PDK's
+cell library); whole-model rows MODELLED from shapes.
