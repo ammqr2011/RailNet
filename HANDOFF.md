@@ -349,6 +349,28 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
+00. **(2026-12-08, /loop) Kampanya, ölçeklenme, sunum** (PROGRESS'in en üstü):
+   a) **Enerji A/B (kullanıcının sorusu: "toplama arttı, kazanç ne?")** — sky130'da aynı iş hacminde klasik BF16
+      çarp-topla tile'ı ile RailNet tile'ının güç/alanı. Araçlar bu konteynerde yok (yalnız Yosys/Verilator):
+      litex-hub conda kanalı erişilebilir (`conda.anaconda.org/litex-hub/linux-64`: openroad 2.0_12381 = önceki
+      sky130 koşusunun sürümü, OpenSTA içinde); `open_pdks.sky130a` noarch kanalında (2026-12-08'de 503 verdi);
+      github.com 403 (volare'nin varsayılanı çalışmaz). micromamba conda-forge'dan tarball olarak indirilebilir.
+   b) **Kampanya:** 8 model kesin + HF ile aynı (SmolLM2-135M/360M, Gemma 3 270M/1B, Qwen2.5-0.5B/1.5B,
+      Qwen3-0.6B, TinyLlama 1.1B); Mistral 7B derlendi (225/225), hafif kesinlik koşusu sürüyor; Qwen3-1.7B ve
+      Gemma 3 4B derleme sızıntısı yüzünden ölmüştü → `campaign/queue3.sh` yeniden indirip `--resume` ile bitiriyor.
+      Gemma 3 4B'nin host çalışma zamanı HF ile aynı (argmax 3/3, greedy 3/3). Mistral'ın HF karşılaştırması
+      14,5 GB RAM ister (bu oturuma sığmaz) → katman katman bir HF referansı ya da atla.
+   c) **Bulunan/düzeltilen ölçek hataları:** Gemma3 `layer_types`; kaynak kontrolü parça parça; `stream_layers`
+      (hafif kesinlik koşusu); derleme döngüsü her tensörü tutuyordu (13,6 GB → 0,29 GB); parçalı indirme parça
+      parça siliyor; `~/.cache/railnet/plans` tam modda büyüyor (17 GB'ı silindi) — kampanyada temizlenmeli.
+   d) **Rail sayısı satır uzunluğuna göre** (`results/rail_count_sweep.json`): kısa satırda en az toplama 256, uzun
+      satırda (K=6.912) 1024 railde. Derleyicide tensör başına K'ya göre rail seçimi + donanım maliyeti (sayaç
+      belleği R ile büyür) — tasarım iyileştirmesi adayı.
+   e) **Sunum:** TR `docs/presentation/railnet_hikaye.html`, EN `railnet_story_en.html` (claude.ai'de yayımlı, birbirine
+      bağlı). Kullanıcıya açık sorular: okuduğu nörobilim kitabının adı; eski slayt destesi silinsin mi.
+   f) Hâlâ açık: Qwen'in iki birim + şeritlerle Verilator tam modeli (yalnız koşulmalı), Qwen3-0.6B kart üstü tam
+      adım, kampanya istatistik sayfası (grafikli).
+
 0a. **(2026-12-05, /loop) Yan yana katman birimleri** (`LayerSeqArray`, CLM-108; PROGRESS'in en üstü). Toplu decode'da
    tek sıralayıcı darboğazdı (B=64'te geçişin %87'si); 8 birim 4,2× (MODELLENDİ). Açık işler:
    a) Birimler × KV kart belleğinde, Gemma ölçeğinde çevrim ölçümü (Verilator köprüsü toplu kartı henüz sürmüyor:
