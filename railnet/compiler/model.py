@@ -461,13 +461,20 @@ def compile_model(
             with ProcessPoolExecutor(max_workers=int(jobs)) as pool:
                 futures = {pool.submit(_compile_one, spec): spec for spec in remaining}
                 for fut in as_completed(futures):
-                    spec = futures[fut]
+                    # pop: a finished future keeps its result -- a compiled tensor with
+                    # its route ids, 8 bytes a weight -- for as long as anything holds the
+                    # future; the dict held every one until the pool closed (13.6 GB of
+                    # them twenty tensors into Mistral 7B's layers).
+                    spec = futures.pop(fut)
                     try:
                         result = fut.result()
                     except BrokenProcessPool:
                         broken = True
                         continue
+                    finally:
+                        del fut
                     _store(spec, result)
+                    del result
                     remaining.remove(spec)
                     stored += 1
                     # Flush often: a parallel run is long, and --resume rebuilds

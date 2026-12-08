@@ -104,6 +104,8 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
 .rrow.no .t{background:repeating-linear-gradient(45deg,rgba(255,79,163,.18) 0 6px,transparent 6px 12px)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .chips span{font:500 13.5px Inter,sans-serif;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink)}
+#lang{position:fixed;top:max(14px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));z-index:7;font:600 13px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 13px;text-decoration:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#lang:hover{border-color:var(--cyan)}
 .kin{display:block}
 .kin span{display:inline-block;opacity:1}
 .kin.go span{animation:pop .7s cubic-bezier(.2,.8,.2,1.2) both;animation-delay:calc(var(--i)*45ms)}
@@ -139,6 +141,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
 
 <canvas id="gl" aria-hidden="true"></canvas>
 <div id="bar"></div>
+<a id="lang" href="https://claude.ai/artifact/2FXn8Z93gZnHzSYBBrrAPt" hreflang="en" aria-label="Read this in English">English</a>
 <nav id="dots" aria-label="Bölümler"></nav>
 <div id="load">3D sahne yükleniyor…</div>
 
