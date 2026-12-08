@@ -710,7 +710,9 @@ def create_context(config: dict) -> TransformerContext:
 
     if "gemma" in model_type:
         return GemmaContext(config)
-    if "llama" in model_type:
+    if "llama" in model_type or model_type == "mistral":  # Mistral: Llama's block
+        if model_type == "mistral" and config.get("sliding_window"):
+            raise NotImplementedError("a Mistral with a sliding window is not supported")
         return LlamaContext(config)
     if model_type.startswith("qwen3"):
         if "moe" in model_type:
