@@ -208,7 +208,7 @@ def main() -> int:
     from railnet.runtime.card_lm_head import CardArgmax
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
-    from railnet.transformer import QwenContext, rms_norm
+    from railnet.transformer import GemmaContext, LlamaContext, Qwen3Context, rms_norm
 
     report: dict = {
         "description": __doc__.split("\n\n")[0],
@@ -228,12 +228,19 @@ def main() -> int:
         model.n_layers = min(args.layers, model.n_layers)
     ctx = model.ctx
     L = model.n_layers
-    qwen = isinstance(ctx, QwenContext)
-    report["model_family"] = "qwen2" if qwen else "gemma3"
+    # Qwen2, Qwen3 and Llama run qwen2_program (SiLU, one rotary table; Qwen2's q / k / v
+    # biases, Qwen3's head norms); Gemma3 gemma3_program. ("qwen" below: the former.)
+    qwen = not isinstance(ctx, GemmaContext)
+    qwen3 = isinstance(ctx, Qwen3Context)
+    llama = isinstance(ctx, LlamaContext)
+    family = "gemma3" if not qwen else ("qwen3" if qwen3 else ("llama" if llama else "qwen2"))
+    report["model_family"] = family
     if qwen:  # (the module's first line names Gemma3, the run it was written for)
+        what = {"qwen2": "q / k / v biases", "qwen3": "q / k head norms, no biases",
+                "llama": "no biases"}[family]  # fmt: skip
         report["description"] = (
             f"{Path(args.model).parent.name} decode steps run wholly by the card RTL: "
-            "the layer sequencer's program (Qwen2: SiLU, q / k / v biases, one rotary table)."
+            f"the layer sequencer's program ({family}: SiLU, {what}, one rotary table)."
         )
     # the card first: its build (Verilator, its C++ compile some GB) needs only the model's
     # shapes, before the host's reference holds the checkpoint and the LM head too
@@ -241,7 +248,8 @@ def main() -> int:
     head_id = L * len(ROLES)
     windows = [None if qwen else ctx.attn_window(b) for b in range(L)]
     if qwen:
-        lay = Qwen2Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
+        lay = Qwen2Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K,
+                          biases=family == "qwen2", qk_norms=qwen3)  # fmt: skip
         prog = qwen2_program(lay, ctx.q_scale, head_id=head_id)
     else:
         lay = Gemma3Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
