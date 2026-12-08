@@ -1682,7 +1682,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (gate counts) / SIMULATED (read-port and decoder switching, zero-delay, real streams) / MODELLED (flip-flop clock and data constants, energy a weight)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "Flip-flop constants (16 clock, 12 data units) varied x0.5 / x2: the ratios move by at most 0.13. Not counted: weight / route fetch (dense 16 bits a weight, RailNet 11.39 coded), codebook lookups, clock tree, glitches. An SRAM macro is the other choice for the accumulators; its read energy needs a PDK. Grouping a row's terms by rail cuts accumulator accesses 8.4-43x (measured counts) at the cost of activation reads, not yet measured.",
+        "notes": "Flip-flop constants (16 clock, 12 data units) varied x0.5 / x2: the ratios move by at most 0.13. Not counted: weight / route fetch (dense 16 bits a weight, RailNet 11.39 coded), codebook lookups, clock tree, glitches. An SRAM macro is the other choice for the accumulators; its read energy needs a PDK. Grouping a row's terms by rail cuts accumulator accesses 8.4-43x (measured counts) at the cost of activation reads: measured in CLM-115.",
+    },
+    {
+        "claim_id": "CLM-115",
+        "category": "A rail-grouped Stage A (no rail accumulators): negative result",
+        "claim": "Taking a row's terms in rail order removes Stage A's rail accumulators but saves only 2-19 % of the energy a weight, because each term's random activation read costs about what the accumulator read did, while the route stream grows 40-51 %.",
+        "claimed_value": "Gemma 3 1B layer 0: energy / the streaming form 0.81 / 0.92 (q_proj, 256 / 128 rails), 0.92 / 0.98 (down_proj); / BF16 MAC 1.46-1.67; route stream 16.0-17.2 bits a weight against 11.39; activation read 2,200-2,590 units a term (1,152-word banks, 304,736-transistor read port).",
+        "source": "research/gate_level_gather_ab.py; hardware/research/gate_level_energy.md; results/gate_level_gather_ab.json",
+        "reproduction_command": "python research/gate_level_gather_ab.py --rows 8 --tokens 2 --out results/gate_level_gather_ab.json",
+        "reproduction_timeout_s": 7200,
+        "expected_result": "gathered_vs_streaming between 0.75 and 1.0 for every tensor and rail count; route stream above 15 bits a weight",
+        "actual_result": "CONFIRMED 2026-12-08: 0.812 / 0.923 / 0.920 / 0.981; 17.16 / 16.90 / 15.97 / 16.49 bits a weight",
+        "evidence_tier": "MEASURED (gate counts; route-stream entropy of the real gaps) / SIMULATED (read-port switching, zero-delay, real streams) / MODELLED (flip-flop constants, energy a weight)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "A negative result kept on record. The stream size is an order-0 entropy bound (a sign a term, a rail id and count a group added). Both forms share a per-term floor (random wide read ~2,200-2,600, adder ~2,250, clocked register ~900-1,200 units); beating an inexact BF16 MAC needs ~30 % off it.",
     },
 ]
 

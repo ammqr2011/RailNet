@@ -33,6 +33,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   lehine): ağırlık belleği trafiği (11,39 / 16 bit). Kaldıraç (ölçülen sayım): satırın terimlerini raile göre gruplamak
   sayaç erişimini 8,4× (q_proj) – 43× (down_proj) azaltır; bedeli aktivasyonların satır sırasıyla okunması (ölçülecek).
   Rail kullanımı çarpık: en sık 16 rail terimlerin %43–49'u.
+- **Raile göre gruplanmış A aşaması ölçüldü — olumsuz sonuç (CLM-115):** sayaçlar kalkıyor ama her terim aktivasyonunu
+  bankalı bir tampondan rastgele okuyor (terim başına 2.200–2.590 birim, sayaç okuması kadar). Enerji akış biçimine göre
+  0,81–0,98× (yalnız %2–19 az), rota akışı 11,39 → 16,0–17,2 bit/ağırlık (+%40–51). Ortak taban: terim başına geniş
+  rastgele okuma + toplayıcı + saatli yazmaç; BF16 MAC'i geçmek için ~%30 inmeli (daha dar kelimeler, sıcak rail
+  yazmaç kümesi, daha ucuz saatleme).
 - **Qwen3-0.6B kart RTL'inde adım 0 bit bit kesin (SİMÜLE):** gizli durum 1024/1024, son norm 1024/1024, top-8 ve
   token 15846 ana makineninki; 61,8 M çevrim, 7,1 k çevrim/s (Qwen2.5'te ~80 k), 8.751 s. Adım 1 koşuyor (~2,4 sa;
   `timeout` sarmalayıcısı kaldırıldı, süreç 4777). İkisi bitince CLM-111'e.

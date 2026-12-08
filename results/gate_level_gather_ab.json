@@ -1,0 +1,146 @@
+{
+ "description": "Rail-grouped Stage A (terms in rail order, each rail summed in one register and sent to Stage B; no rail accumulators) against the streaming Stage A of CLM-114, gate level on Gemma 3 1B layer-0 real data; with the route stream such an order needs.",
+ "evidence_tier": "gate counts MEASURED; activation-read switching SIMULATED (zero-delay, real streams); flip-flop constants and energy per weight MODELLED; route-stream bits MEASURED as entropy",
+ "flip_flop_constants": {
+  "clock_per_clocked_cycle": 16.0,
+  "data_per_toggle": 12.0
+ },
+ "current_coded_stream_bits_per_weight": 11.39,
+ "rows": [
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "K": 1152,
+   "rows": [
+    16,
+    41,
+    76,
+    275,
+    314,
+    520,
+    648,
+    865
+   ],
+   "tokens": 2,
+   "weights": 18432,
+   "activation_buffer": {
+    "bank_words": 1152,
+    "banks": 1,
+    "read_port_transistors_a_bank": 304736
+   },
+   "by_rails": {
+    "256": {
+     "terms_per_weight": 1.8338,
+     "groups_per_row": 150.0,
+     "per_term": {
+      "adder": 2217.8,
+      "activation_read": 2580.0,
+      "register": 957.0
+     },
+     "stage_b_per_weight": 2024.7,
+     "gathered_per_weight": 12577.6,
+     "route_stream": {
+      "gap_entropy_bits": 7.226,
+      "groups_per_row": 149.0,
+      "terms_per_row": 2113.5,
+      "bits_per_weight": 17.16,
+      "note": "order-0 entropy of the gaps + a sign a term + rail id and count a group"
+     },
+     "streaming_per_weight": 15495.9,
+     "gathered_vs_streaming": 0.812,
+     "gathered_vs_dense_exact": 0.909,
+     "gathered_vs_dense_bf16": 1.588
+    },
+    "128": {
+     "terms_per_weight": 2.1308,
+     "groups_per_row": 89.9,
+     "per_term": {
+      "adder": 2217.8,
+      "activation_read": 2289.4,
+      "register": 949.9
+     },
+     "stage_b_per_weight": 1213.2,
+     "gathered_per_weight": 12840.9,
+     "route_stream": {
+      "gap_entropy_bits": 6.403,
+      "groups_per_row": 89.8,
+      "terms_per_row": 2448.4,
+      "bits_per_weight": 16.9,
+      "note": "order-0 entropy of the gaps + a sign a term + rail id and count a group"
+     },
+     "streaming_per_weight": 13906.1,
+     "gathered_vs_streaming": 0.923,
+     "gathered_vs_dense_exact": 0.928,
+     "gathered_vs_dense_bf16": 1.621
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "K": 6912,
+   "rows": [
+    330,
+    473,
+    518,
+    564,
+    721,
+    818,
+    940,
+    949
+   ],
+   "tokens": 2,
+   "weights": 110592,
+   "activation_buffer": {
+    "bank_words": 1152,
+    "banks": 6,
+    "read_port_transistors_a_bank": 304736
+   },
+   "by_rails": {
+    "256": {
+     "terms_per_weight": 1.9012,
+     "groups_per_row": 175.0,
+     "per_term": {
+      "adder": 2278.3,
+      "activation_read": 2587.1,
+      "register": 918.3
+     },
+     "stage_b_per_weight": 453.2,
+     "gathered_per_weight": 11449.0,
+     "route_stream": {
+      "gap_entropy_bits": 7.162,
+      "groups_per_row": 174.8,
+      "terms_per_row": 13118.5,
+      "bits_per_weight": 15.97,
+      "note": "order-0 entropy of the gaps + a sign a term + rail id and count a group"
+     },
+     "streaming_per_weight": 12442.5,
+     "gathered_vs_streaming": 0.92,
+     "gathered_vs_dense_exact": 0.816,
+     "gathered_vs_dense_bf16": 1.458
+    },
+    "128": {
+     "terms_per_weight": 2.3919,
+     "groups_per_row": 85.0,
+     "per_term": {
+      "adder": 2278.3,
+      "activation_read": 2201.0,
+      "register": 913.6
+     },
+     "stage_b_per_weight": 220.1,
+     "gathered_per_weight": 13119.3,
+     "route_stream": {
+      "gap_entropy_bits": 5.81,
+      "groups_per_row": 83.1,
+      "terms_per_row": 16503.2,
+      "bits_per_weight": 16.49,
+      "note": "order-0 entropy of the gaps + a sign a term + rail id and count a group"
+     },
+     "streaming_per_weight": 13375.5,
+     "gathered_vs_streaming": 0.981,
+     "gathered_vs_dense_exact": 0.935,
+     "gathered_vs_dense_bf16": 1.671
+    }
+   }
+  }
+ ],
+ "seconds": 576.6
+}

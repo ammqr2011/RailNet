@@ -215,3 +215,44 @@ next measurement.
 Rail use is also skewed. The 16 most used rails take 43-49 % of the terms, and the 64 most
 used take 80-86 %. A small register file for the busiest rails would make most reads
 cheaper.
+
+## Rail-grouped Stage A: the accumulators removed, the read moved (CLM-115)
+
+`research/gate_level_gather_ab.py` → `results/gate_level_gather_ab.json`. A row's terms are
+taken in rail order. Each rail's sum builds in one 48-bit register and goes straight to
+Stage B: there are no rail accumulators. Each term then reads its activation from the
+row's activation buffer at a random address. The buffer is built in banks of 1,152 words of
+32 bits; a read runs its own bank's one-hot AND-OR port (304,736 transistors), and the other
+banks hold their addresses. The port is simulated on the real address streams. The route
+stream must then name each term's input: its size is measured as the entropy of the real
+gaps between inputs within a rail's group, plus a sign a term and a rail id with a count
+per group.
+
+| | q_proj 256 | q_proj 128 | down_proj 256 | down_proj 128 |
+|---|---|---|---|---|
+| per term: activation read | 2,580 | 2,289 | 2,587 | 2,201 |
+| per term: adder + register | 3,175 | 3,168 | 3,197 | 3,192 |
+| Stage B, rail groups a row | 150 | 90 | 175 | 85 |
+| **energy / the streaming form (CLM-114)** | **0.81** | **0.92** | **0.92** | **0.98** |
+| / dense exact MAC | 0.91 | 0.93 | 0.82 | 0.94 |
+| / dense BF16 MAC | 1.59 | 1.62 | 1.46 | 1.67 |
+| route stream, bits a weight (coded stream today: 11.39) | 17.2 | 16.9 | 16.0 | 16.5 |
+
+**A negative result.** Removing the accumulators saves 2-19 % of the energy, because the
+activation read that takes their place costs about as much as the accumulator read did.
+The route stream grows 40-51 %. When weights come from outside the chip, that growth is
+likely to cost more than the 2-19 % saves. Stage B gets cheaper, since a row visits only
+the rails it uses (85-175 instead of 128-256), but Stage B was never the dominant cost.
+
+**What the two forms share is the floor.** In either form a route term costs a random read
+of a wide word (about 2,200-2,600 units), an adder (about 2,250) and a clocked register
+(about 900-1,200). Beating an inexact BF16 MAC (about 7,900 units a weight with its
+register) at 1.9 terms a weight needs about 4,150 units a term: roughly 30 % less than now.
+These levers act on that floor:
+- **narrower words.** 48-bit accumulators and 32-bit activations set the read, adder and
+  register widths. Exactness against the card's golden model holds at any width the sums
+  fit, so the width is a choice that the BF16 datapath study measures in output mismatches.
+- **a small register file for the busiest rails.** The 16 busiest rails take 43-49 % of
+  the terms, and a 16-word read is far cheaper than a 256-word one.
+- **flip-flop clocking.** 768 units a term go to clocking a 48-bit word; latch-based
+  register files or a held clock between same-rail terms cut this.

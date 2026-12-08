@@ -364,10 +364,11 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       (hafif kesinlik koşusu); derleme döngüsü her tensörü tutuyordu (13,6 GB → 0,29 GB); parçalı indirme parça
       parça siliyor; `~/.cache/railnet/plans` tam modda büyüyor (17 GB'ı silindi) — kampanyada temizlenmeli.
    a1) **Sayaç belleği dahil (CLM-114):** RailNet kesin yoğun MAC'le başa baş (0,89–1,12×), BF16'dan pahalı (1,6–2,0×);
-      sayaç okuması darboğaz. **Sıradaki en önemli tasarım işi: sayaç erişimlerini azaltmak.** (i) Satırın terimlerini
-      raile göre gruplamak (8–43× az sayaç erişimi; aktivasyon tamponu okuması ölçülmeli — aynı kapı yöntemiyle K
-      kelimelik tek-sıcak okuma); (ii) sıcak rail önbelleği (16 rail terimlerin %43–49'u); (iii) toplu tokenlarda
-      çözücü/kelime hattı maliyetinin paylaşılması. Bunlardan biri RTL'de denenmeli.
+      sayaç okuması darboğaz. (i) Raile göre gruplama ÖLÇÜLDÜ (CLM-115): olumsuz — aktivasyon okuması sayaç okuması
+      kadar pahalı, enerji yalnız %2–19 az, rota akışı +%40–51. **Sıradaki:** terim başına tabanı (~5.700 birim:
+      rastgele geniş okuma + toplayıcı + saatli yazmaç) ~%30 indirmek — (a) daha dar kelimeler (48 bit sayaç / 32 bit
+      aktivasyon; `research/bf16_datapath_study.py` uyumsuzluk oranlarıyla), (b) sıcak rail yazmaç kümesi (16 rail
+      terimlerin %43–49'u; iki düzeyli okuma kapı düzeyinde ölçülmeli), (c) aynı raile ardışık terimlerde saati tutmak.
    a2) **Kapı düzeyi enerji A/B'si YAPILDI (CLM-112, `hardware/research/gate_level_energy.md`):** aritmetik
       ağırlık başına kesin yoğun MAC'in 0,41–0,63'ü, BF16 MAC'in 0,69–1,03'ü. Kalan: bellek (Aşama A sayaç SRAM
       oku-yaz) dahil güç — sky130 araçları (a) ile; ya da sayaç trafiğini azaltan tasarım: rotaları satır içinde
