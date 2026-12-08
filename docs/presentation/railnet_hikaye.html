@@ -283,7 +283,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
     <p><b>Aritmetik enerji (literatür, ölçüm değil):</b> 45 nm’de 16 bitlik kayan noktalı bir çarpma ≈1,1 pJ, 32 bitlik kayan noktalı bir toplama ≈0,9 pJ, 32 bitlik bir tam sayı toplama ≈0,1 pJ harcıyor.<sup><a href="#k5">5</a></sup> Klasik yol ağırlık başına bir çarpma ve bir kayan noktalı toplama yapıyor; RailNet ise yaklaşık 1,9 ucuz tam sayı toplaması.</p>
     <p><b>Dürüst uyarı:</b> yapay zekâda enerjinin çoğu aritmetiğe değil, veri taşımaya gidiyor. RailNet’te her terim bir sayaca oku-topla-yaz demek; bu bellek erişimi çarpmadan kazanılanı yiyebilir. Enerjiyi henüz ölçmedik. Sıradaki deney: sky130’da klasik bir BF16 çarp-topla tile’ı ile RailNet tile’ını aynı akışta, aynı iş hacminde karşılaştırmak.</p>
     <div class="stats">
-     <div class="stat c"><b>Bit bit</b><span>8 gerçek model referansla aynı bitleri veriyor; GPU’lar bunu garanti etmiyor</span></div>
+     <div class="stat c"><b>Bit bit</b><span>11 gerçek model referansla aynı bitleri veriyor; GPU’lar bunu garanti etmiyor</span></div>
      <div class="stat m"><b>%29</b><span>daha az ağırlık belleği: ağırlık başına 11,39 bit, BF16’da 16</span></div>
      <div class="stat g"><b>Bant genişliği</b><span>token hızını sınırlayan şey; daha küçük ağırlık, doğrudan daha çok token</span></div>
     </div>
@@ -300,9 +300,9 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
   <details>
    <summary>Bu kaç gerçek modelde denendi?</summary>
    <div class="ans">
-    <p>Dört aileden sekiz model, CPU yolunda referansla bit bit aynı çıktı ve sekizi de Hugging Face’in kendi yazılımıyla aynı cevapları verdi:</p>
-    <div class="chips"><span>SmolLM2-135M</span><span>Gemma 3 270M</span><span>SmolLM2-360M</span><span>Qwen2.5-0.5B</span><span>Qwen3-0.6B</span><span>Gemma 3 1B</span><span>TinyLlama 1.1B</span><span>Qwen2.5-1.5B</span></div>
-    <p class="note">Toplam 2,1 milyardan fazla ağırlık, 0 bit hatası. Mistral 7B’nin derlemesi sürüyor.</p>
+    <p>Beş aileden on bir model (Gemma 3, Llama, Mistral, Qwen2, Qwen3) CPU yolunda referansla bit bit aynı çıktı. Hugging Face’in kendi yazılımıyla karşılaştırılan on modelin onu da aynı cevapları verdi:</p>
+    <div class="chips"><span>SmolLM2-135M</span><span>Gemma 3 270M</span><span>SmolLM2-360M</span><span>Qwen2.5-0.5B</span><span>Qwen3-0.6B</span><span>Gemma 3 1B</span><span>TinyLlama 1.1B</span><span>Qwen2.5-1.5B</span><span>Qwen3-1.7B</span><span>Gemma 3 4B</span><span>Mistral 7B</span></div>
+    <p class="note">Toplam 18,3 milyar parametre: 18,0 milyar ağırlık ve 4,07 milyon logit karşılaştırıldı, 0 bit hatası. Mistral 7B’nin Hugging Face karşılaştırması bu oturumun belleğine sığmadığı için yapılmadı.</p>
    </div>
   </details>
  </div>
@@ -343,7 +343,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
    <li>sky130 tile: <code>results/sky130_exact_tile_sram.json</code> (OpenLane 2, sky130A).</li>
    <li>Kart hızları ve 32B modeli: <code>results/scale_32b.json</code>, <code>docs/MAIN_DESIGN.md</code>.</li>
    <li>Çarpma azalması: <code>railnet/analysis/compute.py</code>; modellerin boyutları kendi <code>config.json</code> dosyalarından.</li>
-   <li>Kesinlik: Gemma 3 1B, Qwen2.5-0.5B ve SmolLM2-135M referansla bit bit aynı (<code>results/*_end_to_end.json</code>).</li>
+   <li>Kesinlik: beş aileden 11 model referansla bit bit aynı (<code>results/model_campaign.json</code>, <code>results/*_end_to_end.json</code>).</li>
   </ol>
  </div>
 </footer>

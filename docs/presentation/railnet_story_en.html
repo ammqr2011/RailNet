@@ -283,7 +283,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
     <p><b>Arithmetic energy (from the literature, not measured):</b> at 45 nm, a 16-bit floating-point multiplication costs about 1.1 pJ, a 32-bit floating-point addition about 0.9 pJ, and a 32-bit integer addition about 0.1 pJ.<sup><a href="#k5">5</a></sup> The conventional path performs one multiplication and one floating-point addition per weight; RailNet performs about 1.9 cheap integer additions.</p>
     <p><b>An honest caveat:</b> in AI, most of the energy goes into moving data, not into arithmetic. In RailNet, every term means a read, an addition and a write on a counter, and that memory traffic could eat into what the missing multiplications save. We have not measured energy yet. The next experiment builds a conventional BF16 multiply-accumulate tile and the RailNet tile with the same sky130 flow, at the same throughput, and compares them side by side.</p>
     <div class="stats">
-     <div class="stat c"><b>Bit-exact</b><span>8 real models give the reference’s exact bits; GPUs do not guarantee this</span></div>
+     <div class="stat c"><b>Bit-exact</b><span>11 real models give the reference’s exact bits; GPUs do not guarantee this</span></div>
      <div class="stat m"><b>29%</b><span>less weight memory: 11.39 bits per weight instead of BF16’s 16</span></div>
      <div class="stat g"><b>Bandwidth</b><span>is what limits token speed; smaller weights mean more tokens per second</span></div>
     </div>
@@ -300,9 +300,9 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
   <details>
    <summary>How many real models has it been tested on?</summary>
    <div class="ans">
-    <p>Eight models from four families give the reference’s exact bits on the CPU path, and all eight return the same answers as Hugging Face’s own implementation:</p>
-    <div class="chips"><span>SmolLM2-135M</span><span>Gemma 3 270M</span><span>SmolLM2-360M</span><span>Qwen2.5-0.5B</span><span>Qwen3-0.6B</span><span>Gemma 3 1B</span><span>TinyLlama 1.1B</span><span>Qwen2.5-1.5B</span></div>
-    <p class="note">More than 2.1 billion weights checked in total, with zero bit errors. Mistral 7B is still compiling.</p>
+    <p>Eleven models from five families (Gemma 3, Llama, Mistral, Qwen2 and Qwen3) give the reference’s exact bits on the CPU path. All ten that were compared with Hugging Face’s own implementation return the same answers:</p>
+    <div class="chips"><span>SmolLM2-135M</span><span>Gemma 3 270M</span><span>SmolLM2-360M</span><span>Qwen2.5-0.5B</span><span>Qwen3-0.6B</span><span>Gemma 3 1B</span><span>TinyLlama 1.1B</span><span>Qwen2.5-1.5B</span><span>Qwen3-1.7B</span><span>Gemma 3 4B</span><span>Mistral 7B</span></div>
+    <p class="note">18.3 billion parameters in total: 18.0 billion weights and 4.07 million logits compared, with zero bit errors. Mistral 7B’s comparison with Hugging Face did not fit in this session’s memory and was not run.</p>
    </div>
   </details>
  </div>
@@ -343,7 +343,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
    <li>The sky130 tile: <code>results/sky130_exact_tile_sram.json</code> (OpenLane 2, sky130A).</li>
    <li>Card speeds and the 32B model: <code>results/scale_32b.json</code> and <code>docs/MAIN_DESIGN.md</code>.</li>
    <li>Multiplication savings: <code>railnet/analysis/compute.py</code>, with model dimensions from each model’s <code>config.json</code>. Rail counts: <code>results/rail_count_sweep.json</code>.</li>
-   <li>Exactness: eight SmolLM2, Gemma 3, Qwen2.5, Qwen3 and TinyLlama models give the reference’s exact bits (<code>results/*_end_to_end.json</code>).</li>
+   <li>Exactness: eleven models from five families give the reference’s exact bits (<code>results/model_campaign.json</code>, <code>results/*_end_to_end.json</code>).</li>
   </ol>
  </div>
 </footer>

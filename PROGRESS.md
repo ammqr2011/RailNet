@@ -5,6 +5,16 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 ## YENİ (2026-12-08, /loop): tanıtım sunumu demosu + kampanya ilerlemesi
 
+- **Kampanya tamam (ÖLÇÜLDÜ, `results/model_campaign.json`):** beş aileden 11 model uçtan uca bit bit kesin —
+  SmolLM2-135M/360M, Gemma 3 270M/1B/4B, Qwen2.5-0.5B/1.5B, Qwen3-0.6B/1.7B, TinyLlama 1.1B, **Mistral 7B**:
+  18,35 G parametre, 18,01 G ağırlık ve 4,07 M logit, 0 bit hata. HF ile 10/10 aynı (Mistral'ınki 14,5 GB RAM ister,
+  koşulmadı). Qwen3-1.7B'nin bf16 HF karşılaştırmasındaki greedy 1/3 HF'nin bf16 yuvarlamasıymış: fp32'de 3/3.
+- **Derleme sızıntısı (düzeltildi, main 1a58149):** paralel derleme her bitmiş tensörü (8 B/ağırlık) havuz kapanana
+  dek tutuyordu: Mistral'da ana süreç 13,6 GB → 0,29 GB; Qwen3-1.7B ve Gemma 3 4B'yi de bu öldürmüştü.
+- **Rail sayısı deneyi** (`results/rail_count_sweep.json`) ve **sunum** (TR + EN, Sorular bölümü) güncel.
+- **Engelli:** enerji A/B'si için araç kurulumu (micromamba + OpenROAD + sky130 kütüphaneleri) otomatik izin
+  denetiminde reddedildi; kullanıcı onayı bekleniyor.
+
 - **İki düzeltme (main b80894f):** (1) yeni Gemma3 yapılandırmaları `layer_types` veriyor; çalışma zamanı yalnız
   `sliding_window_pattern` okuyup her katmanı global sayıyordu (yerel katmanlarda yanlış RoPE tabanı) → 270M HF ile
   greedy 0/3 idi, şimdi 3/3. (2) Kaynak kontrolü tensörü tek seferde float64'e açıyordu (Gemma 1B LM head 13,9 GB
