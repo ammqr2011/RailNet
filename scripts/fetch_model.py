@@ -65,8 +65,9 @@ def _header(path: Path) -> tuple[dict, int]:
         return json.loads(f.read(n)), 8 + n
 
 
-def merge_shards(shards: list[Path], out: Path) -> dict:
-    """The shards' tensors as one safetensors file, each tensor's bytes as stored."""
+def merge_shards(shards: list[Path], out: Path, rename=None) -> dict:
+    """The shards' tensors as one safetensors file, each tensor's bytes as stored;
+    ``rename``: a tensor's new name, or None to leave it out."""
     entries, sources = {}, []
     offset = 0
     for shard in shards:
@@ -74,6 +75,10 @@ def merge_shards(shards: list[Path], out: Path) -> dict:
         for name, meta in header.items():
             if name == "__metadata__":
                 continue
+            if rename is not None:
+                name = rename(name)
+                if name is None:
+                    continue
             start, end = meta["data_offsets"]
             entries[name] = {
                 "dtype": meta["dtype"],
@@ -98,10 +103,48 @@ def merge_shards(shards: list[Path], out: Path) -> dict:
     return {"tensors": len(entries), "bytes": offset}
 
 
+def _text_rename(name: str) -> str | None:
+    """Gemma3ForConditionalGeneration's language model as a text model's tensors."""
+    for prefix in ("language_model.model.", "model.language_model."):
+        if name.startswith(prefix):
+            return "model." + name[len(prefix) :]
+    if name in ("language_model.lm_head.weight", "lm_head.weight"):
+        return "lm_head.weight"
+    return None  # the vision tower and the projector
+
+
+def _text_config(path: Path) -> None:
+    """The text model's config as Gemma3ForCausalLM's (transformers 4.50's keys): the
+    checkpoint's text_config over Gemma3TextConfig's defaults, the multimodal config kept
+    beside it."""
+    cfg = json.loads(path.read_text())
+    if "text_config" not in cfg:
+        return
+    path.with_name("config.multimodal.json").write_text(json.dumps(cfg, indent=1))
+    defaults = {  # Gemma3TextConfig's (transformers 4.50)
+        "vocab_size": 262208, "num_attention_heads": 8, "num_key_value_heads": 4,
+        "head_dim": 256, "query_pre_attn_scalar": 256, "rms_norm_eps": 1e-6,
+        "rope_theta": 1000000.0, "rope_local_base_freq": 10000.0, "rope_scaling": None,
+        "sliding_window": 4096, "sliding_window_pattern": 6,
+        "hidden_activation": "gelu_pytorch_tanh", "max_position_embeddings": 131072,
+        "final_logit_softcapping": None, "attn_logit_softcapping": None,
+        "attention_bias": False, "attention_dropout": 0.0, "tie_word_embeddings": True,
+        "bos_token_id": 2, "pad_token_id": 0, "initializer_range": 0.02,
+    }  # fmt: skip
+    text = defaults | cfg["text_config"]
+    text |= {"model_type": "gemma3_text", "architectures": ["Gemma3ForCausalLM"],
+             "eos_token_id": cfg.get("eos_token_id", [1, 106]),
+             "torch_dtype": cfg.get("torch_dtype", "bfloat16")}  # fmt: skip
+    path.write_text(json.dumps(text, indent=1) + "\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("repo", help="e.g. Qwen/Qwen2.5-1.5B-Instruct")
     ap.add_argument("out", help="the directory, e.g. model_data_qwen2_5_1_5b")
+    ap.add_argument("--text-only", action="store_true",
+                    help="a multimodal Gemma3 (Gemma3ForConditionalGeneration): only its "
+                    "language model, as a text model (gemma3_text, model.* tensors)")  # fmt: skip
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -117,12 +160,19 @@ def main() -> int:
                 shard = out / name
                 _get(args.repo, name, shard)
                 shards.append(shard)
-            info = merge_shards(shards, target)
+            info = merge_shards(shards, target, _text_rename if args.text_only else None)
             for shard in shards:
                 shard.unlink()
             print(f"merged {len(files)} shards: {info['tensors']} tensors, {info['bytes']} bytes")
         else:
             _get(args.repo, "model.safetensors", target)
+            if args.text_only:
+                whole = out / "model.whole.safetensors"
+                target.rename(whole)
+                merge_shards([whole], target, _text_rename)
+                whole.unlink()
+    if args.text_only:
+        _text_config(out / "config.json")
     h = hashlib.sha256()
     with open(target, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 24), b""):

@@ -263,7 +263,9 @@ def rope_cos_sin(
     if base is None:
         base = ctx.rope_base(0)
     pos = np.atleast_1d(np.asarray(positions, dtype=np.float64))
-    scaling = rope_scaling or getattr(ctx, "rope_scaling", None)
+    # the scaling of this base's table: the context's (a model with two bases may scale
+    # one of them only -- Gemma3's global layers), unless given
+    scaling = rope_scaling or ctx.rope_scaling_for(float(base))
     key = (float(base), ctx.head_dim, repr(scaling), pos.tobytes())
     cache = ctx.__dict__.setdefault("_rope_cache", {})
     hit = cache.get(key)
@@ -283,6 +285,10 @@ def _rope_cos_sin(pos: np.ndarray, head_dim: int, base: float, scaling):
     half = np.arange(0, head_dim, 2, dtype=np.float64)
     inv_freq = hostmath.power(base, -(half / head_dim))
 
+    # linear scaling (Gemma3 4B's global layers): every frequency divided by the factor,
+    # positions stretched by it
+    if scaling and scaling.get("rope_type") == "linear":
+        inv_freq = inv_freq / float(scaling["factor"])
     # Llama 3 RoPE frequency scaling if configured
     if scaling and scaling.get("rope_type") == "llama3":
         factor = float(scaling.get("factor", 32.0))
@@ -344,6 +350,11 @@ class TransformerContext:
         self.q_scale = float(cfg.get("query_pre_attn_scalar", self.head_dim) ** -0.5)
         self.attn_softcap = cfg.get("attn_logit_softcapping")
         self.final_softcap = cfg.get("final_logit_softcapping")
+
+    def rope_scaling_for(self, base: float) -> dict | None:
+        """The rotary scaling of a table at ``base`` (one base: the model's ``rope_scaling``,
+        e.g. Llama 3's)."""
+        return getattr(self, "rope_scaling", None)
 
     def rope_base(self, layer_idx: int) -> float:
         return float(self.cfg.get("rope_theta", 10000.0))
@@ -495,6 +506,7 @@ class GemmaContext(TransformerContext):
         super().__init__(cfg)
         self.rope_local_base = float(cfg.get("rope_local_base_freq", 10000.0))
         self.rope_global_base = float(cfg.get("rope_theta", self.rope_local_base))
+        self.rope_scaling = cfg.get("rope_scaling")  # the global layers' (linear on 4B)
         self.sliding_window = cfg.get("sliding_window")
         self.sliding_window_pattern = int(cfg.get("sliding_window_pattern", 0) or 0)
         # Gemma3 casts the normalizer sqrt(hidden) to BF16
@@ -514,6 +526,11 @@ class GemmaContext(TransformerContext):
 
     def attn_cap(self, layer_idx: int) -> float | None:
         return self.attn_softcap
+
+    def rope_scaling_for(self, base: float) -> dict | None:
+        """Gemma3 scales only its global layers' rotary (``rope_scaling``, e.g. linear x8 on
+        Gemma3 4B); the local layers' base keeps its frequencies."""
+        return self.rope_scaling if base == self.rope_global_base else None
 
     def attn_window(self, layer_idx: int) -> int | None:
         return None if self.is_global_layer(layer_idx) else self.sliding_window
