@@ -23,6 +23,7 @@ a board.
 |---|---|---|
 | The attention unit on 16 lanes | 9.68 M LUT4 against 5.15 M on 8 lanes (1.88x) for 1.43x the keys a cycle | CLM-104 |
 | **One weight's arithmetic, gate level** (Yosys CMOS gates, simulated on Gemma 3 1B's real weights, routes and activations; energy MODELLED as switched capacitance) | a Stage A term 3,084 transistors against 21,076 for a dense MAC as exact; per weight 0.41-0.63x that MAC's energy and 0.69-1.03x an inexact BF16 MAC's; by energy the best rail count is 128 on short rows, 256 on long ones. Memory not counted | CLM-112 |
+| **Rails per tensor by energy** (`railnet compile --rails-policy energy`: 128 rails below 3,000 inputs a row) | 63 real tensors of three models lossless at 128 rails; SmolLM2-135M whole at 128 rails bit for bit end to end; arithmetic energy 1.43x -> 1.09x an inexact BF16 MAC, rail accumulators halved | CLM-113 |
 
 ## Modelled (4,096 tiles, 1 GHz assumed, one HBM3 stack)
 

@@ -66,13 +66,49 @@ def compile_terms(raw, fmt, shape, rails: int, name: str):
     return float((tw * counts).sum() / counts.sum())
 
 
+def compare_compiled(dirs: list[str], energy_path: str) -> dict:
+    """Whole models: the same checkpoint compiled under two rail policies, every linear
+    (MEASURED: rails, terms a weight; MODELLED: energy at CLM-112's per-op energies)."""
+    sys.path.insert(0, os.path.dirname(__file__))
+    import main_design as md
+
+    per = json.load(open(energy_path))["models"]["per_op"]
+    out = {}
+    for d in dirs:
+        lins = md.model_linears(__import__("pathlib").Path(d))
+        w = np.array([lin["out"] * lin["in"] for lin in lins], dtype=np.float64)
+        terms = np.array([np.dot(lin["weights_by_terms"], [1, 2, 3]) for lin in lins], dtype=np.float64)
+        stage_b = np.array([lin["out"] * lin["rails"] for lin in lins], dtype=np.float64)
+        t = float(terms.sum() / w.sum())
+        b = float(stage_b.sum() / w.sum())
+        e = t * per["rail_a"] + b * per["rail_b"]
+        rails = sorted({lin["rails"] for lin in lins})
+        out[d] = {
+            "linears": len(lins), "rails": rails, "terms_per_weight": round(t, 4),
+            "stage_b_ops_per_weight": round(b, 4), "energy_per_weight": round(e, 1),
+            "vs_dense_exact": round(e / per["dense_exact"], 3), "vs_dense_bf16": round(e / per["dense_bf16"], 3),
+            "rail_accumulator_bits_per_lane_group": max(rails) * 48 * 3,
+        }
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", action="append", default=[], help="name=path (default: three small models)")
     ap.add_argument("--layers", default="ends", help="'ends' (first, middle, last) or a comma list")
     ap.add_argument("--energy", default="results/gate_level_energy_ab.json")
     ap.add_argument("--out", default="results/rail_choice_energy.json")
+    ap.add_argument("--compare", nargs="+", default=None,
+                    help="compiled model dirs to compare whole (writes only that comparison to --out)")
     a = ap.parse_args()
+    if a.compare:
+        res = {"description": "Whole models compiled under different rail policies: every linear's rails and terms "
+                              "a weight (MEASURED), energy a weight at CLM-112's per-op energies (MODELLED).",
+               "compiled": compare_compiled(a.compare, a.energy)}
+        with open(a.out, "w") as f:
+            json.dump(res, f, indent=1)
+        print(json.dumps(res["compiled"], indent=1))
+        return 0
     models = dict(m.split("=", 1) for m in a.model) if a.model else MODELS
 
     from railnet.safetensors_reader import read_tensor_bits

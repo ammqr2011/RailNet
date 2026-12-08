@@ -1,0 +1,121 @@
+{
+  "description": "A second real model family end to end (K5): model_data_smollm2_135m (llama), exact.",
+  "measured": "2026-12-08",
+  "model": "model_data_smollm2_135m",
+  "model_type": "llama",
+  "mode": "full",
+  "compiled_weights": 134479872,
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "516096K"
+  },
+  "source_check": {
+    "ok": true,
+    "tensors_checked": 211,
+    "tensors_failed": 0,
+    "weights_checked": 134479872,
+    "bf16_bit_mismatches": 0,
+    "s": 8.3
+  },
+  "forward_vs_dense": [
+    {
+      "prompt": "The capital of France is",
+      "prompt_len": 5,
+      "vocab": 49152,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "def add(a, b):\n    return",
+      "prompt_len": 9,
+      "vocab": 49152,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "prompt_len": 8,
+      "vocab": 49152,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    }
+  ],
+  "generation_vs_dense": {
+    "rail_tokens": [
+      7042,
+      30,
+      7042,
+      314,
+      260,
+      3995,
+      2240,
+      281,
+      4649,
+      284,
+      260,
+      3575
+    ],
+    "dense_tokens": [
+      7042,
+      30,
+      7042,
+      314,
+      260,
+      3995,
+      2240,
+      281,
+      4649,
+      284,
+      260,
+      3575
+    ],
+    "token_sequence_exact": true,
+    "rail_text": " Paris. Paris is the largest city in France and the capital"
+  },
+  "chats": [
+    {
+      "prompt": "What is the capital of Turkey? Answer in one word.",
+      "sampled": false,
+      "reply": "The capital of Turkey is Ankara.",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "sampled": true,
+      "reply": "The waves caress the sky,\nA symphony of waves that echoes,\nIn the quiet depths of the sea,\nThe beauty of the sea, a",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "List three prime numbers.",
+      "sampled": false,
+      "reply": "Here are three prime numbers:\n\n1. 2\n2. 3\n3. 5",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Explain in one sentence why the sky is blue.",
+      "sampled": true,
+      "reply": "The sky appears blue because it contains a lot of tiny, blue molecules, which scatter the shorter wavelengths of light (blue and violet) more than the longer wavelengths",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Translate 'good morning' into French.",
+      "sampled": false,
+      "reply": "\"Good morning.\"",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "def fibonacci(n):  # complete this Python function",
+      "sampled": true,
+      "reply": "```python\ndef fibonacci(n):\n    if n <= 0:\n        return \"Input should be a positive integer.\"\n    elif n == 1",
+      "served_same_as_alone": true
+    }
+  ],
+  "all_exact": true,
+  "evidence_tier": "MEASURED on CPU (real checkpoint)"
+}

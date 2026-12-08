@@ -369,8 +369,10 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       raile göre sıralayıp her rail için yazmaçta toplamak (sayaç belleği yok, ama aktivasyon rastgele okunur ve
       terim başına girdi indeksi saklanır) — ödünleşim ölçülmeli.
    d) **Rail sayısı** (`results/rail_count_sweep.json` + CLM-112): toplama sayısına göre uzun satırda 1024, ama
-      **enerjiye göre kısa satırda 128, uzun satırda 256** (Aşama B raili = 7–8 Aşama A terimi). Derleyicide tensör
-      başına enerjiye göre rail seçimi (kısa satırlara 128; küçük modellerde BF16'ya karşı fark kapanır) — aday.
+      **enerjiye göre kısa satırda 128, uzun satırda 256** (Aşama B raili = 7–8 Aşama A terimi). **YAPILDI (CLM-113):**
+      `--rails-policy energy` (K < 3.000 → 128 rail); SmolLM2-135M tümüyle 128 railde uçtan uca bit bit kesin.
+      Kalan: varsayılanı `energy` yapmak mı (kampanya modelleri yeniden derlenmeli), bir 128 railli modelin kart RTL
+      koşusu, sayaç SRAM trafiği (+%15–18 terim) dahil güç.
    e) **Sunum:** TR `docs/presentation/railnet_hikaye.html`, EN `railnet_story_en.html` (claude.ai'de yayımlı, birbirine
       bağlı). Kullanıcıya açık sorular: okuduğu nörobilim kitabının adı; eski slayt destesi silinsin mi.
    f) Hâlâ açık: Qwen'in iki birim + şeritlerle Verilator tam modeli (yalnız koşulmalı), Qwen3-0.6B kart üstü tam

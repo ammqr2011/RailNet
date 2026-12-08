@@ -274,7 +274,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
     <p class="note">Çubuk: satır başına toplama, klasik yola göre kaç kat. Yeşil çubuk en az toplamayı gösteriyor. 64 railde tensör en fazla 3 terimle bit bit yazılamıyor.</p>
     <p><b>Az rail:</b> tensör 3 terimle bit bit yazılamıyor. <b>Çok rail:</b> her rail bir çarpma ve çipte bir sayaç demek; sayaç bellekleri zaten tile alanının %88’i. Kısa satırlarda en az toplama 256 railde. Uzun satırlarda rail arttıkça toplama azalmaya devam ediyor: 1024 railde 1,69 kat (256’da 1,94).</p>
     <p><b>Toplama sayısına bakınca haklısın:</b> uzun satırda 1024 rail toplamayı yaklaşık %17 azaltıyor. <b>Enerjiye bakınca değil.</b> Devreleri kapı düzeyinde sentezleyip gerçek veriyle ölçtük: Aşama B’de bir railin çarp-topla işlemi, Aşama A’daki bir toplamadan 7–8 kat pahalı. Rail eklemek pahalı işlemi artırıyor, ucuz olanı azaltıyor. Ağırlık başına enerjinin en düşük olduğu nokta kısa satırda (K = 1.152) 128 rail, uzun satırda (K = 6.912) 256 rail. 1024 rail uzun satırda bile 256’dan %24 daha çok enerji harcıyor.</p>
-    <p>Yani 30B’lik bir modelde de 256 rail doğru seçim. Kısa satırlarda 128’e inmek biraz daha az enerji harcatıyor. Rail sayısını tensör başına enerjiye göre seçmek sıradaki iyileştirme.</p>
+    <p>Yani 30B’lik bir modelde de 256 rail doğru seçim. Ama kısa satırlarda (3.000 girdinin altında) 128 rail daha az enerji harcıyor: üç modelin 63 gerçek tensörünün hepsi 128 railde de bit bit yazılabiliyor, 62’sinde 128 daha ucuz. Derleyici artık rail sayısını tensör başına buna göre seçebiliyor. SmolLM2-135M tümüyle 128 railde derlendi ve uçtan uca bit bit kesin; sayaç belleği de yarıya iniyor.</p>
    </div>
   </details>
 
@@ -288,7 +288,7 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
      <div class="stat m"><b>0,51–0,84×</b><span>ağırlık başına mantık alanı (saniyede aynı iş için)</span></div>
     </div>
     <p>Yani RailNet, kesinlikten ödün vermeden, kesin olmayan bir BF16 devresi kadar ya da ondan daha az aritmetik enerji harcıyor. Kazanç uzun satırlarda büyüyor, çünkü pahalı Aşama B işlemi R/K oranında seyreliyor.</p>
-    <p>Bu ölçümleri bütün modellerin boyutlarına uyguladığımızda tablo şöyle. Aynı kesinlikteki klasik devreye göre RailNet her modelde daha az enerji harcıyor: SmolLM2-135M’de 0,87×, Llama 3.1 70B’de 0,38×. Kesin olmayan BF16 devresine göre ise başabaş noktası 1 milyar parametre civarında. 135M’lik bir modelde RailNet %45 daha fazla harcıyor, Gemma 3 1B’de aşağı yukarı eşit (0,97×), Mistral 7B’de %30, 70B’de %36 daha az.</p>
+    <p>Bu ölçümleri bütün modellerin boyutlarına uyguladığımızda tablo şöyle. Aynı kesinlikteki klasik devreye göre RailNet her modelde daha az enerji harcıyor: SmolLM2-135M’de 0,87×, Llama 3.1 70B’de 0,38×. Kesin olmayan BF16 devresine göre ise başabaş noktası 1 milyar parametre civarında. 135M’lik bir modelde RailNet %45 daha fazla harcıyor, Gemma 3 1B’de aşağı yukarı eşit (0,97×), Mistral 7B’de %30, 70B’de %36 daha az. Küçük modellerdeki farkı kısa satırlarda 128 rail kapatıyor: SmolLM2-135M’de 1,45×’ten 1,09×’e.</p>
     <p><b>Dürüst uyarı:</b> bu sayılar yalnız aritmetik. Yapay zekâda enerjinin çoğu veri taşımaya gidiyor. RailNet’te her terim, sayaç belleğinde 48 bitlik bir oku-topla-yaz demek, ve bu sayaç belleği tile alanının büyük kısmı. Bellek erişimleriyle birlikte tam güç ölçümü (sky130’da güç analizi) hâlâ sırada.</p>
     <p><b>Enerjiden başka kazançlar da var:</b></p>
     <div class="stats">

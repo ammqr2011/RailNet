@@ -19,6 +19,14 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Sayılmayan (açık soru):** Aşama A her terimde sayaç SRAM'inde 48 bit oku-yaz (~1,9 × 96 bit/ağırlık/token);
   şerit grubu başına 36.864 bit sayaç (6T'de 221 k transistör, yoğun MAC'in 10 katı). PDK'lı güç analizi hâlâ
   araç kurulumunu bekliyor.
+- **Enerjiye göre rail seçimi (CLM-113):** `railnet compile --rails-policy energy` — satırı 3.000 girdiden kısa
+  tensörler 128 railden başlıyor. 3 modelin 63 gerçek tensörü 128 railde kayıpsız (ÖLÇÜLDÜ), 62'sinde 128 daha ucuz
+  (MODELLENDİ; K* medyan 3.175). **SmolLM2-135M tümüyle 128 railde: 211/211 PASS, uçtan uca bit bit kesin** (134,5 M
+  ağırlık 0 bit hata, logitler 0, açgözlü ve sohbetler aynı); enerji kesin MAC'e göre 0,86 → 0,65, BF16'ya göre
+  1,43 → 1,09; sayaç belleği yarıya iniyor, terim/ağırlık 1,85 → 2,13. Kart değişikliği gerekmiyor (n_rails katman
+  başına).
+- **Qwen3-0.6B kart RTL koşusu** (Verilator, KV kart belleğinde) çok yavaş: ~6,7 k çevrim/s (Qwen2.5'te ~80 k);
+  adım 0 40 M çevrimi geçti (20:57). `timeout` sarmalayıcısı kaldırıldı (süreç 4777 sürüyor). Sonuç gelince CLM-111'e.
 - **Kampanya veri panosu** (claude.ai Data panosu "RailNet Model Kampanyası"): 11 model, özet kartları, çarpma
   azalması / bilgi / rail deneyi grafikleri, tablo; her sayı `models.json` / `rail_sweep.json`'dan.
 

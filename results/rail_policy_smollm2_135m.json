@@ -1,0 +1,29 @@
+{
+ "description": "Whole models compiled under different rail policies: every linear's rails and terms a weight (MEASURED), energy a weight at CLM-112's per-op energies (MODELLED).",
+ "compiled": {
+  "compiled_smollm2_135m": {
+   "linears": 210,
+   "rails": [
+    256
+   ],
+   "terms_per_weight": 1.8498,
+   "stage_b_ops_per_weight": 0.375,
+   "energy_per_weight": 10430.4,
+   "vs_dense_exact": 0.86,
+   "vs_dense_bf16": 1.434,
+   "rail_accumulator_bits_per_lane_group": 36864
+  },
+  "compiled_smollm2_135m_energy": {
+   "linears": 210,
+   "rails": [
+    128
+   ],
+   "terms_per_weight": 2.1296,
+   "stage_b_ops_per_weight": 0.1875,
+   "energy_per_weight": 7923.5,
+   "vs_dense_exact": 0.654,
+   "vs_dense_bf16": 1.09,
+   "rail_accumulator_bits_per_lane_group": 18432
+  }
+ }
+}

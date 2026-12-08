@@ -1654,6 +1654,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "Arithmetic only: Stage A's accumulator SRAM traffic (~1.9 x 96 bits a weight a token), weight / route fetch, clock and glitches are not counted (zero delay undercounts multipliers more than adders). Needs model_data_gemma3_1b (checkpoint and tokenizer) and transformers for the activations. A power analysis with a PDK's cells and SRAM macros is still to do.",
     },
+    {
+        "claim_id": "CLM-113",
+        "category": "Rails per tensor chosen by energy",
+        "claim": "Real tensors with rows shorter than about 3,000 inputs are lossless at 128 rails and cost less arithmetic energy there than at 256; a whole model compiled with 128 rails on such tensors (railnet compile --rails-policy energy) runs bit for bit.",
+        "claimed_value": "63 tensors of SmolLM2-135M, Gemma 3 270M and Qwen3-0.6B: all lossless at 128 rails, 128 the cheaper for 62 (one 0.3 % tie), K* 3,175 (median). SmolLM2-135M whole: 211 / 211 PASS at 128 rails; 134,479,872 weights 0 BF16 bit mismatches, logits 0 mismatches, greedy tokens and chats the dense reference's; energy a weight 0.86x -> 0.65x the exact dense MAC, 1.43x -> 1.09x the BF16 MAC.",
+        "source": "railnet/compiler/model.py (rails_policy); research/rail_choice_energy.py; results/rail_choice_energy.json; results/rail_policy_smollm2_135m.json; results/smollm2_135m_energy_end_to_end.json; tests/unit/test_rails_policy.py",
+        "reproduction_command": "python -m railnet.cli compile model_data_smollm2_135m/model.safetensors --out compiled_smollm2_135m_energy --lm-head --rails-policy energy --jobs 3 && python research/second_model_family.py --compiled compiled_smollm2_135m_energy --source model_data_smollm2_135m/model.safetensors --out results/smollm2_135m_energy_end_to_end.json",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "verdict PASS; all_exact: true",
+        "actual_result": "CONFIRMED 2026-12-08: 211 / 211 PASS (610 s, 3 jobs), all_exact true (44 s)",
+        "evidence_tier": "MEASURED (compiler: exactness, rails, terms; CPU end-to-end run bit for bit) / MODELLED (energy, CLM-112's per-op energies, memory not counted)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "More terms a weight (1.85 -> 2.13) mean more Stage A accumulator read-modify-writes, to a memory half the size; that trade is not in the energy number. The card programs each layer's rail count (REG_PLAYER_GO n_rails), so no RTL change is needed; a card run of a 128-rail model is not done yet.",
+    },
 ]
 
 
