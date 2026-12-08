@@ -56,6 +56,7 @@ MODELS = [
     ("qwen2_5_3b", "Qwen/Qwen2.5-3B-Instruct", None, None),
     ("llama3_2_3b", "meta-llama/Llama-3.2-3B-Instruct", None, None),
     ("gemma3_4b", "google/gemma-3-4b-it", None, None),
+    ("mistral_7b", "mistralai/Mistral-7B-Instruct-v0.3", None, None),
 ]
 # results an earlier run wrote under another name
 E2E_ALIASES = {"qwen2_5_0_5b": "qwen2_5_0_5b_end_to_end.json"}
@@ -131,7 +132,15 @@ def model_row(name: str, repo: str, data: Path, comp: Path, card: bool) -> dict 
     lins = md.model_linears(comp)
     tot = np.sum([lin["weights_by_terms"] for lin in lins], axis=0)
     routes = [lin["routes"] for lin in lins]
-    head = md.lm_head_values(data / "model.safetensors")
+    if (data / "model.safetensors").exists():
+        head = md.lm_head_values(data / "model.safetensors")
+    else:  # the checkpoint was deleted after its checks: the compiled LM head has one route a value
+        e = next((v for v in mf["tensors"].values() if v.get("role") == "lm_head" and v.get("status") == "PASS"), None)
+        head = None
+        if e is not None:
+            art = _load(comp / e["artifact"])
+            head = {"tensor": "lm_head (compiled)", "out": e["shape"][0], "in": e["shape"][1],
+                    "distinct_values": len(art["routes"]) if art else None}
     ent = _entropy_bits(comp, mf["tensors"])
     ctime = _load(CAMPAIGN / f"compile_time_{name}.json") if CAMPAIGN else None
     row = {
