@@ -5,6 +5,16 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 ## YENİ (2026-12-08, /loop): tanıtım sunumu demosu + kampanya ilerlemesi
 
+- **Sonuç şeritleri doğrulandı (SİMÜLE, CLM-110):** `[2-2-amaranth-lanes]` 41 dk, `[4-2-amaranth-lanes]` 58 dk
+  geçti; **Qwen3 sıralayıcıda (CLM-111)**. main ileri sarıldı → 8cc6482.
+- **Sunum HTML oldu:** kullanıcı slaytları beğenmedi → three.js ile kaydırmalı etkileşimli sayfa
+  (`docs/presentation/railnet_hikaye.html`; claude.ai'de yayımlandı). "%93 her modelde mi?" → hayır, 1 − 256/K:
+  SmolLM2-135M %61,0 / Qwen2.5-0.5B %76,4 (ÖLÇÜLDÜ), 7B-70B %95-97,5; eski %93,6 düzeltildi
+  (`results/mul_reduction_by_model.json`).
+- **Gemma 3 1B derlemesi tamam:** `--resume --lm-head` ile LM head tek başına 32 s; 183/183 PASS. Sıralı koşucu
+  (`campaign/serial.sh`) kesinlik + HF karşılaştırmasına geçti. (Koşucu bir kez durdurulmuş kuyrukların zombi
+  çocuklarını bekleyip takıldı; artık zombileri bitmiş sayıyor.)
+
 - **Sunum (kullanıcı isteği):** 12 slaytlık Türkçe demo claude.ai Slides belgesi olarak yayımlandı: Merhaba →
   sorun → çözüm → rail nedir → 256 rail = tile → 4.096 tile = kart (32B) → "aslında çok basit" → beyin
   benzetmesi → **3D tek rail** → **3D geri çekilme, 1 → 1.048.576 rail** → kanıt tablosu → teşekkür. Her sayı
