@@ -4,7 +4,9 @@ RailNet reads one ``model.safetensors`` (railnet/safetensors_reader.py: a header
 slices). A sharded checkpoint (``model.safetensors.index.json`` and its shards) is written
 here as that one file: the shards' tensors under one header, their bytes copied as they are
 -- the same bits, nothing converted. The config, generation config and tokenizer files come
-along. Public (ungated) repositories only; nothing is sent but the requests for the files.
+along. A gated repository (Gemma, ...) takes the account's token: ``HF_TOKEN`` or
+~/.cache/huggingface/token, sent only to huggingface.co in the requests' Authorization
+header, never written anywhere. Nothing else is sent.
 
     python scripts/fetch_model.py Qwen/Qwen2.5-1.5B-Instruct model_data_qwen2_5_1_5b
 """
@@ -30,10 +32,24 @@ SIDE_FILES = (
 )
 
 
+def _token() -> str | None:
+    import os
+
+    tok = os.environ.get("HF_TOKEN")
+    path = Path.home() / ".cache" / "huggingface" / "token"
+    if not tok and path.exists():
+        tok = path.read_text().strip()
+    return tok or None
+
+
 def _get(repo: str, name: str, dest: Path, required: bool = True) -> bool:
     url = f"{HF}/{repo}/resolve/main/{name}"
+    req = urllib.request.Request(url)
+    tok = _token()
+    if tok:
+        req.add_header("Authorization", f"Bearer {tok}")
     try:
-        with urllib.request.urlopen(url) as r, open(dest, "wb") as f:  # noqa: S310
+        with urllib.request.urlopen(req) as r, open(dest, "wb") as f:  # noqa: S310
             shutil.copyfileobj(r, f, length=1 << 24)
         return True
     except Exception:
