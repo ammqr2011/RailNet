@@ -117,3 +117,43 @@ rows make Stage B frequent. Below that size, 128 rails would help.
 Evidence tier: gate counts MEASURED (synthesis); switching SIMULATED (zero-delay, real
 operands); energy per weight MODELLED (switched capacitance, not a power analysis with a PDK's
 cell library); whole-model rows MODELLED from shapes.
+
+## Rails per tensor, by energy (CLM-113)
+
+`research/rail_choice_energy.py` → `results/rail_choice_energy.json`. The per-op energies
+above make the rail count a per-tensor choice:
+
+    E(R) = t(R) · E_a + (R / K) · E_b
+
+Halving the rails adds terms a weight (t grows) and halves the Stage B rails a row. The two
+costs meet at
+
+    K* = 128 · E_b / ((t(128) − t(256)) · E_a)
+
+The script compiles the first, middle and last layer's seven linears of three models
+(SmolLM2-135M, Gemma 3 270M, Qwen3-0.6B: 63 tensors) at 128 and 256 rails.
+
+- **All 63 are lossless at 128 rails** in at most 3 terms. t rises by 0.26 / 0.30 / 0.36 terms
+  a weight (SmolLM2 / Gemma / Qwen3).
+- **128 rails cost less energy for 62 of the 63.** The 63rd (Qwen3-0.6B layer 14 down_proj,
+  K = 3,072) is a tie: 5,666 against 5,646, 0.3 %.
+- **K\* is 3,175 (median), 1,748 to 6,751 across tensors.** The rule "128 rails when K <
+  3,000" picks the same energy as the per-tensor optimum on these tensors. Near the tie it
+  keeps 256 rails, which means fewer accumulator read-modify-writes, the cost not counted here.
+
+| model (the sampled tensors) | all at 256 rails: / BF16 MAC | energy policy: / BF16 MAC | / exact dense MAC |
+|---|---|---|---|
+| SmolLM2-135M | 1.44 | **1.09** | 0.86 → 0.66 |
+| Gemma 3 270M | 1.31 | **1.05** | 0.78 → 0.63 |
+| Qwen3-0.6B | 1.04 | **0.92** | 0.62 → 0.55 |
+
+The trade on the rest of the tile is as follows. A 128-rail tensor needs half the rail
+accumulators (18,432 bits a lane group instead of 36,864) and a Stage B walk of 128 rails a
+row instead of 256. It costs 18 % more Stage A terms (2.18 against 1.87 a weight), and so
+more accumulator read-modify-writes. Those accesses are to a memory half the size, which
+makes each one cheaper. The card needs no change: it programs each layer's rail count
+(`REG_PLAYER_GO`'s `n_rails`, up to the 256 it holds), and term words keep their width.
+
+`railnet compile --rails-policy energy` (`compile_model(rails_policy="energy")`) applies the
+rule. Tensors with rows shorter than 3,000 inputs start at 128 rails; the others start at
+the requested count. Either escalates as before if a tensor is not lossless.
