@@ -50,6 +50,10 @@ class _LazyLinearsList(list):
         super().__init__([None] * n_layers)
         self._loader = loader
         self._n_layers = n_layers
+        # keep at most this many layers loaded (None: every layer once loaded). A model
+        # larger than memory streams its layers: each forward loads them again.
+        self.keep: int | None = None
+        self._order: list[int] = []
         # a background plan builder (RailNetModel.build_plans_ahead) loads layers too
         self._lock = threading.Lock()
 
@@ -65,8 +69,14 @@ class _LazyLinearsList(list):
             with self._lock:
                 val = super().__getitem__(index)
                 if val is None:
+                    if self.keep is not None:
+                        while len(self._order) >= max(1, self.keep):
+                            super().__setitem__(self._order.pop(0), None)
+                        _trim_heap()
                     val = self._loader(index)
                     super().__setitem__(index, val)
+                    if self.keep is not None:
+                        self._order.append(index)
         return val
 
     def __iter__(self):
@@ -186,6 +196,16 @@ class RailNetModel:
         self.lean = False
         self._plan_thread: threading.Thread | None = None
         self.plan_error: BaseException | None = None
+
+    def stream_layers(self, keep: int = 1) -> None:
+        """Run a model larger than memory: no v3 plans and reference weights read per use
+        (``lean``), and at most ``keep`` layers' compiled linears held at a time -- a forward
+        loads each layer again. Same bits; slower. Needs the lazy loader (the default)."""
+        self.lean = True
+        if not isinstance(self._linears, _LazyLinearsList):
+            raise ValueError("stream_layers needs RailNetModel.load(..., lazy=True)")
+        self._linears.keep = keep
+        self._dense_cache.clear()
 
     # ---- construction helpers ----------------------------------------
 

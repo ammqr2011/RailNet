@@ -42,6 +42,13 @@ def main() -> int:
     ap.add_argument("--source", default=str(ROOT / "model_data_qwen" / "model.safetensors"))
     ap.add_argument("--tokens", type=int, default=32)
     ap.add_argument("--out", default=str(ROOT / "results" / "qwen2_5_0_5b_end_to_end.json"))
+    ap.add_argument(
+        "--light",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="stream the layers (lean, one layer held) with fewer prompts and tokens; "
+        "auto: on above 1.2 G compiled weights (a full run holds ~10 bytes a weight)",
+    )
     args = ap.parse_args()
 
     from _host import cpu_info
@@ -64,14 +71,29 @@ def main() -> int:
     }
     print("source:", json.dumps(source_check), flush=True)
 
+    man = json.loads((Path(args.compiled) / "manifest.json").read_text(encoding="utf-8"))
+    n_weights = 0
+    for e in man.get("tensors", {}).values():
+        if e.get("status") == "PASS":
+            k = 1
+            for d in e.get("shape", []):
+                k *= int(d)
+            n_weights += k
+    light = args.light == "on" or (args.light == "auto" and n_weights > 1_200_000_000)
     model = RailNetModel.load(args.compiled, source_model=args.source)
+    if light:
+        model.stream_layers(keep=1)
+    n_prompts, gen_tokens = (2, 8) if light else (3, 12)
+    chats_used = CHATS[:2] if light else CHATS
+    chat_tokens = 8 if light else args.tokens
+    print(f"mode: {'light' if light else 'full'}, {n_weights:,} compiled weights", flush=True)
     tok = model.get_tokenizer()
     cfg_dir = Path(args.source).parent
     tc = json.loads((cfg_dir / "tokenizer_config.json").read_text(encoding="utf-8"))
     special = {k: tc[k] for k in ("bos_token", "eos_token") if isinstance(tc.get(k), str)}
 
     forwards = []
-    for text in ["The capital of France is", "def add(a, b):\n    return", CHATS[1]]:
+    for text in ["The capital of France is", "def add(a, b):\n    return", CHATS[1]][:n_prompts]:
         ids = list(tok.encode(text).ids)
         r = verify_forward(model, ids, per_layer=True)
         forwards.append(
@@ -85,27 +107,27 @@ def main() -> int:
             }
         )
         print("forward:", json.dumps(forwards[-1]), flush=True)
-    gen = verify_generation(model, "The capital of France is", max_new_tokens=12, tokenizer=tok)
+    gen = verify_generation(model, "The capital of France is", max_new_tokens=gen_tokens, tokenizer=tok)
     generation = {k: gen[k] for k in ("rail_tokens", "dense_tokens", "token_sequence_exact")}
     generation["rail_text"] = gen.get("rail_text")
     print("generation:", json.dumps(generation), flush=True)
 
-    engine = Engine(model, max_batch=len(CHATS))
+    engine = Engine(model, max_batch=len(chats_used))
     server = RailNetServer(
         engine, tok, "qwen", chat_template=tc.get("chat_template"), special_tokens=special
     )
     prompts = [
         server.encode(server.render_chat([{"role": "user", "content": c}]), special=False)
-        for c in CHATS
+        for c in chats_used
     ]
     alone = []
     for i, ids in enumerate(prompts):
         kw = {} if i % 2 == 0 else {"temperature": 0.7, "top_p": 0.9, "seed": 10 + i}
-        alone.append(model.generate(ids, max_new_tokens=args.tokens, **kw)["tokens"])
+        alone.append(model.generate(ids, max_new_tokens=chat_tokens, **kw)["tokens"])
     reqs = []
     for i, ids in enumerate(prompts):
         kw = {} if i % 2 == 0 else {"temperature": 0.7, "top_p": 0.9, "seed": 10 + i}
-        reqs.append(engine.submit(Request(ids, max_tokens=args.tokens, **kw)))
+        reqs.append(engine.submit(Request(ids, max_tokens=chat_tokens, **kw)))
     for r in reqs:
         r.wait()
     engine.close()
@@ -116,7 +138,7 @@ def main() -> int:
             "reply": tok.decode(alone[i], skip_special_tokens=True),
             "served_same_as_alone": reqs[i].tokens == alone[i],
         }
-        for i, c in enumerate(CHATS)
+        for i, c in enumerate(chats_used)
     ]
     for c in chats:
         print("chat:", json.dumps(c), flush=True)
@@ -129,6 +151,8 @@ def main() -> int:
         "measured": time.strftime("%Y-%m-%d"),
         "model": model.config.get("_name_or_path") or Path(args.source).parent.name,
         "model_type": model.config.get("model_type"),
+        "mode": "light (layers streamed, lean; 2 prompts, 8 tokens, 2 chats)" if light else "full",
+        "compiled_weights": n_weights,
         "cpu": cpu_info(),
         "source_check": source_check,
         "forward_vs_dense": forwards,
