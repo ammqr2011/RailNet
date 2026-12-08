@@ -65,9 +65,11 @@ def _header(path: Path) -> tuple[dict, int]:
         return json.loads(f.read(n)), 8 + n
 
 
-def merge_shards(shards: list[Path], out: Path, rename=None) -> dict:
+def merge_shards(shards: list[Path], out: Path, rename=None, drop: bool = False) -> dict:
     """The shards' tensors as one safetensors file, each tensor's bytes as stored;
-    ``rename``: a tensor's new name, or None to leave it out."""
+    ``rename``: a tensor's new name, or None to leave it out. ``drop``: delete each shard
+    once its last bytes are copied, so the disk holds the merged file and one shard at most
+    beyond the download (a 7B checkpoint peaks near 19 GB instead of 29)."""
     entries, sources = {}, []
     offset = 0
     for shard in shards:
@@ -92,7 +94,10 @@ def merge_shards(shards: list[Path], out: Path, rename=None) -> dict:
     with open(out, "wb") as f:
         f.write(struct.pack("<Q", len(blob)))
         f.write(blob)
-        for shard, start, n in sources:
+        last = {}
+        for i, (shard, _start, _n) in enumerate(sources):
+            last[shard] = i
+        for i, (shard, start, n) in enumerate(sources):
             with open(shard, "rb") as src:
                 src.seek(start)
                 left = n
@@ -100,6 +105,9 @@ def merge_shards(shards: list[Path], out: Path, rename=None) -> dict:
                     chunk = src.read(min(left, 1 << 24))
                     f.write(chunk)
                     left -= len(chunk)
+            if drop and last[shard] == i:
+                f.flush()
+                Path(shard).unlink(missing_ok=True)
     return {"tensors": len(entries), "bytes": offset}
 
 
@@ -160,9 +168,9 @@ def main() -> int:
                 shard = out / name
                 _get(args.repo, name, shard)
                 shards.append(shard)
-            info = merge_shards(shards, target, _text_rename if args.text_only else None)
+            info = merge_shards(shards, target, _text_rename if args.text_only else None, drop=True)
             for shard in shards:
-                shard.unlink()
+                shard.unlink(missing_ok=True)
             print(f"merged {len(files)} shards: {info['tensors']} tensors, {info['bytes']} bytes")
         else:
             _get(args.repo, "model.safetensors", target)

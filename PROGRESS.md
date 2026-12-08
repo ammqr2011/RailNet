@@ -12,6 +12,12 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 - **Kampanya (ÖLÇÜLDÜ, `results/model_campaign.json`):** 5 model uçtan uca kesin (SmolLM2-135M/360M, Gemma 3
   270M/1B, Qwen2.5-0.5B): 2,12 G ağırlık 0 bit hata, 2,32 M logit 0 hata; 5/5 Hugging Face ile greedy 3/3.
   TinyLlama 1.1B derlendi (1.103 s); kuyruk sürüyor.
+- **Ölçeklenme darboğazları (kampanya):** (1) tam kesinlik koşusu ağırlık başına ~10 bayt tutuyor → 1.5B ve üstü
+  sığmaz: `RailNetModel.stream_layers` + `second_model_family --light auto` (>1,2 G ağırlıkta; SmolLM2-135M light:
+  aynı token ve cevaplar, 0,52 GB). (2) Disk (25 GB boş): parçalı indirme artık her parçayı birleştirdikçe siliyor
+  (7B tepe ~29 → ~19 GB); bitmiş büyük modellerin checkpoint'i siliniyor (derleme ve sonuçlar kalır; yeniden
+  koşmak için yeniden indirilmeli). Kuyruk: Qwen2.5-1.5B → TinyLlama HF → Qwen3-0.6B → Qwen3-1.7B → Gemma 3 4B
+  → Mistral 7B; R1-Distill-1.5B, SmolLM2-1.7B, Qwen2.5-3B disk yüzünden ertelendi.
 - **Sonuç şeritleri doğrulandı (SİMÜLE, CLM-110):** `[2-2-amaranth-lanes]` 41 dk, `[4-2-amaranth-lanes]` 58 dk
   geçti; **Qwen3 sıralayıcıda (CLM-111)**. main ileri sarıldı → 8cc6482.
 - **Sunum HTML oldu:** kullanıcı slaytları beğenmedi → three.js ile kaydırmalı etkileşimli sayfa
