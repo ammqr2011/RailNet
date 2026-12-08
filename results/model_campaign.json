@@ -1,0 +1,97 @@
+{
+ "description": "Every compiled model at once: what RailNet's exactness costs and gives, model by model.",
+ "measured": "2026-12-08",
+ "evidence_tier": "MEASURED (compiles, CPU exactness, Hugging Face agreement) / MODELLED (card throughput) / SIMULATED (card RTL steps)",
+ "models": [
+  {
+   "name": "qwen2_5_0_5b",
+   "repo": "Qwen/Qwen2.5-0.5B-Instruct",
+   "family": "qwen2",
+   "parameters": 493961216,
+   "linear_weights": 357826560,
+   "layers": 24,
+   "hidden": 896,
+   "heads": "14 / 2 kv, 64 wide",
+   "vocab": 151936,
+   "compile": {
+    "tensors_pass": 169,
+    "tensors_fail": 0,
+    "linears": 168,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 3885.0,
+    "distinct_values_a_linear_max": 4643,
+    "terms_share_1_2_3": [
+     0.12784,
+     0.86405,
+     0.00811
+    ],
+    "mean_terms_a_weight": 1.8803,
+    "three_term_per_row_max": 233,
+    "lm_head_distinct_values": 5716,
+    "entropy_bits_per_weight": 10.5573,
+    "weights": 357826560,
+    "compile_s": null
+   },
+   "stats_s": 14.4,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 357826560,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 455808,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "Ankara"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 1.000000014402613,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 1675.8,
+    "tok_s_4096_tiles_one_hbm3": 882.09,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 0.703
+   },
+   "card_rtl": [
+    {
+     "file": "rtl_token_on_card_verilator_qwen.json",
+     "kv_in_card_memory": false,
+     "all_exact": true,
+     "steps": 2,
+     "card_cycles_a_step": 52079728
+    },
+    {
+     "file": "rtl_token_on_card_verilator_qwen_kv.json",
+     "kv_in_card_memory": true,
+     "all_exact": true,
+     "steps": 2,
+     "card_cycles_a_step": 52089664
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "models": 1,
+  "families": [
+   "qwen2"
+  ],
+  "parameters_total": 493961216,
+  "all_exact": 1,
+  "checked": 1,
+  "weights_checked": 357826560,
+  "bf16_bit_mismatches": 0,
+  "logits_compared": 455808,
+  "logit_mismatches": 0,
+  "hf_pass": 1
+ }
+}

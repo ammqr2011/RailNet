@@ -104,6 +104,8 @@ def model_linears(artifact: Path) -> list[dict]:
     manifest = json.loads((artifact / "manifest.json").read_text(encoding="utf-8"))["tensors"]
     rows = []
     for name, e in manifest.items():
+        if e.get("role") not in ROLE_ORDER:  # a compiled LM head (railnet compile --lm-head)
+            continue
         art = json.loads((artifact / e["artifact"]).read_text(encoding="utf-8"))
         terms = np.zeros(len(art["routes"]) + 1, dtype=np.int8)
         for k, v in art["routes"].items():
