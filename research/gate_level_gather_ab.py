@@ -65,6 +65,7 @@ def main() -> int:
     ap.add_argument("--memory", default="results/gate_level_memory_ab.json")
     ap.add_argument("--stream-rows", type=int, default=64, help="rows for the route-stream entropy")
     ap.add_argument("--chunk", type=int, default=512)
+    ap.add_argument("--bank-words", type=int, default=1152, help="activation buffer bank size")
     ap.add_argument("--prompt", default="The quick brown fox jumps over the lazy dog, and then it runs back home")
     ap.add_argument("--out", default="results/gate_level_gather_ab.json")
     a = ap.parse_args()
@@ -93,10 +94,15 @@ def main() -> int:
         weights = len(rows) * X.shape[0] * k
         e_ar = arith[tname]
 
-        syn = gl.synthesize(f"act{k}", work, gm.RailRead(k, ACT_W))
+        # the activation buffer in banks of at most --bank-words words: a read runs its own bank's
+        # port, the others hold their addresses (a flat 6,912-word one-hot port is not what one builds)
+        bank = min(k, a.bank_words)
+        n_banks = -(-k // bank)
+        syn = gl.synthesize(f"act{bank}", work, gm.RailRead(bank, ACT_W))
         sim = gl.GateSim(syn["netlist"])
-        aw = (k - 1).bit_length()
-        print(f"activation read port, {k} words: {syn['transistors']} transistors", flush=True)
+        aw = (bank - 1).bit_length()
+        print(f"activation read port, {bank} words a bank, {n_banks} banks: "
+              f"{syn['transistors']} transistors a bank", flush=True)
 
         per_rails = {}
         for R in rail_counts:
@@ -157,12 +163,18 @@ def main() -> int:
                         acc = new
                         tok_addr.append(j)
                         n_terms += 1
-                prev = None
-                for s in range(0, len(tok_addr), a.chunk):
-                    ad = tok_addr[s : s + a.chunk]
-                    mem = np.broadcast_to(buf_bits, (len(ad), k * ACT_W))
-                    _, sw, prev = sim.run({"mem": mem, "addr": gl.to_bits(ad, aw)}, prev)
-                    e_read += sw
+                padded = np.zeros((1, n_banks * bank * ACT_W), bool)
+                padded[:, : k * ACT_W] = buf_bits
+                ta = np.asarray(tok_addr)
+                for b in range(n_banks):
+                    ad_b = (ta[(ta // bank) == b] - b * bank).tolist()
+                    slab = padded[:, b * bank * ACT_W : (b + 1) * bank * ACT_W]
+                    prev = None
+                    for s0 in range(0, len(ad_b), a.chunk):
+                        ad = ad_b[s0 : s0 + a.chunk]
+                        mem = np.broadcast_to(slab, (len(ad), bank * ACT_W))
+                        _, sw, prev = sim.run({"mem": mem, "addr": gl.to_bits(ad, aw)}, prev)
+                        e_read += sw
 
             act_read = e_read / n_terms
             reg = (flips * D + n_terms * ACC_W * CLK) / n_terms
@@ -189,7 +201,9 @@ def main() -> int:
             print(json.dumps({"tensor": tname, "rails": R, **{k_: row[k_] for k_ in row if k_ != "route_stream"},
                               "stream_bits_per_weight": stream["bits_per_weight"]}), flush=True)
         results.append({"tensor": tname, "K": k, "rows": rows, "tokens": int(X.shape[0]), "weights": weights,
-                        "activation_read_transistors": syn["transistors"], "by_rails": per_rails})
+                        "activation_buffer": {"bank_words": bank, "banks": n_banks,
+                                              "read_port_transistors_a_bank": syn["transistors"]},
+                        "by_rails": per_rails})
 
     out = {
         "description": "Rail-grouped Stage A (terms in rail order, each rail summed in one register and sent to "
