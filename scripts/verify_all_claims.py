@@ -1714,6 +1714,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "The hot set is counted over the whole tensor (a compile-time choice the compiler can make by numbering those rails first). Remaining per-term cost with N = 32: adder ~2,250, read ~1,450-1,700, clock 768, decode and changed bits ~480 units; matching the BF16 MAC needs ~4,150.",
     },
+    {
+        "claim_id": "CLM-117",
+        "category": "A decoded token's energy with the weight memory and codebook lookups",
+        "claim": "With each weight's memory read and RailNet's codebook lookup counted, RailNet needs less energy a decoded token than an inexact BF16 accelerator when weights come from off-chip memory and few tokens share a pass, and more when weights are on chip or a large batch shares each read.",
+        "claimed_value": "RailNet / dense BF16 per token, Mistral 7B: DDR B = 1 0.73; HBM B = 1 0.81-0.84, B = 8 0.87-0.96, B = 64 1.10-1.21; on-chip SRAM 1.10-1.35. Against a dense design as exact: below 1 in every off-chip case. Gemma 3 1B and Llama 3.1 70B within 0.04.",
+        "source": "research/energy_per_token.py; hardware/research/gate_level_energy.md; results/energy_per_token.json",
+        "reproduction_command": "python research/energy_per_token.py --out results/energy_per_token.json",
+        "reproduction_timeout_s": 120,
+        "expected_result": "hbm_B1 railnet_vs_dense_bf16 below 0.9 at both bounds; on_chip_sram_B1 above 1",
+        "actual_result": "CONFIRMED 2026-12-08: hbm_B1 0.835 / 0.805, on_chip_sram_B1 1.320 / 1.097 (Mistral 7B)",
+        "evidence_tier": "MODELLED (gate-level per-weight energies SIMULATED in CLM-114/116, turned into pJ by one literature anchor; memory and codebook energies literature ranges: Horowitz ISSCC 2014, O'Connor et al. MICRO 2017)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "One anchor (BF16 MAC = 2.0 pJ at 45 nm) maps the netlist units to pJ; the memory costs are ranges, not this design's. RailNet's coded stream is 11.39 bits a weight (Gemma 3 1B); the codebook entry is three 10-bit terms. Long-row RailNet compute is taken from down_proj (K = 6,912); longer rows would be slightly cheaper.",
+    },
 ]
 
 

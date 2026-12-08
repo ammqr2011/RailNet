@@ -370,8 +370,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       aktivasyon; `research/bf16_datapath_study.py` uyumsuzluk oranlarıyla), (b) sıcak rail yazmaç kümesi — ÖLÇÜLDÜ
       (CLM-116): %9–15, N = 16–32'de doyuyor; en iyi 1,36× BF16. (c) Kalan: saat (768/terim: latch'li dosya), sayaç
       genişliği (tensörün en büyük rail toplamına göre), terim/ağırlık. Enerjide BF16'yı geçmek bugünkü yapıda zor;
-      RailNet'in enerji iddiası ağırlık trafiğine (11,39 / 16 bit) dayanmalı — bunu bir bellek hiyerarşisi modeliyle
-      (SRAM/HBM pJ/bit, PDK'sız: aralık olarak) ölçmek sıradaki dürüst adım.
+      RailNet'in enerji iddiası ağırlık trafiğine (11,39 / 16 bit) dayanmalı — YAPILDI (CLM-117): bellek
+      dahil, ağırlıklar dışarıda ve B küçükken %16–27 az; yonga içinde / büyük B'de %10–35 fazla. Yeni kaldıraç: codebook
+      okuması (30 bit/ağırlık/geçiş; daha küçük tablo, daha az bit/kayıt — ör. terim alanlarını sıkıştırmak).
    a2) **Kapı düzeyi enerji A/B'si YAPILDI (CLM-112, `hardware/research/gate_level_energy.md`):** aritmetik
       ağırlık başına kesin yoğun MAC'in 0,41–0,63'ü, BF16 MAC'in 0,69–1,03'ü. Kalan: bellek (Aşama A sayaç SRAM
       oku-yaz) dahil güç — sky130 araçları (a) ile; ya da sayaç trafiğini azaltan tasarım: rotaları satır içinde

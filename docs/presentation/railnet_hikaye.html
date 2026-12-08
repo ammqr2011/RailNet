@@ -296,6 +296,13 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
      <div class="stat g"><b>%2–19</b><span>daha az enerji, terimler raile göre gruplanınca; ama rota akışı %40–51 büyüyor</span></div>
     </div>
     <p>Yani bugünkü tasarımda RailNet, aynı kesinlikteki klasik bir devre kadar enerji harcıyor, kesin olmayan bir BF16 devresinden daha fazla. Aritmetikte kazanılan, sayaç belleğinde geri veriliyor. Bu ölçümde ağırlık belleği yok: RailNet ağırlık başına 11,39 bit okuyor, BF16 ise 16. Ağırlıklar DRAM ya da HBM’den geliyorsa bu okuma yukarıdaki her şeyden pahalı, ve orada RailNet %29 önde. Sayaç erişimini azaltmanın ilk yolunu da ölçtük. Tam sayı toplama sıradan bağımsız, bu yüzden bir satırın terimleri raile göre gruplanabilir: her railin toplamı bir yazmaçta birikir ve sayaç belleği tamamen kalkar. Ama bu kez her terim aktivasyonunu bir tampondan rastgele okumak zorunda, ve bu okuma sayaç okuması kadar pahalı. Enerji yalnız %2–19 düşüyor, rota akışı ise %40–51 büyüyor. Yani darboğaz, her terimde geniş bir kelimeyi rastgele okumak. Bu okumayı ucuzlatmanın bir yolunu da ölçtük: her şeridin en sık kullandığı 16–32 raili ayrı, küçük bir yazmaç dosyasında tutmak. Terimlerin yarısından fazlası bu küçük dosyaya düşüyor ve toplam enerji %9–15 azalıyor. En iyi durumda RailNet, aynı kesinlikteki klasik devrenin 0,76 katı enerji harcıyor; kesin olmayan BF16 devresinin ise hâlâ 1,36 katı. Kalan kaldıraçlar saat ağı ve sayaç genişliği.</p>
+    <p><b>Belleği de katınca asıl cevap.</b> Bir token üretirken her ağırlık bellekten bir kez okunuyor. RailNet ağırlık başına 11,39 bit okuyor (BF16’da 16), ama her ağırlık için küçük bir tablodan 30 bitlik bir codebook kaydı da okuyor. Literatürdeki bellek enerjileriyle hesapladığımızda (Mistral 7B):</p>
+    <div class="stats">
+     <div class="stat g"><b>%16–27</b><span>daha az enerji, ağırlıklar HBM ya da DDR’den gelir ve token’lar tek tek üretilirse; tek kullanıcıya hizmetin olağan durumu</span></div>
+     <div class="stat m"><b>%10–35</b><span>daha fazla enerji, ağırlıklar yonga içindeyse ya da büyük bir toplu iş her okumayı paylaşırsa</span></div>
+     <div class="stat c"><b>Her durumda</b><span>aynı kesinlikteki klasik bir tasarımdan, ağırlıklar yonga dışındayken daha az</span></div>
+    </div>
+    <p>Yani RailNet’in enerji kazancı belleğin darboğaz olduğu yerde: büyük modelleri tek tek token’larla çalıştırırken. Bu sayılar ölçüm değil; bellek enerjileri literatürden aralık olarak alındı.</p>
     <p><b>Enerjiden başka kazançlar da var:</b></p>
     <div class="stats">
      <div class="stat c"><b>Bit bit</b><span>11 gerçek model referansla aynı bitleri veriyor; GPU’lar bunu garanti etmiyor</span></div>

@@ -38,6 +38,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   0,81–0,98× (yalnız %2–19 az), rota akışı 11,39 → 16,0–17,2 bit/ağırlık (+%40–51). Ortak taban: terim başına geniş
   rastgele okuma + toplayıcı + saatli yazmaç; BF16 MAC'i geçmek için ~%30 inmeli (daha dar kelimeler, sıcak rail
   yazmaç kümesi, daha ucuz saatleme).
+- **Bellek dahil token başına enerji (CLM-117, MODELLENDİ):** kapı düzeyi hesap (tek bir literatür çapasıyla pJ'ye) +
+  ağırlık okuma (16 / 11,39 bit) + RailNet'in ağırlık başına 30 bitlik codebook okuması, literatür aralıklarıyla.
+  RailNet / BF16 (Mistral 7B): DDR B=1 0,73; HBM B=1 0,81–0,84, B=64 1,10–1,21; yonga içi SRAM 1,10–1,35. Kesin
+  yoğun tasarıma göre yonga dışında her durumda daha az. **Kazanç belleğin darboğaz olduğu yerde** (tek kullanıcı,
+  ağırlıklar dışarıda); codebook okuması (4,8–9,3 pJ/ağırlık/geçiş) yonga içinde ve büyük toplu işte kaybettiriyor.
 - **Sıcak rail yazmaç dosyası (CLM-116):** her şeridin en sık 16–32 raili ayrı küçük dosyada → terimlerin %50–94'ü oraya,
   toplam enerji %9–15 az; en iyi 0,76–0,90× kesin yoğun MAC, 1,36–1,58× BF16 MAC (down_proj 256+32 sıcak; q_proj
   128+32 sıcak). N = 16–32'de doyuyor. Terim başına kalan: toplayıcı ~2.250, okuma ~1.450–1.700, saat 768, çözme+bit

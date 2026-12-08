@@ -291,3 +291,43 @@ Matching the BF16 MAC (about 7,900 units a weight, at 1.9 terms) needs a term ne
 Within today's 48-bit word the levers left are clocking (latches; holding the clock between
 terms of the same rail) and the accumulator width (sized from each tensor's largest rail
 sum rather than a fixed 48 bits). Below those sits the number of terms a weight.
+
+## A decoded token, memory included (CLM-117, MODELLED)
+
+`research/energy_per_token.py` → `results/energy_per_token.json`. The sections above stop at
+the chip. In decoding, each weight is read once a pass and shared by the B tokens of a
+batch. RailNet reads fewer bits a weight (its coded route stream, 11.39 bits for Gemma 3 1B,
+against BF16's 16). It also reads a codebook entry a weight: three 10-bit terms from an
+on-chip table. Per decoded token and linear weight:
+
+    E = (weight bits × E_bit(memory) + codebook bits × E_bit(table)) / B + compute
+
+- **Compute** is the gate-level energy a weight from CLM-114/116, with the accumulators and
+  the best RailNet form, turned into pJ with one anchor. The BF16 MAC netlist's 7,300 units
+  are set equal to 2.0 pJ, a 45 nm FP16 multiply plus FP32 add (Horowitz, ISSCC 2014).
+  That gives a dense BF16 MAC 2.16 pJ, a dense exact MAC 3.82 pJ, and RailNet 3.43 pJ on
+  short rows and 2.92 pJ on long rows.
+- **Memory** is a literature range in pJ a bit: on-chip SRAM 0.5-1.6 (Horowitz: 1 MB),
+  HBM 3.0-7.0 (O'Connor et al., MICRO 2017: HBM2 about 3.9), DDR 20-40 (Horowitz). The
+  codebook costs 0.16-0.31 pJ a bit (Horowitz: 8-32 KB SRAM), that is 4.8-9.3 pJ a weight.
+
+RailNet against a dense BF16 MAC, per token (Mistral 7B; Gemma 3 1B and Llama 3.1 70B
+within 0.04):
+
+| weights in | B = 1 | B = 8 | B = 64 |
+|---|---|---|---|
+| DDR | **0.73** | 0.74-0.76 | 0.84-0.92 |
+| HBM | **0.81-0.84** | 0.87-0.96 | 1.10-1.21 |
+| on-chip SRAM | 1.10-1.32 | 1.19-1.34 | 1.31-1.35 |
+
+Against a dense MAC of the same exactness, the HBM B = 1 case is 0.79-0.82×, and HBM at
+B = 64 is 0.77-0.85×.
+
+**The answer to "what does RailNet gain?" in energy.** It gains where decoding is
+memory-bound: weights off-chip and few tokens a pass, the usual case for serving a single
+user. There it saves 16-27 % against even an inexact BF16 accelerator, because 29 % fewer
+weight bits outweigh the codebook lookup and the dearer compute. Where weights sit on the
+chip, or a large batch shares each weight read, the codebook lookup (4.8-9.3 pJ a weight a
+pass) and the compute make it 10-35 % dearer than BF16. Against a dense design of the same
+exactness it is cheaper in every off-chip case. Cheaper codebook reads (a smaller table,
+fewer bits an entry) are the lever this adds.
