@@ -1,0 +1,81 @@
+{
+  "description": "A second real model family end to end (K5): model_data_qwen3_1_7b (qwen3), exact.",
+  "measured": "2026-12-08",
+  "model": "model_data_qwen3_1_7b",
+  "model_type": "qwen3",
+  "mode": "light (layers streamed, lean; 2 prompts, 8 tokens, 2 chats)",
+  "compiled_weights": 1720451072,
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "516096K"
+  },
+  "source_check": {
+    "ok": true,
+    "tensors_checked": 197,
+    "tensors_failed": 0,
+    "weights_checked": 1720451072,
+    "bf16_bit_mismatches": 0,
+    "s": 115.4
+  },
+  "forward_vs_dense": [
+    {
+      "prompt": "The capital of France is",
+      "prompt_len": 5,
+      "vocab": 151936,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "def add(a, b):\n    return",
+      "prompt_len": 8,
+      "vocab": 151936,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    }
+  ],
+  "generation_vs_dense": {
+    "rail_tokens": [
+      12095,
+      13,
+      576,
+      6722,
+      315,
+      15344,
+      374,
+      21718
+    ],
+    "dense_tokens": [
+      12095,
+      13,
+      576,
+      6722,
+      315,
+      15344,
+      374,
+      21718
+    ],
+    "token_sequence_exact": true,
+    "rail_text": " Paris. The capital of Italy is Rome"
+  },
+  "chats": [
+    {
+      "prompt": "What is the capital of Turkey? Answer in one word.",
+      "sampled": false,
+      "reply": "<think>\nOkay, so the user is",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "sampled": true,
+      "reply": "<think>\nOkay, the user wants a",
+      "served_same_as_alone": true
+    }
+  ],
+  "all_exact": true,
+  "evidence_tier": "MEASURED on CPU (real checkpoint)"
+}
