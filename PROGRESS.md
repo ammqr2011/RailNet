@@ -13,6 +13,10 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   `all_exact: true`). Gemma 3 270M derlendi (1.477 s); kesinlik koşusu **bellek yetmediği için öldürüldü**
   (cgroup OOM, aynı anda Gemma 1B derlemesi + iki şerit testi) → yeniden koşulacak. Kapılı kuyruk Gemma 3 4B'den
   önce durduruldu (SIGSTOP), bellek boşalınca devam edecek. Llama hâlâ 403. Mistral 7B kuyrukta.
+- **Gemma 3 1B derlemesi 183/183'te OOM** (LM head, 262.144 × 1.152; 7,5 GB anonim bellek, 2.034 s). 182 doğrusal
+  katman `compiled/`'da kaldı; `--resume --lm-head` yalnız LM head'i derliyor. Ders: ağır işler artık tek bir
+  sıralı koşucudan (`campaign/serial.sh`): Gemma 1B LM head → kesinlik → HF → 270M kesinlik → kapısız kuyruk →
+  kapılı kuyruk. İki kuyruk aynı anda koşmuyor.
 - **Qwen3 kart testi geçti** (`test_layer_card_qwen.py[qwen3]`, q/k norm programı, 29 dk).
 
 ## YENİ (2026-12-05, /loop): yan yana katman birimleri (LayerSeqArray)
