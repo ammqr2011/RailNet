@@ -4,6 +4,186 @@
  "evidence_tier": "MEASURED (compiles, CPU exactness, Hugging Face agreement) / MODELLED (card throughput) / SIMULATED (card RTL steps)",
  "models": [
   {
+   "name": "smollm2_135m",
+   "repo": "HuggingFaceTB/SmolLM2-135M-Instruct",
+   "family": "llama",
+   "parameters": 134479872,
+   "linear_weights": 106168320,
+   "layers": 30,
+   "hidden": 576,
+   "heads": "9 / 3 kv, 64 wide",
+   "vocab": 49152,
+   "compile": {
+    "tensors_pass": 211,
+    "tensors_fail": 0,
+    "linears": 210,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 3382.5,
+    "distinct_values_a_linear_max": 3872,
+    "terms_share_1_2_3": [
+     0.15324,
+     0.84371,
+     0.00305
+    ],
+    "mean_terms_a_weight": 1.8498,
+    "three_term_per_row_max": 69,
+    "lm_head_distinct_values": 5289,
+    "entropy_bits_per_weight": 10.5318,
+    "weights": 106168320,
+    "compile_s": 1907
+   },
+   "stats_s": 2.8,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 134479872,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 147456,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "The capital of Turkey is Ankara."
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9999999341642678,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 1315.44,
+    "tok_s_4096_tiles_one_hbm3": 1315.44,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "layer unit",
+    "weights_GB_coded": 0.191
+   }
+  },
+  {
+   "name": "gemma3_270m",
+   "repo": "google/gemma-3-270m-it",
+   "family": "gemma3",
+   "parameters": 268042240,
+   "linear_weights": 100270080,
+   "layers": 18,
+   "hidden": 640,
+   "heads": "4 / 1 kv, 256 wide",
+   "vocab": 262144,
+   "compile": {
+    "tensors_pass": 127,
+    "tensors_fail": 0,
+    "linears": 126,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 3594.9,
+    "distinct_values_a_linear_max": 4182,
+    "terms_share_1_2_3": [
+     0.14743,
+     0.84628,
+     0.00629
+    ],
+    "mean_terms_a_weight": 1.8589,
+    "three_term_per_row_max": 103,
+    "lm_head_distinct_values": 5834,
+    "entropy_bits_per_weight": 10.5139,
+    "weights": 100270080,
+    "compile_s": 1477
+   },
+   "stats_s": 4.1,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 268042240,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 786432,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "Istanbul\n"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9999977430974611,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 3195.34,
+    "tok_s_4096_tiles_one_hbm3": 1573.1,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 0.382
+   }
+  },
+  {
+   "name": "smollm2_360m",
+   "repo": "HuggingFaceTB/SmolLM2-360M-Instruct",
+   "family": "llama",
+   "parameters": 361758720,
+   "linear_weights": 314572800,
+   "layers": 32,
+   "hidden": 960,
+   "heads": "15 / 5 kv, 64 wide",
+   "vocab": 49152,
+   "compile": {
+    "tensors_pass": 225,
+    "tensors_fail": 0,
+    "linears": 224,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 3823.3,
+    "distinct_values_a_linear_max": 4372,
+    "terms_share_1_2_3": [
+     0.13743,
+     0.85249,
+     0.01007
+    ],
+    "mean_terms_a_weight": 1.8726,
+    "three_term_per_row_max": 225,
+    "lm_head_distinct_values": 5526,
+    "entropy_bits_per_weight": 10.5262,
+    "weights": 314572800,
+    "compile_s": 2454
+   },
+   "stats_s": 6.3,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 361758720,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 147456,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "Bursa"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9999999924515346,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 762.99,
+    "tok_s_4096_tiles_one_hbm3": 762.99,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "layer unit",
+    "weights_GB_coded": 0.515
+   }
+  },
+  {
    "name": "qwen2_5_0_5b",
    "repo": "Qwen/Qwen2.5-0.5B-Instruct",
    "family": "qwen2",
@@ -34,7 +214,7 @@
     "weights": 357826560,
     "compile_s": null
    },
-   "stats_s": 14.4,
+   "stats_s": 6.9,
    "exactness": {
     "all_exact": true,
     "weights_checked": 357826560,
@@ -78,20 +258,138 @@
      "card_cycles_a_step": 52089664
     }
    ]
+  },
+  {
+   "name": "gemma3_1b",
+   "repo": "google/gemma-3-1b-it",
+   "family": "gemma3",
+   "parameters": 999751680,
+   "linear_weights": 697761792,
+   "layers": 26,
+   "hidden": 1152,
+   "heads": "4 / 1 kv, 256 wide",
+   "vocab": 262144,
+   "compile": {
+    "tensors_pass": 183,
+    "tensors_fail": 0,
+    "linears": 182,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 3774.8,
+    "distinct_values_a_linear_max": 4780,
+    "terms_share_1_2_3": [
+     0.13022,
+     0.85876,
+     0.01102
+    ],
+    "mean_terms_a_weight": 1.8808,
+    "three_term_per_row_max": 215,
+    "lm_head_distinct_values": 6094,
+    "entropy_bits_per_weight": 10.4377,
+    "weights": 697761792,
+    "compile_s": null
+   },
+   "stats_s": 14.4,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 999751680,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 786432,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "Ankara"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9999810396347927,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 1549.56,
+    "tok_s_4096_tiles_one_hbm3": 445.07,
+    "bound_resident": "tiles",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 1.423
+   },
+   "card_rtl": [
+    {
+     "file": "rtl_token_on_card_verilator_wide.json",
+     "kv_in_card_memory": false,
+     "all_exact": true,
+     "steps": 2,
+     "card_cycles_a_step": 100489476
+    },
+    {
+     "file": "rtl_token_on_card_verilator.json",
+     "kv_in_card_memory": false,
+     "all_exact": true,
+     "steps": 2,
+     "card_cycles_a_step": 103537408
+    }
+   ]
+  },
+  {
+   "name": "tinyllama_1_1b",
+   "repo": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+   "family": "llama",
+   "parameters": 1099956224,
+   "linear_weights": 968884224,
+   "layers": 22,
+   "hidden": 2048,
+   "heads": "32 / 4 kv, 64 wide",
+   "vocab": 32000,
+   "compile": {
+    "tensors_pass": 155,
+    "tensors_fail": 0,
+    "linears": 154,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 4364.5,
+    "distinct_values_a_linear_max": 5393,
+    "terms_share_1_2_3": [
+     0.1206,
+     0.86289,
+     0.01651
+    ],
+    "mean_terms_a_weight": 1.8959,
+    "three_term_per_row_max": 435,
+    "lm_head_distinct_values": 8304,
+    "entropy_bits_per_weight": 10.5069,
+    "weights": 968884224,
+    "compile_s": 1103
+   },
+   "stats_s": 16.9,
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 1016.85,
+    "tok_s_4096_tiles_one_hbm3": 424.49,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 1.473
+   }
   }
  ],
  "summary": {
-  "models": 1,
+  "models": 6,
   "families": [
+   "gemma3",
+   "llama",
    "qwen2"
   ],
-  "parameters_total": 493961216,
-  "all_exact": 1,
-  "checked": 1,
-  "weights_checked": 357826560,
+  "parameters_total": 3357949952,
+  "all_exact": 5,
+  "checked": 5,
+  "weights_checked": 2121859072,
   "bf16_bit_mismatches": 0,
-  "logits_compared": 455808,
+  "logits_compared": 2323584,
   "logit_mismatches": 0,
-  "hf_pass": 1
+  "hf_pass": 5
  }
 }
