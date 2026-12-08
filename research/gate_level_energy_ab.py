@@ -169,9 +169,10 @@ def synthesize(name: str, workdir: Path) -> dict:
     il = workdir / f"{name}.il"
     il.write_text(rtlil.convert(comp, name="top"))
     js = workdir / f"{name}.json"
-    script = (f"read_rtlil {il}; synth -flatten -top top; abc -g cmos3; opt_clean -purge; "
-              f"tee -o {workdir / (name + '.stat')} stat -tech cmos; write_json {js}")
-    subprocess.run([YOSYS or "yosys", "-q", "-p", script], check=True)
+    # names relative to workdir, run there: YoWASP's Yosys sees only its working directory
+    script = (f"read_rtlil {il.name}; synth -flatten -top top; abc -g cmos3; opt_clean -purge; "
+              f"tee -o {name}.stat stat -tech cmos; write_json {js.name}")
+    subprocess.run([YOSYS or "yosys", "-q", "-p", script], check=True, cwd=workdir)
     stat = (workdir / f"{name}.stat").read_text()
     transistors = None
     for line in stat.splitlines():

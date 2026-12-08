@@ -20,6 +20,9 @@ by Yosys 0.33 to static CMOS gates (`synth -flatten; abc -g cmos3`: NAND, NOR, A
 | `rail_a` | RailNet Stage A, one route term: acc ± x (48-bit accumulator, 32-bit activation), as in `StageALaneBatched` | **3,084** |
 | `rail_b` | RailNet Stage B, one rail: s = G0 + G1 + G2, s × (± significand), shifted, added into the 115-bit accumulator, as in `StageBExact` | 38,032 |
 
+A newer Yosys (YoWASP's build, as in CI) maps the same RTL to 3,136 transistors for `rail_a` and
+20,818 for `dense_exact`: the counts move by about 2 % between versions.
+
 Each netlist is then simulated gate by gate on the operand stream that real rows produce.
 The data are Gemma 3 1B layer 0's `q_proj` (K = 1,152) and `down_proj` (K = 6,912): their
 real BF16 weights, their real 256-rail routes from the compiler, and real activations (the
