@@ -1663,7 +1663,7 @@ CLAIMS_DATABASE = [
         "reproduction_command": "python -m railnet.cli compile model_data_smollm2_135m/model.safetensors --out compiled_smollm2_135m_energy --lm-head --rails-policy energy --jobs 3 && python research/second_model_family.py --compiled compiled_smollm2_135m_energy --source model_data_smollm2_135m/model.safetensors --out results/smollm2_135m_energy_end_to_end.json",
         "reproduction_timeout_s": 3600,
         "expected_result": "verdict PASS; all_exact: true",
-        "actual_result": "CONFIRMED 2026-12-08: 211 / 211 PASS (610 s, 3 jobs), all_exact true (44 s)",
+        "actual_result": "CONFIRMED 2026-12-08: 211 / 211 PASS (610 s, 3 jobs), all_exact true (44 s). Also Qwen3-0.6B (mixed: 165 tensors at 128 rails, 28 at 256, 4 escalated to 192): 197 / 197 PASS (983 s), all_exact true (152 s), 595,984,384 weights 0 mismatches",
         "evidence_tier": "MEASURED (compiler: exactness, rails, terms; CPU end-to-end run bit for bit) / MODELLED (energy, CLM-112's per-op energies, memory not counted)",
         "hardware_verified": False,
         "status": "CONFIRMED",

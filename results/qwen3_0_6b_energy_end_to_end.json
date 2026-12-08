@@ -1,0 +1,121 @@
+{
+  "description": "A second real model family end to end (K5): model_data_qwen3_0_6b (qwen3), exact.",
+  "measured": "2026-12-08",
+  "model": "model_data_qwen3_0_6b",
+  "model_type": "qwen3",
+  "mode": "full",
+  "compiled_weights": 595984384,
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "516096K"
+  },
+  "source_check": {
+    "ok": true,
+    "tensors_checked": 197,
+    "tensors_failed": 0,
+    "weights_checked": 595984384,
+    "bf16_bit_mismatches": 0,
+    "s": 46.4
+  },
+  "forward_vs_dense": [
+    {
+      "prompt": "The capital of France is",
+      "prompt_len": 5,
+      "vocab": 151936,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "def add(a, b):\n    return",
+      "prompt_len": 8,
+      "vocab": 151936,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "prompt_len": 8,
+      "vocab": 151936,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    }
+  ],
+  "generation_vs_dense": {
+    "rail_tokens": [
+      12095,
+      13,
+      576,
+      6722,
+      315,
+      15344,
+      374,
+      21718,
+      13,
+      576,
+      6722,
+      315
+    ],
+    "dense_tokens": [
+      12095,
+      13,
+      576,
+      6722,
+      315,
+      15344,
+      374,
+      21718,
+      13,
+      576,
+      6722,
+      315
+    ],
+    "token_sequence_exact": true,
+    "rail_text": " Paris. The capital of Italy is Rome. The capital of"
+  },
+  "chats": [
+    {
+      "prompt": "What is the capital of Turkey? Answer in one word.",
+      "sampled": false,
+      "reply": "<think>\nOkay, the user is asking for the capital of Turkey. I know that Turkey's capital is Ankara. But wait, let me make sure. I",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "sampled": true,
+      "reply": "<think>\nOkay, the user wants a haiku about the sea. Let me start by recalling the structure of a haiku. It's three lines with a",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "List three prime numbers.",
+      "sampled": false,
+      "reply": "<think>\nOkay, the user is asking me to list three prime numbers. Let me start by recalling what a prime number is. A prime number is a number",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Explain in one sentence why the sky is blue.",
+      "sampled": true,
+      "reply": "<think>\nOkay, the user wants a single sentence explaining why the sky is blue. Let me start by recalling what I know. The sky is blue because of",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Translate 'good morning' into French.",
+      "sampled": false,
+      "reply": "<think>\nOkay, the user wants to translate \"good morning\" into French. Let me start by recalling the correct French equivalent. \"Good morning\" is a",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "def fibonacci(n):  # complete this Python function",
+      "sampled": true,
+      "reply": "<think>\nOkay, I need to complete the Python function called fibonacci that takes an integer n and returns the nth Fibonacci number. Let me think about how to approach",
+      "served_same_as_alone": true
+    }
+  ],
+  "all_exact": true,
+  "evidence_tier": "MEASURED on CPU (real checkpoint)"
+}
