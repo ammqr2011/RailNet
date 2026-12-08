@@ -1,0 +1,249 @@
+{
+ "description": "Gate-level A/B including the accumulators: RailNet's per-lane rail register files (read multiplexer and write decoder synthesized and simulated on real streams, flip-flops as stated constants) against the dense MACs' accumulator registers, on Gemma 3 1B layer-0 real data.",
+ "evidence_tier": "gate counts MEASURED; read / decode switching SIMULATED (zero-delay, real streams); flip-flop clock and data costs and energy per weight MODELLED",
+ "flip_flop_constants": {
+  "clock_per_clocked_cycle": 16.0,
+  "data_per_toggle": 12.0,
+  "note": "units of the CLM-112 switched-capacitance proxy; varied x0.5 and x2"
+ },
+ "transistors": {
+  "read_256": 100362,
+  "dec_256": 2056,
+  "read_128": 50042,
+  "dec_128": 1030,
+  "read_16": 6090,
+  "dec_16": 128
+ },
+ "rows": [
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "K": 1152,
+   "rows": [
+    16,
+    41,
+    76,
+    275,
+    314,
+    520,
+    648,
+    865
+   ],
+   "tokens": 2,
+   "weights": 18432,
+   "dense_register_bits_flipped_per_op": {
+    "dense_bf16": 9.2,
+    "dense_exact": 17.22
+   },
+   "by_rails": {
+    "256": {
+     "terms_per_weight": 1.8338,
+     "hot_rails": 16,
+     "hot_share_of_terms": 0.5037,
+     "stage_a": {
+      "read_per_term": 1674.8,
+      "decode_per_term": 303.3,
+      "bits_flipped_per_term": 16.27
+     },
+     "stage_b": {
+      "read_per_rail": 901.1,
+      "bits_cleared_per_rail": 7.49
+     },
+     "per_weight": {
+      "nominal": {
+       "railnet_arith": 7522.5,
+       "railnet_memory": 6653.5,
+       "railnet_total": 14176.0,
+       "dense_exact_total": 13837.9,
+       "dense_bf16_total": 7921.5,
+       "vs_dense_exact": 1.024,
+       "vs_dense_bf16": 1.79,
+       "memory_share_of_railnet": 0.469
+      },
+      "ff_x0.5": {
+       "railnet_arith": 7522.5,
+       "railnet_memory": 5484.3,
+       "railnet_total": 13006.8,
+       "dense_exact_total": 12926.5,
+       "dense_bf16_total": 7610.3,
+       "vs_dense_exact": 1.006,
+       "vs_dense_bf16": 1.709,
+       "memory_share_of_railnet": 0.422
+      },
+      "ff_x2": {
+       "railnet_arith": 7522.5,
+       "railnet_memory": 8991.8,
+       "railnet_total": 16514.3,
+       "dense_exact_total": 15660.5,
+       "dense_bf16_total": 8543.9,
+       "vs_dense_exact": 1.055,
+       "vs_dense_bf16": 1.933,
+       "memory_share_of_railnet": 0.544
+      }
+     }
+    },
+    "128": {
+     "terms_per_weight": 2.1308,
+     "hot_rails": 16,
+     "hot_share_of_terms": 0.6002,
+     "stage_a": {
+      "read_per_term": 1450.4,
+      "decode_per_term": 172.2,
+      "bits_flipped_per_term": 15.7
+     },
+     "stage_b": {
+      "read_per_rail": 919.4,
+      "bits_cleared_per_rail": 9.94
+     },
+     "per_weight": {
+      "nominal": {
+       "railnet_arith": 6453.4,
+       "railnet_memory": 6134.6,
+       "railnet_total": 12588.0,
+       "dense_exact_total": 13837.9,
+       "dense_bf16_total": 7921.5,
+       "vs_dense_exact": 0.91,
+       "vs_dense_bf16": 1.589,
+       "memory_share_of_railnet": 0.487
+      },
+      "ff_x0.5": {
+       "railnet_arith": 6453.4,
+       "railnet_memory": 4967.8,
+       "railnet_total": 11421.1,
+       "dense_exact_total": 12926.5,
+       "dense_bf16_total": 7610.3,
+       "vs_dense_exact": 0.884,
+       "vs_dense_bf16": 1.501,
+       "memory_share_of_railnet": 0.435
+      },
+      "ff_x2": {
+       "railnet_arith": 6453.4,
+       "railnet_memory": 8468.3,
+       "railnet_total": 14921.7,
+       "dense_exact_total": 15660.5,
+       "dense_bf16_total": 8543.9,
+       "vs_dense_exact": 0.953,
+       "vs_dense_bf16": 1.746,
+       "memory_share_of_railnet": 0.568
+      }
+     }
+    }
+   }
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "K": 6912,
+   "rows": [
+    318,
+    623,
+    642,
+    724,
+    772,
+    835,
+    939,
+    1074
+   ],
+   "tokens": 2,
+   "weights": 110592,
+   "dense_register_bits_flipped_per_op": {
+    "dense_bf16": 7.97,
+    "dense_exact": 15.06
+   },
+   "by_rails": {
+    "256": {
+     "terms_per_weight": 1.9031,
+     "hot_rails": 16,
+     "hot_share_of_terms": 0.5289,
+     "stage_a": {
+      "read_per_term": 1761.4,
+      "decode_per_term": 278.7,
+      "bits_flipped_per_term": 12.83
+     },
+     "stage_b": {
+      "read_per_rail": 1060.3,
+      "bits_cleared_per_rail": 9.56
+     },
+     "per_weight": {
+      "nominal": {
+       "railnet_arith": 4998.8,
+       "railnet_memory": 5867.4,
+       "railnet_total": 10866.2,
+       "dense_exact_total": 14029.4,
+       "dense_bf16_total": 7852.0,
+       "vs_dense_exact": 0.775,
+       "vs_dense_bf16": 1.384,
+       "memory_share_of_railnet": 0.54
+      },
+      "ff_x0.5": {
+       "railnet_arith": 4998.8,
+       "railnet_memory": 4941.1,
+       "railnet_total": 9939.9,
+       "dense_exact_total": 13131.0,
+       "dense_bf16_total": 7548.2,
+       "vs_dense_exact": 0.757,
+       "vs_dense_bf16": 1.317,
+       "memory_share_of_railnet": 0.497
+      },
+      "ff_x2": {
+       "railnet_arith": 4998.8,
+       "railnet_memory": 7720.0,
+       "railnet_total": 12718.8,
+       "dense_exact_total": 15826.1,
+       "dense_bf16_total": 8459.6,
+       "vs_dense_exact": 0.804,
+       "vs_dense_bf16": 1.503,
+       "memory_share_of_railnet": 0.607
+      }
+     }
+    },
+    "128": {
+     "terms_per_weight": 2.3903,
+     "hot_rails": 16,
+     "hot_share_of_terms": 0.7581,
+     "stage_a": {
+      "read_per_term": 1308.8,
+      "decode_per_term": 123.2,
+      "bits_flipped_per_term": 12.33
+     },
+     "stage_b": {
+      "read_per_rail": 979.5,
+      "bits_cleared_per_rail": 10.69
+     },
+     "per_weight": {
+      "nominal": {
+       "railnet_arith": 5777.4,
+       "railnet_memory": 5722.9,
+       "railnet_total": 11500.3,
+       "dense_exact_total": 14029.4,
+       "dense_bf16_total": 7852.0,
+       "vs_dense_exact": 0.82,
+       "vs_dense_bf16": 1.465,
+       "memory_share_of_railnet": 0.498
+      },
+      "ff_x0.5": {
+       "railnet_arith": 5777.4,
+       "railnet_memory": 4603.4,
+       "railnet_total": 10380.7,
+       "dense_exact_total": 13131.0,
+       "dense_bf16_total": 7548.2,
+       "vs_dense_exact": 0.791,
+       "vs_dense_bf16": 1.375,
+       "memory_share_of_railnet": 0.443
+      },
+      "ff_x2": {
+       "railnet_arith": 5777.4,
+       "railnet_memory": 7962.1,
+       "railnet_total": 13739.5,
+       "dense_exact_total": 15826.1,
+       "dense_bf16_total": 8459.6,
+       "vs_dense_exact": 0.868,
+       "vs_dense_bf16": 1.624,
+       "memory_share_of_railnet": 0.58
+      }
+     }
+    }
+   }
+  }
+ ],
+ "not_counted": "weight / route fetch (dense 16 bits a weight; RailNet its coded routes), the clock tree, glitches, Stage A forwarding and pipeline registers",
+ "seconds": 131.2
+}

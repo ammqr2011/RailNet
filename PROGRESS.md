@@ -38,6 +38,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   0,81–0,98× (yalnız %2–19 az), rota akışı 11,39 → 16,0–17,2 bit/ağırlık (+%40–51). Ortak taban: terim başına geniş
   rastgele okuma + toplayıcı + saatli yazmaç; BF16 MAC'i geçmek için ~%30 inmeli (daha dar kelimeler, sıcak rail
   yazmaç kümesi, daha ucuz saatleme).
+- **Sıcak rail yazmaç dosyası (CLM-116):** her şeridin en sık 16–32 raili ayrı küçük dosyada → terimlerin %50–94'ü oraya,
+  toplam enerji %9–15 az; en iyi 0,76–0,90× kesin yoğun MAC, 1,36–1,58× BF16 MAC (down_proj 256+32 sıcak; q_proj
+  128+32 sıcak). N = 16–32'de doyuyor. Terim başına kalan: toplayıcı ~2.250, okuma ~1.450–1.700, saat 768, çözme+bit
+  ~480 birim; BF16'yı yakalamak ~4.150 ister. Qwen3-0.6B enerji politikasıyla derleniyor (o_proj katman 6: 128'de
+  4.093/4.095 → 192'ye çıktı — politikanın yedeği gerçek modelde çalıştı).
 - **Qwen3-0.6B kart RTL'inde adım 0 bit bit kesin (SİMÜLE):** gizli durum 1024/1024, son norm 1024/1024, top-8 ve
   token 15846 ana makineninki; 61,8 M çevrim, 7,1 k çevrim/s (Qwen2.5'te ~80 k), 8.751 s. Adım 1 koşuyor (~2,4 sa;
   `timeout` sarmalayıcısı kaldırıldı, süreç 4777). İkisi bitince CLM-111'e.

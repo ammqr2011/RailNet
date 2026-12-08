@@ -1699,6 +1699,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "A negative result kept on record. The stream size is an order-0 entropy bound (a sign a term, a rail id and count a group added). Both forms share a per-term floor (random wide read ~2,200-2,600, adder ~2,250, clocked register ~900-1,200 units); beating an inexact BF16 MAC needs ~30 % off it.",
     },
+    {
+        "claim_id": "CLM-116",
+        "category": "A register file for each lane's busiest rails",
+        "claim": "Keeping each Stage A lane's 16-32 busiest rails in a separate small register file takes half or more of the terms off the 256-word file and cuts a weight's energy 9-15 %; with it RailNet is 0.76-0.90x a dense MAC as exact and still 1.36-1.58x an inexact BF16 MAC.",
+        "claimed_value": "Gemma 3 1B layer 0, totals a weight (no hot file -> N = 32): q_proj 256 rails 15,496 -> 13,997; q_proj 128 13,906 -> 12,515 (0.90x exact, 1.58x BF16); down_proj 256 12,443 -> 10,666 (0.76x, 1.36x); down_proj 128 13,376 -> 11,657. Hot-file share of terms 50-76 % (N = 16), 66-94 % (N = 32).",
+        "source": "research/gate_level_memory_ab.py (--hot); hardware/research/gate_level_energy.md; results/gate_level_memory_hot16.json, _hot32.json, _hot64.json",
+        "reproduction_command": "python research/gate_level_memory_ab.py --rows 8 --tokens 2 --hot 32 --out results/gate_level_memory_hot32.json",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "every nominal railnet_total below CLM-114's for the same tensor and rail count",
+        "actual_result": "CONFIRMED 2026-12-08: N = 16, 32, 64 all below; N = 32 the best or within 1 % of it on three of four",
+        "evidence_tier": "MEASURED (gate counts) / SIMULATED (read-port and decoder switching, real streams) / MODELLED (flip-flop constants, energy a weight)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "The hot set is counted over the whole tensor (a compile-time choice the compiler can make by numbering those rails first). Remaining per-term cost with N = 32: adder ~2,250, read ~1,450-1,700, clock 768, decode and changed bits ~480 units; matching the BF16 MAC needs ~4,150.",
+    },
 ]
 
 

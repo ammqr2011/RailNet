@@ -256,3 +256,38 @@ These levers act on that floor:
   the terms, and a 16-word read is far cheaper than a 256-word one.
 - **flip-flop clocking.** 768 units a term go to clocking a 48-bit word; latch-based
   register files or a held clock between same-rail terms cut this.
+
+## A register file for the busiest rails (CLM-116)
+
+`research/gate_level_memory_ab.py --hot N` → `results/gate_level_memory_hot{16,32,64}.json`.
+Each lane keeps its N busiest rails (counted over the whole tensor) in a separate N-word
+register file. The compiler can number those rails 0 to N−1, so telling hot from cold is a
+single compare. The other rails stay in the main file. Both files are simulated on the real
+streams, as in CLM-114. The read ports take 6,090 transistors (16 words), 12,386 (32) and
+24,942 (64), against 100,362 for 256.
+
+| RailNet total a weight (/ exact dense MAC, / BF16 MAC) | no hot file | N = 16 | N = 32 | N = 64 |
+|---|---|---|---|---|
+| q_proj, 256 rails | 15,496 (1.12, 1.96) | 14,176 (1.02, 1.79) | 13,997 (1.01, 1.77) | 13,987 (1.01, 1.77) |
+| q_proj, 128 rails | 13,906 (1.00, 1.76) | 12,588 (0.91, 1.59) | **12,515 (0.90, 1.58)** | 12,903 (0.93, 1.63) |
+| down_proj, 256 rails | 12,443 (0.89, 1.59) | 10,866 (0.78, 1.38) | **10,666 (0.76, 1.36)** | 10,657 (0.76, 1.36) |
+| down_proj, 128 rails | 13,376 (0.95, 1.70) | 11,500 (0.82, 1.47) | 11,657 (0.83, 1.49) | 12,133 (0.87, 1.55) |
+
+The hot file takes 50-76 % of the terms at N = 16 and 66-94 % at N = 32. It cuts the total
+by 9-15 %. The gain stops at N = 16-32, because a larger hot file reads more expensively.
+Combined with the energy rail policy (128 rails on short rows) the best case is **0.76-0.90x
+a dense MAC as exact, and 1.36-1.58x an inexact BF16 MAC**.
+
+What remains a term, with a 32-word hot file, in switched-capacitance units:
+
+| part | units |
+|---|---|
+| the adder | about 2,250 |
+| the read | about 1,450-1,700 |
+| the clock of a 48-bit word | 768 |
+| the decode and the changed bits | about 480 |
+
+Matching the BF16 MAC (about 7,900 units a weight, at 1.9 terms) needs a term near 4,150.
+Within today's 48-bit word the levers left are clocking (latches; holding the clock between
+terms of the same rail) and the accumulator width (sized from each tensor's largest rail
+sum rather than a fixed 48 bits). Below those sits the number of terms a weight.
