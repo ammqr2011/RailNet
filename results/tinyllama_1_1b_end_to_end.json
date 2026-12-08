@@ -1,0 +1,119 @@
+{
+  "description": "A second real model family end to end (K5): model_data_tinyllama_1_1b (llama), exact.",
+  "measured": "2026-12-08",
+  "model": "model_data_tinyllama_1_1b",
+  "model_type": "llama",
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "516096K"
+  },
+  "source_check": {
+    "ok": true,
+    "tensors_checked": 155,
+    "tensors_failed": 0,
+    "weights_checked": 1034420224,
+    "bf16_bit_mismatches": 0,
+    "s": 60.1
+  },
+  "forward_vs_dense": [
+    {
+      "prompt": "The capital of France is",
+      "prompt_len": 6,
+      "vocab": 32000,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "def add(a, b):\n    return",
+      "prompt_len": 11,
+      "vocab": 32000,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "prompt_len": 9,
+      "vocab": 32000,
+      "logit_bf16_mismatch": 0,
+      "all_layers_exact": true,
+      "first_divergent_layer": null
+    }
+  ],
+  "generation_vs_dense": {
+    "rail_tokens": [
+      3681,
+      29889,
+      13,
+      13,
+      29906,
+      29889,
+      350,
+      29889,
+      450,
+      7483,
+      310,
+      9556
+    ],
+    "dense_tokens": [
+      3681,
+      29889,
+      13,
+      13,
+      29906,
+      29889,
+      350,
+      29889,
+      450,
+      7483,
+      310,
+      9556
+    ],
+    "token_sequence_exact": true,
+    "rail_text": "Paris.\n\n2. B. The capital of Germany"
+  },
+  "chats": [
+    {
+      "prompt": "What is the capital of Turkey? Answer in one word.",
+      "sampled": false,
+      "reply": "Capital: Ankara",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Write a haiku about the sea.",
+      "sampled": true,
+      "reply": "Sea's serenity, the wind's chime\nFresh air's mist, a gentle touch\n\nReflection of the sky",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "List three prime numbers.",
+      "sampled": false,
+      "reply": "Sure, here are three prime numbers:\n\n1. 2: It is the only prime number.\n2. 3: It is not",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Explain in one sentence why the sky is blue.",
+      "sampled": true,
+      "reply": "The sky is blue because of the presence of red, green, and blue colors in the visible spectrum of light that is reflected from the Earth's atmosphere.",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "Translate 'good morning' into French.",
+      "sampled": false,
+      "reply": "Bon matin\n\nVoici la traduction de la phrase \"bon matin\" en fran\u00e7ais.",
+      "served_same_as_alone": true
+    },
+    {
+      "prompt": "def fibonacci(n):  # complete this Python function",
+      "sampled": true,
+      "reply": "def fibonacci(n):  # Replace `n` with the number of terms you want to generate\n    if n == 0:\n       ",
+      "served_same_as_alone": true
+    }
+  ],
+  "all_exact": true,
+  "evidence_tier": "MEASURED on CPU (real checkpoint)"
+}
