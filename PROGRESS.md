@@ -5,6 +5,13 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 ## YENİ (2026-12-08, /loop): tanıtım sunumu demosu + kampanya ilerlemesi
 
+- **İki düzeltme (main b80894f):** (1) yeni Gemma3 yapılandırmaları `layer_types` veriyor; çalışma zamanı yalnız
+  `sliding_window_pattern` okuyup her katmanı global sayıyordu (yerel katmanlarda yanlış RoPE tabanı) → 270M HF ile
+  greedy 0/3 idi, şimdi 3/3. (2) Kaynak kontrolü tensörü tek seferde float64'e açıyordu (Gemma 1B LM head 13,9 GB
+  OOM) → rota tablosu + 8 M'lik parçalar: Gemma 3 1B'nin 999,8 M ağırlığı bit bit, 60 s, 6,4 GB.
+- **Kampanya (ÖLÇÜLDÜ, `results/model_campaign.json`):** 5 model uçtan uca kesin (SmolLM2-135M/360M, Gemma 3
+  270M/1B, Qwen2.5-0.5B): 2,12 G ağırlık 0 bit hata, 2,32 M logit 0 hata; 5/5 Hugging Face ile greedy 3/3.
+  TinyLlama 1.1B derlendi (1.103 s); kuyruk sürüyor.
 - **Sonuç şeritleri doğrulandı (SİMÜLE, CLM-110):** `[2-2-amaranth-lanes]` 41 dk, `[4-2-amaranth-lanes]` 58 dk
   geçti; **Qwen3 sıralayıcıda (CLM-111)**. main ileri sarıldı → 8cc6482.
 - **Sunum HTML oldu:** kullanıcı slaytları beğenmedi → three.js ile kaydırmalı etkileşimli sayfa
