@@ -51,6 +51,15 @@ MLP_ROLES = ("gate_proj", "up_proj", "down_proj")
 # Rail counts the compile escalates through, above the requested one, until a tensor is
 # lossless (at the default 256 rails and 3 terms Gemma3 1B never needs to).
 RAIL_LADDER = (96, 128, 192, 256, 384, 512)
+# rails_policy="energy": a tensor whose rows are shorter than this starts at SHORT_ROW_RAILS
+# rails instead of the requested count (escalating as usual if not lossless). By energy a
+# Stage B rail costs 7-8 Stage A route terms (CLM-112, results/gate_level_energy_ab.json):
+# halving the rails halves the Stage B rails a row but adds ~0.25 terms a weight, which
+# pays below K ~ 3,000 inputs (results/rail_choice_energy.json measures the crossing on
+# real tensors of three models).
+SHORT_ROW_RAILS = 128
+SHORT_ROW_K = 3000
+RAILS_POLICIES = ("fixed", "energy")
 # How many times a parallel compile rebuilds a broken worker pool before giving up.
 POOL_RESTARTS = 3
 
@@ -242,6 +251,14 @@ def _write_tensor(
     }
 
 
+def _start_rails(name: str, src, rails: int, policy: str) -> int:
+    """The rail count a tensor's compile starts at under `policy` (see compile_model)."""
+    if policy != "energy" or rails <= SHORT_ROW_RAILS:
+        return rails
+    shape = tensor_metadata(name, model_file=src)["shape"]
+    return SHORT_ROW_RAILS if len(shape) == 2 and int(shape[1]) < SHORT_ROW_K else rails
+
+
 def compile_model(
     safetensors_path: str,
     out_dir: str = "compiled",
@@ -260,8 +277,13 @@ def compile_model(
     refine_iters: int | None = None,
     jobs: int = 1,
     lm_head: bool = False,
+    rails_policy: str = "fixed",
 ) -> dict:
     """Compile every dense linear of a safetensors model into `out_dir`.
+
+    `rails_policy`: "fixed" (default) starts every tensor at `rails`; "energy" starts a
+    tensor with rows shorter than SHORT_ROW_K inputs at SHORT_ROW_RAILS (the fewer rails
+    cost less energy there), the others at `rails`. Either escalates until lossless.
 
     `lm_head`: the LM head too (``lm_head.weight``, or the tied embedding), for a card
     that runs it (railnet/runtime/card_lm_head.py); the host still reads its own copy.
@@ -274,6 +296,8 @@ def compile_model(
     """
     if int(jobs) < 1:
         raise ValueError(f"jobs must be >= 1, got {jobs!r}")
+    if rails_policy not in RAILS_POLICIES:
+        raise ValueError(f"rails_policy must be one of {RAILS_POLICIES}, got {rails_policy!r}")
     src = Path(safetensors_path).resolve()
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -338,6 +362,12 @@ def compile_model(
         "num_hidden_layers": config.get("num_hidden_layers"),
         "compiler": {
             "rails": rails,
+            "rails_policy": rails_policy,
+            **(
+                {"short_row_k": SHORT_ROW_K, "short_row_rails": SHORT_ROW_RAILS}
+                if rails_policy == "energy"
+                else {}
+            ),
             "max_terms": max_terms,
             "exact_stop": exact_stop,
             "refine_iters": refine_iters,
@@ -398,7 +428,7 @@ def compile_model(
                 "target_dtype": "int8" if (mixed_precision and is_mlp) else dtype,
                 "dtype": dtype,
                 "source_dtype": source_dtype,
-                "rails": rails,
+                "rails": _start_rails(name, src, rails, rails_policy),
                 "max_terms": max_terms,
                 "max_iters": max_iters,
                 "exact_stop": exact_stop,

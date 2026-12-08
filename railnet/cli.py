@@ -36,6 +36,7 @@ def cmd_compile(args):
         refine_iters=args.refine_iters,
         jobs=args.jobs,
         lm_head=args.lm_head,
+        rails_policy=getattr(args, "rails_policy", "fixed"),
     )
     print(
         json.dumps(
@@ -328,6 +329,13 @@ def build_parser():
         type=int,
         default=DEFAULT_RAILS,
         help=f"rails per tensor (default {DEFAULT_RAILS}; the compile escalates if not lossless)",
+    )
+    s.add_argument(
+        "--rails-policy",
+        default="fixed",
+        choices=("fixed", "energy"),
+        help="fixed (default): every tensor starts at --rails; energy: tensors with rows shorter "
+        "than 3,000 inputs start at 128 rails, which costs less energy there (CLM-113)",
     )
     s.add_argument(
         "--terms",
