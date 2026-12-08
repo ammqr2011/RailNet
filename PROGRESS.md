@@ -3,6 +3,18 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ (2026-12-08, /loop): tanıtım sunumu demosu + kampanya ilerlemesi
+
+- **Sunum (kullanıcı isteği):** 12 slaytlık Türkçe demo claude.ai Slides belgesi olarak yayımlandı: Merhaba →
+  sorun → çözüm → rail nedir → 256 rail = tile → 4.096 tile = kart (32B) → "aslında çok basit" → beyin
+  benzetmesi → **3D tek rail** → **3D geri çekilme, 1 → 1.048.576 rail** → kanıt tablosu → teşekkür. Her sayı
+  kademesiyle; plan ve kaynaklar `docs/presentation/DEMO_DECK_PLAN.md`. Görüntüleyicide 12/12 slayt, 0 hata.
+- **Kampanya:** SmolLM2-135M derlendi (1.907 s) ve **CPU yolunda kesin** (`results/smollm2_135m_end_to_end.json`,
+  `all_exact: true`). Gemma 3 270M derlendi (1.477 s); kesinlik koşusu **bellek yetmediği için öldürüldü**
+  (cgroup OOM, aynı anda Gemma 1B derlemesi + iki şerit testi) → yeniden koşulacak. Kapılı kuyruk Gemma 3 4B'den
+  önce durduruldu (SIGSTOP), bellek boşalınca devam edecek. Llama hâlâ 403. Mistral 7B kuyrukta.
+- **Qwen3 kart testi geçti** (`test_layer_card_qwen.py[qwen3]`, q/k norm programı, 29 dk).
+
 ## YENİ (2026-12-05, /loop): yan yana katman birimleri (LayerSeqArray)
 
 - **main ileri sarıldı → 3e7dfce** (regresyon: tek sıralayıcı 12 test + tam token kartları + yetenek kayıtları, 6
