@@ -508,7 +508,15 @@ class GemmaContext(TransformerContext):
         self.rope_global_base = float(cfg.get("rope_theta", self.rope_local_base))
         self.rope_scaling = cfg.get("rope_scaling")  # the global layers' (linear on 4B)
         self.sliding_window = cfg.get("sliding_window")
-        self.sliding_window_pattern = int(cfg.get("sliding_window_pattern", 0) or 0)
+        # Which layers attend globally: newer configs (Gemma3 270M, transformers >= 4.53) list
+        # them in ``layer_types`` and keep the pattern only as ``_sliding_window_pattern``;
+        # older ones (Gemma3 1B) give ``sliding_window_pattern``. Missing all three, every
+        # layer is global.
+        lt = cfg.get("layer_types")
+        self.layer_types = [str(x) for x in lt] if isinstance(lt, list) and lt else None
+        self.sliding_window_pattern = int(
+            cfg.get("sliding_window_pattern") or cfg.get("_sliding_window_pattern") or 0
+        )
         # Gemma3 casts the normalizer sqrt(hidden) to BF16
         self.embed_scale = float(
             bf16_array_to_float32(
@@ -517,6 +525,8 @@ class GemmaContext(TransformerContext):
         )
 
     def is_global_layer(self, layer_idx: int) -> bool:
+        if self.layer_types is not None and 0 <= layer_idx < len(self.layer_types):
+            return self.layer_types[layer_idx] != "sliding_attention"
         if not self.sliding_window_pattern:
             return True
         return (layer_idx + 1) % self.sliding_window_pattern == 0

@@ -66,91 +66,107 @@ def resolve_source_model(
     return None
 
 
-def _reconstruct_weights(data: dict, route_ids: np.ndarray) -> np.ndarray:
-    """Decode every weight of a compiled tensor to float64, vectorized.
+_CHUNK = 1 << 23  # weights decoded at a time: a 302 M-weight LM head would otherwise take ~14 GB
 
-    Mirrors `railnet/kernel.py: CompiledTensor`'s term tables and
-    `railnet/rails/_compile.py: _route_value`'s accumulation convention (first
-    term initializes, so -0.0 survives -- see "Signed zero" in
-    docs/EXACTNESS.md).
+
+def _route_table(data: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Every route's value, float64, keyed by route id (sorted ids, values).
+
+    The same scalar operations as decoding weight by weight (`railnet/kernel.py:
+    CompiledTensor`'s term tables, `railnet/rails/_compile.py: _route_value`): the first
+    term initializes, so -0.0 survives (see "Signed zero" in docs/EXACTNESS.md), later
+    terms are added in order; a route with no term is 0.0.
     """
-    rails_f64 = codec_for(data.get("dtype", "bf16")).to_f64(
-        np.array(data["rails"], dtype=np.uint16)
-    )
-    max_terms = int(data["max_terms"])
-
+    rails_f64 = codec_for(data.get("dtype", "bf16")).to_f64(np.array(data["rails"], dtype=np.uint16))
     keys = sorted(int(k) for k in data["routes"])
-    key_arr = np.array(keys, dtype=np.int64)
-    term_rail = np.zeros((len(keys), max_terms), dtype=np.int32)
-    term_sign = np.zeros((len(keys), max_terms), dtype=np.int8)
-    term_active = np.zeros((len(keys), max_terms), dtype=bool)
+    vals = np.zeros(len(keys), dtype=np.float64)
     for row, key in enumerate(keys):
-        for t_i, (rid, sgn) in enumerate(data["routes"][str(key)]):
-            term_rail[row, t_i] = int(rid)
-            term_sign[row, t_i] = int(sgn)
-            term_active[row, t_i] = True
+        v = None
+        for rid, sgn in data["routes"][str(key)]:
+            c = np.float64(np.int8(int(sgn))) * rails_f64[int(rid)]
+            v = c if v is None else v + c
+        if v is not None:
+            vals[row] = v
+    return np.array(keys, dtype=np.int64), vals
 
-    flat = route_ids.reshape(-1).astype(np.int64)
+
+def _lookup(key_arr: np.ndarray, vals: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    flat = ids.reshape(-1).astype(np.int64)
     rows = np.searchsorted(key_arr, flat)
     if not np.array_equal(key_arr[np.clip(rows, 0, key_arr.size - 1)], flat):
         missing = np.setdiff1d(np.unique(flat), key_arr)
         raise ValueError(f"route_ids reference {missing.size} id(s) absent from the routing table")
+    return vals[rows]
 
-    recon = np.zeros(flat.size, dtype=np.float64)
-    for t in range(max_terms):
-        act = term_active[rows, t]
-        if not np.any(act):
-            continue
-        contrib = term_sign[rows[act], t] * rails_f64[term_rail[rows[act], t]]
-        if t == 0:
-            recon[act] = contrib
-        else:
-            recon[act] += contrib
+
+def _reconstruct_weights(data: dict, route_ids: np.ndarray) -> np.ndarray:
+    """Decode every weight of a compiled tensor to float64 (a route's value per weight).
+
+    Decoded a chunk at a time through the route table, so the peak is the result plus a
+    chunk's indices rather than several full-size temporaries.
+    """
+    key_arr, vals = _route_table(data)
+    flat = route_ids.reshape(-1)
+    recon = np.empty(flat.size, dtype=np.float64)
+    for a in range(0, flat.size, _CHUNK):
+        recon[a : a + _CHUNK] = _lookup(key_arr, vals, flat[a : a + _CHUNK])
     return recon
 
 
 def verify_tensor_against_source(
     artifact_path: Path, route_ids: np.ndarray, source_bits: np.ndarray
 ) -> dict:
-    """Check one compiled tensor's weights against the checkpoint's bits (its own format)."""
+    """Check one compiled tensor's weights against the checkpoint's bits (its own format).
+
+    A chunk of weights at a time: an LM head of hundreds of millions of weights is checked
+    in a few hundred MB instead of the whole tensor's float64 copies at once.
+    """
     ok, data = verify_checksum(str(artifact_path))
     if not ok:
         return {"ok": False, "error": "artifact checksum mismatch", "artifact": str(artifact_path)}
-
-    try:
-        recon = _reconstruct_weights(data, route_ids)
-    except ValueError as exc:
-        # A route map that does not index this artifact's table is exactly the
-        # kind of corruption this tool exists to catch, so it is a reported
-        # failure rather than a crash that aborts the whole run.
-        return {"ok": False, "error": str(exc), "artifact": str(artifact_path)}
     dtype = data.get("dtype", "bf16")
     codec = codec_for(dtype)
     target = np.asarray(source_bits, dtype=np.uint16).reshape(-1)
-    if recon.size != target.size:
+    flat = route_ids.reshape(-1)
+    if flat.size != target.size:
         return {
             "ok": False,
-            "error": f"weight count {recon.size} != checkpoint {target.size}",
+            "error": f"weight count {flat.size} != checkpoint {target.size}",
             "artifact": str(artifact_path),
         }
-
-    diff = ~codec.exact_array(target, recon)
-    got = codec.encode_array(recon)
-    mismatches = int(np.count_nonzero(diff))
+    key_arr, vals = _route_table(data)
+    mismatches = 0
+    examples: list[dict] = []
+    for a in range(0, flat.size, _CHUNK):
+        try:
+            recon = _lookup(key_arr, vals, flat[a : a + _CHUNK])
+        except ValueError as exc:
+            # A route map that does not index this artifact's table is exactly the
+            # kind of corruption this tool exists to catch, so it is a reported
+            # failure rather than a crash that aborts the whole run.
+            return {"ok": False, "error": str(exc), "artifact": str(artifact_path)}
+        tgt = target[a : a + _CHUNK]
+        diff = ~codec.exact_array(tgt, recon)
+        n = int(np.count_nonzero(diff))
+        if n and len(examples) < 5:
+            idx = np.flatnonzero(diff)[: 5 - len(examples)]
+            got = codec.encode_array(recon[idx])
+            examples += [
+                {"index": int(a + i), "expected_bits": int(tgt[i]), "got_bits": int(g)}
+                for i, g in zip(idx, got)
+            ]
+        mismatches += n
     result = {
         "ok": mismatches == 0,
         "dtype": dtype,
-        "weights": int(recon.size),
+        "weights": int(flat.size),
         "bit_mismatches": mismatches,
         "bf16_bit_mismatches": mismatches,  # the name existing reports read; any float dtype
         "distinct_routes": len(data["routes"]),
         "route_encoding": data.get("metadata", {}).get("route_encoding", "legacy"),
     }
-    if mismatches:
-        idx = np.flatnonzero(diff)[:5]
-        result["examples"] = [
-            {"index": int(i), "expected_bits": int(target[i]), "got_bits": int(got[i])} for i in idx
-        ]
+    if examples:
+        result["examples"] = examples
     return result
 
 

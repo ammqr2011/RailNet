@@ -54,6 +54,28 @@ class TestLayerType:
         assert ctx.rope_base(3) == 10000  # rope_theta absent -> local base
 
 
+    def test_layer_types_list_decides(self):
+        # Gemma3 270M: layer_types and _sliding_window_pattern, no sliding_window_pattern
+        cfg = {k: v for k, v in FULL_CFG.items() if k != "sliding_window_pattern"}
+        cfg["_sliding_window_pattern"] = 6
+        cfg["layer_types"] = ["full_attention" if (i + 1) % 6 == 0 else "sliding_attention" for i in range(18)]
+        ctx = GemmaContext(cfg)
+        assert [b for b in range(18) if ctx.is_global_layer(b)] == [5, 11, 17]
+        assert ctx.rope_base(0) == 10000 and ctx.rope_base(5) == 1000000
+        assert ctx.attn_window(0) == 512 and ctx.attn_window(5) is None
+
+    def test_underscored_pattern_alone(self):
+        cfg = {k: v for k, v in FULL_CFG.items() if k != "sliding_window_pattern"}
+        cfg["_sliding_window_pattern"] = 6
+        ctx = GemmaContext(cfg)
+        assert [b for b in range(12) if ctx.is_global_layer(b)] == [5, 11]
+
+    def test_layer_types_not_a_pattern(self):
+        cfg = dict(FULL_CFG, layer_types=["full_attention", "sliding_attention", "sliding_attention", "full_attention"])
+        ctx = GemmaContext(cfg)
+        assert [b for b in range(4) if ctx.is_global_layer(b)] == [0, 3]
+
+
 class TestRoPEBase:
     def test_base_changes_frequencies(self):
         ctx = GemmaContext(FULL_CFG)

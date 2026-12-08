@@ -94,7 +94,7 @@ def _card_cfg(name: str, cfg: dict) -> dict:
         "norms": 4 if fam == "gemma3" else 2,
         "qk_norm": fam in ("gemma3", "qwen3"),
         "window": cfg.get("sliding_window") if fam == "gemma3" else None,
-        "global_every": int(cfg.get("sliding_window_pattern") or 1) if fam == "gemma3" else 1,
+        "global_every": int(cfg.get("sliding_window_pattern") or cfg.get("_sliding_window_pattern") or 1) if fam == "gemma3" else 1,
     }
 
 

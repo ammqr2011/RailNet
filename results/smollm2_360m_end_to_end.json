@@ -1,22 +1,22 @@
 {
-  "description": "A second real model family end to end (K5): model_data_smollm2 (llama), exact.",
-  "measured": "2026-10-07",
-  "model": "model_data_smollm2",
+  "description": "A second real model family end to end (K5): model_data_smollm2_360m (llama), exact.",
+  "measured": "2026-12-08",
+  "model": "model_data_smollm2_360m",
   "model_type": "llama",
   "cpu": {
     "logical_cpus": 4,
-    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
     "L1d": "48K",
     "L2": "2048K",
-    "L3": "266240K"
+    "L3": "516096K"
   },
   "source_check": {
     "ok": true,
-    "tensors_checked": 224,
+    "tensors_checked": 225,
     "tensors_failed": 0,
-    "weights_checked": 314572800,
+    "weights_checked": 361758720,
     "bf16_bit_mismatches": 0,
-    "s": 199.1
+    "s": 20.2
   },
   "forward_vs_dense": [
     {
