@@ -78,6 +78,32 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
 .row .t i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#1f5d7a,var(--cyan));transform-origin:left;transition:transform 1s cubic-bezier(.2,.7,.2,1)}
 .row.big .t i{background:linear-gradient(90deg,#7a1f52,var(--mag))}
 .row .v{font-family:"JetBrains Mono",monospace;color:var(--ink);text-align:right;white-space:nowrap}
+.ch.qa{min-height:auto;padding-bottom:24vh}
+.card.flow{position:relative;top:auto;max-width:900px}
+.qa details{border-top:1px solid var(--line);padding:14px 0}
+.qa details:last-child{border-bottom:1px solid var(--line)}
+.qa summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline;font:650 clamp(18px,1.6vw,22px)/1.3 Archivo,sans-serif;font-stretch:108%;color:var(--ink)}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary::before{content:"+";flex:none;width:1em;color:var(--cyan);font-family:"JetBrains Mono",monospace;transition:transform .25s}
+.qa details[open] summary::before{transform:rotate(45deg)}
+.qa summary:focus-visible{outline:2px solid var(--cyan);outline-offset:4px;border-radius:6px}
+.qa .ans{padding:12px 0 4px 2.1em}
+.qa .ans p{font-size:16px}
+.qa .ans a{color:var(--cyan)}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.seg button{font:600 14px Inter,sans-serif;color:var(--ink);background:transparent;border:1.5px solid var(--line);border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer}
+.seg button.on{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}
+.rtab{display:grid;gap:7px;margin:8px 0 6px}
+.rrow{display:grid;grid-template-columns:4.2em minmax(0,1fr) 4.6em 6.6em;align-items:center;gap:10px;font-size:14px}
+.rrow .r{font-family:"JetBrains Mono",monospace;color:var(--ink)}
+.rrow .t{height:14px;border-radius:7px;background:rgba(255,255,255,.06);overflow:hidden}
+.rrow .t i{display:block;height:100%;border-radius:7px;background:linear-gradient(90deg,#1f5d7a,var(--cyan));transform-origin:left;transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+.rrow.best .t i{background:linear-gradient(90deg,#1f7a52,var(--green))}
+.rrow .v{font-family:"JetBrains Mono",monospace;color:var(--ink);text-align:right;white-space:nowrap}
+.rrow .m{font-size:13px;color:var(--soft);white-space:nowrap}
+.rrow.no .t{background:repeating-linear-gradient(45deg,rgba(255,79,163,.18) 0 6px,transparent 6px 12px)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chips span{font:500 13.5px Inter,sans-serif;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink)}
 .kin{display:block}
 .kin span{display:inline-block;opacity:1}
 .kin.go span{animation:pop .7s cubic-bezier(.2,.8,.2,1.2) both;animation-delay:calc(var(--i)*45ms)}
@@ -102,6 +128,10 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
  .ch#merhaba .card{top:30svh}
  h1{font-size:clamp(56px,17vw,96px)}
  .cnt dd{font-size:22px}
+ #sorular .card{position:relative;top:auto;max-height:none;overflow:visible;margin-top:30svh}
+ .qa .ans{padding-left:0}
+ .rrow{grid-template-columns:3.4em minmax(0,1fr) 4.2em;font-size:13px}
+ .rrow .m{display:none}
  .row{grid-template-columns:minmax(0,7.6em) minmax(0,1fr) 3.4em;font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){.card.play,.kin.go span{animation:none}html{scroll-behavior:auto}}
@@ -213,7 +243,65 @@ sup a{color:var(--cyan);text-decoration:none;font-size:12px;margin-left:2px}
   <p class="kout" id="kout"></p>
   <div class="bars" id="bars"></div>
   <p class="note">Doğrusal katmanlar, tensör başına 256 rail, modellerin kendi boyutlarıyla hesaplandı. Gerçek derlemelerde ölçülen (LM head dahil): SmolLM2-135M %61,0, Qwen2.5-0.5B %76,4.</p>
-  <p class="note">Çarpmalar yok olmuyor, toplamaya dönüşüyor: toplama sayısı yaklaşık 2,2 katına çıkıyor. Ama donanımda tam sayı toplama çok daha ucuz. 45 nm’de 16 bitlik kayan noktalı bir çarpma ≈1,1 pJ, 32 bitlik bir tam sayı toplama ≈0,1 pJ harcıyor.<sup><a href="#k5">5</a></sup></p>
+  <p class="note">Çarpmalar yok olmuyor, toplamaya dönüşüyor: toplama sayısı yaklaşık iki katına çıkıyor (ayrıntı Sorular bölümünde). Ama donanımda tam sayı toplama çok daha ucuz. 45 nm’de 16 bitlik kayan noktalı bir çarpma ≈1,1 pJ, 32 bitlik bir tam sayı toplama ≈0,1 pJ harcıyor.<sup><a href="#k5">5</a></sup></p>
+ </div>
+</section>
+
+<section class="ch qa" id="sorular" data-w="hero" data-name="Sorular">
+ <div class="card wide flow">
+  <h2>Sorular</h2>
+  <p class="lead">Sunumdan sonra en çok sorulanlar, ölçülmüş cevaplarıyla.</p>
+
+  <details open>
+   <summary>Çarpma azalıyor ama toplama artıyor, değil mi?</summary>
+   <div class="ans">
+    <p><b>Evet.</b> RailNet çarpmayı yok etmiyor, toplamaya çeviriyor. K girdili bir satırda klasik yol K çarpma ve K toplama yapar. RailNet her girdiyi rotasındaki ortalama <i>t</i> railin sayacına ekler (Aşama A: K·t toplama), sonra her raili bir kez çarpar (Aşama B: R çarpma).</p>
+    <div class="eq"><s>klasik: K çarpma + K toplama</s> &nbsp;→&nbsp; <em>RailNet: R çarpma + (K·t + R) toplama</em></div>
+    <p>Gemma 3 1B’de t ≈ 1,84–1,90: toplama yaklaşık iki katına çıkıyor, çarpma %78–96 azalıyor.</p>
+   </div>
+  </details>
+
+  <details>
+   <summary>Neden 256 rail? 30 milyar parametreli bir modelde 1024 olmamalı mı?</summary>
+   <div class="ans">
+    <p>Rail sayısı modelin büyüklüğüne değil, bir tensördeki farklı ağırlık değeri sayısına bağlı. BF16’da 65.536 farklı değer olabilir, ama gerçek bir tensör yalnızca 3.000–5.000 tanesini kullanıyor; model büyüse de bu sayı aynı düzeyde kalıyor.</p>
+    <p>Aynı gerçek tensörleri farklı rail sayılarıyla derledik (Gemma 3 1B, katman 0):</p>
+    <div class="seg" role="group" aria-label="Tensör seçimi"><button type="button" class="on" data-t="q">Kısa satır · q_proj, K = 1.152</button><button type="button" data-t="d">Uzun satır · down_proj, K = 6.912</button></div>
+    <div class="rtab" id="rtab"></div>
+    <p class="note">Çubuk: satır başına toplama, klasik yola göre kaç kat. Yeşil çubuk en az toplamayı gösteriyor. 64 railde tensör en fazla 3 terimle bit bit yazılamıyor.</p>
+    <p><b>Az rail:</b> tensör 3 terimle bit bit yazılamıyor. <b>Çok rail:</b> her rail bir çarpma ve çipte bir sayaç demek; sayaç bellekleri zaten tile alanının %88’i. Kısa satırlarda en az toplama 256 railde. Uzun satırlarda rail arttıkça toplama azalmaya devam ediyor: 1024 railde 1,69 kat (256’da 1,94).</p>
+    <p><b>Yani haklısın:</b> en iyi rail sayısı satır uzunluğuyla büyümeli. 30B’lik bir modelin satırları 5.120–27.648 girdi uzunluğunda; orada 1024 rail toplamayı yaklaşık %17 azaltırken çarpma azalması %96’nın üstünde kalır. Derleyici bugün de bir tensör 256 railde yazılamazsa rail sayısını kendisi artırıyor; rail sayısını satır uzunluğuna göre seçmek sıradaki iyileştirme.</p>
+   </div>
+  </details>
+
+  <details>
+   <summary>Toplama arttıysa kazanç ne? Enerjiden başka bir kazanç var mı?</summary>
+   <div class="ans">
+    <p><b>Aritmetik enerji (literatür, ölçüm değil):</b> 45 nm’de 16 bitlik kayan noktalı bir çarpma ≈1,1 pJ, 32 bitlik kayan noktalı bir toplama ≈0,9 pJ, 32 bitlik bir tam sayı toplama ≈0,1 pJ harcıyor.<sup><a href="#k5">5</a></sup> Klasik yol ağırlık başına bir çarpma ve bir kayan noktalı toplama yapıyor; RailNet ise yaklaşık 1,9 ucuz tam sayı toplaması.</p>
+    <p><b>Dürüst uyarı:</b> yapay zekâda enerjinin çoğu aritmetiğe değil, veri taşımaya gidiyor. RailNet’te her terim bir sayaca oku-topla-yaz demek; bu bellek erişimi çarpmadan kazanılanı yiyebilir. Enerjiyi henüz ölçmedik. Sıradaki deney: sky130’da klasik bir BF16 çarp-topla tile’ı ile RailNet tile’ını aynı akışta, aynı iş hacminde karşılaştırmak.</p>
+    <div class="stats">
+     <div class="stat c"><b>Bit bit</b><span>8 gerçek model referansla aynı bitleri veriyor; GPU’lar bunu garanti etmiyor</span></div>
+     <div class="stat m"><b>%29</b><span>daha az ağırlık belleği: ağırlık başına 11,39 bit, BF16’da 16</span></div>
+     <div class="stat g"><b>Bant genişliği</b><span>token hızını sınırlayan şey; daha küçük ağırlık, doğrudan daha çok token</span></div>
+    </div>
+   </div>
+  </details>
+
+  <details>
+   <summary>“%93 daha az çarpma” her modelde geçerli mi?</summary>
+   <div class="ans">
+    <p>Hayır. Kazanç 1 − 256/K: küçük modellerde %61–78, 7B–70B modellerde %95–97,5. Modele göre değişen eğri ve sürgü <a href="#yuzde">bir önceki bölümde</a>.</p>
+   </div>
+  </details>
+
+  <details>
+   <summary>Bu kaç gerçek modelde denendi?</summary>
+   <div class="ans">
+    <p>Dört aileden sekiz model, CPU yolunda referansla bit bit aynı çıktı ve sekizi de Hugging Face’in kendi yazılımıyla aynı cevapları verdi:</p>
+    <div class="chips"><span>SmolLM2-135M</span><span>Gemma 3 270M</span><span>SmolLM2-360M</span><span>Qwen2.5-0.5B</span><span>Qwen3-0.6B</span><span>Gemma 3 1B</span><span>TinyLlama 1.1B</span><span>Qwen2.5-1.5B</span></div>
+    <p class="note">Toplam 2,1 milyardan fazla ağırlık, 0 bit hatası. Mistral 7B’nin derlemesi sürüyor.</p>
+   </div>
+  </details>
  </div>
 </section>
 
@@ -284,6 +372,10 @@ setTimeout(growBars,4000);
 const kin_=document.getElementById('k'),kout=document.getElementById('kout');
 function kUpd(){const K=Math.round(256*Math.pow(2,kin_.value/100*7));const r=1-256/K;kout.innerHTML='K = '+K.toLocaleString('tr-TR')+' → klasik '+K.toLocaleString('tr-TR')+' çarpma, RailNet 256 → <b>%'+tr(100*r,1)+'</b> daha az';}
 kin_.addEventListener('input',kUpd);kUpd();
+const SW={q:{K:1152,rows:[[64,0],[128,1,2.1275,2.239,88.9],[256,1,1.8372,2.059,77.8],[512,1,1.7268,2.171,55.6],[1024,1,1.614,2.503,11.1]]},d:{K:6912,rows:[[64,0],[128,1,2.3889,2.407,98.1],[256,1,1.8993,1.936,96.3],[512,1,1.7837,1.858,92.6],[1024,1,1.5456,1.694,85.2]]}};
+const rtab=document.getElementById('rtab');
+function rdraw(k){const d=SW[k],ok=d.rows.filter(r=>r[1]),best=Math.min(...ok.map(r=>r[3]));rtab.innerHTML=d.rows.map(r=>r[1]?'<div class="rrow'+(r[3]===best?' best':'')+'"><span class="r">'+r[0]+'</span><span class="t"><i style="transform:scaleX('+(r[3]/2.6).toFixed(3)+')"></i></span><span class="v">'+tr(r[3],2)+'×</span><span class="m">çarpma −%'+tr(r[4],1)+'</span></div>':'<div class="rrow no"><span class="r">'+r[0]+'</span><span class="t"></span><span class="v">—</span><span class="m">kesin değil</span></div>').join('');document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.t===k))}
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>rdraw(b.dataset.t));rdraw('q');
 const bar=document.getElementById('bar');
 let U=0,activeId='merhaba';
 function scrollState(){const vh=innerHeight;let u=0;secs.forEach((s,i)=>{const r=s.getBoundingClientRect();const p=(vh*.5-r.top)/r.height;if(p>=0)u=Math.min(secs.length-.0001,i+Math.min(p,.9999))});U=u;const a=Math.min(secs.length-1,Math.floor(u));activeId=secs[a].id;[...dots.children].forEach((b,i)=>b.classList.toggle('on',i===a));const h=document.documentElement;bar.style.width=(100*h.scrollTop/Math.max(1,h.scrollHeight-vh))+'%'}
@@ -465,10 +557,11 @@ const CAM={
  tile:(p,t)=>{const a=-.5+p*1.4+t*.02;const r=lerp(46,32,p);return[P3(Math.sin(a)*r,lerp(30,20,p),Math.cos(a)*r),P3(0,0,0)]},
  kart:(p,t)=>{const d=7*Math.pow(26,p);const a=.55+p*.5;return[P3(-12+Math.sin(a)*d*.55,1.5+d*.8,Math.cos(a)*d*.55),P3(-12+p*6,0,0)]},
  yuzde:(p,t)=>[P3(-20+p*6,9,34),P3(20,-2,-20)],
+ sorular:(p,t)=>[P3(-16+p*8,12,40),P3(22,-3,-24)],
  basit:(p,t)=>{const z=RL.rz?RL.rz(RL.F):0;return[P3(lerp(-20,-8,p),lerp(4,2.4,p),z+lerp(9,6.5,p)),P3(6,0,z)]},
  final:(p,t)=>{const a=t*.035+p*.6;return[P3(-10+Math.sin(a)*125,lerp(62,92,p),Math.cos(a)*125),P3(-10,0,0)]}
 };
-const WD={yuzde:.4};
+const WD={yuzde:.4,sorular:.3};
 const ids=secs.map(s=>s.id),wn=secs.map(s=>s.dataset.w);
 const clock=new THREE.Clock();let first=true;const pos=new THREE.Vector3(),look=new THREE.Vector3(),tp=new THREE.Vector3(),tl_=new THREE.Vector3();
 function frame(){requestAnimationFrame(frame);let dt=Math.min(.05,clock.getDelta());if(reduce)dt*=.25;const t=clock.elapsedTime*(reduce?.25:1);

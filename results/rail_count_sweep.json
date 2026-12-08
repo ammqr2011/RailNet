@@ -1,0 +1,248 @@
+{
+ "description": "Rail count against route terms on real tensors: exactness, terms a weight, and the per-row multiplies and adds that follow (Stage B one multiply per rail; Stage A t adds a weight).",
+ "evidence_tier": "MEASURED (compiler on real BF16 tensors); per-row counts derived",
+ "model": "model_data_gemma3_1b/model.safetensors",
+ "max_terms": 3,
+ "rows": [
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "distinct_values": 3361,
+   "rails": 64,
+   "exact": false,
+   "error": "exact compilation failed: 3170/3361 with rails=64",
+   "s": 42.8
+  },
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "distinct_values": 3361,
+   "rails": 128,
+   "exact": true,
+   "mean_terms": 2.1275,
+   "terms_histogram": {
+    "1": 0.0896,
+    "2": 0.6932,
+    "3": 0.2171
+   },
+   "per_row_dense": {
+    "mul": 1152,
+    "add": 1152
+   },
+   "per_row_rail": {
+    "mul": 128,
+    "add": 2578.9
+   },
+   "mul_saving": 0.8889,
+   "add_ratio": 2.239,
+   "s": 7.3
+  },
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "distinct_values": 3361,
+   "rails": 256,
+   "exact": true,
+   "mean_terms": 1.8372,
+   "terms_histogram": {
+    "1": 0.1835,
+    "2": 0.7957,
+    "3": 0.0207
+   },
+   "per_row_dense": {
+    "mul": 1152,
+    "add": 1152
+   },
+   "per_row_rail": {
+    "mul": 256,
+    "add": 2372.5
+   },
+   "mul_saving": 0.7778,
+   "add_ratio": 2.059,
+   "s": 6.7
+  },
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "distinct_values": 3361,
+   "rails": 512,
+   "exact": true,
+   "mean_terms": 1.7268,
+   "terms_histogram": {
+    "1": 0.2733,
+    "2": 0.7266,
+    "3": 0.0001
+   },
+   "per_row_dense": {
+    "mul": 1152,
+    "add": 1152
+   },
+   "per_row_rail": {
+    "mul": 512,
+    "add": 2501.3
+   },
+   "mul_saving": 0.5556,
+   "add_ratio": 2.171,
+   "s": 6.5
+  },
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "distinct_values": 3361,
+   "rails": 1024,
+   "exact": true,
+   "mean_terms": 1.614,
+   "terms_histogram": {
+    "1": 0.386,
+    "2": 0.614,
+    "3": 0.0
+   },
+   "per_row_dense": {
+    "mul": 1152,
+    "add": 1152
+   },
+   "per_row_rail": {
+    "mul": 1024,
+    "add": 2883.4
+   },
+   "mul_saving": 0.1111,
+   "add_ratio": 2.503,
+   "s": 12.8
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "distinct_values": 4756,
+   "rails": 64,
+   "exact": false,
+   "error": "exact compilation failed: 4159/4756 with rails=64",
+   "s": 52.0
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "distinct_values": 4756,
+   "rails": 128,
+   "exact": true,
+   "mean_terms": 2.3889,
+   "terms_histogram": {
+    "1": 0.0504,
+    "2": 0.5104,
+    "3": 0.4392
+   },
+   "per_row_dense": {
+    "mul": 6912,
+    "add": 6912
+   },
+   "per_row_rail": {
+    "mul": 128,
+    "add": 16639.9
+   },
+   "mul_saving": 0.9815,
+   "add_ratio": 2.407,
+   "s": 7.9
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "distinct_values": 4756,
+   "rails": 256,
+   "exact": true,
+   "mean_terms": 1.8993,
+   "terms_histogram": {
+    "1": 0.1205,
+    "2": 0.8597,
+    "3": 0.0198
+   },
+   "per_row_dense": {
+    "mul": 6912,
+    "add": 6912
+   },
+   "per_row_rail": {
+    "mul": 256,
+    "add": 13383.7
+   },
+   "mul_saving": 0.963,
+   "add_ratio": 1.936,
+   "s": 12.3
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "distinct_values": 4756,
+   "rails": 512,
+   "exact": true,
+   "mean_terms": 1.7837,
+   "terms_histogram": {
+    "1": 0.2163,
+    "2": 0.7837,
+    "3": 0.0
+   },
+   "per_row_dense": {
+    "mul": 6912,
+    "add": 6912
+   },
+   "per_row_rail": {
+    "mul": 512,
+    "add": 12840.8
+   },
+   "mul_saving": 0.9259,
+   "add_ratio": 1.858,
+   "s": 15.6
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "distinct_values": 4756,
+   "rails": 1024,
+   "exact": true,
+   "mean_terms": 1.5456,
+   "terms_histogram": {
+    "1": 0.4544,
+    "2": 0.5456,
+    "3": 0.0
+   },
+   "per_row_dense": {
+    "mul": 6912,
+    "add": 6912
+   },
+   "per_row_rail": {
+    "mul": 1024,
+    "add": 11707.0
+   },
+   "mul_saving": 0.8519,
+   "add_ratio": 1.694,
+   "s": 16.9
+  }
+ ]
+}
