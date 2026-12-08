@@ -113,6 +113,8 @@ def test_emulator_on_real_gemma_weights_equals_the_golden_model():
     model = ROOT / "model_data" / "model.safetensors"
     if not (model.exists() and (ROOT / "compiled" / "manifest.json").exists()):
         pytest.skip("Gemma checkpoint or compiled artifact not present")
+    if model.stat().st_size < 1 << 20:  # a Git LFS pointer, not the checkpoint
+        pytest.skip("model_data/model.safetensors is an LFS pointer (run git lfs pull)")
     import json
 
     from railnet.artifacts.route_packing import load_tensor_route_ids

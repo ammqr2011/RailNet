@@ -264,8 +264,10 @@ def rope_cos_sin(
         base = ctx.rope_base(0)
     pos = np.atleast_1d(np.asarray(positions, dtype=np.float64))
     # the scaling of this base's table: the context's (a model with two bases may scale
-    # one of them only -- Gemma3's global layers), unless given
-    scaling = rope_scaling or ctx.rope_scaling_for(float(base))
+    # one of them only -- Gemma3's global layers), unless given; a context without
+    # rope_scaling_for (a bare one with head_dim and rope_base) has none
+    scaling_for = getattr(ctx, "rope_scaling_for", None)
+    scaling = rope_scaling or (scaling_for(float(base)) if scaling_for is not None else None)
     key = (float(base), ctx.head_dim, repr(scaling), pos.tobytes())
     cache = ctx.__dict__.setdefault("_rope_cache", {})
     hit = cache.get(key)
