@@ -1,7 +1,7 @@
 {
   "model_dir": "model_data_qwen3_1_7b",
   "model_type": "qwen3",
-  "hf_dtype": "bfloat16",
+  "hf_dtype": "float32",
   "prompts": [
     {
       "prompt": "The capital of France is",
@@ -12,16 +12,16 @@
         9625,
         374
       ],
-      "hf_dtype": "bfloat16",
+      "hf_dtype": "float32",
       "compiled": true,
       "railnet_dense_vs_hf": {
         "argmax_match": true,
         "argmax_railnet": 12095,
         "argmax_reference": 12095,
         "top5_overlap": 5,
-        "max_abs_delta": 0.14873870102313091,
-        "mean_abs_delta": 0.029509914594021757,
-        "cosine": 0.999975391838506
+        "max_abs_delta": 9.93392797443704e-06,
+        "mean_abs_delta": 1.7045407515037363e-06,
+        "cosine": 1.0000005053520111
       },
       "greedy_railnet_dense": [
         12095,
@@ -43,24 +43,24 @@
         576,
         6722,
         315,
-        279,
-        3639,
-        4180,
+        15344,
         374,
-        6515,
-        11,
-        422
+        21718,
+        13,
+        576,
+        6722,
+        315
       ],
-      "greedy_dense_match": false,
-      "greedy_text_hf": " Paris. The capital of the United States is Washington, D",
+      "greedy_dense_match": true,
+      "greedy_text_hf": " Paris. The capital of Italy is Rome. The capital of",
       "railnet_rail_vs_hf": {
         "argmax_match": true,
         "argmax_railnet": 12095,
         "argmax_reference": 12095,
         "top5_overlap": 5,
-        "max_abs_delta": 0.14873870102313802,
-        "mean_abs_delta": 0.029509914594019783,
-        "cosine": 0.999975391838506
+        "max_abs_delta": 9.933927973548862e-06,
+        "mean_abs_delta": 1.7045407504424815e-06,
+        "cosine": 1.0000005053520111
       },
       "greedy_railnet_rail": [
         12095,
@@ -76,9 +76,9 @@
         6722,
         315
       ],
-      "greedy_rail_match": false,
+      "greedy_rail_match": true,
       "greedy_text_railnet": " Paris. The capital of Italy is Rome. The capital of",
-      "verdict": "REVIEW"
+      "verdict": "PASS"
     },
     {
       "prompt": "def fibonacci(n):\n    if n < 2:\n        return n\n    return",
@@ -101,16 +101,16 @@
         262,
         470
       ],
-      "hf_dtype": "bfloat16",
+      "hf_dtype": "float32",
       "compiled": true,
       "railnet_dense_vs_hf": {
         "argmax_match": true,
         "argmax_railnet": 75698,
         "argmax_reference": 75698,
         "top5_overlap": 5,
-        "max_abs_delta": 0.25021074353366046,
-        "mean_abs_delta": 0.04106130136479981,
-        "cosine": 0.9999535663367748
+        "max_abs_delta": 1.8162278013988953e-05,
+        "mean_abs_delta": 2.6855194001705713e-06,
+        "cosine": 1.000000094464922
       },
       "greedy_railnet_dense": [
         75698,
@@ -147,9 +147,9 @@
         "argmax_railnet": 75698,
         "argmax_reference": 75698,
         "top5_overlap": 5,
-        "max_abs_delta": 0.2502107435336711,
-        "mean_abs_delta": 0.0410613013648001,
-        "cosine": 0.9999535663367743
+        "max_abs_delta": 1.816227801043624e-05,
+        "mean_abs_delta": 2.6855194000776374e-06,
+        "cosine": 1.0000000944649217
       },
       "greedy_railnet_rail": [
         75698,
@@ -179,16 +179,16 @@
         9315,
         315
       ],
-      "hf_dtype": "bfloat16",
+      "hf_dtype": "float32",
       "compiled": true,
       "railnet_dense_vs_hf": {
         "argmax_match": true,
         "argmax_railnet": 220,
         "argmax_reference": 220,
         "top5_overlap": 5,
-        "max_abs_delta": 0.2283651183108013,
-        "mean_abs_delta": 0.05454682501157891,
-        "cosine": 0.9999810818787378
+        "max_abs_delta": 1.3844464893608688e-05,
+        "mean_abs_delta": 2.8164681881487194e-06,
+        "cosine": 1.0000000280197905
       },
       "greedy_railnet_dense": [
         220,
@@ -210,24 +210,24 @@
         15,
         15,
         30937,
+        518,
+        5297,
+        44375,
+        7262,
         13,
         3555,
-        374,
-        279,
-        9315,
-        304,
-        12348
+        374
       ],
-      "greedy_dense_match": false,
-      "greedy_text_hf": " 100°C. What is the temperature in degrees",
+      "greedy_dense_match": true,
+      "greedy_text_hf": " 100°C at standard atmospheric pressure. What is",
       "railnet_rail_vs_hf": {
         "argmax_match": true,
         "argmax_railnet": 220,
         "argmax_reference": 220,
         "top5_overlap": 5,
-        "max_abs_delta": 0.2283651183107942,
-        "mean_abs_delta": 0.05454682501157402,
-        "cosine": 0.999981081878738
+        "max_abs_delta": 1.3844464884726904e-05,
+        "mean_abs_delta": 2.8164681844000006e-06,
+        "cosine": 1.0000000280197907
       },
       "greedy_railnet_rail": [
         220,
@@ -243,15 +243,15 @@
         3555,
         374
       ],
-      "greedy_rail_match": false,
+      "greedy_rail_match": true,
       "greedy_text_railnet": " 100°C at standard atmospheric pressure. What is",
-      "verdict": "REVIEW"
+      "verdict": "PASS"
     }
   ],
   "argmax_matches": 3,
-  "greedy_matches": 1,
+  "greedy_matches": 3,
   "of": 3,
-  "min_cosine": 0.9999535663367748,
-  "verdict": "REVIEW",
+  "min_cosine": 1.0000000280197905,
+  "verdict": "PASS",
   "evidence_tier": "MEASURED (RailNet's float64 reference against Hugging Face transformers on CPU; behavioural, not bitwise)"
 }
