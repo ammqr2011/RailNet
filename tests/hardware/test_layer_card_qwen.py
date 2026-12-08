@@ -1,4 +1,4 @@
-"""A second model family on the card's own sequencer: a Qwen2-architecture model.
+"""A second and a third model family on the card's own sequencer: Qwen2 and Qwen3.
 
 ``LayerSeq(act="silu")`` with ``qwen2_program``: the input norm, q / k / v and their biases
 (added from wmem), rotary, the KV cache with grouped-query attention (two query heads a
@@ -6,7 +6,8 @@ key-value head, two key-value heads -- the attention's two runs in flight), o an
 residual, the post-attention norm, gate and up, SiLU(gate) * up, down and the residual; then
 the final norm and the LM head through the top-k unit. Every token's hidden state, final
 norm and top-k words must be the host's (``QwenContext.forward_block`` with the card's
-linear arithmetic), with no host step in a token.
+linear arithmetic), with no host step in a token. Qwen3 (``qwen3``): no biases, each query
+and key head through an RMSNorm (q_norm, k_norm) before the rotary.
 """
 
 from __future__ import annotations
@@ -22,13 +23,13 @@ from hardware.rtl.layer_seq import ROLES, Qwen2Layout, qwen2_program  # noqa: E4
 from hardware.rtl.test_layer_seq import _bits  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def qwen_tiny(tmp_path_factory):
+@pytest.fixture(scope="module", params=["qwen", "qwen3"])
+def qwen_tiny(tmp_path_factory, request):
     from railnet.compiler.model import compile_model
     from tests.unit.test_transformer_multimodel import _generate_synthetic_model
 
-    root = tmp_path_factory.mktemp("layer_card_qwen")
-    st_path, _ = _generate_synthetic_model(root / "qwen_mini", model_type="qwen", hidden=64,
+    root = tmp_path_factory.mktemp("layer_card_" + request.param)
+    st_path, _ = _generate_synthetic_model(root / "qwen_mini", model_type=request.param, hidden=64,
                                            intermediate=128, layers=2, heads=4, kv_heads=2,
                                            vocab=64)  # fmt: skip
     out = root / "compiled"
@@ -42,7 +43,7 @@ def test_a_qwen2_model_runs_on_the_card_with_the_hosts_bits(qwen_tiny):
     from railnet.runtime.bf16w_card_emulator import Bf16wCardEmulator
     from railnet.runtime.pcie import TOPK_ID_W, RailNetPCIeDriver
     from railnet.runtime.transformer import RailNetModel
-    from railnet.transformer import QwenContext, rms_norm, rope_cos_sin
+    from railnet.transformer import Qwen3Context, QwenContext, rms_norm, rope_cos_sin
 
     src, out, rails = qwen_tiny
     model = RailNetModel.load(str(out))
@@ -52,7 +53,9 @@ def test_a_qwen2_model_runs_on_the_card_with_the_hosts_bits(qwen_tiny):
     ctx = model.ctx
     L, K = model.n_layers, 4
     inter = 128
-    lay = Qwen2Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K)
+    qwen3 = isinstance(ctx, Qwen3Context)  # q / k head norms, no biases
+    lay = Qwen2Layout(ctx.hidden, inter, ctx.heads, ctx.kv_heads, ctx.head_dim, L, topk=K,
+                      biases=not qwen3, qk_norms=qwen3)  # fmt: skip
     head = model.lm_head_linear()
     head_id = L * len(ROLES)
     prog = qwen2_program(lay, ctx.q_scale, head_id=head_id)

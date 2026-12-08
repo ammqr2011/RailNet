@@ -1284,9 +1284,11 @@ def gemma3_program(
 
 @dataclass
 class Qwen2Layout:
-    """Where a Qwen2 (or Llama) model's vectors live in vmem, and its norm scales and q / k /
-    v biases in wmem: two norms a layer (input_layernorm, post_attention_layernorm), no
-    q / k norms, one rotary table, biases on q, k and v (Qwen2; none for Llama)."""
+    """Where a Qwen2 (or Llama, or Qwen3) model's vectors live in vmem, and its norm scales
+    and q / k / v biases in wmem: two norms a layer (input_layernorm,
+    post_attention_layernorm), one rotary table, biases on q, k and v (Qwen2; none for Llama
+    and Qwen3), and with ``qk_norms`` a scale for each query and key head's RMSNorm (Qwen3:
+    q_norm, k_norm, head_dim wide, after the norms and biases)."""
 
     hidden: int
     inter: int
@@ -1296,6 +1298,7 @@ class Qwen2Layout:
     layers: int
     topk: int = 0
     biases: bool = True
+    qk_norms: bool = False
 
     def __post_init__(self):
         q, kv = self.heads * self.head_dim, self.kv_heads * self.head_dim
@@ -1313,8 +1316,11 @@ class Qwen2Layout:
         if any(size % LANES for name, size in sizes if name != "top"):
             raise ValueError(f"the layer unit's vectors are multiples of {LANES} words")
         self.norms = ("input_layernorm", "post_attention_layernorm")
+        if self.qk_norms:
+            self.norms += ("q_norm", "k_norm")
         self.bias_roles = ("q_proj", "k_proj", "v_proj") if self.biases else ()
-        self.per = 2 * self.hidden + (q + 2 * kv if self.biases else 0)
+        self.per = (2 * self.hidden + (q + 2 * kv if self.biases else 0)
+                    + (2 * self.head_dim if self.qk_norms else 0))  # fmt: skip
         self.wwords = self.per * self.layers + self.hidden  # then the final norm's scale
 
     def w(self, layer: int | None, name: str) -> int:
@@ -1322,17 +1328,21 @@ class Qwen2Layout:
         if layer is None:
             return self.layers * self.per
         base = layer * self.per
+        q, kv = self.heads * self.head_dim, self.kv_heads * self.head_dim
+        if name in ("q_norm", "k_norm"):  # after the two norms and the biases
+            at = base + 2 * self.hidden + (q + 2 * kv if self.biases else 0)
+            return at + (self.head_dim if name == "k_norm" else 0)
         if name in self.norms:
             return base + self.norms.index(name) * self.hidden
-        q, kv = self.heads * self.head_dim, self.kv_heads * self.head_dim
         return base + 2 * self.hidden + {"q_proj": 0, "k_proj": q, "v_proj": q + kv}[name]
 
 
 def qwen2_program(
     lay: Qwen2Layout, q_scale: float, head_id: int | None = None, prefill: bool = False
 ) -> list[Op]:
-    """Every layer of a Qwen2 (or Llama) decode step (``QwenContext.forward_block``, one
-    token), then END: the input norm, q / k / v and their biases (wmem), rotary, the KV cache,
+    """Every layer of a Qwen2 (or Llama, or Qwen3) decode step (``QwenContext.forward_block``,
+    one token), then END: the input norm, q / k / v and their biases (wmem; Qwen3: each query
+    and key head's RMSNorm instead, ``lay.qk_norms``), rotary, the KV cache,
     the attention, o and the residual add, the post-attention norm, gate and up, SiLU(gate) *
     up (a ``LayerSeq(act="silu")``), down and the residual add. ``head_id``: the final norm
     and the LM head through the top-k unit, as ``gemma3_program``'s."""
@@ -1353,6 +1363,10 @@ def qwen2_program(
         for role, vec, size in (("q_proj", "q", q_n), ("k_proj", "k", kv_n), ("v_proj", "v", kv_n)):
             if role in lay.bias_roles:  # q = q + b, in the host's order
                 prog.append(Op(ADD, a=v[vec], c=v[vec], n=size, w=lay.w(layer, role), aux=1))
+        if lay.qk_norms:  # Qwen3: each query and key head normed, before the rotary
+            prog.append(Op(NORM, a=v["q"], c=v["q"], n=1, m=lay.heads, w=lay.w(layer, "q_norm")))
+            prog.append(Op(NORM, a=v["k"], c=v["k"], n=1, m=lay.kv_heads,
+                           w=lay.w(layer, "k_norm")))  # fmt: skip
         prog.append(Op(ROPE, a=v["q"], c=v["qr"], b=v["rope"], m=lay.heads))
         prog.append(Op(ROPE, a=v["k"], c=v["kr"], b=v["rope"], m=lay.kv_heads))
         prog.append(Op(KVW, a=v["kr"], b=v["v"], w=layer * lay.kv_heads, m=lay.kv_heads,

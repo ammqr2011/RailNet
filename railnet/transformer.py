@@ -672,6 +672,18 @@ class QwenContext(TransformerContext):
         return h, cache
 
 
+class Qwen3Context(QwenContext):
+    """Qwen-3 (dense): Qwen-2's block without the q / k / v biases, and an RMSNorm over each
+    query and key head (``q_norm`` / ``k_norm``: the weight times the normed head, no offset)
+    before the rotary -- the order of Hugging Face's Qwen3Attention."""
+
+    layer_norm_keys = ("input_layernorm", "post_attention_layernorm", "q_norm", "k_norm")
+    bias_keys = ()
+
+    def qk_norm(self, qh: np.ndarray, kh: np.ndarray, norms: dict):
+        return rms_norm(qh, norms["q_norm"], self), rms_norm(kh, norms["k_norm"], self)
+
+
 # ── Context Factory ─────────────────────────────────────────────────────────
 
 
@@ -683,6 +695,10 @@ def create_context(config: dict) -> TransformerContext:
         return GemmaContext(config)
     if "llama" in model_type:
         return LlamaContext(config)
+    if model_type.startswith("qwen3"):
+        if "moe" in model_type:
+            raise NotImplementedError("Qwen3 mixture-of-experts models are not supported")
+        return Qwen3Context(config)
     if "qwen" in model_type:
         return QwenContext(config)
 

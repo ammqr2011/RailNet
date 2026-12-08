@@ -1,4 +1,4 @@
-"""Independent cross-check: RailNet vs HuggingFace ``transformers`` Gemma3.
+"""Independent cross-check: RailNet vs HuggingFace ``transformers`` (any supported model).
 
 This promotes the RailNet claim from "rail path == our dense reference" to
 "the whole graph matches a reference implementation". It needs the real
@@ -13,7 +13,9 @@ the logits are NOT expected to be bitwise identical. The bar here is
 behavioural: same argmax, high top-k overlap, small logit delta, and an
 identical greedy continuation.
 
-Writes results/crosscheck_hf.json.
+Several prompts (``--prompt`` repeated, three by default), one summary: ``--out``
+(results/crosscheck_hf.json by default). Any model RailNet reads (Gemma3, Llama, Qwen2,
+Qwen3): ``--compiled compiled_qwen --model-dir model_data_qwen``.
 """
 
 from __future__ import annotations
@@ -73,10 +75,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--compiled", default=str(ROOT / "compiled"))
     ap.add_argument("--model-dir", default=str(ROOT / "model_data"))
-    ap.add_argument("--prompt", default="The capital of France is")
+    ap.add_argument("--prompt", action="append",
+                    help="a prompt (repeat for several; default: three)")  # fmt: skip
     ap.add_argument("--greedy-tokens", type=int, default=8)
     ap.add_argument("--hf-fp32", action="store_true", help="run HF in float32 (closer to RailNet)")
+    ap.add_argument("--out", default=str(ROOT / "results" / "crosscheck_hf.json"))
     args = ap.parse_args()
+    prompts = args.prompt or PROMPTS
 
     if (Path(args.compiled) / "manifest.json").exists():
         model = RailNetModel.load(args.compiled)
@@ -89,9 +94,49 @@ def main() -> int:
         print("no compiled/ — dense-only cross-check (graph fidelity)")
 
     tok = model.get_tokenizer()
-    ids = list(tok.encode(args.prompt).ids)
+    hf = None
+    reports = []
+    for prompt in prompts:
+        report, hf = _one(model, tok, prompt, args, have_compile, hf)
+        reports.append(report)
+        print(json.dumps(report, ensure_ascii=False)[:400], flush=True)
+    summary = {
+        "model_dir": str(args.model_dir),
+        "model_type": model.config.get("model_type"),
+        "hf_dtype": "float32" if args.hf_fp32 else "bfloat16",
+        "prompts": reports,
+        "argmax_matches": sum(r["railnet_dense_vs_hf"]["argmax_match"] for r in reports),
+        "greedy_matches": sum(r["greedy_dense_match"] for r in reports),
+        "of": len(reports),
+        "min_cosine": min(r["railnet_dense_vs_hf"]["cosine"] for r in reports),
+        "verdict": "PASS" if all(r["verdict"] == "PASS" for r in reports) else "REVIEW",
+        "evidence_tier": "MEASURED (RailNet's float64 reference against Hugging Face "
+        "transformers on CPU; behavioural, not bitwise)",
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    print(f"\n-> {out}  {summary['verdict']}: argmax {summary['argmax_matches']}/{len(reports)}, "
+          f"greedy {summary['greedy_matches']}/{len(reports)}")  # fmt: skip
+    return 0 if summary["verdict"] == "PASS" else 1
 
-    hf_last, hf = _hf_logits(args.model_dir, ids, args.hf_fp32)
+
+PROMPTS = [
+    "The capital of France is",
+    "def fibonacci(n):\n    if n < 2:\n        return n\n    return",
+    "Water boils at a temperature of",
+]
+
+
+def _one(model, tok, prompt, args, have_compile, hf):
+    ids = list(tok.encode(prompt).ids)
+    if hf is None:
+        hf_last, hf = _hf_logits(args.model_dir, ids, args.hf_fp32)
+    else:
+        import torch
+
+        with torch.no_grad():
+            hf_last = hf(torch.tensor([ids])).logits[0, -1].float().cpu().numpy()
     dense_last = model.forward(ids, backend="dense")
     dense_greedy = model.generate(
         ids, max_new_tokens=args.greedy_tokens, tokenizer=tok, backend="dense"
@@ -99,7 +144,7 @@ def main() -> int:
     hf_greedy = _hf_greedy(hf, ids, args.greedy_tokens)
 
     report: dict = {
-        "prompt": args.prompt,
+        "prompt": prompt,
         "prompt_tokens": ids,
         "hf_dtype": "float32" if args.hf_fp32 else "bfloat16",
         "compiled": have_compile,
@@ -124,13 +169,7 @@ def main() -> int:
         if report["railnet_dense_vs_hf"]["argmax_match"] and report["greedy_dense_match"]
         else "REVIEW"
     )
-
-    out = ROOT / "results" / "crosscheck_hf.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, ensure_ascii=False))
-    print(json.dumps(report, indent=2, ensure_ascii=False))
-    print(f"\n-> {out}")
-    return 0 if report["verdict"] == "PASS" else 1
+    return report, hf
 
 
 if __name__ == "__main__":

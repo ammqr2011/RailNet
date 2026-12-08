@@ -107,6 +107,9 @@ def _generate_synthetic_model(
         tensors[pfx + "mlp.up_proj.weight"] = rand_weights((intermediate, hidden))
         tensors[pfx + "mlp.down_proj.weight"] = rand_weights((hidden, intermediate))
 
+        if model_type == "qwen3":  # a norm over each query and key head, no biases
+            tensors[pfx + "self_attn.q_norm.weight"] = rand_norm((head_dim,))
+            tensors[pfx + "self_attn.k_norm.weight"] = rand_norm((head_dim,))
         if model_type == "qwen":
             tensors[pfx + "self_attn.q_proj.bias"] = rand_bias((hidden,))
             tensors[pfx + "self_attn.k_proj.bias"] = rand_bias((kv_dim,))
@@ -136,7 +139,7 @@ def _generate_synthetic_model(
             "original_max_position_embeddings": 8192,
             "rope_type": "llama3",
         }
-    elif model_type == "qwen":
+    elif model_type in ("qwen", "qwen3"):
         cfg["rope_theta"] = 1000000.0
 
     cfg_path = model_dir / "config.json"
