@@ -7,14 +7,14 @@ Measured with `railnet.analysis.compute_cost` on the Gemma3 1B compile
 
 | quantity | dense | RailNet | ratio |
 |---|---|---|---|
-| multiplies | `out·in` | `out·rail_count` | **≈ 0.064** (93–94% fewer) |
+| multiplies | `out·in` | `out·rail_count` | **rail_count / in**: 0.168 on the current 256-rail Gemma 3 1B (83.2 % fewer); 0.05 at 7B, 0.025 at 70B (`results/mul_reduction_by_model.json`) |
 | adds | `out·in` | `out·in·avg_terms + out·rail_count` | **≈ 2.5×** |
 | total ops | `2·out·in` | ≈ `out·in·(avg_terms) + 2·out·rail_count` | **≈ 1.30×** |
 | weight-sized memory read | `out·in` × BF16 | `out·in` × uint16 route-id | **1.0×** |
 
 So RailNet **converts a balanced multiply/add workload into a mostly-add
 workload**: ~15× fewer multiplies, ~2.5× more adds, ~1.3× more total ops, and
-the same weight-sized memory traffic. "93% fewer multiplies" is real; it is
+the same weight-sized memory traffic. "Fewer multiplies" is real (how many depends on the row length: 1 − 256/K); it is
 **not** a throughput or energy number (spec 11).
 
 ## When this is a win

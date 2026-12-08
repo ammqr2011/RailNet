@@ -1,5 +1,11 @@
 # RailNet tanıtım sunumu — plan ve demo (2026-12-08)
 
+> **Güncelleme:** Kullanıcı slaytları beğenmedi; yerine etkileşimli bir three.js HTML deneyimi yapıldı:
+> `docs/presentation/railnet_hikaye.html` (claude.ai'de kullanıcıya özel sayfa olarak da yayımlandı). Değişiklikler:
+> "Neyi kanıtladık" bölümü çıkarıldı; gece 02.30 nörobilim hikâyesi kaynaklarıyla (Hebb 1949, Bliss ve Lømo 1973,
+> Huttenlocher 1979, Fields 2015) eklendi; "%93 her modelde mi?" sorusu modele göre değişen 1 − 256/K eğrisi ve
+> model çubuklarıyla cevaplandı (`results/mul_reduction_by_model.json`). Aşağıdaki slayt planı tarihsel kayıttır.
+
 Kullanıcının istediği büyük, etkileyici slayt gösterisinin planı ve ilk demosu. Demo, claude.ai'de
 kullanıcıya özel bir Slides belgesi olarak yayımlandı (bağlantı oturum raporunda). Bu dosya, sunumun
 akışını, her slayttaki sayının kaynağını ve kanıt kademesini kalıcı olarak kaydeder.

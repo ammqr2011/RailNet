@@ -1,0 +1,112 @@
+{
+ "description": "Multiplies RailNet removes per model: 1 - rails/K per linear row (256 rails a tensor), from each model's published shapes; measured with railnet.analysis.compute_cost where compiled.",
+ "evidence_tier": "ANALYTICAL (shapes) / MEASURED (compute_cost on a real compile)",
+ "rails": 256,
+ "note": "Not a constant: small models save ~60-80 %, 7B-70B models 95-97.5 %. Multiplies become adds (adds rise ~2.1-2.3x). The older '93.6 %' figure does not match the current 256-rail Gemma 3 1B (83.2 % from its shapes).",
+ "models": [
+  {
+   "model": "SmolLM2-135M",
+   "hidden": 576,
+   "intermediate": 1536,
+   "linear_weights": 106168320,
+   "mul_reduction_from_shapes": 0.625,
+   "measured": {
+    "compiled_dir": "compiled_smollm2_135m",
+    "mul_reduction": 0.6104,
+    "add_ratio": 2.256,
+    "total_op_ratio": 1.323
+   }
+  },
+  {
+   "model": "Gemma 3 270M",
+   "hidden": 640,
+   "intermediate": 2048,
+   "linear_weights": 100270080,
+   "mul_reduction_from_shapes": 0.6824
+  },
+  {
+   "model": "SmolLM2-360M",
+   "hidden": 960,
+   "intermediate": 2560,
+   "linear_weights": 314572800,
+   "mul_reduction_from_shapes": 0.775
+  },
+  {
+   "model": "Qwen2.5-0.5B",
+   "hidden": 896,
+   "intermediate": 4864,
+   "linear_weights": 357826560,
+   "mul_reduction_from_shapes": 0.7824,
+   "measured": {
+    "compiled_dir": "compiled_qwen",
+    "mul_reduction": 0.7636,
+    "add_ratio": 2.141,
+    "total_op_ratio": 1.189
+   }
+  },
+  {
+   "model": "Gemma 3 1B",
+   "hidden": 1152,
+   "intermediate": 6912,
+   "linear_weights": 697761792,
+   "mul_reduction_from_shapes": 0.8315
+  },
+  {
+   "model": "Llama 3.2 1B",
+   "hidden": 2048,
+   "intermediate": 8192,
+   "linear_weights": 973078528,
+   "mul_reduction_from_shapes": 0.9009
+  },
+  {
+   "model": "Qwen2.5-3B",
+   "hidden": 2048,
+   "intermediate": 11008,
+   "linear_weights": 2774532096,
+   "mul_reduction_from_shapes": 0.9048
+  },
+  {
+   "model": "Gemma 3 4B",
+   "hidden": 2560,
+   "intermediate": 10240,
+   "linear_weights": 3208642560,
+   "mul_reduction_from_shapes": 0.9194
+  },
+  {
+   "model": "Llama 3.2 3B",
+   "hidden": 3072,
+   "intermediate": 8192,
+   "linear_weights": 2818572288,
+   "mul_reduction_from_shapes": 0.9297
+  },
+  {
+   "model": "Mistral 7B",
+   "hidden": 4096,
+   "intermediate": 14336,
+   "linear_weights": 6979321856,
+   "mul_reduction_from_shapes": 0.9495
+  },
+  {
+   "model": "Llama 3.1 8B",
+   "hidden": 4096,
+   "intermediate": 14336,
+   "linear_weights": 6979321856,
+   "mul_reduction_from_shapes": 0.9495
+  },
+  {
+   "model": "Qwen2.5-32B",
+   "hidden": 5120,
+   "intermediate": 27648,
+   "linear_weights": 31205621760,
+   "mul_reduction_from_shapes": 0.9618
+  },
+  {
+   "model": "Llama 3.1 70B",
+   "hidden": 8192,
+   "intermediate": 28672,
+   "linear_weights": 68451041280,
+   "mul_reduction_from_shapes": 0.9749
+  }
+ ],
+ "wall_s": 68.4
+}

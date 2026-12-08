@@ -26,7 +26,7 @@ Last updated September 2026.
 | route-map storage vs dense | **1.003×** (min-width 0.80×) | `representation_cost` |
 | lossless route-map codecs | zlib 0.80×; block/RLE > 1× | `route_compression` |
 | structured routing (rails per 16×16 block) | **56–67 of 96** → cost ≈ 2× dense | `structured_routing_probe` |
-| multiply reduction | **93.6%** | `compute_cost` |
+| multiply reduction | **1 − 256/K per row: depends on the model.** Measured: SmolLM2-135M 61.0 %, Qwen2.5-0.5B 76.4 %; from shapes: Gemma 3 1B 83.2 %, Mistral 7B 95.0 %, Qwen2.5-32B 96.2 %, Llama 3.1 70B 97.5 %. (The older 93.6 % does not match the current 256-rail Gemma 3 1B.) | `compute_cost`, `results/mul_reduction_by_model.json` |
 | add / total-op ratio | 2.5× / 1.30× | `compute_cost` |
 | weight-sized memory traffic | 1.0× | — |
 | FPGA datapath at matched throughput | **~12× fewer DSPs, ~2.4× more LUT** | `fpga` (analytical) |

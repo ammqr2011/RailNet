@@ -9,7 +9,7 @@ this directory is to answer, with measurements, whether the FPGA program
 | Question | Tool | Result |
 |---|---|---|
 | Does the route map compress? | `railnet.analysis.route_compression` / `routing_storage.md` | **No meaningful win.** Best lossless ≈ 0.79× dense; per-block palette and RLE are *worse* than dense. The route map is ~`log2(unique_routes)` ≈ 12 bits of real entropy per element with little spatial structure. |
-| Does the compute drop? | `railnet.analysis.compute_cost` / `compute_throughput.md` | **Multiplies −93.6%, adds +2.5×, total ops +1.3×, weight memory ×1.0.** RailNet turns a balanced mul/add workload into a mostly-add one. Not a speedup by itself. |
+| Does the compute drop? | `railnet.analysis.compute_cost` / `compute_throughput.md` | **Multiplies −(1 − 256/K) per row of K inputs: −61 % to −76 % on the small models measured, −83 % Gemma 3 1B, −95 to −97.5 % at 7B-70B (`results/mul_reduction_by_model.json`); adds ~2.1-2.5×, weight memory ×1.0.** The older "−93.6 %" does not match the current 256-rail Gemma 3 1B. RailNet turns a balanced mul/add workload into a mostly-add one. Not a speedup by itself. |
 | Does the FPGA datapath favour it? | `railnet.analysis.fpga` / `fpga_resource_model.md` | At matched throughput: **~12× fewer DSPs, ~2.4× more LUT** (analytical). Favourable on a DSP-bound device — *if* stage A's gather is cheap (unmodelled). |
 | Is the graph correct? | `research/crosscheck_hf.py` | RailNet dense path matches HuggingFace Gemma3 (argmax + greedy identical, cosine 0.99999996). rail ≡ dense is separately proven. |
 
