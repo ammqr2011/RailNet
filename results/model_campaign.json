@@ -34,7 +34,7 @@
     "weights": 106168320,
     "compile_s": 1907
    },
-   "stats_s": 2.8,
+   "stats_s": 30.5,
    "exactness": {
     "all_exact": true,
     "weights_checked": 134479872,
@@ -94,7 +94,7 @@
     "weights": 100270080,
     "compile_s": 1477
    },
-   "stats_s": 4.1,
+   "stats_s": 51.5,
    "exactness": {
     "all_exact": true,
     "weights_checked": 268042240,
@@ -154,7 +154,7 @@
     "weights": 314572800,
     "compile_s": 2454
    },
-   "stats_s": 6.3,
+   "stats_s": 62.6,
    "exactness": {
     "all_exact": true,
     "weights_checked": 361758720,
@@ -214,7 +214,7 @@
     "weights": 357826560,
     "compile_s": null
    },
-   "stats_s": 6.9,
+   "stats_s": 45.4,
    "exactness": {
     "all_exact": true,
     "weights_checked": 357826560,
@@ -260,6 +260,66 @@
    ]
   },
   {
+   "name": "qwen3_0_6b",
+   "repo": "Qwen/Qwen3-0.6B",
+   "family": "qwen3",
+   "parameters": 595984384,
+   "linear_weights": 440401920,
+   "layers": 28,
+   "hidden": 1024,
+   "heads": "16 / 8 kv, 128 wide",
+   "vocab": 151936,
+   "compile": {
+    "tensors_pass": 197,
+    "tensors_fail": 0,
+    "linears": 196,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 4140.3,
+    "distinct_values_a_linear_max": 4651,
+    "terms_share_1_2_3": [
+     0.1327,
+     0.85904,
+     0.00826
+    ],
+    "mean_terms_a_weight": 1.8756,
+    "three_term_per_row_max": 137,
+    "lm_head_distinct_values": 5616,
+    "entropy_bits_per_weight": 10.572,
+    "weights": 440401920,
+    "compile_s": 655
+   },
+   "stats_s": 73.0,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 595984384,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 455808,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "<think>\nOkay, the user is asking for the capital of Turkey. I know that Turkey's"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9999999067683697,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 489.39,
+    "tok_s_4096_tiles_one_hbm3": 489.39,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "layer unit",
+    "weights_GB_coded": 0.848
+   }
+  },
+  {
    "name": "gemma3_1b",
    "repo": "google/gemma-3-1b-it",
    "family": "gemma3",
@@ -290,7 +350,7 @@
     "weights": 697761792,
     "compile_s": null
    },
-   "stats_s": 14.4,
+   "stats_s": 177.2,
    "exactness": {
     "all_exact": true,
     "weights_checked": 999751680,
@@ -361,12 +421,32 @@
     ],
     "mean_terms_a_weight": 1.8959,
     "three_term_per_row_max": 435,
-    "lm_head_distinct_values": 8304,
+    "lm_head_distinct_values": 5568,
     "entropy_bits_per_weight": 10.5069,
     "weights": 968884224,
     "compile_s": 1103
    },
-   "stats_s": 16.9,
+   "stats_s": 17.8,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 1034420224,
+    "bf16_bit_mismatches": 0,
+    "prompts": 3,
+    "logits_compared": 96000,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 6,
+    "chats_served_same_as_alone": 6,
+    "sample_reply": "Capital: Ankara"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9999999728838478,
+    "hf_dtype": "float32"
+   },
    "card_modelled": {
     "tok_s_4096_tiles_resident": 1016.85,
     "tok_s_4096_tiles_one_hbm3": 424.49,
@@ -374,22 +454,257 @@
     "bound_hbm3": "weight memory",
     "weights_GB_coded": 1.473
    }
+  },
+  {
+   "name": "qwen2_5_1_5b",
+   "repo": "Qwen/Qwen2.5-1.5B-Instruct",
+   "family": "qwen2",
+   "parameters": 1543569408,
+   "linear_weights": 1310195712,
+   "layers": 28,
+   "hidden": 1536,
+   "heads": "12 / 2 kv, 128 wide",
+   "vocab": 151936,
+   "compile": {
+    "tensors_pass": 197,
+    "tensors_fail": 0,
+    "linears": 196,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 4314.2,
+    "distinct_values_a_linear_max": 5103,
+    "terms_share_1_2_3": [
+     0.11766,
+     0.86439,
+     0.01795
+    ],
+    "mean_terms_a_weight": 1.9003,
+    "three_term_per_row_max": 619,
+    "lm_head_distinct_values": 5967,
+    "entropy_bits_per_weight": 10.5315,
+    "weights": 1310195712,
+    "compile_s": null
+   },
+   "stats_s": 189.0,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 1543569408,
+    "bf16_bit_mismatches": 0,
+    "prompts": 2,
+    "logits_compared": 303872,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 2,
+    "chats_served_same_as_alone": 2,
+    "sample_reply": "Ankara"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.9990123646900851,
+    "hf_dtype": "bfloat16"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 1033.51,
+    "tok_s_4096_tiles_one_hbm3": 286.48,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 2.198
+   }
+  },
+  {
+   "name": "qwen3_1_7b",
+   "repo": "Qwen/Qwen3-1.7B",
+   "family": "qwen3",
+   "parameters": 1720451072,
+   "linear_weights": 1409286144,
+   "layers": 28,
+   "hidden": 2048,
+   "heads": "16 / 8 kv, 128 wide",
+   "vocab": 151936,
+   "compile": {
+    "tensors_pass": 197,
+    "tensors_fail": 0,
+    "linears": 196,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 4532.8,
+    "distinct_values_a_linear_max": 5038,
+    "terms_share_1_2_3": [
+     0.11872,
+     0.86605,
+     0.01523
+    ],
+    "mean_terms_a_weight": 1.8965,
+    "three_term_per_row_max": 449,
+    "lm_head_distinct_values": 5920,
+    "entropy_bits_per_weight": 10.5423,
+    "weights": 1409286144,
+    "compile_s": 707
+   },
+   "stats_s": 27.9,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 1720451072,
+    "bf16_bit_mismatches": 0,
+    "prompts": 2,
+    "logits_compared": 303872,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 2,
+    "chats_served_same_as_alone": 2,
+    "sample_reply": "<think>\nOkay, so the user is"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 1.0000000280197905,
+    "hf_dtype": "float32"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 431.76,
+    "tok_s_4096_tiles_one_hbm3": 233.75,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 2.449
+   }
+  },
+  {
+   "name": "gemma3_4b",
+   "repo": "google/gemma-3-4b-it",
+   "family": "gemma3",
+   "parameters": 3879895040,
+   "linear_weights": 3208642560,
+   "layers": 34,
+   "hidden": 2560,
+   "heads": "8 / 4 kv, 256 wide",
+   "vocab": 262208,
+   "compile": {
+    "tensors_pass": 239,
+    "tensors_fail": 0,
+    "linears": 238,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 4396.2,
+    "distinct_values_a_linear_max": 5326,
+    "terms_share_1_2_3": [
+     0.11833,
+     0.85694,
+     0.02473
+    ],
+    "mean_terms_a_weight": 1.9064,
+    "three_term_per_row_max": 1127,
+    "lm_head_distinct_values": 6539,
+    "entropy_bits_per_weight": 10.4143,
+    "weights": 3208642560,
+    "compile_s": 662
+   },
+   "stats_s": 59.9,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 3879895040,
+    "bf16_bit_mismatches": 0,
+    "prompts": 2,
+    "logits_compared": 524416,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 2,
+    "chats_served_same_as_alone": 2,
+    "sample_reply": "Ankara"
+   },
+   "hf_faithfulness": {
+    "verdict": "PASS",
+    "argmax": "3 / 3",
+    "greedy": "3 / 3",
+    "min_cosine": 0.999975836554142,
+    "hf_dtype": "bfloat16"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 359.08,
+    "tok_s_4096_tiles_one_hbm3": 110.08,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 5.524
+   }
+  },
+  {
+   "name": "mistral_7b",
+   "repo": "mistralai/Mistral-7B-Instruct-v0.3",
+   "family": "mistral",
+   "parameters": 7247757312,
+   "linear_weights": 6979321856,
+   "layers": 32,
+   "hidden": 4096,
+   "heads": "32 / 8 kv, 128 wide",
+   "vocab": 32768,
+   "compile": {
+    "tensors_pass": 225,
+    "tensors_fail": 0,
+    "linears": 224,
+    "rails": [
+     256
+    ],
+    "distinct_values_a_linear_mean": 5086.2,
+    "distinct_values_a_linear_max": 7217,
+    "terms_share_1_2_3": [
+     0.10597,
+     0.86011,
+     0.03391
+    ],
+    "mean_terms_a_weight": 1.9279,
+    "three_term_per_row_max": 2665,
+    "lm_head_distinct_values": 5837,
+    "entropy_bits_per_weight": 10.5051,
+    "weights": 6979321856,
+    "compile_s": null
+   },
+   "stats_s": 136.5,
+   "exactness": {
+    "all_exact": true,
+    "weights_checked": 7113539584,
+    "bf16_bit_mismatches": 0,
+    "prompts": 2,
+    "logits_compared": 65536,
+    "logit_bf16_mismatches": 0,
+    "all_layers_exact": true,
+    "greedy_identical": true,
+    "chats": 2,
+    "chats_served_same_as_alone": 2,
+    "sample_reply": "Ankara"
+   },
+   "card_modelled": {
+    "tok_s_4096_tiles_resident": 253.3,
+    "tok_s_4096_tiles_one_hbm3": 62.23,
+    "bound_resident": "layer unit",
+    "bound_hbm3": "weight memory",
+    "weights_GB_coded": 10.127
+   }
   }
  ],
  "summary": {
-  "models": 6,
+  "models": 11,
   "families": [
    "gemma3",
    "llama",
-   "qwen2"
+   "mistral",
+   "qwen2",
+   "qwen3"
   ],
-  "parameters_total": 3357949952,
-  "all_exact": 5,
-  "checked": 5,
-  "weights_checked": 2121859072,
+  "parameters_total": 18345607168,
+  "all_exact": 11,
+  "checked": 11,
+  "weights_checked": 18009718784,
   "bf16_bit_mismatches": 0,
-  "logits_compared": 2323584,
+  "logits_compared": 4073088,
   "logit_mismatches": 0,
-  "hf_pass": 5
+  "hf_pass": 10
  }
 }
