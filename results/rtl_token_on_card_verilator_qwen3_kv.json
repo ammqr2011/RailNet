@@ -1,0 +1,69 @@
+{
+ "description": "model_data_qwen3_0_6b decode steps run wholly by the card RTL: the layer sequencer's program (qwen3: SiLU, q / k head norms, no biases, one rotary table).",
+ "measured": "2026-12-08",
+ "evidence_tier": "SIMULATED (card RTL with the layer sequencer, Verilator)",
+ "prompt_ids": [
+  785,
+  6722
+ ],
+ "topk": 8,
+ "model_family": "qwen3",
+ "kv_in_card_memory": {
+  "word_bits": 512,
+  "kv_base": 67108864
+ },
+ "verilator_build_s": 1081.4,
+ "sequencer": {
+  "hidden": 1024,
+  "inter": 3072,
+  "heads": 16,
+  "kv_heads": 8,
+  "head_dim": 128,
+  "layers": 28,
+  "n_max": 2,
+  "vdepth": 32768,
+  "wdepth": 65536,
+  "pdepth": 512,
+  "ldepth": 256,
+  "attn_lanes": 8,
+  "unit_clock": "gated",
+  "eps": 1e-06,
+  "act": "silu",
+  "program_instructions": 507
+ },
+ "host_s": 51.6,
+ "prog_overlap": true,
+ "layers": 28,
+ "result_words": 8,
+ "unit_clock": "gated",
+ "load": {
+  "linears": 197,
+  "card_memory_words": 43927233,
+  "dispatch_writes": 1971,
+  "bubbles": 0,
+  "s": 95.0,
+  "host_peak_rss_gb": 4.81
+ },
+ "steps": [
+  {
+   "pos": 0,
+   "token_in": 785,
+   "card_cycles": 61807917,
+   "linear_cycles": 61511471,
+   "layer_math_cycles": 296446,
+   "sim_s": 8751.0,
+   "sim_kcycles_per_s": 7.1,
+   "host_interface_quiet": true,
+   "card_memory_reads": 44886170,
+   "card_memory_writes": 7168,
+   "hidden_bits_equal": 1024,
+   "final_norm_bits_equal": 1024,
+   "of": 1024,
+   "topk_ids_equal": true,
+   "topk_values_equal": true,
+   "token_certified": 15846,
+   "host_token": 15846,
+   "token_equal": true
+  }
+ ]
+}

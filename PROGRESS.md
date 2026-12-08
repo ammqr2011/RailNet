@@ -25,8 +25,17 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   ağırlık 0 bit hata, logitler 0, açgözlü ve sohbetler aynı); enerji kesin MAC'e göre 0,86 → 0,65, BF16'ya göre
   1,43 → 1,09; sayaç belleği yarıya iniyor, terim/ağırlık 1,85 → 2,13. Kart değişikliği gerekmiyor (n_rails katman
   başına).
-- **Qwen3-0.6B kart RTL koşusu** (Verilator, KV kart belleğinde) çok yavaş: ~6,7 k çevrim/s (Qwen2.5'te ~80 k);
-  adım 0 40 M çevrimi geçti (20:57). `timeout` sarmalayıcısı kaldırıldı (süreç 4777 sürüyor). Sonuç gelince CLM-111'e.
+- **Sayaç belleği dahil enerji (CLM-114) — önemli düzeltme:** A aşamasının rail sayaçları standart hücreli yazmaç
+  dosyası olarak kuruldu (okuma portu tek-sıcak VE-VEYA 100.362 transistör; çözücü; flip-floplar sabit), gerçek terim
+  akışlarıyla kapı kapı benzetildi. Terim + sayacı ~3.650 birim = toplayıcının 1,6 katı; sayaçlar enerjinin %51–60'ı.
+  **Ağırlık başına RailNet / kesin yoğun MAC: q_proj 1,12 (256 rail) / 1,00 (128), down_proj 0,89 / 0,95; BF16 MAC'e
+  göre 1,6–2,0.** Aritmetik kazanç sayaçlarda geri veriliyor; sunum sayfaları buna göre düzeltildi. Sayılmayan (RailNet
+  lehine): ağırlık belleği trafiği (11,39 / 16 bit). Kaldıraç (ölçülen sayım): satırın terimlerini raile göre gruplamak
+  sayaç erişimini 8,4× (q_proj) – 43× (down_proj) azaltır; bedeli aktivasyonların satır sırasıyla okunması (ölçülecek).
+  Rail kullanımı çarpık: en sık 16 rail terimlerin %43–49'u.
+- **Qwen3-0.6B kart RTL'inde adım 0 bit bit kesin (SİMÜLE):** gizli durum 1024/1024, son norm 1024/1024, top-8 ve
+  token 15846 ana makineninki; 61,8 M çevrim, 7,1 k çevrim/s (Qwen2.5'te ~80 k), 8.751 s. Adım 1 koşuyor (~2,4 sa;
+  `timeout` sarmalayıcısı kaldırıldı, süreç 4777). İkisi bitince CLM-111'e.
 - **Kampanya veri panosu** (claude.ai Data panosu "RailNet Model Kampanyası"): 11 model, özet kartları, çarpma
   azalması / bilgi / rail deneyi grafikleri, tablo; her sayı `models.json` / `rail_sweep.json`'dan.
 

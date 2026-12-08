@@ -157,3 +157,61 @@ makes each one cheaper. The card needs no change: it programs each layer's rail 
 `railnet compile --rails-policy energy` (`compile_model(rails_policy="energy")`) applies the
 rule. Tensors with rows shorter than 3,000 inputs start at 128 rails; the others start at
 the requested count. Either escalates as before if a tensor is not lossless.
+
+## With the accumulators (CLM-114)
+
+`research/gate_level_memory_ab.py` → `results/gate_level_memory_ab.json`. Everything above
+is arithmetic only. Stage A also reads and writes a 48-bit rail accumulator for every route
+term. Stage B reads, and clears, every rail of each lane once a row. A dense MAC keeps its
+one accumulator in a register.
+
+Each lane's accumulators are built here as a standard-cell register file and simulated with
+the same method and data:
+
+- **Read port:** the address decoded to word lines, each word ANDed with its line, and the
+  words ORed together. It takes 100,362 transistors at 256 words and 50,042 at 128.
+  Yosys's own binary multiplexer tree takes 303,030 at 256 words, and there every address
+  bit drives a whole tree level: about 40 times the read energy. It was measured once and
+  dropped.
+- **Write decoder:** synthesized and simulated the same way.
+- **Flip-flops:** stated constants. A written word's 48 flip-flops (clock-gated per word) cost
+  16 units each for the clock and 12 for each bit that changes. The dense MACs' registers
+  (32 bits BF16, 101 bits exact) are clocked every operation, with the same constants.
+
+| per weight (switched capacitance) | q_proj 256 | q_proj 128 | down_proj 256 | down_proj 128 |
+|---|---|---|---|---|
+| RailNet arithmetic | 7,523 | 6,453 | 4,999 | 5,777 |
+| RailNet accumulators | 7,974 | 7,453 | 7,444 | 7,598 |
+| **RailNet total** | **15,496** | **13,906** | **12,443** | **13,376** |
+| dense exact MAC + register | 13,838 | 13,838 | 14,029 | 14,029 |
+| dense BF16 MAC + register | 7,922 | 7,922 | 7,852 | 7,852 |
+| **RailNet / dense exact** | **1.12** | **1.00** | **0.89** | **0.95** |
+| **RailNet / dense BF16** | **1.96** | **1.76** | **1.59** | **1.70** |
+
+Halving or doubling the flip-flop constants moves these ratios by at most 0.13.
+
+**What this means.** One Stage A term costs about 3,650 units with its accumulator: a read
+of about 2,250-2,430, a decode of about 440, the clock 768, and the changed bits about 190.
+That is 1.6 times the adder itself. The accumulators are 51-60 % of RailNet's energy.
+With them counted, RailNet's arithmetic advantage over a dense MAC of the same exactness
+mostly disappears (0.89-1.12×), and it costs 1.6-2.0× an inexact BF16 MAC. The energy
+policy still holds: 128 rails cut a short row's total by 10 % and would raise a long row's
+by 7 %, so the 3,000-input threshold stands.
+
+**Not counted, and in RailNet's favour.** Weight memory traffic is left out: a dense unit
+reads 16 bits a weight, RailNet's coded route stream 11.39 (29 % fewer). When weights come
+from DRAM or HBM, that read costs far more than any of the above. RailNet's codebook lookup
+a weight is not counted either.
+
+**The lever this points to: fewer accumulator accesses.** Integer addition is exact in any
+order, so a row's terms can be taken grouped by rail. Each rail's sum then builds in a
+register and touches the accumulator once. Measured on Gemma 3 1B layer 0 (compiled
+routes, 64 rows each), the accesses a row would fall from 2,117 terms to about 251
+(lane, rail) pairs on q_proj, 8.4× fewer. On down_proj they fall from 13,128 to about 303,
+43× fewer. The cost is that activations then arrive in each row's own order, from an
+activation buffer read a term. Whether that read is cheaper than the accumulator's is the
+next measurement.
+
+Rail use is also skewed. The 16 most used rails take 43-49 % of the terms, and the 64 most
+used take 80-86 %. A small register file for the busiest rails would make most reads
+cheaper.

@@ -1669,6 +1669,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "More terms a weight (1.85 -> 2.13) mean more Stage A accumulator read-modify-writes, to a memory half the size; that trade is not in the energy number. The card programs each layer's rail count (REG_PLAYER_GO n_rails), so no RTL change is needed; a card run of a 128-rail model is not done yet.",
     },
+    {
+        "claim_id": "CLM-114",
+        "category": "A weight's energy with the rail accumulators counted",
+        "claim": "With Stage A's rail accumulators built as a standard-cell register file and simulated on real term streams, RailNet's energy a weight is about that of a dense MAC of the same exactness, and above an inexact BF16 MAC's: the accumulators take back the arithmetic gain.",
+        "claimed_value": "Gemma 3 1B layer 0, per weight, RailNet / exact dense MAC (with its register): q_proj 1.12 at 256 rails, 1.00 at 128; down_proj 0.89 / 0.95. / BF16 MAC: 1.96 / 1.76 / 1.59 / 1.70. Accumulators 51-60 % of RailNet's energy; a term with its accumulator ~3,650 units, 1.6x the adder. Read port 100,362 transistors (256 words, one-hot AND-OR).",
+        "source": "research/gate_level_memory_ab.py; hardware/research/gate_level_energy.md; results/gate_level_memory_ab.json",
+        "reproduction_command": "python research/gate_level_memory_ab.py --rows 8 --tokens 2 --out results/gate_level_memory_ab.json",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "vs_dense_exact between 0.8 and 1.2 for every tensor and rail count (nominal)",
+        "actual_result": "CONFIRMED 2026-12-08: 1.120 / 1.005 / 0.887 / 0.953 (235 s)",
+        "evidence_tier": "MEASURED (gate counts) / SIMULATED (read-port and decoder switching, zero-delay, real streams) / MODELLED (flip-flop clock and data constants, energy a weight)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Flip-flop constants (16 clock, 12 data units) varied x0.5 / x2: the ratios move by at most 0.13. Not counted: weight / route fetch (dense 16 bits a weight, RailNet 11.39 coded), codebook lookups, clock tree, glitches. An SRAM macro is the other choice for the accumulators; its read energy needs a PDK. Grouping a row's terms by rail cuts accumulator accesses 8.4-43x (measured counts) at the cost of activation reads, not yet measured.",
+    },
 ]
 
 

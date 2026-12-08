@@ -164,8 +164,9 @@ IN_CAP = 2
 YOSYS = shutil.which("yosys") or shutil.which("yowasp-yosys")
 
 
-def synthesize(name: str, workdir: Path) -> dict:
-    comp = DESIGNS[name]()
+def synthesize(name: str, workdir: Path, comp=None) -> dict:
+    """``name``'s design (or ``comp``, any combinational component) to CMOS gates."""
+    comp = DESIGNS[name]() if comp is None else comp
     il = workdir / f"{name}.il"
     il.write_text(rtlil.convert(comp, name="top"))
     js = workdir / f"{name}.json"
