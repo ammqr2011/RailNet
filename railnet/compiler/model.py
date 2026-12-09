@@ -32,13 +32,14 @@ from pathlib import Path
 import numpy as np
 
 from railnet.artifacts.manifest import checksum_manifest, verify_checksum
-from railnet.artifacts.route_packing import compact_remap, pack_route_ids
+from railnet.artifacts.route_packing import compact_remap, load_route_ids, pack_route_ids
 from railnet.compiler.compiler import (
     DEFAULT_MAX_TERMS,
     DEFAULT_RAILS,
     FLOAT_RAIL_DTYPES,
     RailNetCompiler,
 )
+from railnet.compiler.acc_width import stage_a_acc_bits
 from railnet.safetensors_reader import (
     FLOAT16_FORMATS,
     list_tensors,
@@ -226,8 +227,10 @@ def _write_tensor(
     shape = tuple(tensor.shape.dims)
     map_path.parent.mkdir(parents=True, exist_ok=True)
     route_bit_width = None
+    acc = None
     if spec["target_dtype"] in FLOAT_RAIL_DTYPES:
         _compact_route_encoding(tensor)
+        acc = stage_a_acc_bits(tensor.route_ids, tensor.routes, shape, rails=used_rails)
         packed_bytes, route_bit_width, packed_count = pack_route_ids(tensor.route_ids)
         assert packed_count == tensor.route_ids.size
         np.save(map_path, np.frombuffer(packed_bytes, dtype=np.uint8))
@@ -248,6 +251,8 @@ def _write_tensor(
         "route_map": str(map_path.relative_to(out)),
         "route_bit_width": route_bit_width,
         "sha256": digest,
+        # the Stage A accumulator width this tensor needs (railnet/compiler/acc_width.py)
+        **({"acc_bits": acc["acc_bits"], "acc_max_terms": acc["max_terms"]} if acc else {}),
     }
 
 
@@ -412,6 +417,11 @@ def compile_model(
                     "route_bit_width": _expected_route_bit_width(data),
                     "sha256": data["checksum_sha256"],
                 }
+                if data.get("dtype", dtype) in FLOAT_RAIL_DTYPES:  # as _write_tensor records it
+                    entry = manifest["tensors"][name]
+                    acc = stage_a_acc_bits(load_route_ids(out, entry), data["routes"], tuple(data["shape"]),
+                                           rails=int(data.get("rail_count", rails)))
+                    entry.update({"acc_bits": acc["acc_bits"], "acc_max_terms": acc["max_terms"]})
                 if verbose:
                     print(f"[{i + 1}/{len(targets)}] {name}  (resumed)", flush=True)
                 continue
@@ -532,6 +542,9 @@ def compile_model(
     )
     manifest["fail_count"] = len(failed)
     manifest["verdict"] = "PASS" if not failed and targets else "INCOMPLETE"
+    widths = [e["acc_bits"] for e in manifest["tensors"].values() if "acc_bits" in e]
+    if widths:  # the widest Stage A accumulator any tensor needs (a card narrower than this is refused)
+        manifest["acc_bits_max"] = max(widths)
     man_path = _flush_manifest(out, manifest, final=True)
 
     if verbose:

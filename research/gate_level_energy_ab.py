@@ -59,7 +59,10 @@ from amaranth.lib.wiring import In, Out  # noqa: E402
 
 from hardware.rtl.fp32 import CombFp32Adder  # noqa: E402
 
-ACT_W, ACC_W, SHIFT_MAX, RAILS, LANES = 32, 48, 47, 256, 3
+ACT_W, SHIFT_MAX, RAILS, LANES = 32, 47, 256, 3
+# Stage A accumulator width: 48 in the RTL; RAILNET_ACC_W sets another (results/accumulator_width.json
+# measures what each compiled tensor needs) -- the adder, the register file words and Stage B follow it
+ACC_W = int(os.environ.get("RAILNET_ACC_W", "48"))
 SHIFT_W = SHIFT_MAX.bit_length()
 DENSE_W = ACT_W + 9 + SHIFT_MAX + 13  # x * (+/- sig) shifted, summed over up to 2^13 inputs
 SUM_W = ACC_W + 2
