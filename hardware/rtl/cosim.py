@@ -85,7 +85,13 @@ class RtlSimBridge:
         stage_b_rate: int = 1,
         k_split: int = 1,
         result_lanes: int = 1,
+        cb_side: int = 0,
     ):
+        # cb_side: two-term codebook words and a side table of that many third terms
+        # (hardware/rtl/bf16w_tile.py RouteDecoderN side) -- the resident tops
+        side_kw = {"cb_side": cb_side} if cb_side else {}
+        if cb_side and not resident_words:
+            raise NotImplementedError("the driver runs a two-term codebook card resident")
         # wide_x (batch > 1): the activations go in on the card's wide port (x_axis), an
         # input's B activations a beat, as the card's own dispatcher sends them -- the host's
         # s_axis takes them a token a beat
@@ -141,6 +147,7 @@ class RtlSimBridge:
                 prog_overlap=prog_overlap,
                 result_words=result_words,
                 stage_b_rate=stage_b_rate,
+                **side_kw,
             )
         elif resident_words:
             from hardware.rtl.resident import ResidentWeightTop
@@ -187,6 +194,7 @@ class RtlSimBridge:
                 stage_b_rate=stage_b_rate,
                 **({"k_split": k_split} if k_split > 1 else {}),
                 **({"result_lanes": result_lanes} if result_lanes > 1 else {}),
+                **side_kw,
             )
         else:
             if topk:

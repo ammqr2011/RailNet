@@ -61,7 +61,11 @@ class RailNetTop(wiring.Component):
         k_split: int = 1,
         result_lanes: int = 1,
         acc_w: int | None = None,
+        cb_side: int = 0,
     ):
+        # cb_side = S > 0: two-term codebook words, third terms in an S-entry side table
+        # (RailNetGrid); reported, so the driver orders each codebook for it
+        self.cb_side = int(cb_side)
         # acc_w: the BF16-weight tiles' Stage A accumulator width (CARD_ACC_W by default),
         # reported in the capability registers so the driver can refuse a layer needing more
         self.acc_w = int(acc_w or CARD_ACC_W) if datapath == "bf16w" else None
@@ -279,6 +283,7 @@ class RailNetTop(wiring.Component):
             "result_words": int(self.result_words),
             "k_split": int(self.k_split),
             "acc_w": self.acc_w,
+            "cb_side": self.cb_side,
         }
 
     def elaborate(self, platform):
@@ -314,6 +319,7 @@ class RailNetTop(wiring.Component):
             stage_b_rate=self.stage_b_rate,
             k_split=self.k_split,
             acc_w=self.acc_w,
+            cb_side=self.cb_side,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather

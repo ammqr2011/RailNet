@@ -922,12 +922,14 @@ def _take(table: np.ndarray, index: np.ndarray) -> np.ndarray:
     return out.reshape(np.shape(index))
 
 
-def _codebook_index(route_ids: np.ndarray, frequent_first: bool) -> tuple:
+def _codebook_index(route_ids: np.ndarray, frequent_first: bool, last=None) -> tuple:
     """A layer's distinct routes and each weight's index among them --
     ``np.unique(route_ids, return_inverse=True)`` -- by counting and a table lookup instead
     of a sort, the index in the smallest unsigned type that also holds one entry more (the
     empty entry of a two-lane card's bubbles). ``frequent_first``: the routes in order of
-    frequency instead, ties in route order."""
+    frequency instead, ties in route order. ``last`` (a bool per route id): the routes it
+    marks after all the others, each part in that order -- a two-term codebook's
+    three-term routes (hardware/rtl/bf16w_tile.py, RouteDecoderN side)."""
     flat = np.ascontiguousarray(route_ids).reshape(-1)
     integer = np.issubdtype(flat.dtype, np.integer)
     if not flat.size or not integer or int(flat.min()) < 0 or int(flat.max()) >= 1 << 24:
@@ -942,6 +944,8 @@ def _codebook_index(route_ids: np.ndarray, frequent_first: bool) -> tuple:
         used = np.flatnonzero(counts)
         counts = counts[used]
     order = np.argsort(-counts, kind="stable") if frequent_first else np.arange(used.size)
+    if last is not None:
+        order = order[np.argsort(np.asarray(last, dtype=bool)[used[order]], kind="stable")]
     dtype = np.uint16 if used.size < 1 << 16 else np.uint32
     rank = np.empty(used.size, dtype=dtype)
     rank[order] = np.arange(used.size)
@@ -1610,6 +1614,7 @@ class RailNetPCIeDriver:
         layer may use any number of routes as long as one row's chunk uses at
         most codebook_depth distinct ones. Every entry is written, empty ones
         too, so nothing from a previous layer survives."""
+        self._sorted_codebook_ok(caps)
         route_ids = np.asarray(compiled.route_ids).reshape(int(compiled.out_features), -1)
         for t0, group, used, local in self._codebook_groups(route_ids, rows, k0, k1, caps):
             entries = [self._cb_entry(compiled, int(r), caps) for r in used]
@@ -1634,6 +1639,15 @@ class RailNetPCIeDriver:
                     "or a larger codebook"
                 )
             yield t0, group, used, [np.searchsorted(used, route_ids[j, k0:k1]) for j in group]
+
+    @staticmethod
+    def _sorted_codebook_ok(caps: Dict[str, Any]) -> None:
+        """The route-table and streamed paths write codebooks in route order; a two-term
+        codebook (cb_side) needs its three-term routes last, which only load_resident does."""
+        if int(caps.get("cb_side") or 0):
+            raise NotImplementedError(
+                "a card with a two-term codebook (cb_side) runs resident layers (load_resident)"
+            )
 
     @staticmethod
     def _ctrl_word(c_idx: int, n_chunks: int) -> int:
@@ -1736,6 +1750,7 @@ class RailNetPCIeDriver:
         a pass takes num_tiles / S rows, ceil(in / S) beats, beat k carrying input
         p * ceil(in / S) + k for part p (0 past the end) and tile p * rows + r the route id
         of row r at that input -- the tiles of part 0 round each row's whole sum once."""
+        self._sorted_codebook_ok(caps)
         out_f, in_f = int(compiled.out_features), int(compiled.in_features)
         if in_f > 0xFFFF:
             raise ValueError(f"{in_f} inputs exceed the 16-bit REG_IN_FEATURES")
@@ -1973,11 +1988,27 @@ class RailNetPCIeDriver:
         route_ids = np.asarray(compiled.route_ids).reshape(out_f, -1)
         # A coded weight stream gives the codebook's lowest addresses the short codes: the
         # layer's most frequent routes go there (a stable order, so ties keep route order).
-        used, local = _codebook_index(route_ids, bool(int(caps.get("route_code_short", 0))))
+        # A two-term codebook (cb_side = S, hardware/rtl/bf16w_tile.py RouteDecoderN side)
+        # holds the third terms of its last S entries: the layer's three-term routes go last.
+        side = int(caps.get("cb_side") or 0) if bf16w else 0
+        three = None
+        if side:
+            three = np.asarray(compiled.term_active, dtype=bool).sum(axis=1) >= 3
+        used, local = _codebook_index(
+            route_ids, bool(int(caps.get("route_code_short", 0))), last=three
+        )
         del route_ids
+        n3 = int(three[used].sum()) if side else 0
+        if n3 > side:
+            raise ValueError(
+                f"{getattr(compiled, 'name', 'this layer')} uses {n3} routes of three terms; "
+                f"this card's codebook side table holds {side} (build it with cb_side >= "
+                f"{1 << (n3 - 1).bit_length()})"
+            )
         entries = [self._cb_entry(compiled, int(r), caps) for r in used]
         in_f = int(compiled.in_features)
         bubbles = None
+        empty = len(entries)  # where a two-lane card's empty entry goes
         if bf16w and self._two_lane(caps):
             # Two-lane tiles (hardware/rtl/bf16w_tile.py, acc_lanes): a route's third term
             # waits in a FIFO for a lane a later weight leaves free. Bubbles -- activation 0,
@@ -1985,9 +2016,21 @@ class RailNetPCIeDriver:
             # end of the pass, the same in every row (railnet/runtime/defer_plan.py).
             n_terms = np.asarray(compiled.term_active, dtype=bool)[used].sum(axis=1)
             bubbles = plan_bubbles(_take(n_terms.astype(np.int8), local), int(caps["defer_depth"]))
-            entries.append(0)
-            local = np.insert(local, bubbles, len(entries) - 1, axis=1)
+            # the empty entry: last, or (two-term codebook) just before the three-term routes
+            empty = len(entries) - n3
+            entries.insert(empty, 0)
+            if n3:
+                local = np.where(local >= empty, local + 1, local).astype(local.dtype)
+            local = np.insert(local, bubbles, empty, axis=1)
             in_f += len(bubbles)
+        per = int(caps.get("prog_entries") or 1)
+        if n3 and len(entries) % per:
+            # The engine writes whole program words; the last word's zero padding, after
+            # the three-term routes, would move the decoders' base past them: it goes
+            # before them instead, as empty entries no weight uses.
+            pad, at = -len(entries) % per, len(entries) - n3
+            entries[at:at] = [0] * pad
+            local = np.where(local >= at, local + pad, local).astype(local.dtype)
         split = int(caps.get("k_split") or 1)
         out_words = out_f
         if split > 1:
@@ -2017,7 +2060,7 @@ class RailNetPCIeDriver:
             caps,
             # the last group's tiles past the tensor's end: the empty entry on a two-lane
             # card (address 0 may be a three-term route, and a row of them fills the FIFO)
-            pad_id=len(entries) - 1 if bubbles is not None else 0,
+            pad_id=empty if bubbles is not None else 0,
         )
         handle["bubbles"] = bubbles
         handle["k_split"] = split
@@ -2047,8 +2090,14 @@ class RailNetPCIeDriver:
             from railnet.compiler.acc_width import acc_bits_from_terms
 
             shape = (int(compiled.out_features), int(compiled.in_features))
-            got = acc_bits_from_terms(compiled.route_ids, compiled.term_rail, compiled.term_active, shape,
-                                      rails=int(getattr(compiled, "rail_count", 0)) or None, merge_lanes=merge)
+            got = acc_bits_from_terms(
+                compiled.route_ids,
+                compiled.term_rail,
+                compiled.term_active,
+                shape,
+                rails=int(getattr(compiled, "rail_count", 0)) or None,
+                merge_lanes=merge,
+            )
             cached = (merge, int(got["acc_bits"]))
             compiled._acc_bits_needed = cached
         if cached[1] > have:

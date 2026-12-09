@@ -267,18 +267,25 @@ def _wide_codebook(m: Module, name: str, width: int, depth: int, entries: int):
                 wr.data.eq(data[b * width : (b + 1) * width]),
             ]
 
-    def read(addr, tag: str, transparent: bool = False):
+    def read(addr, tag: str, transparent: bool = False, en=None):
         """``transparent``: the read returns what a write to its address in the same
-        cycle writes (the bank's own write port)."""
+        cycle writes (the bank's own write port). ``en``: the read's enable (the data keeps
+        its last value while it is 0) -- a memory read only when its data is used."""
         ports = []
         for b, mem in enumerate(banks):
             rd = mem.read_port(domain="sync", transparent_for=(writes[b],) if transparent else ())
             m.d.comb += rd.addr.eq(addr[sel_w:])
+            if en is not None:
+                m.d.comb += rd.en.eq(en)
             ports.append(rd.data)
         if entries == 1:
             return ports[0]
         sel = Signal(sel_w, name=f"{name}_{tag}_sel")
-        m.d.sync += sel.eq(addr[:sel_w])
+        if en is not None:
+            with m.If(en):
+                m.d.sync += sel.eq(addr[:sel_w])
+        else:
+            m.d.sync += sel.eq(addr[:sel_w])
         data = Signal(width, name=f"{name}_{tag}_data")
         with m.Switch(sel):
             for b, d in enumerate(ports):
@@ -287,6 +294,48 @@ def _wide_codebook(m: Module, name: str, width: int, depth: int, entries: int):
         return data
 
     return write, read
+
+
+def _split_entries(data, tw: int, n: int):
+    """``n`` three-term codebook entries (``3 tw`` bits each) -> (their first two terms,
+    ``n`` x ``2 tw`` bits; their third terms, ``n`` x ``tw`` bits; each third term's active
+    bit): the two-term layout's codebook words and side-table words."""
+    two = Cat(*(data[k * 3 * tw : k * 3 * tw + 2 * tw] for k in range(n)))
+    third = Cat(*(data[k * 3 * tw + 2 * tw : (k + 1) * 3 * tw] for k in range(n)))
+    act3 = [data[(k + 1) * 3 * tw - 1] for k in range(n)]
+    return two, third, act3
+
+
+def _track_side_base(m: Module, name: str, en, word, mask, act3, sel_w: int, width: int):
+    """The two-term layout's base: the first codebook address of the layer's three-term
+    routes, learnt from the programming writes themselves (no register to set).
+
+    The driver writes a layer's codebook in address order from entry 0, its three-term
+    routes last (railnet/runtime/pcie.py, ``_codebook_index`` with ``last``) and nothing
+    after them -- a program word's zero padding goes before them -- so the base is one past
+    the last entry written without a third term, 0 when entry 0 already has one. ``word`` is the write's word address, entries ``word * n + k`` for the slots k
+    of ``mask``; ``act3`` their third terms' active bits."""
+    base = Signal(width, name=name)
+    n = len(act3)
+    with m.If(en):
+        with m.If((word == 0) & mask.any()):
+            m.d.sync += base.eq(0)
+        for k in range(n):  # the last such slot wins: one past the word's last two-term entry
+            with m.If(mask[k] & ~act3[k]):
+                m.d.sync += base.eq((word << sel_w) + (k + 1))
+    return base
+
+
+def side_entries_ok(side: int, depth: int, lanes: int, prog_entries: int = 1) -> None:
+    """Check a two-term layout's side table (``side`` entries; 0: three-term words)."""
+    if not side:
+        return
+    if lanes != 3:
+        raise ValueError("the two-term codebook layout is for three-term routes (lanes = 3)")
+    if side & (side - 1) or side < prog_entries or side >= depth:
+        raise ValueError(
+            "cb_side must be a power of two, at least prog_entries and below the codebook depth"
+        )
 
 
 class RouteDecoderN(wiring.Component):
@@ -301,15 +350,32 @@ class RouteDecoderN(wiring.Component):
     holds them, ``prog_addr`` is the word -- entry / prog_entries -- and ``prog_mask``
     picks the slots written); the codebook is that many memories interleaved by the
     entry's low bits (_wide_codebook).
+
+    ``side`` = S > 0 (lanes = 3): the two-term layout. Codebook words hold a route's first
+    two terms; the third terms sit in a side table of S entries at the route id's low bits.
+    A layer's three-term routes are its codebook's last entries (at most S of them, so
+    their low bits differ), from a base the decoder learns while it is programmed
+    (_track_side_base): a route id at or above the base reads its third term, read only
+    then. The programming words are the three-term entries as before. 1.1-3.4 % of weights
+    have a third term, so the codebook is two thirds of its width plus S words.
     """
 
-    def __init__(self, rails: int, depth: int, lanes: int, banks: int = 2, prog_entries: int = 1):
+    def __init__(
+        self,
+        rails: int,
+        depth: int,
+        lanes: int,
+        banks: int = 2,
+        prog_entries: int = 1,
+        side: int = 0,
+    ):
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
         if prog_entries < 1 or prog_entries & (prog_entries - 1):
             raise ValueError("prog_entries must be a power of two")
+        side_entries_ok(side, depth, lanes, prog_entries)
         self.rails, self.depth, self.lanes, self.banks = rails, depth, lanes, banks
-        self.prog_entries = prog_entries
+        self.prog_entries, self.side = prog_entries, side
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
         ports = {
@@ -334,15 +400,20 @@ class RouteDecoderN(wiring.Component):
         # banks=1 drops the second bank (and the bank bit): half the block RAM, but the next
         # layer can no longer be programmed while one runs -- no auto-swap.
         cb_depth = self.banks << cb_addr_w
-        sel_w = (self.prog_entries - 1).bit_length()
-        write, read = _wide_codebook(m, "cb", tw * self.lanes, cb_depth, self.prog_entries)
+        n = self.prog_entries
+        sel_w = (n - 1).bit_length()
+        word_lanes = 2 if self.side else self.lanes  # terms a codebook word holds
+        write, read = _wide_codebook(m, "cb", tw * word_lanes, cb_depth, n)
         word_w = cb_addr_w - sel_w
+        prog_data = self.prog_data
+        if self.side:
+            prog_data, third, act3 = _split_entries(self.prog_data, tw, n)
         write(
             self.prog_en,
             Cat(self.prog_addr[:word_w], self.prog_bank)
             if self.banks == 2
             else self.prog_addr[:word_w],
-            self.prog_data,
+            prog_data,
             self.prog_mask,
         )
         # the read address: the bank-select bits low, then the word, then the codebook bank
@@ -351,11 +422,43 @@ class RouteDecoderN(wiring.Component):
         rd_data = read(rd_addr, "rd")
         v_in = Signal()
         m.d.sync += v_in.eq(self.valid_in)
+        if self.side:
+            s_w = (self.side - 1).bit_length()
+            swrite, sread = _wide_codebook(m, "cb_side", tw, self.banks << s_w, n)
+            # only third terms are written: a two-term route never reads the table
+            smask = Cat(*(self.prog_mask[k] & act3[k] for k in range(n)))
+            sword = self.prog_addr[: s_w - sel_w]
+            swrite(
+                self.prog_en, Cat(sword, self.prog_bank) if self.banks == 2 else sword, third, smask
+            )
+            bases = [
+                _track_side_base(
+                    m,
+                    f"side_base{b}",
+                    self.prog_en & ((self.prog_bank == b) if self.banks == 2 else 1),
+                    self.prog_addr[:word_w],
+                    self.prog_mask,
+                    act3,
+                    sel_w,
+                    cb_addr_w + 1,
+                )
+                for b in range(self.banks)
+            ]
+            base = Mux(self.active_bank, bases[1], bases[0]) if self.banks == 2 else bases[0]
+            has3 = Signal()
+            m.d.comb += has3.eq(self.valid_in & (rid >= base))
+            has3_q = Signal()
+            m.d.sync += has3_q.eq(has3)
+            s_addr = Cat(rid[:s_w], self.active_bank) if self.banks == 2 else rid[:s_w]
+            rd_data = Cat(rd_data, sread(s_addr, "rd", en=has3))
         for k in range(self.lanes):
+            valid = rd_data[tw * k + tw - 1] & v_in
+            if self.side and k == 2:
+                valid = valid & has3_q
             m.d.comb += [
                 getattr(self, f"t{k}_rail").eq(rd_data[tw * k : tw * k + self.ridx_w]),
                 getattr(self, f"t{k}_sign").eq(rd_data[tw * k + tw - 2]),
-                getattr(self, f"t{k}_valid").eq(rd_data[tw * k + tw - 1] & v_in),
+                getattr(self, f"t{k}_valid").eq(valid),
             ]
         return m
 
@@ -375,15 +478,27 @@ class RouteDecoderPair(wiring.Component):
     ``banks=2``: two codebooks, each its own dual-port memories -- the tiles read the
     ``active_bank``'s through both its ports while the other one's port A takes the next
     layer's codebook (``prog_bank``), so a codebook loads under the pass before.
+
+    ``side`` = S > 0: RouteDecoderN's two-term layout, the side table dual-ported as the
+    codebook is (its port A tile A's read or the programming write, port B tile B's read).
     """
 
-    def __init__(self, rails: int, depth: int, lanes: int, prog_entries: int = 1, banks: int = 1):
+    def __init__(
+        self,
+        rails: int,
+        depth: int,
+        lanes: int,
+        prog_entries: int = 1,
+        banks: int = 1,
+        side: int = 0,
+    ):
         if prog_entries < 1 or prog_entries & (prog_entries - 1):
             raise ValueError("prog_entries must be a power of two")
         if banks not in (1, 2):
             raise ValueError("banks must be 1 or 2")
+        side_entries_ok(side, depth, lanes, prog_entries)
         self.rails, self.depth, self.lanes, self.banks = rails, depth, lanes, banks
-        self.prog_entries = prog_entries
+        self.prog_entries, self.side = prog_entries, side
         self.ridx_w = max(1, (rails - 1).bit_length())
         self.term_w = term_width(rails)
         ports = {
@@ -414,10 +529,17 @@ class RouteDecoderPair(wiring.Component):
         cb_depth = 1 << cb_addr_w
         n = self.prog_entries
         sel_w = (n - 1).bit_length()
+        word_lanes = 2 if self.side else self.lanes  # terms a codebook word holds
+        prog_data = self.prog_data
+        if self.side:
+            prog_data, third, act3 = _split_entries(self.prog_data, tw, n)
+            s_w = (self.side - 1).bit_length()
+            smask = Cat(*(self.prog_mask[k] & act3[k] for k in range(n)))
+            bases = []
         rds_a, rds_b = [], []
         for b in range(self.banks):
             name = "cb" if b == 0 else f"cb_bank{b}"
-            write, read = _wide_codebook(m, name, tw * self.lanes, cb_depth, n)
+            write, read = _wide_codebook(m, name, tw * word_lanes, cb_depth, n)
             # this bank's writes: all of them with one bank, else those for prog_bank
             prog = self.prog_en if self.banks == 1 else self.prog_en & (self.prog_bank == b)
             # Port A: one address for tile A's read and the programming write, so synthesis
@@ -431,7 +553,7 @@ class RouteDecoderPair(wiring.Component):
                     self.route_id_a[:cb_addr_w],
                 )
             )
-            write(prog, addr_a[sel_w:], self.prog_data, self.prog_mask)
+            write(prog, addr_a[sel_w:], prog_data, self.prog_mask)
             rds_a.append(read(addr_a, "a"))
             # Port B is transparent to the write: synthesis (yosys memory_libmap) keeps the
             # two tiles on one true dual-port block RAM only if B need not return the old
@@ -439,7 +561,55 @@ class RouteDecoderPair(wiring.Component):
             # two ports -- and adds a small bypass instead. No pass reads a bank being
             # written (one bank: the grid programs between passes; two: the other bank).
             rds_b.append(read(self.route_id_b[:cb_addr_w], "b", transparent=True))
-        if self.banks == 1:
+            if self.side:
+                bases.append(
+                    _track_side_base(
+                        m,
+                        f"{name}_side_base",
+                        prog,
+                        self.prog_addr[: cb_addr_w - sel_w],
+                        self.prog_mask,
+                        act3,
+                        sel_w,
+                        cb_addr_w + 1,
+                    )
+                )
+        has3_q = {}
+        if self.side:
+            base = Mux(self.active_bank, bases[1], bases[0]) if self.banks == 2 else bases[0]
+            has3 = {
+                "a": self.valid_in_a & (self.route_id_a[:cb_addr_w] >= base),
+                "b": self.valid_in_b & (self.route_id_b[:cb_addr_w] >= base),
+            }
+            for sd in "ab":
+                has3_q[sd] = Signal(name=f"has3_q_{sd}")
+                m.d.sync += has3_q[sd].eq(has3[sd])
+            sds_a, sds_b = [], []
+            for b in range(self.banks):
+                name = "cb_side" if b == 0 else f"cb_side_bank{b}"
+                swrite, sread = _wide_codebook(m, name, tw, 1 << s_w, n)
+                prog = self.prog_en if self.banks == 1 else self.prog_en & (self.prog_bank == b)
+                saddr_a = Signal(s_w, name=f"{name}_addr_a")
+                m.d.comb += saddr_a.eq(
+                    Mux(
+                        prog,
+                        Cat(Const(0, sel_w), self.prog_addr[: s_w - sel_w]),
+                        self.route_id_a[:s_w],
+                    )
+                )
+                swrite(prog, saddr_a[sel_w:], third, smask)
+                # read only for a three-term route (or while port A writes: one enable for
+                # the block RAM port's read and write)
+                sds_a.append(sread(saddr_a, "a", en=has3["a"] | prog))
+                sds_b.append(sread(self.route_id_b[:s_w], "b", transparent=True, en=has3["b"]))
+            if self.banks == 1:
+                rd_a, rd_b = Cat(rds_a[0], sds_a[0]), Cat(rds_b[0], sds_b[0])
+            else:
+                act = Signal()
+                m.d.sync += act.eq(self.active_bank)
+                rd_a = Cat(Mux(act, rds_a[1], rds_a[0]), Mux(act, sds_a[1], sds_a[0]))
+                rd_b = Cat(Mux(act, rds_b[1], rds_b[0]), Mux(act, sds_b[1], sds_b[0]))
+        elif self.banks == 1:
             rd_a, rd_b = rds_a[0], rds_b[0]
         else:  # the bank the reads were issued on, a cycle ago
             act = Signal()
@@ -449,10 +619,13 @@ class RouteDecoderPair(wiring.Component):
             v_in = Signal(name=f"v_in_{side}")
             m.d.sync += v_in.eq(valid_in)
             for k in range(self.lanes):
+                valid = rd[tw * k + tw - 1] & v_in
+                if self.side and k == 2:
+                    valid = valid & has3_q[side]
                 m.d.comb += [
                     getattr(self, f"{side}_t{k}_rail").eq(rd[tw * k : tw * k + self.ridx_w]),
                     getattr(self, f"{side}_t{k}_sign").eq(rd[tw * k + tw - 2]),
-                    getattr(self, f"{side}_t{k}_valid").eq(rd[tw * k + tw - 1] & v_in),
+                    getattr(self, f"{side}_t{k}_valid").eq(valid),
                 ]
         return m
 
@@ -1225,6 +1398,7 @@ class RailNetBf16wTile(wiring.Component):
         stage_b_rate: int = 1,
         partial: bool = False,
         k_split: int = 1,
+        cb_side: int = 0,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -1273,6 +1447,11 @@ class RailNetBf16wTile(wiring.Component):
         # prog_entries > 1: the tile's own codebook takes that many entries a programming
         # write (RouteDecoderN; prog_cb_addr is then a word, prog_cb_mask picks the slots)
         self.prog_entries = prog_entries
+        # cb_side = S > 0: the two-term codebook layout (RouteDecoderN side): two terms a
+        # codebook word, the third terms of a layer's last S entries in a side table
+        if not external_decoder:
+            side_entries_ok(cb_side, codebook_depth, lanes, prog_entries)
+        self.cb_side = cb_side
         self.rails, self.codebook_depth = rails, codebook_depth
         self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
         self.stage_b, self.shift_max = stage_b, shift_max
@@ -1376,6 +1555,7 @@ class RailNetBf16wTile(wiring.Component):
                 lanes=self.lanes,
                 banks=self.codebook_banks,
                 prog_entries=self.prog_entries,
+                side=self.cb_side,
             )
             m.submodules.dec = dec
             m.d.comb += [
@@ -1597,5 +1777,6 @@ __all__ = [
     "StageALaneBatched",
     "StageBBf16w",
     "StageBExact",
+    "side_entries_ok",
     "term_width",
 ]

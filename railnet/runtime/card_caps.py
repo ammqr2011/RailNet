@@ -34,7 +34,10 @@ configuration in read-only registers of BAR0, fixed at synthesis:
            (the parts a row's inputs are summed in, each by its own tiles, a beat carrying
            one activation word a part; 0 on a card built before: one), acc_w [20:26] (the
            tiles' Stage A accumulator width; 0 on a card built before: 48 -- the driver refuses
-           a layer whose rail sums need more, railnet/compiler/acc_width.py)
+           a layer whose rail sums need more, railnet/compiler/acc_width.py), cb_side [26:31]
+           (log2 of the codebook side table's entries: two terms a codebook word, the third
+           terms of a layer's last cb_side entries in the table -- the driver puts each
+           layer's three-term routes last and refuses a layer with more; 0: three-term words)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -95,6 +98,7 @@ _FIELDS: Dict[str, tuple] = {
     "result_words": (0xA8, 12, 4, "int"),
     "k_split": (0xA8, 16, 4, "int"),
     "acc_w": (0xA8, 20, 6, "width"),
+    "cb_side": (0xA8, 26, 5, "log2"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -214,6 +218,8 @@ def check_caps(card: Dict[str, Any], claimed: Dict[str, Any]) -> List[str]:
             bad = bool(value) and value != have
         elif key == "acc_w":  # None (a card built before the field): 48
             bad = value is not None and int(value) != (int(have) if have else LEGACY_ACC_W)
+        elif key == "cb_side":  # the codebook order the driver writes depends on it
+            bad = value is not None and int(value or 0) != int(have or 0)
         elif key in ("route_code_groups", "batch", "prog_entries", "result_words", "k_split"):
             bad = value is not None and (int(value) or 1) != (int(have) or 1)
         elif key == "acc_lanes":  # 0 (an older card): as many as its lanes

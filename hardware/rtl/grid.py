@@ -19,7 +19,7 @@ from hardware.rtl.int8_tile import (
     RAILS_DEFAULT,
     RailNetInt8Tile,
 )
-from hardware.rtl.bf16w_tile import CARD_ACC_W
+from hardware.rtl.bf16w_tile import CARD_ACC_W, side_entries_ok
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
 from hardware.rtl.bf16w_tile import (
     RailNetBf16wTile,
@@ -64,9 +64,16 @@ class RailNetGrid(wiring.Component):
         stage_b_rate: int = 1,
         k_split: int = 1,
         acc_w: int | None = None,
+        cb_side: int = 0,
     ):
         # acc_w: the BF16-weight tiles' Stage A accumulator width (CARD_ACC_W by default)
         self.acc_w = int(acc_w or CARD_ACC_W)
+        # cb_side = S > 0: two-term codebook words and an S-entry side table for third terms
+        # (bf16w_tile.RouteDecoderN side), in every tile's or tile pair's codebook
+        if cb_side and datapath != "bf16w":
+            raise ValueError("the two-term codebook layout is a BF16-weight grid option")
+        side_entries_ok(cb_side, codebook_depth, lanes, prog_entries)
+        self.cb_side = cb_side
         # k_split = S > 1: a row of more inputs than a pass should take is summed in S parts by
         # S tiles -- tile p * (num_tiles / S) + r holds row r's part p (its own activation
         # word, in_x of its part) -- and tile r adds the other parts' exact sums to its own
@@ -362,6 +369,7 @@ class RailNetGrid(wiring.Component):
                     codebook_depth=self.codebook_depth,
                     act_w=self.act_w,
                     acc_w=self.acc_w,
+                    cb_side=0 if self.codebook_share == 2 else self.cb_side,
                     lanes=self.lanes,
                     stage_b="exact",
                     codebook_banks=self.codebook_banks,
@@ -461,6 +469,7 @@ class RailNetGrid(wiring.Component):
                 lanes=self.lanes,
                 prog_entries=self.prog_entries,
                 banks=self.codebook_banks,
+                side=self.cb_side,
             )
             setattr(m.submodules, f"codebook_{p}", dec)
             m.d.comb += [

@@ -48,8 +48,13 @@ MEMORY = {  # pJ a bit read: (low, high)
 }
 CODEBOOK_PJ_BIT = (0.16, 0.31)
 CODEBOOK_BITS = 30  # three terms of 10 bits (term_width at 256 rails)
-# "two": an entry holds two terms and a flag (21 bits); the few three-term routes read their
-# third term from a side table (10 bits more) -- 0.3-3.4 % of weights (results/model_campaign.json)
+# "two": an entry holds two terms (20 bits); the few three-term routes, a layer's last codebook
+# entries, read their third term from a side table (10 bits more) -- 0.3-3.4 % of weights
+# (results/model_campaign.json). The RTL's layout (hardware/rtl/bf16w_tile.py RouteDecoderN
+# side, CLM-120): no flag bit -- a route id at or above the layer's base reads the table.
+# Moving those routes last costs the coded stream TWO_TERM_STREAM_BITS a weight
+# (results/codebook_two_term.json, the mean over the campaign's tensors).
+TWO_TERM_STREAM_BITS = 0.012
 THREE_TERM_SHARE = {"Gemma 3 1B": 0.01102, "Mistral 7B": 0.03391, "Llama 3.1 70B": 0.03391}
 SHORT_K = 3000
 
@@ -85,7 +90,7 @@ def main() -> int:
     ap.add_argument("--batches", default="1,8,64")
     ap.add_argument("--models", default="Gemma 3 1B,Mistral 7B,Llama 3.1 70B")
     ap.add_argument("--layout", choices=("three", "two"), default="three",
-                    help="codebook entries: three terms (30 bits), or two and a flag with a side table")
+                    help="codebook entries: three terms (30 bits), or two with a side table for third terms")
     ap.add_argument("--out", default="results/energy_per_token.json")
     a = ap.parse_args()
     units = per_weight_units(json.load(open(a.hot)), json.load(open(a.base)))
@@ -96,7 +101,8 @@ def main() -> int:
         short, long_ = model_split(*mr.SHAPES[name])
         w = short + long_
         rn_compute = (short * pj["railnet_short"] + long_ * pj["railnet_long"]) / w
-        cb_bits = CODEBOOK_BITS if a.layout == "three" else 21 + 10 * THREE_TERM_SHARE.get(name, 0.034)
+        cb_bits = CODEBOOK_BITS if a.layout == "three" else 20 + 10 * THREE_TERM_SHARE.get(name, 0.034)
+        rn_bits = a.railnet_bits + (TWO_TERM_STREAM_BITS if a.layout == "two" else 0.0)
         rows = {}
         for mem, (lo, hi) in MEMORY.items():
             for B in batches:
@@ -104,7 +110,7 @@ def main() -> int:
                 for bound, e_bit, e_cb in (("low", lo, CODEBOOK_PJ_BIT[0]), ("high", hi, CODEBOOK_PJ_BIT[1])):
                     dense_bf16 = 16 * e_bit / B + pj["dense_bf16"]
                     dense_exact = 16 * e_bit / B + pj["dense_exact"]
-                    railnet = (a.railnet_bits * e_bit + cb_bits * e_cb) / B + rn_compute
+                    railnet = (rn_bits * e_bit + cb_bits * e_cb) / B + rn_compute
                     res[bound] = {
                         "pj_per_weight": {"dense_bf16": round(dense_bf16, 2), "dense_exact": round(dense_exact, 2),
                                           "railnet": round(railnet, 2)},

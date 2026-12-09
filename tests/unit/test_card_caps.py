@@ -49,6 +49,7 @@ EXACT_CARD = {
     "result_words": 8,  # results out to the sequencer eight a beat
     "k_split": 2,  # each row summed in two parts by its tiles
     "acc_w": 44,  # its tiles' Stage A accumulators
+    "cb_side": 1024,  # two-term codebook words, 1,024 third terms in a side table
     "prog_words": 0,
     "word_w": 156,
     "load_w": 156,
@@ -87,6 +88,7 @@ GRID = EXACT_CARD | {
     "result_words": 0,  # built before wide results: one
     "k_split": 0,  # built before K-split: one part a row
     "acc_w": None,  # built before the field: 48
+    "cb_side": 0,  # three-term codebook words
     "word_w": None,
     "load_w": None,
 }
@@ -151,3 +153,14 @@ def test_acc_w_must_match_and_an_older_card_is_48_bits():
     assert check_caps({"acc_w": 44}, {"acc_w": 48})  # a driver told 48 on a 44-bit card
     assert check_caps({"acc_w": None}, {"acc_w": 48}) == []  # older card: 48
     assert check_caps({"acc_w": None}, {"acc_w": 44})
+
+
+def test_cb_side_must_match_the_card():
+    """The driver orders each codebook for the card's layout: a driver told a different
+    side table (or none on a card with one) would program codebooks the decoders misread."""
+    from railnet.runtime.card_caps import check_caps
+
+    assert check_caps({"cb_side": 1024}, {"cb_side": 1024}) == []
+    assert check_caps({"cb_side": 0}, {"cb_side": None}) == []
+    assert check_caps({"cb_side": 1024}, {"cb_side": 0})
+    assert check_caps({"cb_side": 0}, {"cb_side": 512})

@@ -362,6 +362,125 @@ def test_two_lane_resident_card_real_gemma_slice():
     assert writes == 6
 
 
+def _three_term_tensor(rng, out_f, in_f, routes=40, n3=12, rails=16):
+    """A tensor whose three-term routes are spread through the route ids (the driver must
+    move them last for a two-term codebook) and used by most rows."""
+    lens = rng.integers(1, 3, routes)
+    lens[rng.choice(routes, n3, replace=False)] = 3
+    ct = bf16_tensor(rng, out_f, in_f, rails=rails, routes=routes, max_terms=3)
+    route_rail = np.concatenate([rng.choice(rails, n, replace=False) for n in lens])
+    return CompiledTensor.from_parts(
+        name="cosim_two_term",
+        dtype="bf16",
+        rail_count=rails,
+        max_terms=3,
+        rails=f32_to_bf16_bits(np.asarray(ct.rails_f64, dtype=np.float32)),
+        route_keys=np.arange(routes),
+        route_len=lens,
+        route_rail=route_rail.astype(np.uint8),
+        route_neg=rng.random(int(lens.sum())) < 0.5,
+        route_ids=np.asarray(ct.route_ids),
+        shape=(out_f, in_f),
+    )
+
+
+@pytest.mark.parametrize(
+    "share,acc_lanes,per,banks,code",
+    [(1, None, 1, 1, 0), (2, None, 1, 2, 0), (2, 2, 2, 1, 0), (2, None, 2, 1, 4)],
+)
+def test_two_term_codebook_card_is_exact(share, acc_lanes, per, banks, code):
+    """cb_side = 16: two terms a codebook word, the third terms of each layer's last 16
+    entries in a side table. The driver puts the layer's 12 three-term routes last (after a
+    two-lane card's empty entry, before them with a coded stream's frequency order) and the
+    decoders learn where they start from the programming writes: every output is the
+    three-lane golden model's. Two layers back to back, so the second's codebook is
+    programmed over the first's."""
+    rng = np.random.default_rng(41 + share + per)
+    cts = [_three_term_tensor(rng, 10, 40), _three_term_tensor(rng, 6, 40, routes=24, n3=5)]
+    xs = [rng.standard_normal(40) * 2.0 ** rng.integers(-8, 4, 40) for _ in cts]
+    bridge = RtlSimBridge(
+        datapath="bf16w",
+        lanes=3,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=2048,
+        x_depth=128,
+        prog_words=512,
+        codebook_share=share,
+        rail_share=per > 1,
+        prog_entries=per,
+        codebook_banks=banks,
+        route_code_short=code,
+        cb_side=16,
+        **({"acc_lanes": acc_lanes, "defer_depth": 8} if acc_lanes else {}),
+    )
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        assert drv.hw_caps()["cb_side"] == 16
+        handles = [drv.load_resident(ct) for ct in cts]
+        for h, ct in zip(handles, cts, strict=True):
+            n3 = int((np.asarray(ct.term_active).sum(axis=1) >= 3)[np.unique(ct.route_ids)].sum())
+            # the three-term routes are the codebook's last entries
+            tail = [e >> (2 * 9) for e in h["entries"][-n3:]]
+            assert all(t & (1 << 8) for t in tail)
+            assert not any(e >> (2 * 9) for e in h["entries"][:-n3])
+        ys = [drv.dispatch_linear(x, ct) for x, ct in zip(xs, cts, strict=True)]
+        ys.append(drv.dispatch_linear(xs[0], cts[0]))  # the first layer again, reprogrammed
+    finally:
+        bridge.close()
+    for y, x, ct in zip(ys, xs + xs[:1], cts + cts[:1], strict=True):
+        np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+
+
+def test_two_term_codebook_refuses_a_layer_with_too_many_three_term_routes():
+    rng = np.random.default_rng(5)
+    ct = _three_term_tensor(rng, 4, 40, n3=20)
+    bridge = RtlSimBridge(
+        datapath="bf16w",
+        lanes=3,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=1024,
+        x_depth=128,
+        prog_words=256,
+        cb_side=16,
+    )
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        with pytest.raises(ValueError, match="side table holds 16"):
+            drv.load_resident(ct)
+    finally:
+        bridge.close()
+
+
+def test_two_term_codebook_card_real_gemma_slice():
+    """8 x 128 of layer-0 gate_proj, real weights, on a card with two-term codebook words
+    and a 256-entry side table: exact against the three-lane golden model."""
+    ct = _gemma_slice(8, 128)
+    if int(ct.max_terms) != 3:
+        pytest.skip("the two-term layout takes routes of up to three terms")
+    three = (np.asarray(ct.term_active).sum(axis=1) >= 3)[np.unique(ct.route_ids)]
+    x = np.random.default_rng(31).standard_normal(128)
+    y, info, writes, _ = _run_resident(
+        ct,
+        x,
+        num_tiles=4,
+        rails=int(ct.rail_count),
+        codebook_depth=1024,
+        resident_words=1024,
+        x_depth=128,
+        prog_words=2048,
+        lanes=3,
+        codebook_share=2,
+        cb_side=256,
+    )
+    assert info["sequencer"] and 0 < int(three.sum()) <= 256
+    np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+    assert writes == 6
+
+
 @pytest.mark.parametrize("result_words", [1, 8])
 def test_the_top_k_unit_returns_the_layers_largest_results(result_words):
     """REG_TOPK: a resident layer's results go into the card's top-k unit, which returns

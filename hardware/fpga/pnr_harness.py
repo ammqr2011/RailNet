@@ -262,6 +262,8 @@ def build_card(
     defer_depth: int = 16,
     prog_entries: int = 1,
     k_split: int = 1,
+    acc_w: int | None = None,
+    cb_side: int = 0,
 ) -> dict:
     """Place and route RailNetCardTop with a host clock and a PLL core clock (``seed``:
     nextpnr's placement seed, ``router``: its router; a non-default one gets its own build
@@ -283,6 +285,8 @@ def build_card(
         + (f"_acc{acc_lanes}d{defer_depth}" if acc_lanes not in (None, lanes) else "")
         + (f"_pw{prog_entries}" if prog_entries > 1 else "")
         + (f"_ks{k_split}" if k_split > 1 else "")
+        + (f"_acc{acc_w}" if acc_w else "")
+        + (f"_side{cb_side}" if cb_side else "")
         + (f"_b{batch}" if batch > 1 else "")
         + (f"_r{rails}_l{lanes}" if datapath == "bf16w" and (rails, lanes) != (96, 4) else "")
         + ("_onchip_prog" if prog_port == "onchip" else "")
@@ -320,6 +324,8 @@ def build_card(
         ),
         **({"prog_entries": prog_entries} if prog_entries > 1 else {}),
         **({"k_split": k_split} if k_split > 1 else {}),
+        **({"acc_w": acc_w} if acc_w else {}),
+        **({"cb_side": cb_side} if cb_side else {}),
     )
     res = synth_and_pnr_ecp5(
         name,
@@ -595,6 +601,18 @@ def main() -> int:
         default=1,
         help="--card, bf16w: each row summed in this many parts by its tiles (RailNetTop k_split)",
     )
+    ap.add_argument(
+        "--acc-w",
+        type=int,
+        default=None,
+        help="--card, bf16w: Stage A accumulator bits (default: the card's CARD_ACC_W, 44)",
+    )
+    ap.add_argument(
+        "--cb-side",
+        type=int,
+        default=0,
+        help="--card, bf16w: two-term codebook words and a side table of this many third terms",
+    )
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -603,37 +621,8 @@ def main() -> int:
         return _seed_sweep(args, [int(x) for x in args.seeds.split(",")])
     if args.card:
         # the host clock is the board's 100 MHz oscillator pin (the PLL's input); --freq is not used
-        res = build_card(
-            core_mhz=args.core_freq,
-            host_mhz=100.0,
-            num_tiles=args.tiles,
-            rails=args.rails,
-            codebook_depth=args.codebook_depth,
-            x_depth=args.x_depth_card,
-            device=args.device,
-            dry_run=args.dry_run,
-            synth_opts=args.synth_opts,
-            datapath=args.datapath,
-            lanes=args.lanes,
-            codebook_banks=args.codebook_banks,
-            route_w=args.route_w,
-            prog_port=args.prog_port,
-            fp16_rails=args.fp16_rails,
-            overlap=args.overlap,
-            codebook_share=args.codebook_share,
-            route_code_short=args.route_code_short,
-            seed=args.seed,
-            router=args.router,
-            rail_share=args.rail_share,
-            route_code_groups=args.route_code_groups,
-            term_reg=args.term_reg,
-            batch=args.batch,
-            rmw_reg=args.rmw_reg,
-            abort=not args.no_abort,
-            acc_lanes=args.acc_lanes,
-            defer_depth=args.defer_depth,
-            prog_entries=args.prog_entries,
-        )
+        # every card option, as the seed sweep passes them (_card_kwargs)
+        res = build_card(**_card_kwargs(args), seed=args.seed, router=args.router)
         args.out = args.out or str(
             ROOT / "results" / f"fpga_{res['module'].removesuffix('_harness')}_pnr.json"
         )
@@ -704,6 +693,8 @@ def _card_kwargs(args) -> dict:
         defer_depth=args.defer_depth,
         prog_entries=args.prog_entries,
         k_split=args.k_split,
+        acc_w=args.acc_w,
+        cb_side=args.cb_side,
     )
 
 
