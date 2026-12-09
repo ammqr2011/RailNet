@@ -282,13 +282,15 @@ def compile_model(
     refine_iters: int | None = None,
     jobs: int = 1,
     lm_head: bool = False,
-    rails_policy: str = "fixed",
+    rails_policy: str = "energy",
 ) -> dict:
     """Compile every dense linear of a safetensors model into `out_dir`.
 
-    `rails_policy`: "fixed" (default) starts every tensor at `rails`; "energy" starts a
-    tensor with rows shorter than SHORT_ROW_K inputs at SHORT_ROW_RAILS (the fewer rails
-    cost less energy there), the others at `rails`. Either escalates until lossless.
+    `rails_policy`: "energy" (default) starts a tensor with rows shorter than SHORT_ROW_K
+    inputs at SHORT_ROW_RAILS -- less energy on the card (CLM-113), a shorter Stage B walk,
+    half the rail accumulators, and the CPU path decodes as fast (SmolLM2-135M: 7.8-8.1 tok/s
+    either way) -- and the others at `rails`; "fixed" starts every tensor at `rails` (the
+    compiles before 2026-12-09). Either escalates until lossless.
 
     `lm_head`: the LM head too (``lm_head.weight``, or the tied embedding), for a card
     that runs it (railnet/runtime/card_lm_head.py); the host still reads its own copy.

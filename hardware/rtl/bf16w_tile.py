@@ -43,6 +43,10 @@ from hardware.rtl.synth_attrs import LOCAL_COPY
 RAILS_DEFAULT = 256  # the compiler's default (railnet/compiler/compiler.py: DEFAULT_RAILS)
 ACT_W = 32
 ACC_W = 48  # 32-bit activations summed over up to 2^15 inputs, with margin
+# What a card builds (RailNetGrid / RailNetTop / ResidentWeightTop acc_w): 44 bits hold every
+# rail sum of every compiled tensor of the 11 campaign models (results/accumulator_width.json,
+# CLM-118); the card reports its width and the driver refuses a layer that needs more.
+CARD_ACC_W = 44
 SHIFT_MAX = 47  # rail exponent range the exact Stage B covers (Gemma3 1B: at most 36)
 
 
@@ -1582,6 +1586,7 @@ __all__ = [
     "KSplitMerge",
     "stage_b_wide_w",
     "ACC_W",
+    "CARD_ACC_W",
     "ACT_W",
     "SHIFT_MAX",
     "IntToFp32",

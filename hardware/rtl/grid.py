@@ -19,7 +19,7 @@ from hardware.rtl.int8_tile import (
     RAILS_DEFAULT,
     RailNetInt8Tile,
 )
-from hardware.rtl.bf16w_tile import ACC_W as BF16W_ACC_W
+from hardware.rtl.bf16w_tile import CARD_ACC_W
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
 from hardware.rtl.bf16w_tile import (
     RailNetBf16wTile,
@@ -63,7 +63,10 @@ class RailNetGrid(wiring.Component):
         prog_entries: int = 1,
         stage_b_rate: int = 1,
         k_split: int = 1,
+        acc_w: int | None = None,
     ):
+        # acc_w: the BF16-weight tiles' Stage A accumulator width (CARD_ACC_W by default)
+        self.acc_w = int(acc_w or CARD_ACC_W)
         # k_split = S > 1: a row of more inputs than a pass should take is summed in S parts by
         # S tiles -- tile p * (num_tiles / S) + r holds row r's part p (its own activation
         # word, in_x of its part) -- and tile r adds the other parts' exact sums to its own
@@ -358,7 +361,7 @@ class RailNetGrid(wiring.Component):
                     rails=self.rails,
                     codebook_depth=self.codebook_depth,
                     act_w=self.act_w,
-                    acc_w=BF16W_ACC_W,
+                    acc_w=self.acc_w,
                     lanes=self.lanes,
                     stage_b="exact",
                     codebook_banks=self.codebook_banks,

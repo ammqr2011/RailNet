@@ -110,12 +110,20 @@ def test_emulator_equals_the_rail_golden_model():
 def test_emulator_on_real_gemma_weights_equals_the_golden_model():
     """8 x 128 of layer-0 gate_proj: the emulator reads the checkpoint's BF16 bits, the
     golden model the compiled rails and routes; the card's results must agree."""
-    model = ROOT / "model_data" / "model.safetensors"
-    if not (model.exists() and (ROOT / "compiled" / "manifest.json").exists()):
-        pytest.skip("Gemma checkpoint or compiled artifact not present")
-    if model.stat().st_size < 1 << 20:  # a Git LFS pointer, not the checkpoint
-        pytest.skip("model_data/model.safetensors is an LFS pointer (run git lfs pull)")
     import json
+
+    manifest = ROOT / "compiled" / "manifest.json"
+    if not manifest.exists():
+        pytest.skip("Gemma compiled artifact not present")
+    # the checkpoint compiled/ was built from, else model_data's (a Git LFS pointer is none)
+    src = json.loads(manifest.read_text(encoding="utf-8")).get("source_model")
+    model = next(
+        (p for p in (Path(src) if src else None, ROOT / "model_data" / "model.safetensors")
+         if p is not None and p.exists() and p.stat().st_size > 1 << 20),
+        None,
+    )
+    if model is None:
+        pytest.skip("Gemma checkpoint not present (model_data is a Git LFS pointer)")
 
     from railnet.artifacts.route_packing import load_tensor_route_ids
     from railnet.safetensors_reader import read_tensor_raw

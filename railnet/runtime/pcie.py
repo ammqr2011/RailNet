@@ -41,7 +41,7 @@ from typing import Any, Optional, Dict
 
 import numpy as np
 
-from railnet.runtime.card_caps import check_caps, decode_caps
+from railnet.runtime.card_caps import LEGACY_ACC_W, check_caps, decode_caps
 from railnet.runtime.defer_plan import plan_bubbles
 from railnet.runtime.route_code import encode_groups_words, encode_stream_words, pack_beats_words
 
@@ -1966,6 +1966,7 @@ class RailNetPCIeDriver:
         bf16w = caps.get("datapath", "int8") == "bf16w"
         if bf16w:
             rails, exp_base, rail_format = self._hw_rails_bf16w(compiled, caps)
+            self._check_acc_width(compiled, caps)
         else:
             rails = self._hw_rails(compiled, caps)
         out_f = int(compiled.out_features)
@@ -2032,6 +2033,30 @@ class RailNetPCIeDriver:
         if caps.get("datapath", "int8") == "bf16w":
             return max(27, int(caps["term_w"]) * int(caps["lanes"]), 16)
         return 27
+
+    def _check_acc_width(self, compiled: Any, caps: Dict[str, Any]) -> None:
+        """Refuse a layer whose rail sums need wider Stage A accumulators than the card's tiles
+        have (acc_w in the capability registers; 48 on a card built before the field): such a
+        layer would wrap silently. Counted from the routes (railnet/compiler/acc_width.py)."""
+        if not hasattr(compiled, "term_rail"):
+            return
+        have = int(caps.get("acc_w") or LEGACY_ACC_W)
+        merge = self._two_lane(caps)
+        cached = getattr(compiled, "_acc_bits_needed", None)
+        if cached is None or cached[0] != merge:
+            from railnet.compiler.acc_width import acc_bits_from_terms
+
+            shape = (int(compiled.out_features), int(compiled.in_features))
+            got = acc_bits_from_terms(compiled.route_ids, compiled.term_rail, compiled.term_active, shape,
+                                      rails=int(getattr(compiled, "rail_count", 0)) or None, merge_lanes=merge)
+            cached = (merge, int(got["acc_bits"]))
+            compiled._acc_bits_needed = cached
+        if cached[1] > have:
+            name = getattr(compiled, "tensor_name", getattr(compiled, "name", "tensor"))
+            raise ValueError(
+                f"{name}: its rail sums need {cached[1]}-bit Stage A accumulators; this card's "
+                f"tiles have {have} (build it with acc_w >= {cached[1]})"
+            )
 
     @staticmethod
     def _two_lane(caps: Dict[str, Any]) -> bool:

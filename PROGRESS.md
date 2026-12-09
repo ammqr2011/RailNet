@@ -13,8 +13,13 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   kesin MAC / 1,28× BF16; q_proj 128 rail 0,85× / 1,48×. İki terimli codebook kaydı (30 → 21 bit) ile token başına
   (Mistral 7B): DDR B=1 0,72×, HBM B=1 0,78–0,80×, yonga içi B=1 0,99–1,17× (önce 1,10–1,32×) BF16.
 - **Qwen3-0.6B kart RTL'inde tümüyle kesin (CLM-111)**; **Qwen iki birim tam model: bellek engeli** (dışa aktarım 13,8 GB).
-- Sıradaki: kartın yetenek kayıtlarına sayaç genişliği + sürücü denetimi (`acc_bits_max` > kartın genişliği → ret);
-  RTL'de ACC_W'yi parametre yapmak; iki terimli codebook'u RTL'de denemek.
+- **Kart sayaç genişliğini bildiriyor, sürücü denetliyor; en iyi yapılandırma varsayılan (CLM-119, SİMÜLE):** kartlar
+  varsayılan 44 bit sayaçla kuruluyor (`CARD_ACC_W`), genişlik yetenek kaydında (0xA8 [20:26]; eski kart = 48); sürücü
+  her katmanı yüklerken gereken genişliği rotalardan sayıp fazlasını reddediyor. 44 bitlik kartlar gerçek Gemma 3 1B
+  dilimlerinde bit bit kesin (donanım testleri 31/31). `railnet compile` artık varsayılan `--rails-policy energy`:
+  kartta daha az enerji, yarı uzunlukta B aşaması, yarı sayaç belleği; CPU'da hız aynı (SmolLM2-135M ~8 tok/s).
+  Birim testler 1.160 geçti. Gerçek Gemma testleri LFS işaretçisi yerine derlemenin kaynak checkpoint'ini okuyor.
+- Sıradaki: iki terimli codebook kaydını ve sıcak rail dosyasını RTL'de denemek; 44 bitlik kartın ECP5 P&R'ı.
 
 ## YENİ (2026-12-08, /loop, ikinci yarı): kapı düzeyinde enerji A/B'si + kampanya veri panosu
 

@@ -172,6 +172,7 @@ class ResidentWeightTop(wiring.Component):
         stage_b_rate: int = 1,
         k_split: int = 1,
         result_lanes: int = 1,
+        acc_w: int | None = None,
     ):
         # result_lanes = P > 1 (batched, result_words > 1): while r_axis_sel and no top-k is
         # armed, the core's results leave P tokens a beat on r_axis (r_axis_tpar; lane u's R
@@ -273,6 +274,8 @@ class ResidentWeightTop(wiring.Component):
             stage_b_rate=stage_b_rate,
             k_split=k_split,
             result_lanes=result_lanes,
+            # the tiles' Stage A accumulator width (reported; the driver checks layers against it)
+            acc_w=acc_w,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails

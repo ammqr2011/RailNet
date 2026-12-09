@@ -15,6 +15,7 @@ from amaranth.lib.wiring import In, Out
 
 from hardware.rtl.axi import AxiLiteCsr
 from hardware.rtl.bf16w_tile import ACT_W as BF16W_ACT_W
+from hardware.rtl.bf16w_tile import CARD_ACC_W
 from hardware.rtl.bf16w_tile import term_width
 from hardware.rtl.grid import RailNetGrid
 from railnet.runtime.card_caps import encode_caps
@@ -59,7 +60,11 @@ class RailNetTop(wiring.Component):
         stage_b_rate: int = 1,
         k_split: int = 1,
         result_lanes: int = 1,
+        acc_w: int | None = None,
     ):
+        # acc_w: the BF16-weight tiles' Stage A accumulator width (CARD_ACC_W by default),
+        # reported in the capability registers so the driver can refuse a layer needing more
+        self.acc_w = int(acc_w or CARD_ACC_W) if datapath == "bf16w" else None
         # stage_b_rate = R > 1: Stage B walks R rails a cycle (RailNetGrid); the lanes'
         # flush, R memories at once, then takes rails / R cycles
         self.stage_b_rate = stage_b_rate
@@ -273,6 +278,7 @@ class RailNetTop(wiring.Component):
             "prog_overlap": False,  # codebooks load between layers (ResidentWeightTop)
             "result_words": int(self.result_words),
             "k_split": int(self.k_split),
+            "acc_w": self.acc_w,
         }
 
     def elaborate(self, platform):
@@ -307,6 +313,7 @@ class RailNetTop(wiring.Component):
             prog_entries=self.prog_entries,
             stage_b_rate=self.stage_b_rate,
             k_split=self.k_split,
+            acc_w=self.acc_w,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather

@@ -42,9 +42,16 @@ def test_energy_policy_starts_short_rows_at_128_rails(source, tmp_path):
     assert verify_compiled(str(out))["ok"]
 
 
+def test_energy_is_the_default(source, tmp_path):
+    out = tmp_path / "default"
+    m = compile_model(str(source), out_dir=str(out), rails=256, verbose=False)
+    assert m["compiler"]["rails_policy"] == "energy"
+    assert _rails(out, m, "model.layers.0.self_attn.q_proj.weight") == SHORT_ROW_RAILS
+
+
 def test_fixed_policy_is_unchanged(source, tmp_path):
     out = tmp_path / "fixed"
-    m = compile_model(str(source), out_dir=str(out), rails=256, verbose=False)
+    m = compile_model(str(source), out_dir=str(out), rails=256, verbose=False, rails_policy="fixed")
     assert m["compiler"]["rails_policy"] == "fixed"
     assert _rails(out, m, "model.layers.0.self_attn.q_proj.weight") == 256
 

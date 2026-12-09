@@ -1742,7 +1742,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "MEASURED (widths: an exact bound from the compiled routes) / SIMULATED (gate-level switching at 44 bits) / MODELLED (energy a weight and a token)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "The bound assumes 32-bit signed activations (the card's act_w). The card does not yet report its accumulator width in its capability registers, so a driver check against a model's acc_bits_max is still to add; the RTL's ACC_W is a constant (48) in hardware/rtl/bf16w_tile.py and int8_tile.py.",
+        "notes": "The bound assumes 32-bit signed activations (the card's act_w). The card reports its width and the driver checks every layer against it since CLM-119.",
+    },
+    {
+        "claim_id": "CLM-119",
+        "category": "The card's accumulator width: reported, checked, 44 bits by default",
+        "claim": "BF16-weight cards are built with 44-bit Stage A accumulators by default and report the width in their capability registers; the driver refuses a layer whose rail sums need more, and a 44-bit card runs real Gemma 3 1B slices bit for bit.",
+        "claimed_value": "acc_w in CAPS 0xA8 [20:26] (0 = an older card, read as 48); RailNetTop / ResidentWeightTop default CARD_ACC_W = 44; driver _check_acc_width from the routes (all lanes merged on two-lane tiles). tests/hardware/test_card_caps_rtl.py, test_bf16w_card_cosim.py (real Gemma slices: every weight, resident card, two-lane card), test_ksplit.py: 31 passed at 44 bits. Compiler default --rails-policy energy; CPU decode unchanged (SmolLM2-135M 7.76-8.11 tok/s either way).",
+        "source": "hardware/rtl/bf16w_tile.py (CARD_ACC_W); hardware/rtl/grid.py, top.py, resident.py (acc_w); railnet/runtime/card_caps.py; railnet/runtime/pcie.py (_check_acc_width); railnet/compiler/acc_width.py; railnet/compiler/model.py, railnet/cli.py (rails_policy default); tests/unit/test_acc_width_driver.py; tests/unit/test_card_caps.py",
+        "reproduction_command": "python -m pytest -q tests/unit/test_acc_width_driver.py tests/unit/test_card_caps.py tests/hardware/test_card_caps_rtl.py tests/hardware/test_bf16w_card_cosim.py tests/hardware/test_ksplit.py",
+        "reproduction_timeout_s": 5400,
+        "expected_result": "all pass",
+        "actual_result": "CONFIRMED 2026-12-09: unit tests pass; hardware 31 passed (the three real-Gemma slices on the 44-bit card included)",
+        "evidence_tier": "SIMULATED (Amaranth simulation of 44-bit cards, real Gemma 3 1B weights) / MEASURED (CPU decode speed under both rail policies)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "The tile class keeps ACC_W = 48 as its own default (tile-level tests); cards default to 44. A model needing more (none of the 11 campaign models does) needs a card built with a larger acc_w. FPGA place-and-route results recorded before this change were at 48 bits.",
     },
 ]
 

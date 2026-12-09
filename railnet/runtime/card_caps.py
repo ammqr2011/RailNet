@@ -32,7 +32,9 @@ configuration in read-only registers of BAR0, fixed at synthesis:
            result_words [12:16] (results out of the tile array a beat on the card's own
            path to its layer sequencer; 0 on a card built before: one), k_split [16:20]
            (the parts a row's inputs are summed in, each by its own tiles, a beat carrying
-           one activation word a part; 0 on a card built before: one)
+           one activation word a part; 0 on a card built before: one), acc_w [20:26] (the
+           tiles' Stage A accumulator width; 0 on a card built before: 48 -- the driver refuses
+           a layer whose rail sums need more, railnet/compiler/acc_width.py)
 =========  ==========================================================================
 
 The keys are the driver's ``hw_caps`` keys (railnet/runtime/pcie.py). The RTL builds these
@@ -45,6 +47,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional
 
 REG_CARD_ID = 0x60
+LEGACY_ACC_W = 48  # a BF16-weight card that does not report its accumulator width
 REG_CAPS = (0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0xA8)
 CARD_ID = 0x524E4301  # "RNC", layout version 1
 
@@ -91,6 +94,7 @@ _FIELDS: Dict[str, tuple] = {
     "prog_overlap": (0xA8, 11, 1, "bool"),
     "result_words": (0xA8, 12, 4, "int"),
     "k_split": (0xA8, 16, 4, "int"),
+    "acc_w": (0xA8, 20, 6, "width"),
 }
 CAPS_KEYS = tuple(_FIELDS)
 
@@ -208,6 +212,8 @@ def check_caps(card: Dict[str, Any], claimed: Dict[str, Any]) -> List[str]:
             bad = bool(value) and not have
         elif key == "route_code_short":
             bad = bool(value) and value != have
+        elif key == "acc_w":  # None (a card built before the field): 48
+            bad = value is not None and int(value) != (int(have) if have else LEGACY_ACC_W)
         elif key in ("route_code_groups", "batch", "prog_entries", "result_words", "k_split"):
             bad = value is not None and (int(value) or 1) != (int(have) or 1)
         elif key == "acc_lanes":  # 0 (an older card): as many as its lanes
@@ -227,6 +233,7 @@ def check_caps(card: Dict[str, Any], claimed: Dict[str, Any]) -> List[str]:
 __all__ = [
     "CARD_ID",
     "CAPS_KEYS",
+    "LEGACY_ACC_W",
     "REG_CAPS",
     "REG_CARD_ID",
     "check_caps",

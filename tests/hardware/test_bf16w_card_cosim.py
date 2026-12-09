@@ -120,6 +120,19 @@ def test_bf16w_refuses_rails_the_stage_b_cannot_cover():
         bridge.close()
 
 
+def _gemma_checkpoint():
+    """The checkpoint compiled/ was built from (its manifest's source_model), else model_data's;
+    None when neither is there -- a Git LFS pointer (135 bytes) is not a checkpoint."""
+    paths = []
+    manifest = ROOT / "compiled" / "manifest.json"
+    if manifest.exists():
+        src = json.loads(manifest.read_text(encoding="utf-8")).get("source_model")
+        if src:
+            paths.append(Path(src))
+    paths.append(ROOT / "model_data" / "model.safetensors")
+    return next((p for p in paths if p.exists() and p.stat().st_size > 1 << 20), None)
+
+
 def _gemma_slice(rows, cols):
     """``rows`` x ``cols`` of layer-0 q_proj: the first rows, and the first column window
     in which one of their weights needs the artifact's longest route (3 terms at the
@@ -137,8 +150,8 @@ def _gemma_slice(rows, cols):
     col = int(np.flatnonzero((lens[full] == longest).any(axis=0))[0])
     c0 = min(max(0, col - cols // 2), full.shape[1] - cols)
     ids = full[:, c0 : c0 + cols]
-    model = ROOT / "model_data" / "model.safetensors"
-    if model.exists():  # the ids must reproduce the checkpoint's weights
+    model = _gemma_checkpoint()
+    if model is not None:  # the ids must reproduce the checkpoint's weights
         from railnet.dtypes.bf16 import bf16_array_to_float32
         from railnet.safetensors_reader import read_tensor_raw
 
