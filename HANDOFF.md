@@ -385,8 +385,12 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       koşusu, sayaç SRAM trafiği (+%15–18 terim) dahil güç.
    e) **Sunum:** TR `docs/presentation/railnet_hikaye.html`, EN `railnet_story_en.html` (claude.ai'de yayımlı, birbirine
       bağlı). Kullanıcıya açık sorular: okuduğu nörobilim kitabının adı; eski slayt destesi silinsin mi.
-   f) Hâlâ açık: Qwen'in iki birim + şeritlerle Verilator tam modeli (yalnız koşulmalı), Qwen3-0.6B kart üstü tam
-      adım, kampanya istatistik sayfası (grafikli).
+   f) **Qwen'in iki birim + şeritlerle Verilator tam modeli ENGELLİ (bellek):** Verilog dışa aktarımı (Amaranth →
+      Yosys, çatallanmış çocukta) iki birimli Qwen kartında oturumun ~14 GB sınırını aşıyor (8 şeritle 13,8 GB'ta
+      öldürüldü; 4 şeritle de) — tek birimlisi zaten ~10 GB. Aynı yapı sentetik modelde Verilator'le geçiyor
+      (`[2-2-verilator-kv]`). Çözüm: dışa aktarımı alt modüllere bölmek (ızgara / sıralayıcı ayrı Verilog, sonra
+      birleştirme) ya da daha büyük bellekli bir oturum. Qwen3-0.6B kart üstü tam adım YAPILDI (CLM-111); kampanya
+      istatistik sayfası YAPILDI (claude.ai veri panosu).
 
 0a. **(2026-12-05, /loop) Yan yana katman birimleri** (`LayerSeqArray`, CLM-108; PROGRESS'in en üstü). Toplu decode'da
    tek sıralayıcı darboğazdı (B=64'te geçişin %87'si); 8 birim 4,2× (MODELLENDİ). Açık işler:
