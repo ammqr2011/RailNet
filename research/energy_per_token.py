@@ -48,6 +48,9 @@ MEMORY = {  # pJ a bit read: (low, high)
 }
 CODEBOOK_PJ_BIT = (0.16, 0.31)
 CODEBOOK_BITS = 30  # three terms of 10 bits (term_width at 256 rails)
+# "two": an entry holds two terms and a flag (21 bits); the few three-term routes read their
+# third term from a side table (10 bits more) -- 0.3-3.4 % of weights (results/model_campaign.json)
+THREE_TERM_SHARE = {"Gemma 3 1B": 0.01102, "Mistral 7B": 0.03391, "Llama 3.1 70B": 0.03391}
 SHORT_K = 3000
 
 
@@ -81,6 +84,8 @@ def main() -> int:
     ap.add_argument("--railnet-bits", type=float, default=11.39)
     ap.add_argument("--batches", default="1,8,64")
     ap.add_argument("--models", default="Gemma 3 1B,Mistral 7B,Llama 3.1 70B")
+    ap.add_argument("--layout", choices=("three", "two"), default="three",
+                    help="codebook entries: three terms (30 bits), or two and a flag with a side table")
     ap.add_argument("--out", default="results/energy_per_token.json")
     a = ap.parse_args()
     units = per_weight_units(json.load(open(a.hot)), json.load(open(a.base)))
@@ -91,6 +96,7 @@ def main() -> int:
         short, long_ = model_split(*mr.SHAPES[name])
         w = short + long_
         rn_compute = (short * pj["railnet_short"] + long_ * pj["railnet_long"]) / w
+        cb_bits = CODEBOOK_BITS if a.layout == "three" else 21 + 10 * THREE_TERM_SHARE.get(name, 0.034)
         rows = {}
         for mem, (lo, hi) in MEMORY.items():
             for B in batches:
@@ -98,7 +104,7 @@ def main() -> int:
                 for bound, e_bit, e_cb in (("low", lo, CODEBOOK_PJ_BIT[0]), ("high", hi, CODEBOOK_PJ_BIT[1])):
                     dense_bf16 = 16 * e_bit / B + pj["dense_bf16"]
                     dense_exact = 16 * e_bit / B + pj["dense_exact"]
-                    railnet = (a.railnet_bits * e_bit + CODEBOOK_BITS * e_cb) / B + rn_compute
+                    railnet = (a.railnet_bits * e_bit + cb_bits * e_cb) / B + rn_compute
                     res[bound] = {
                         "pj_per_weight": {"dense_bf16": round(dense_bf16, 2), "dense_exact": round(dense_exact, 2),
                                           "railnet": round(railnet, 2)},
@@ -109,6 +115,7 @@ def main() -> int:
                     }
                 rows[f"{mem}_B{B}"] = res
         out_models[name] = {"linear_weights": w, "short_row_share": round(short / w, 3),
+                            "codebook_bits_per_weight": round(cb_bits, 2),
                             "railnet_compute_pj_per_weight": round(rn_compute, 3), "scenarios": rows}
         print(name, {k: (v["low"]["railnet_vs_dense_bf16"], v["high"]["railnet_vs_dense_bf16"])
                      for k, v in rows.items()}, flush=True)
@@ -126,9 +133,11 @@ def main() -> int:
         "memory_sources": {"on_chip_sram": "Horowitz 2014 (1 MB SRAM, 100 pJ / 64-bit read)",
                            "hbm": "O'Connor et al., Fine-grained DRAM, MICRO 2017 (HBM2 ~3.9 pJ/bit)",
                            "ddr": "Horowitz 2014 (DRAM 1.3-2.6 nJ / 64-bit access)"},
-        "codebook": {"bits_per_weight": CODEBOOK_BITS, "pj_per_bit": CODEBOOK_PJ_BIT,
+        "codebook": {"layout": a.layout, "bits_per_weight_three_term_layout": CODEBOOK_BITS,
+                     "pj_per_bit": CODEBOOK_PJ_BIT,
                      "source": "Horowitz 2014 (8 KB SRAM 10 pJ, 32 KB 20 pJ / 64-bit read)"},
         "railnet_weight_bits": a.railnet_bits,
+        "compute_source": {"hot": a.hot, "base": a.base},
         "models": out_models,
     }
     with open(a.out, "w") as f:
