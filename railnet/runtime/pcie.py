@@ -922,14 +922,17 @@ def _take(table: np.ndarray, index: np.ndarray) -> np.ndarray:
     return out.reshape(np.shape(index))
 
 
-def _codebook_index(route_ids: np.ndarray, frequent_first: bool, last=None) -> tuple:
+def _codebook_index(
+    route_ids: np.ndarray, frequent_first: bool, three=None, short: int = 0
+) -> tuple:
     """A layer's distinct routes and each weight's index among them --
     ``np.unique(route_ids, return_inverse=True)`` -- by counting and a table lookup instead
     of a sort, the index in the smallest unsigned type that also holds one entry more (the
     empty entry of a two-lane card's bubbles). ``frequent_first``: the routes in order of
-    frequency instead, ties in route order. ``last`` (a bool per route id): the routes it
-    marks after all the others, each part in that order -- a two-term codebook's
-    three-term routes (hardware/rtl/bf16w_tile.py, RouteDecoderN side)."""
+    frequency instead, ties in route order. ``three`` (a bool per route id: a two-term
+    codebook's three-term routes, hardware/rtl/bf16w_tile.py RouteDecoderN side): those
+    among the first 2^``short`` (0: none) moved to the front, the others to the back, the
+    rest between, each part in the order above (RailNetPCIeDriver._side_layout)."""
     flat = np.ascontiguousarray(route_ids).reshape(-1)
     integer = np.issubdtype(flat.dtype, np.integer)
     if not flat.size or not integer or int(flat.min()) < 0 or int(flat.max()) >= 1 << 24:
@@ -944,8 +947,11 @@ def _codebook_index(route_ids: np.ndarray, frequent_first: bool, last=None) -> t
         used = np.flatnonzero(counts)
         counts = counts[used]
     order = np.argsort(-counts, kind="stable") if frequent_first else np.arange(used.size)
-    if last is not None:
-        order = order[np.argsort(np.asarray(last, dtype=bool)[used[order]], kind="stable")]
+    if three is not None:
+        is3 = np.asarray(three, dtype=bool)[used[order]]
+        front = np.arange(order.size) < ((1 << short) if short else 0)
+        key = np.where(is3, np.where(front, 0, 2), 1)
+        order = order[np.argsort(key, kind="stable")]
     dtype = np.uint16 if used.size < 1 << 16 else np.uint32
     rank = np.empty(used.size, dtype=dtype)
     rank[order] = np.arange(used.size)
@@ -1991,24 +1997,15 @@ class RailNetPCIeDriver:
         # A two-term codebook (cb_side = S, hardware/rtl/bf16w_tile.py RouteDecoderN side)
         # holds the third terms of its last S entries: the layer's three-term routes go last.
         side = int(caps.get("cb_side") or 0) if bf16w else 0
+        short = int(caps.get("route_code_short", 0))
         three = None
         if side:
             three = np.asarray(compiled.term_active, dtype=bool).sum(axis=1) >= 3
-        used, local = _codebook_index(
-            route_ids, bool(int(caps.get("route_code_short", 0))), last=three
-        )
+        used, local = _codebook_index(route_ids, bool(short), three=three, short=short)
         del route_ids
-        n3 = int(three[used].sum()) if side else 0
-        if n3 > side:
-            raise ValueError(
-                f"{getattr(compiled, 'name', 'this layer')} uses {n3} routes of three terms; "
-                f"this card's codebook side table holds {side} (build it with cb_side >= "
-                f"{1 << (n3 - 1).bit_length()})"
-            )
         entries = [self._cb_entry(compiled, int(r), caps) for r in used]
         in_f = int(compiled.in_features)
         bubbles = None
-        empty = len(entries)  # where a two-lane card's empty entry goes
         if bf16w and self._two_lane(caps):
             # Two-lane tiles (hardware/rtl/bf16w_tile.py, acc_lanes): a route's third term
             # waits in a FIFO for a lane a later weight leaves free. Bubbles -- activation 0,
@@ -2016,21 +2013,16 @@ class RailNetPCIeDriver:
             # end of the pass, the same in every row (railnet/runtime/defer_plan.py).
             n_terms = np.asarray(compiled.term_active, dtype=bool)[used].sum(axis=1)
             bubbles = plan_bubbles(_take(n_terms.astype(np.int8), local), int(caps["defer_depth"]))
-            # the empty entry: last, or (two-term codebook) just before the three-term routes
-            empty = len(entries) - n3
-            entries.insert(empty, 0)
-            if n3:
-                local = np.where(local >= empty, local + 1, local).astype(local.dtype)
+        if side:
+            entries, local, empty = self._side_layout(
+                compiled, used, entries, local, three, short, side, caps, bubbles is not None
+            )
+        elif bubbles is not None:
+            empty = len(entries)  # the empty entry, last
+            entries.append(0)
+        if bubbles is not None:
             local = np.insert(local, bubbles, empty, axis=1)
             in_f += len(bubbles)
-        per = int(caps.get("prog_entries") or 1)
-        if n3 and len(entries) % per:
-            # The engine writes whole program words; the last word's zero padding, after
-            # the three-term routes, would move the decoders' base past them: it goes
-            # before them instead, as empty entries no weight uses.
-            pad, at = -len(entries) % per, len(entries) - n3
-            entries[at:at] = [0] * pad
-            local = np.where(local >= at, local + pad, local).astype(local.dtype)
         split = int(caps.get("k_split") or 1)
         out_words = out_f
         if split > 1:
@@ -2068,6 +2060,55 @@ class RailNetPCIeDriver:
             handle["rail_exp_base"] = int(exp_base)
             handle["rail_format"] = rail_format
         return handle
+
+    @staticmethod
+    def _side_layout(compiled, used, entries, local, three, short, side, caps, empty_entry):
+        """A two-term codebook's order (cb_side = S; hardware/rtl/bf16w_tile.py _SideBlocks):
+        the layer's three-term routes among its 2^short most frequent first (the coded
+        stream's short addresses, so they keep them), then the routes without a third term
+        (and a two-lane card's empty entry), then the other three-term routes -- each block
+        whole program words, padded with spare entries no weight uses, so the decoders learn
+        where the blocks are from the writes and nothing follows the last. Moving a route
+        within the short or the long addresses costs the coded stream nothing. Returns the
+        entries, the weights' indices into them and the empty entry's index; refuses a layer
+        whose three-term blocks need more than S side-table entries."""
+        per = int(caps.get("prog_entries") or 1)
+        tw = int(caps["term_w"])
+        is3 = np.asarray(three, dtype=bool)[used]
+        n_start = int(np.argmin(is3)) if not is3.all() else len(used)  # leading three-term
+        n_end = int(is3[n_start:].sum())
+        n_mid = len(used) - n_start - n_end
+        spare3 = sum(1 << (tw * t + tw - 1) for t in range(3))  # three terms, never used
+        pad_s, pad_e = -n_start % per, -n_end % per
+        mid = [0] if empty_entry else []
+        if n_end:  # the end block starts on a word
+            mid += [0] * (-(n_start + pad_s + n_mid + len(mid)) % per)
+        need = n_start + pad_s + n_end + pad_e
+        if need > side:
+            name = getattr(compiled, "name", "this layer")
+            raise ValueError(
+                f"{name} uses {n_start + n_end} routes of three terms ({need} side-table "
+                f"entries with padding); this card's codebook side table holds {side} "
+                f"(build it with cb_side >= {1 << (need - 1).bit_length()})"
+            )
+        local = np.asarray(local)
+        # every weight's index past an insertion moves up by what was inserted before it
+        shift = np.zeros(len(used) + 1, dtype=np.int64)
+        shift[n_start:] += pad_s
+        shift[n_start + n_mid :] += len(mid)
+        if pad_s or mid:
+            lut = (np.arange(len(used) + 1) + shift).astype(local.dtype)
+            local = lut[local]
+        entries = (
+            entries[:n_start]
+            + [spare3] * pad_s
+            + entries[n_start : n_start + n_mid]
+            + mid
+            + entries[n_start + n_mid :]
+            + [spare3] * pad_e
+        )
+        empty = n_start + pad_s + n_mid  # the first of ``mid``
+        return entries, local, empty
 
     @staticmethod
     def _prog_slot_w(caps: Dict[str, Any]) -> int:

@@ -306,24 +306,62 @@ def _split_entries(data, tw: int, n: int):
     return two, third, act3
 
 
-def _track_side_base(m: Module, name: str, en, word, mask, act3, sel_w: int, width: int):
-    """The two-term layout's base: the first codebook address of the layer's three-term
-    routes, learnt from the programming writes themselves (no register to set).
+class _SideBlocks:
+    """Where a two-term codebook's three-term routes are, learnt from the programming writes
+    (no register to set), and the side-table slot of each.
 
-    The driver writes a layer's codebook in address order from entry 0, its three-term
-    routes last (railnet/runtime/pcie.py, ``_codebook_index`` with ``last``) and nothing
-    after them -- a program word's zero padding goes before them -- so the base is one past
-    the last entry written without a third term, 0 when entry 0 already has one. ``word`` is the write's word address, entries ``word * n + k`` for the slots k
-    of ``mask``; ``act3`` their third terms' active bits."""
-    base = Signal(width, name=name)
-    n = len(act3)
-    with m.If(en):
-        with m.If((word == 0) & mask.any()):
-            m.d.sync += base.eq(0)
-        for k in range(n):  # the last such slot wins: one past the word's last two-term entry
-            with m.If(mask[k] & ~act3[k]):
-                m.d.sync += base.eq((word << sel_w) + (k + 1))
-    return base
+    The driver writes a layer's codebook in address order from entry 0 as three blocks
+    (railnet/runtime/pcie.py, ``_side_layout``): a start block of three-term routes, the
+    routes without a third term, an end block of three-term routes -- each block whole
+    program words (padded with spare entries), nothing after the end block. The start
+    block is the layer's three-term routes among its 2^route_code_short most frequent (the
+    coded stream's short addresses, so they keep them), the end block the rest. So:
+
+    * ``m1``, the start block's length: the first entry written without a third term
+      (all of the layer while there is none);
+    * ``base``, the end block's first entry: one past the last entry without a third term.
+
+    Start-block entry e has side slot e, end-block entry e slot e - (base - m1): the two
+    blocks fill the side table's first m1 + (end block) slots. ``word`` is a write's word
+    address (entries ``word * n + k``, k the slots of ``mask``), ``act3`` the entries'
+    third terms' active bits; a write of word 0 starts a layer."""
+
+    def __init__(self, m: Module, name: str, en, word, mask, act3, sel_w: int, width: int):
+        top = (1 << width) - 1
+        self.m1 = Signal(width, init=top, name=f"{name}_m1")
+        self.base = Signal(width, name=f"{name}_base")
+        seen = Signal(name=f"{name}_seen")  # an entry without a third term was written
+        first = Signal(name=f"{name}_first")
+        m.d.comb += first.eq((word == 0) & mask.any())
+        seen_in = Mux(first, 0, seen)
+        m1_in = Mux(first, top, self.m1)
+        base_in = Mux(first, 0, self.base)
+        s_, m1_, base_ = seen_in, m1_in, base_in
+        for k in range(len(act3)):
+            entry = Cat(Const(k, sel_w), word) if sel_w else word
+            two = mask[k] & ~act3[k]
+            m1_ = Mux(two & ~s_, entry, m1_)
+            s_ = s_ | two
+            base_ = Mux(two, entry + 1, base_)
+        with m.If(en):
+            m.d.sync += [seen.eq(s_), self.m1.eq(m1_), self.base.eq(base_)]
+        # the write's side-table word: a start-block word's own, an end-block word's less
+        # (base - m1) / n (the driver keeps both blocks whole words)
+        self.write_word = Signal(len(word), name=f"{name}_wword")
+        m.d.comb += self.write_word.eq(Mux(seen_in, word - ((base_in - m1_in) >> sel_w), word))
+
+
+def _side_read(m: Module, name: str, rid, valid, m1, base):
+    """(whether route id ``rid`` has a third term, its side-table slot) for a codebook
+    whose blocks are ``m1`` / ``base`` (_SideBlocks)."""
+    start = Signal(name=f"{name}_start")
+    end = Signal(name=f"{name}_end")
+    m.d.comb += [start.eq(rid < m1), end.eq((rid >= base) & ~start)]
+    has3 = Signal(name=f"{name}_has3")
+    m.d.comb += has3.eq(valid & (start | end))
+    slot = Signal(len(rid), name=f"{name}_slot")
+    m.d.comb += slot.eq(Mux(start, rid, rid - (base - m1)))
+    return has3, slot
 
 
 def side_entries_ok(side: int, depth: int, lanes: int, prog_entries: int = 1) -> None:
@@ -352,12 +390,13 @@ class RouteDecoderN(wiring.Component):
     entry's low bits (_wide_codebook).
 
     ``side`` = S > 0 (lanes = 3): the two-term layout. Codebook words hold a route's first
-    two terms; the third terms sit in a side table of S entries at the route id's low bits.
-    A layer's three-term routes are its codebook's last entries (at most S of them, so
-    their low bits differ), from a base the decoder learns while it is programmed
-    (_track_side_base): a route id at or above the base reads its third term, read only
-    then. The programming words are the three-term entries as before. 1.1-3.4 % of weights
-    have a third term, so the codebook is two thirds of its width plus S words.
+    two terms; the third terms sit in a side table of S entries. A layer's three-term
+    routes are a block at the start of its codebook and one at its end (_SideBlocks: at
+    most S entries together), whose bounds the decoder learns while it is programmed: a
+    route id in either block reads its third term from its slot, read only then. The
+    programming words are the three-term entries as before. 0.3-3.4 % of a 256-rail
+    compile's weights have a third term (16-24 % at 128 rails), so a weight reads two
+    thirds of the codebook's width plus, sometimes, a side word.
     """
 
     def __init__(
@@ -425,16 +464,10 @@ class RouteDecoderN(wiring.Component):
         if self.side:
             s_w = (self.side - 1).bit_length()
             swrite, sread = _wide_codebook(m, "cb_side", tw, self.banks << s_w, n)
-            # only third terms are written: a two-term route never reads the table
-            smask = Cat(*(self.prog_mask[k] & act3[k] for k in range(n)))
-            sword = self.prog_addr[: s_w - sel_w]
-            swrite(
-                self.prog_en, Cat(sword, self.prog_bank) if self.banks == 2 else sword, third, smask
-            )
-            bases = [
-                _track_side_base(
+            blocks = [
+                _SideBlocks(
                     m,
-                    f"side_base{b}",
+                    f"side{b}",
                     self.prog_en & ((self.prog_bank == b) if self.banks == 2 else 1),
                     self.prog_addr[:word_w],
                     self.prog_mask,
@@ -444,12 +477,24 @@ class RouteDecoderN(wiring.Component):
                 )
                 for b in range(self.banks)
             ]
-            base = Mux(self.active_bank, bases[1], bases[0]) if self.banks == 2 else bases[0]
-            has3 = Signal()
-            m.d.comb += has3.eq(self.valid_in & (rid >= base))
+            wword = blocks[0].write_word
+            if self.banks == 2:
+                wword = Mux(self.prog_bank, blocks[1].write_word, blocks[0].write_word)
+            # only third terms are written: a route without one never reads the table
+            smask = Cat(*(self.prog_mask[k] & act3[k] for k in range(n)))
+            sword = wword[: s_w - sel_w]
+            swrite(
+                self.prog_en, Cat(sword, self.prog_bank) if self.banks == 2 else sword, third, smask
+            )
+            if self.banks == 2:
+                m1 = Mux(self.active_bank, blocks[1].m1, blocks[0].m1)
+                base = Mux(self.active_bank, blocks[1].base, blocks[0].base)
+            else:
+                m1, base = blocks[0].m1, blocks[0].base
+            has3, slot = _side_read(m, "side", rid, self.valid_in, m1, base)
             has3_q = Signal()
             m.d.sync += has3_q.eq(has3)
-            s_addr = Cat(rid[:s_w], self.active_bank) if self.banks == 2 else rid[:s_w]
+            s_addr = Cat(slot[:s_w], self.active_bank) if self.banks == 2 else slot[:s_w]
             rd_data = Cat(rd_data, sread(s_addr, "rd", en=has3))
         for k in range(self.lanes):
             valid = rd_data[tw * k + tw - 1] & v_in
@@ -535,7 +580,7 @@ class RouteDecoderPair(wiring.Component):
             prog_data, third, act3 = _split_entries(self.prog_data, tw, n)
             s_w = (self.side - 1).bit_length()
             smask = Cat(*(self.prog_mask[k] & act3[k] for k in range(n)))
-            bases = []
+            blocks = []
         rds_a, rds_b = [], []
         for b in range(self.banks):
             name = "cb" if b == 0 else f"cb_bank{b}"
@@ -562,10 +607,10 @@ class RouteDecoderPair(wiring.Component):
             # written (one bank: the grid programs between passes; two: the other bank).
             rds_b.append(read(self.route_id_b[:cb_addr_w], "b", transparent=True))
             if self.side:
-                bases.append(
-                    _track_side_base(
+                blocks.append(
+                    _SideBlocks(
                         m,
-                        f"{name}_side_base",
+                        f"{name}_side",
                         prog,
                         self.prog_addr[: cb_addr_w - sel_w],
                         self.prog_mask,
@@ -576,11 +621,17 @@ class RouteDecoderPair(wiring.Component):
                 )
         has3_q = {}
         if self.side:
-            base = Mux(self.active_bank, bases[1], bases[0]) if self.banks == 2 else bases[0]
-            has3 = {
-                "a": self.valid_in_a & (self.route_id_a[:cb_addr_w] >= base),
-                "b": self.valid_in_b & (self.route_id_b[:cb_addr_w] >= base),
-            }
+            if self.banks == 2:
+                m1 = Mux(self.active_bank, blocks[1].m1, blocks[0].m1)
+                base = Mux(self.active_bank, blocks[1].base, blocks[0].base)
+            else:
+                m1, base = blocks[0].m1, blocks[0].base
+            has3, slot = {}, {}
+            for sd, rid_, v_ in (
+                ("a", self.route_id_a[:cb_addr_w], self.valid_in_a),
+                ("b", self.route_id_b[:cb_addr_w], self.valid_in_b),
+            ):
+                has3[sd], slot[sd] = _side_read(m, f"side_{sd}", rid_, v_, m1, base)
             for sd in "ab":
                 has3_q[sd] = Signal(name=f"has3_q_{sd}")
                 m.d.sync += has3_q[sd].eq(has3[sd])
@@ -593,15 +644,15 @@ class RouteDecoderPair(wiring.Component):
                 m.d.comb += saddr_a.eq(
                     Mux(
                         prog,
-                        Cat(Const(0, sel_w), self.prog_addr[: s_w - sel_w]),
-                        self.route_id_a[:s_w],
+                        Cat(Const(0, sel_w), blocks[b].write_word[: s_w - sel_w]),
+                        slot["a"][:s_w],
                     )
                 )
                 swrite(prog, saddr_a[sel_w:], third, smask)
                 # read only for a three-term route (or while port A writes: one enable for
                 # the block RAM port's read and write)
                 sds_a.append(sread(saddr_a, "a", en=has3["a"] | prog))
-                sds_b.append(sread(self.route_id_b[:s_w], "b", transparent=True, en=has3["b"]))
+                sds_b.append(sread(slot["b"][:s_w], "b", transparent=True, en=has3["b"]))
             if self.banks == 1:
                 rd_a, rd_b = Cat(rds_a[0], sds_a[0]), Cat(rds_b[0], sds_b[0])
             else:

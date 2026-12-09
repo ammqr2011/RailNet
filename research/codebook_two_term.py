@@ -7,7 +7,9 @@ word and the third terms of a layer's three-term routes in a small side table: t
 puts those routes last in the layer's codebook, so they sit at consecutive addresses and
 the side table is addressed by the route id's low bits (hardware/rtl/bf16w_tile.py,
 ``cb_side``). A layer fits if it has no more three-term routes than the side table has
-entries.
+entries. "three last" moves every three-term route to the end of the codebook (the first
+design); "two blocks" (the driver's, ``_side_layout``) keeps those among the coded
+stream's short addresses in a block at the start, which costs the stream nothing.
 
 For every compiled tensor of every model given, this counts the routes the tensor uses,
 how many of them have three terms, the weight share they carry, and what moving the
@@ -50,9 +52,14 @@ def tensor_stats(comp: Path, entry: dict, short_w: int) -> dict:
     total = int(c.sum())
     # the driver's frequency order (route_code_short): most frequent first, ties in route order
     freq = np.argsort(-c, kind="stable")
-    # the two-term layout's order: the same, three-term routes moved after every other route
+    # "three last": the same, three-term routes moved after every other route
     two = np.lexsort((np.arange(used.size), -c, three.astype(np.int8)))
     s = 1 << short_w
+    # the driver's two blocks (pcie.py _side_layout): three-term routes among the 2^short most
+    # frequent first, the others last -- each block reordered only within the short or the
+    # long addresses
+    key = np.where(three[freq], np.where(np.arange(used.size) < s, 0, 2), 1)
+    blocks = freq[np.argsort(key, kind="stable")]
 
     def short_share(order):
         return float(c[order[:s]].sum() / total)
@@ -64,6 +71,8 @@ def tensor_stats(comp: Path, entry: dict, short_w: int) -> dict:
         "three_term_weight_share": round(float(c[three].sum() / total), 5),
         "short_share_freq_order": round(short_share(freq), 5),
         "short_share_two_term_order": round(short_share(two), 5),
+        "short_share_two_block_order": round(short_share(blocks), 5),
+        "three_term_routes_in_short_block": int((three[freq][:s]).sum()),
     }
 
 
@@ -106,6 +115,7 @@ def main() -> int:
         w = np.array([r["used_routes"] for r in rows.values()], dtype=float)
         sf = np.array([bits(r["short_share_freq_order"]) for r in rows.values()])
         st = np.array([bits(r["short_share_two_term_order"]) for r in rows.values()])
+        sb = np.array([bits(r["short_share_two_block_order"]) for r in rows.values()])
         worst = max(rows.items(), key=lambda kv: kv[1]["three_term_routes"])
         models[d] = {
             "model": man.get("model"),
@@ -119,6 +129,8 @@ def main() -> int:
             "stream_bits_per_weight_freq_order_mean": round(float(sf.mean()), 4),
             "stream_bits_per_weight_two_term_order_mean": round(float(st.mean()), 4),
             "stream_bits_per_weight_worst_increase": round(float((st - sf).max()), 4),
+            "stream_bits_per_weight_two_block_order_mean": round(float(sb.mean()), 4),
+            "stream_bits_per_weight_two_block_worst_increase": round(float((sb - sf).max()), 4),
             "s": round(time.perf_counter() - s, 1),
             "per_tensor": rows,
         }

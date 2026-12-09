@@ -389,11 +389,12 @@ def _three_term_tensor(rng, out_f, in_f, routes=40, n3=12, rails=16):
     [(1, None, 1, 1, 0), (2, None, 1, 2, 0), (2, 2, 2, 1, 0), (2, None, 2, 1, 4)],
 )
 def test_two_term_codebook_card_is_exact(share, acc_lanes, per, banks, code):
-    """cb_side = 16: two terms a codebook word, the third terms of each layer's last 16
-    entries in a side table. The driver puts the layer's 12 three-term routes last (after a
-    two-lane card's empty entry, before them with a coded stream's frequency order) and the
-    decoders learn where they start from the programming writes: every output is the
-    three-lane golden model's. Two layers back to back, so the second's codebook is
+    """cb_side = 16: two terms a codebook word, the third terms of the layer's three-term
+    routes in a side table. The driver puts the layer's 12 three-term routes in a block at
+    the end of the codebook -- with a coded stream, those among its most frequent in a
+    block at the start (they keep their short addresses) -- each block whole program words,
+    and the decoders learn where the blocks are from the programming writes: every output
+    is the three-lane golden model's. Two layers back to back, so the second's codebook is
     programmed over the first's."""
     rng = np.random.default_rng(41 + share + per)
     cts = [_three_term_tensor(rng, 10, 40), _three_term_tensor(rng, 6, 40, routes=24, n3=5)]
@@ -421,10 +422,17 @@ def test_two_term_codebook_card_is_exact(share, acc_lanes, per, banks, code):
         handles = [drv.load_resident(ct) for ct in cts]
         for h, ct in zip(handles, cts, strict=True):
             n3 = int((np.asarray(ct.term_active).sum(axis=1) >= 3)[np.unique(ct.route_ids)].sum())
-            # the three-term routes are the codebook's last entries
-            tail = [e >> (2 * 9) for e in h["entries"][-n3:]]
-            assert all(t & (1 << 8) for t in tail)
-            assert not any(e >> (2 * 9) for e in h["entries"][:-n3])
+            # three-term entries only in a block at the start and one at the end, each
+            # whole program words of ``per`` entries
+            has3 = "".join("3" if e >> (2 * 9) else "." for e in h["entries"])
+            start = len(has3) - len(has3.lstrip("3"))
+            end = len(has3) - len(has3.rstrip("3"))
+            assert "3" not in has3[start : len(has3) - end], has3
+            assert start % per == 0 and end % per == 0 and start + end >= n3
+            if code:
+                assert start > 0  # the frequent ones keep their short addresses
+            else:
+                assert start == 0
         ys = [drv.dispatch_linear(x, ct) for x, ct in zip(xs, cts, strict=True)]
         ys.append(drv.dispatch_linear(xs[0], cts[0]))  # the first layer again, reprogrammed
     finally:

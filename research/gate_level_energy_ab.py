@@ -386,7 +386,7 @@ def logic_area(syn: dict, results: list) -> dict:
     Stage B unit, which a row needs for R cycles out of K, so one serves K / R lane groups.
     The rail accumulators (LANES x R x 48 bits of SRAM a lane group) are storage, listed
     apart: in 6-transistor bitcells they are what a lane group's area is mostly made of."""
-    t = {k: v["transistors"] for k, v in syn.items()}
+    t = {k: v["transistors"] or v.get("area_um2") for k, v in syn.items()}
     out = {"dense_bf16": t["dense_bf16"], "dense_exact": t["dense_exact"], "railnet": {}}
     for r in results:
         k = r["shape"][1]
@@ -459,6 +459,12 @@ def main() -> int:
     ap.add_argument("--rows", type=int, default=8)
     ap.add_argument("--tokens", type=int, default=2)
     ap.add_argument("--prompt", default="The quick brown fox jumps over the lazy dog, and then it runs back home")
+    ap.add_argument("--liberty", default=None,
+                    help="a cell library (sky130_fd_sc_hd liberty): map to its cells, simulate with its "
+                    "functions and take each design's energy from OpenSTA (research/sky130_power.py)")
+    ap.add_argument("--period-ns", type=float, default=10.0, help="--liberty: one operation a period")
+    ap.add_argument("--wire-load", default="Small",
+                    help="--liberty: the library's wire-load model for the energies (each also without wires)")
     ap.add_argument("--out", default="results/gate_level_energy_ab.json")
     a = ap.parse_args()
     tensors = a.tensor or ["model.layers.0.self_attn.q_proj.weight", "model.layers.0.mlp.down_proj.weight"]
@@ -469,10 +475,32 @@ def main() -> int:
     t0 = time.perf_counter()
     work = Path(tempfile.mkdtemp(prefix="gate_ab_"))
     syn = {}
-    for name in DESIGNS:
-        syn[name] = synthesize(name, work)
-        print(f"{name}: {syn[name]['transistors']} transistors", flush=True)
-    sims = {k: GateSim(v["netlist"]) for k, v in syn.items()}
+    sp = None
+    if a.liberty:
+        import sky130_power as sp
+
+        for name in DESIGNS:
+            syn[name] = sp.synthesize(DESIGNS[name](), name, work, Path(a.liberty))
+            syn[name]["transistors"] = None
+            print(f"{name}: {syn[name]['cells']} cells, {syn[name]['area_um2']} um2", flush=True)
+        sims = {k: sp.LibSim(v["netlist"], Path(a.liberty)) for k, v in syn.items()}
+    else:
+        for name in DESIGNS:
+            syn[name] = synthesize(name, work)
+            print(f"{name}: {syn[name]['transistors']} transistors", flush=True)
+        sims = {k: GateSim(v["netlist"]) for k, v in syn.items()}
+    power = {}
+
+    def per_op(name, e_, n_, tname):
+        """Energy an operation: switched capacitance units, or (--liberty) OpenSTA's pJ."""
+        if sp is None:
+            return e_ / n_
+        p = sp.sta_power(sims[name], syn[name]["verilog"], Path(a.liberty), a.period_ns, a.wire_load)
+        p0 = sp.sta_power(sims[name], syn[name]["verilog"], Path(a.liberty), a.period_ns, None)
+        power.setdefault(tname, {})[name] = {"pj_per_op": p["pj_per_op"], "watts": p["watts"],
+                                             "pj_per_op_no_wires": p0["pj_per_op"], "vectors": p["vectors"]}
+        sims[name].reset()
+        return p["pj_per_op"]["dynamic"]
 
     acts = capture_activations(a.model_dir, a.prompt, a.tokens)
     print("activations", {k: v.shape for k, v in acts.items()}, flush=True)
@@ -590,7 +618,7 @@ def main() -> int:
             return sum(1 for g, r in zip(got, ref) if g != r)
 
         e_, n_, bad = simulate(sims["dense_bf16"], st, chk_bf16)
-        energy["dense_bf16"], ops["dense_bf16"], checks["dense_bf16"] = e_ / n_, n_, bad
+        energy["dense_bf16"], ops["dense_bf16"], checks["dense_bf16"] = per_op("dense_bf16", e_, n_, tname), n_, bad
         # dense_exact
         st = {"x": bits_of(de["x"], ACT_W), "w": bits_of(de["w"], 16),
               "base": bits_of([w_base] * len(de["x"]), 8), "acc": bits_of(de["acc"], DENSE_W)}
@@ -601,7 +629,7 @@ def main() -> int:
             return sum(1 for g, r in zip(got, ref) if g != r)
 
         e_, n_, bad = simulate(sims["dense_exact"], st, chk_exact)
-        energy["dense_exact"], ops["dense_exact"], checks["dense_exact"] = e_ / n_, n_, bad
+        energy["dense_exact"], ops["dense_exact"], checks["dense_exact"] = per_op("dense_exact", e_, n_, tname), n_, bad
         # rail_a, per lane
         tot_e, tot_n, tot_bad = 0.0, 0, 0
         per_lane = []
@@ -618,7 +646,7 @@ def main() -> int:
             e_, n_, bad = simulate(sims["rail_a"], st, chk_a)
             tot_e, tot_n, tot_bad = tot_e + e_, tot_n + n_, tot_bad + bad
             per_lane.append(n_)
-        energy["rail_a"], ops["rail_a"], checks["rail_a"] = tot_e / tot_n, tot_n, tot_bad
+        energy["rail_a"], ops["rail_a"], checks["rail_a"] = per_op("rail_a", tot_e, tot_n, tname), tot_n, tot_bad
         # rail_b
         st = {"g0": bits_of(bs["g0"], ACC_W), "g1": bits_of(bs["g1"], ACC_W), "g2": bits_of(bs["g2"], ACC_W),
               "rail": bits_of(bs["rail"], 16), "base": bits_of([rail_base] * len(bs["g0"]), 8),
@@ -629,7 +657,7 @@ def main() -> int:
             return sum(1 for g, r in zip(got, b_gold[s : s + len(got)]) if g != r)
 
         e_, n_, bad = simulate(sims["rail_b"], st, chk_b)
-        energy["rail_b"], ops["rail_b"], checks["rail_b"] = e_ / n_, n_, bad
+        energy["rail_b"], ops["rail_b"], checks["rail_b"] = per_op("rail_b", e_, n_, tname), n_, bad
 
         weights = len(rows) * X.shape[0] * in_f
         a_per_w = ops["rail_a"] / weights
@@ -641,7 +669,7 @@ def main() -> int:
             "stage_a_ops_per_weight": round(a_per_w, 4), "stage_b_ops_per_weight": round(b_per_w, 5),
             "lane_ops": per_lane, "rail_exp_base": rail_base, "weight_exp_base": w_base,
             "weight_exp_span": w_span,
-            "switched_cap_per_op": {k: round(v, 1) for k, v in energy.items()},
+            ("pj_per_op" if sp else "switched_cap_per_op"): {k: round(v, 4 if sp else 1) for k, v in energy.items()},
             "ops": ops, "netlist_output_mismatches": checks,
             "per_weight": {
                 "dense_bf16": round(energy["dense_bf16"], 1),
@@ -663,14 +691,24 @@ def main() -> int:
                        "MAC (32-bit block-fixed activations, wide integer accumulate) and RailNet (Stage A term "
                        "adds + Stage B per-rail multiply-adds), synthesized to static CMOS gates and simulated on "
                        "real Gemma 3 1B layer-0 weights, routes and activations.",
-        "evidence_tier": "gate counts MEASURED (Yosys synth, abc -g cmos3); switching SIMULATED (zero-delay, real "
+        "evidence_tier": ("cells and area MEASURED (Yosys, sky130_fd_sc_hd); switching SIMULATED (zero-delay, "
+                          "real operands, cell functions from the liberty); energy SIMULATED with the library's "
+                          "characterized internal power and pin capacitances by OpenSTA (pre-layout: no wires unless a "
+                          "wire-load model is named, no glitches). Excludes memories, weight/route fetch, clock." if sp
+                          else "gate counts MEASURED (Yosys synth, abc -g cmos3); switching SIMULATED (zero-delay, real "
                          "operands); energy per weight MODELLED (switched capacitance: 2 units per driven gate input "
-                         "+ driver drains). Excludes memories, weight/route fetch, clock, glitches.",
-        "yosys": subprocess.run([YOSYS or "yosys", "-V"], capture_output=True, text=True).stdout.strip(),
-        "gate_library": "abc -g cmos3 (NAND, NOR, AOI3, OAI3, NOT)",
+                         "+ driver drains). Excludes memories, weight/route fetch, clock, glitches."),
+        "yosys": subprocess.run([(sp.YOSYS if sp else YOSYS) or "yosys", "-V"], capture_output=True,
+                                text=True).stdout.strip(),
+        "gate_library": (f"{Path(a.liberty).name} (abc -liberty)" if sp
+                         else "abc -g cmos3 (NAND, NOR, AOI3, OAI3, NOT)"),
         "widths": {"act": ACT_W, "stage_a_acc": ACC_W, "stage_b_acc": B_WIDE_W, "dense_exact_acc": DENSE_W,
                    "shift_max": SHIFT_MAX, "rails": RAILS, "lanes": LANES},
-        "designs": {k: {"transistors": v["transistors"], "gates": sims[k].gates} for k, v in syn.items()},
+        "designs": ({k: {"cells": v["cells"], "area_um2": v["area_um2"], "cell_types": v["cell_types"]}
+                     for k, v in syn.items()} if sp else
+                    {k: {"transistors": v["transistors"], "gates": sims[k].gates} for k, v in syn.items()}),
+        **({"sky130": {"liberty": Path(a.liberty).name, "period_ns": a.period_ns, "wire_load": a.wire_load,
+                       "sta": "OpenSTA in OpenROAD 2.0-12381 (litex-hub)", "power": power}} if sp else {}),
         "model": a.model_dir, "prompt": a.prompt,
         "rows": results,
         "storage_bits_per_weight_per_token": {

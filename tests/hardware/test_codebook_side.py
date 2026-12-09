@@ -2,12 +2,13 @@
 
 RouteDecoderN / RouteDecoderPair with ``side`` = S take the same programming words as the
 three-term layout (whole entries) and must decode every route of a layer to the same terms,
-as long as the layer's three-term routes are its last entries and number at most S
-(the driver's order, railnet/runtime/pcie.py). The base -- where those routes start -- is
-learnt from the programming writes, so these tests program layers one after another into
-the same codebook bank (a stale base or stale side entries would show), into both banks,
-with one, two and four entries a programming write, and layers with no three-term route,
-only three-term routes, and empty (bubble) entries.
+as long as the layer's three-term routes are a block at the start of its codebook and one
+at its end, each whole program words, together at most S (the driver's order,
+railnet/runtime/pcie.py ``_side_layout``). The blocks' bounds are learnt from the
+programming writes, so these tests program layers one after another into the same
+codebook bank (stale bounds or stale side entries would show), into both banks, with one,
+two and four entries a programming write, and layers with no three-term route, only
+three-term routes, only a start or an end block, and empty (bubble) entries.
 """
 
 import numpy as np
@@ -27,22 +28,22 @@ def _entry(terms) -> int:
     return w
 
 
-def _layer(rng, n: int, n3: int, bubbles: int = 0) -> list:
-    """n routes: n - n3 of zero to two terms (``bubbles`` of them empty), then n3 of three."""
-    routes = []
-    for i in range(n):
-        if i >= n - n3:
-            k = 3
-        elif i < bubbles:
-            k = 0
-        else:
-            k = int(rng.integers(1, 3))
-        rails = rng.choice(RAILS, k, replace=False)
-        routes.append([(int(r), int(rng.integers(0, 2))) for r in rails])
-    order = rng.permutation(n - n3 - bubbles) + bubbles  # bubbles anywhere before the block
-    head = [routes[i] for i in range(bubbles)] + [routes[i] for i in order]
-    head = [head[i] for i in rng.permutation(len(head))]
-    return head + routes[n - n3 :]
+def _layer(rng, start: int, mid: int, end: int, per: int, bubbles: int = 0) -> list:
+    """A start block of three-term routes, ``mid`` routes of zero to two terms (``bubbles``
+    of them empty), an end block of three-term routes -- each rounded up to whole words of
+    ``per`` entries, as the driver pads them."""
+
+    def up(v):
+        return -(-v // per) * per
+
+    def route(k):
+        return [(int(r), int(rng.integers(0, 2))) for r in rng.choice(RAILS, k, replace=False)]
+
+    middle = [route(0) for _ in range(bubbles)] + [
+        route(int(rng.integers(1, 3))) for _ in range(up(mid) - bubbles)
+    ]
+    middle = [middle[i] for i in rng.permutation(len(middle))]
+    return [route(3) for _ in range(up(start))] + middle + [route(3) for _ in range(up(end))]
 
 
 async def _program(ctx, dut, routes, per: int, bank: int):
@@ -75,13 +76,15 @@ def _terms(ctx, dut, prefix: str = "") -> list:
     return out
 
 
-def _cases(rng, side: int):
+def _cases(rng, side: int, per: int):
     return [
-        _layer(rng, 300, side),  # a full side table
-        _layer(rng, 40, 0),  # no three-term route: the base is past the layer
-        _layer(rng, 200, side // 3, bubbles=3),
-        _layer(rng, side, side),  # only three-term routes: the base is 0
-        _layer(rng, 517, 17),
+        _layer(rng, 16, 300, side - 16, per),  # a full side table, both blocks
+        _layer(rng, 0, 40, 0, per),  # no three-term route
+        _layer(rng, 8, 200, side // 3, per, bubbles=3),
+        _layer(rng, side, 0, 0, per),  # only three-term routes: all of it the start block
+        _layer(rng, 0, 517, 17, per),  # only an end block
+        _layer(rng, 24, 77, 0, per),  # only a start block
+        _layer(rng, per, per, per, per),  # a word of each
     ]
 
 
@@ -90,7 +93,7 @@ def test_route_decoder_two_term_layout(banks, per):
     side = 64
     rng = np.random.default_rng(banks * 10 + per)
     dut = RouteDecoderN(rails=RAILS, depth=1024, lanes=3, banks=banks, prog_entries=per, side=side)
-    layers = _cases(rng, side)
+    layers = _cases(rng, side, per)
     bad = []
 
     async def tb(ctx):
@@ -132,7 +135,7 @@ def test_route_decoder_pair_two_term_layout(banks, per):
     dut = RouteDecoderPair(
         rails=RAILS, depth=1024, lanes=3, prog_entries=per, banks=banks, side=side
     )
-    layers = _cases(rng, side)
+    layers = _cases(rng, side, per)
     bad = []
 
     async def tb(ctx):
