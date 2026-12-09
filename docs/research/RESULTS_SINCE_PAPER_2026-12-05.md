@@ -11,6 +11,7 @@ a board.
 | Result | Numbers | Claim |
 |---|---|---|
 | **A whole model with its KV cache in card memory.** Qwen2.5-0.5B-Instruct on the 12-tile card RTL, every key and value written to card memory and read back through the weights' one port (`CardMemory`) | two decode steps: hidden state and final norm 896 / 896 bits, top-8 and certified tokens the host's; 52,089,664 cycles a step against 52,079,728 with the cache on chip (+0.02 %) | CLM-109 |
+| **Qwen3-0.6B wholly on the card RTL** (the Qwen3 layer program: SiLU, query / key head norms), KV cache in card memory | two decode steps: hidden state and final norm 1,024 / 1,024 bits, top-8 and certified tokens (15846, 315) the host's; 61.8 M cycles a step | CLM-111 |
 | **One card-memory port for weights and KV cache**, the attention's reads first | Gemma 3 1B's attention over 512 keys: 1.016x its on-chip cycles with a beat-wide word and 64 beats asked ahead; a weight fetch asking every cycle costs it nothing | CLM-107 |
 | **A local layer's attention walks only its window**, and its keys live in a ring in card memory | the host's bits at every length, the ring wrapped several times; MODELLED: one 24 GB HBM3 stack holds 47 sequences' caches at 32,768 tokens instead of 8 | CLM-102 (lanes / long context), CHANGELOG |
 | **Prefill on the card**: a prompt's tokens B a weight pass | every position the host's token-by-token decode; MODELLED: time to first token of a 1,024-token prompt 6.2x shorter on the 12-tile card | CLM-105 |

@@ -1637,7 +1637,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Amaranth simulation of the layer card)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "Host side: Qwen3Context in create_context (MoE checkpoints refused). The whole-model RTL step for a real Qwen3 checkpoint (Qwen3-0.6B) is still to do.",
+        "notes": "Host side: Qwen3Context in create_context (MoE checkpoints refused). The whole real checkpoint on the card RTL too (2026-12-09): Qwen3-0.6B, research/rtl_token_on_card_verilator.py --kv-in-card-memory 1 -> results/rtl_token_on_card_verilator_qwen3_kv.json: two decode steps (tokens 785, 6722) all_exact -- hidden state and final norm 1,024 / 1,024 bits, top-8 ids and values, certified tokens 15846 and 315 the host's; 61,807,917 and 61,813,843 cycles a step (linears 99.5 %), 44.9 M card-memory reads a step; Verilator build 1,081 s, ~7.1-7.7 kcycles/s (a step 2.2-2.4 h).",
     },
     {
         "claim_id": "CLM-112",

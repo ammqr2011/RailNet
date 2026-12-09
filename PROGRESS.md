@@ -49,9 +49,10 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   ~480 birim; BF16'yı yakalamak ~4.150 ister. **Qwen3-0.6B enerji politikasıyla: 165 tensör 128, 28 down_proj 256,
   4'ü 192 railde (128'de 2–50 değer yazılamadı → basamak çıktı); 197/197 PASS, uçtan uca bit bit kesin** (596 M ağırlık
   0 hata, logitler 0, açgözlü + sohbetler aynı); aritmetik enerji 0,62 → 0,55× kesin MAC, 1,04 → 0,92× BF16.
-- **Qwen3-0.6B kart RTL'inde adım 0 bit bit kesin (SİMÜLE):** gizli durum 1024/1024, son norm 1024/1024, top-8 ve
-  token 15846 ana makineninki; 61,8 M çevrim, 7,1 k çevrim/s (Qwen2.5'te ~80 k), 8.751 s. Adım 1 koşuyor (~2,4 sa;
-  `timeout` sarmalayıcısı kaldırıldı, süreç 4777). İkisi bitince CLM-111'e.
+- **Qwen3-0.6B kart RTL'inde tümüyle bit bit kesin (SİMÜLE, CLM-111):** iki decode adımı (785, 6722): gizli durum ve
+  son norm 1024/1024 bit, top-8 ve sertifikalı tokenler 15846 ve 315 ana makineninki; 61,81 M çevrim/adım (doğrusallar
+  %99,5), adım başına 44,9 M kart belleği okuması. Verilator bu yapıda 7,1–7,7 k çevrim/s (Qwen2.5'te ~80 k): adım
+  2,2–2,4 sa. Kartta tam model koşan üçüncü aile (Gemma 3 katmanları, Qwen2.5, Qwen3).
 - **Kampanya veri panosu** (claude.ai Data panosu "RailNet Model Kampanyası"): 11 model, özet kartları, çarpma
   azalması / bilgi / rail deneyi grafikleri, tablo; her sayı `models.json` / `rail_sweep.json`'dan.
 
