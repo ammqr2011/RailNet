@@ -1,0 +1,380 @@
+{
+ "description": "Gate-level A/B of one weight's arithmetic: dense BF16 MAC (FP32 accumulate), dense exact MAC (32-bit block-fixed activations, wide integer accumulate) and RailNet (Stage A term adds + Stage B per-rail multiply-adds), synthesized to static CMOS gates and simulated on real Gemma 3 1B layer-0 weights, routes and activations.",
+ "evidence_tier": "gate counts MEASURED (Yosys synth, abc -g cmos3); switching SIMULATED (zero-delay, real operands); energy per weight MODELLED (switched capacitance: 2 units per driven gate input + driver drains). Excludes memories, weight/route fetch, clock, glitches.",
+ "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+ "gate_library": "abc -g cmos3 (NAND, NOR, AOI3, OAI3, NOT)",
+ "widths": {
+  "act": 32,
+  "stage_a_acc": 44,
+  "stage_b_acc": 111,
+  "dense_exact_acc": 101,
+  "shift_max": 47,
+  "rails": 256,
+  "lanes": 3
+ },
+ "designs": {
+  "dense_bf16": {
+   "transistors": 15914,
+   "gates": 3624
+  },
+  "dense_exact": {
+   "transistors": 21076,
+   "gates": 5130
+  },
+  "rail_a": {
+   "transistors": 2926,
+   "gates": 751
+  },
+  "rail_b": {
+   "transistors": 34998,
+   "gates": 8576
+  }
+ },
+ "model": "model_data_gemma3_1b",
+ "prompt": "The quick brown fox jumps over the lazy dog, and then it runs back home",
+ "rows": [
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "rows": [
+    2,
+    16,
+    41,
+    75,
+    176,
+    270,
+    283,
+    309,
+    510,
+    512,
+    553,
+    570,
+    615,
+    638,
+    643,
+    656,
+    686,
+    741,
+    821,
+    833,
+    851,
+    923,
+    953,
+    985
+   ],
+   "tokens": 4,
+   "weights_simulated": 110592,
+   "mean_terms_tensor": 1.8372,
+   "stage_a_ops_per_weight": 1.836,
+   "stage_b_ops_per_weight": 0.22222,
+   "lane_ops": [
+    110592,
+    90392,
+    2064
+   ],
+   "rail_exp_base": 99,
+   "weight_exp_base": 99,
+   "weight_exp_span": 26,
+   "switched_cap_per_op": {
+    "dense_bf16": 7299.1,
+    "dense_exact": 12015.2,
+    "rail_a": 2099.7,
+    "rail_b": 14316.9
+   },
+   "ops": {
+    "dense_bf16": 110592,
+    "dense_exact": 110592,
+    "rail_a": 203048,
+    "rail_b": 24576
+   },
+   "netlist_output_mismatches": {
+    "dense_bf16": 0,
+    "dense_exact": 0,
+    "rail_a": 0,
+    "rail_b": 0
+   },
+   "per_weight": {
+    "dense_bf16": 7299.1,
+    "dense_exact": 12015.2,
+    "railnet": 7036.7,
+    "railnet_stage_a": 3855.1,
+    "railnet_stage_b": 3181.5
+   },
+   "railnet_vs_dense_exact": 0.586,
+   "railnet_vs_dense_bf16": 0.964
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "rows": [
+    154,
+    290,
+    431,
+    432,
+    434,
+    445,
+    522,
+    604,
+    664,
+    696,
+    730,
+    742,
+    780,
+    786,
+    805,
+    828,
+    864,
+    914,
+    959,
+    972,
+    1002,
+    1083,
+    1115,
+    1131
+   ],
+   "tokens": 4,
+   "weights_simulated": 663552,
+   "mean_terms_tensor": 1.8993,
+   "stage_a_ops_per_weight": 1.8995,
+   "stage_b_ops_per_weight": 0.03704,
+   "lane_ops": [
+    663552,
+    583436,
+    13440
+   ],
+   "rail_exp_base": 99,
+   "weight_exp_base": 99,
+   "weight_exp_span": 26,
+   "switched_cap_per_op": {
+    "dense_bf16": 7244.4,
+    "dense_exact": 12232.6,
+    "rail_a": 2157.4,
+    "rail_b": 16514.4
+   },
+   "ops": {
+    "dense_bf16": 663552,
+    "dense_exact": 663552,
+    "rail_a": 1260428,
+    "rail_b": 24576
+   },
+   "netlist_output_mismatches": {
+    "dense_bf16": 0,
+    "dense_exact": 0,
+    "rail_a": 0,
+    "rail_b": 0
+   },
+   "per_weight": {
+    "dense_bf16": 7244.4,
+    "dense_exact": 12232.6,
+    "railnet": 4709.7,
+    "railnet_stage_a": 4098.0,
+    "railnet_stage_b": 611.6
+   },
+   "railnet_vs_dense_exact": 0.385,
+   "railnet_vs_dense_bf16": 0.65
+  }
+ ],
+ "storage_bits_per_weight_per_token": {
+  "dense": {
+   "weight_read": 16,
+   "accumulator": "one register per output, written every MAC"
+  },
+  "railnet": {
+   "route_code_read": 11.39,
+   "stage_a_accumulator_read_write": "2 x 48 bits per route term (SRAM read-modify-write)",
+   "note": "the route code is read once for a batch of tokens; the accumulator traffic is per token"
+  }
+ },
+ "logic_per_weight_per_cycle": {
+  "dense_bf16": 15914,
+  "dense_exact": 21076,
+  "railnet": {
+   "model.layers.0.self_attn.q_proj.weight": {
+    "K": 1152,
+    "logic": 16555,
+    "vs_dense_exact": 0.786,
+    "vs_dense_bf16": 1.04
+   },
+   "model.layers.0.mlp.down_proj.weight": {
+    "K": 6912,
+    "logic": 10074,
+    "vs_dense_exact": 0.478,
+    "vs_dense_bf16": 0.633
+   }
+  },
+  "railnet_accumulator_sram_bits_per_lane_group": 33792,
+  "railnet_accumulator_sram_6t_transistors": 202752
+ },
+ "rail_count_energy": {
+  "model.layers.0.self_attn.q_proj.weight": {
+   "K": 1152,
+   "by_rails": [
+    {
+     "rails": 128,
+     "mean_terms": 2.1275,
+     "energy_per_weight": 6057.9,
+     "vs_dense_exact": 0.504
+    },
+    {
+     "rails": 256,
+     "mean_terms": 1.8372,
+     "energy_per_weight": 7039.1,
+     "vs_dense_exact": 0.586
+    },
+    {
+     "rails": 512,
+     "mean_terms": 1.7268,
+     "energy_per_weight": 9988.8,
+     "vs_dense_exact": 0.831
+    },
+    {
+     "rails": 1024,
+     "mean_terms": 1.614,
+     "energy_per_weight": 16115.0,
+     "vs_dense_exact": 1.341
+    }
+   ],
+   "best_rails": 128
+  },
+  "model.layers.0.mlp.down_proj.weight": {
+   "K": 6912,
+   "by_rails": [
+    {
+     "rails": 128,
+     "mean_terms": 2.3889,
+     "energy_per_weight": 5459.6,
+     "vs_dense_exact": 0.446
+    },
+    {
+     "rails": 256,
+     "mean_terms": 1.8993,
+     "energy_per_weight": 4709.2,
+     "vs_dense_exact": 0.385
+    },
+    {
+     "rails": 512,
+     "mean_terms": 1.7837,
+     "energy_per_weight": 5071.4,
+     "vs_dense_exact": 0.415
+    },
+    {
+     "rails": 1024,
+     "mean_terms": 1.5456,
+     "energy_per_weight": 5781.1,
+     "vs_dense_exact": 0.473
+    }
+   ],
+   "best_rails": 256
+  }
+ },
+ "models": {
+  "per_op": {
+   "dense_bf16": 7271.8,
+   "dense_exact": 12123.9,
+   "rail_a": 2128.6,
+   "rail_b": 15415.7
+  },
+  "terms_mean": 1.8859,
+  "terms_max": 1.9279,
+  "models": [
+   {
+    "model": "SmolLM2-135M",
+    "stage_b_ops_per_weight": 0.375,
+    "vs_dense_exact": 0.808,
+    "vs_dense_bf16": 1.347,
+    "vs_dense_bf16_at_max_terms": 1.359
+   },
+   {
+    "model": "Gemma 3 270M",
+    "stage_b_ops_per_weight": 0.3176,
+    "vs_dense_exact": 0.735,
+    "vs_dense_bf16": 1.225,
+    "vs_dense_bf16_at_max_terms": 1.238
+   },
+   {
+    "model": "SmolLM2-360M",
+    "stage_b_ops_per_weight": 0.225,
+    "vs_dense_exact": 0.617,
+    "vs_dense_bf16": 1.029,
+    "vs_dense_bf16_at_max_terms": 1.041
+   },
+   {
+    "model": "Qwen2.5-0.5B",
+    "stage_b_ops_per_weight": 0.2176,
+    "vs_dense_exact": 0.608,
+    "vs_dense_bf16": 1.013,
+    "vs_dense_bf16_at_max_terms": 1.026
+   },
+   {
+    "model": "Gemma 3 1B",
+    "stage_b_ops_per_weight": 0.1685,
+    "vs_dense_exact": 0.545,
+    "vs_dense_bf16": 0.909,
+    "vs_dense_bf16_at_max_terms": 0.922
+   },
+   {
+    "model": "Llama 3.2 1B",
+    "stage_b_ops_per_weight": 0.0991,
+    "vs_dense_exact": 0.457,
+    "vs_dense_bf16": 0.762,
+    "vs_dense_bf16_at_max_terms": 0.774
+   },
+   {
+    "model": "Qwen2.5-3B",
+    "stage_b_ops_per_weight": 0.0952,
+    "vs_dense_exact": 0.452,
+    "vs_dense_bf16": 0.754,
+    "vs_dense_bf16_at_max_terms": 0.766
+   },
+   {
+    "model": "Gemma 3 4B",
+    "stage_b_ops_per_weight": 0.0806,
+    "vs_dense_exact": 0.434,
+    "vs_dense_bf16": 0.723,
+    "vs_dense_bf16_at_max_terms": 0.735
+   },
+   {
+    "model": "Llama 3.2 3B",
+    "stage_b_ops_per_weight": 0.0703,
+    "vs_dense_exact": 0.42,
+    "vs_dense_bf16": 0.701,
+    "vs_dense_bf16_at_max_terms": 0.713
+   },
+   {
+    "model": "Mistral 7B",
+    "stage_b_ops_per_weight": 0.0505,
+    "vs_dense_exact": 0.395,
+    "vs_dense_bf16": 0.659,
+    "vs_dense_bf16_at_max_terms": 0.671
+   },
+   {
+    "model": "Llama 3.1 8B",
+    "stage_b_ops_per_weight": 0.0505,
+    "vs_dense_exact": 0.395,
+    "vs_dense_bf16": 0.659,
+    "vs_dense_bf16_at_max_terms": 0.671
+   },
+   {
+    "model": "Qwen2.5-32B",
+    "stage_b_ops_per_weight": 0.0382,
+    "vs_dense_exact": 0.38,
+    "vs_dense_bf16": 0.633,
+    "vs_dense_bf16_at_max_terms": 0.645
+   },
+   {
+    "model": "Llama 3.1 70B",
+    "stage_b_ops_per_weight": 0.0251,
+    "vs_dense_exact": 0.363,
+    "vs_dense_bf16": 0.605,
+    "vs_dense_bf16_at_max_terms": 0.618
+   }
+  ]
+ },
+ "seconds": 93.0
+}

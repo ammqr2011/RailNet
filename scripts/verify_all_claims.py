@@ -1729,6 +1729,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "One anchor (BF16 MAC = 2.0 pJ at 45 nm) maps the netlist units to pJ; the memory costs are ranges, not this design's. RailNet's coded stream is 11.39 bits a weight (Gemma 3 1B); the codebook entry is three 10-bit terms. Long-row RailNet compute is taken from down_proj (K = 6,912); longer rows would be slightly cheaper.",
     },
+    {
+        "claim_id": "CLM-118",
+        "category": "Stage A accumulator width every compiled tensor needs",
+        "claim": "With 32-bit signed activations, 44-bit Stage A accumulators hold every rail sum of every compiled tensor of the 11 campaign models for any activations (the RTL builds 48); at 44 bits a weight's energy with accumulators and the hot-rail file falls 6-7 %.",
+        "claimed_value": "2,125 tensors (18.35 G parameters, LM heads included): widest needed per model 41-44 bits, 44 for Gemma 3 4B and Mistral 7B (down_proj, 2,091 / 2,990 terms on one rail of a row); 128-rail compiles no wider (SmolLM2-135M 41). At 44 bits: down_proj 256 rails 10,020 units a weight (0.71x exact dense, 1.28x BF16), q_proj 128 rails 11,704 (0.85x, 1.48x); adder 2,926 transistors. Per token (Mistral 7B, with 21-bit two-term codebook entries): HBM B = 1 0.78-0.80x BF16, on chip B = 1 0.99-1.17x.",
+        "source": "research/accumulator_width.py; railnet/compiler/acc_width.py; railnet/compiler/model.py; results/accumulator_width.json; results/gate_level_energy_ab_acc44.json; results/gate_level_memory_hot32_acc44.json; results/energy_per_token_improved.json; tests/unit/test_acc_width.py",
+        "reproduction_command": "python research/accumulator_width.py --out results/accumulator_width.json",
+        "reproduction_timeout_s": 7200,
+        "expected_result": "acc_bits_needed_all_models: 44",
+        "actual_result": "CONFIRMED 2026-12-09: 44 (all 11 models; ~30 min)",
+        "evidence_tier": "MEASURED (widths: an exact bound from the compiled routes) / SIMULATED (gate-level switching at 44 bits) / MODELLED (energy a weight and a token)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "The bound assumes 32-bit signed activations (the card's act_w). The card does not yet report its accumulator width in its capability registers, so a driver check against a model's acc_bits_max is still to add; the RTL's ACC_W is a constant (48) in hardware/rtl/bf16w_tile.py and int8_tile.py.",
+    },
 ]
 
 

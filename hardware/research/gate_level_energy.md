@@ -331,3 +331,63 @@ chip, or a large batch shares each weight read, the codebook lookup (4.8-9.3 pJ 
 pass) and the compute make it 10-35 % dearer than BF16. Against a dense design of the same
 exactness it is cheaper in every off-chip case. Cheaper codebook reads (a smaller table,
 fewer bits an entry) are the lever this adds.
+
+## Narrower accumulators: what every compiled tensor needs (CLM-118)
+
+`research/accumulator_width.py` → `results/accumulator_width.json`. Lane t of a row's
+rail r adds one activation for every weight of the row whose route has its t-th term on r.
+With 32-bit signed activations, the accumulator therefore never needs more than
+32 + ceil(log2 n) bits, where n is the largest such count. n is fixed by the compiled
+routes alone, so the bound holds for any activations. The script counts n for every row,
+lane and rail of every compiled tensor:
+
+| model | tensors | widest needed | its tensor (K, terms on one rail of one row) |
+|---|---|---|---|
+| SmolLM2-135M | 211 | 41 | down_proj (1,536, 456) |
+| SmolLM2-360M | 225 | 42 | down_proj (2,560, 587) |
+| Gemma 3 270M | 127 | 41 | down_proj (2,048, 496) |
+| Gemma 3 1B | 183 | 43 | down_proj (6,912, 1,415) |
+| Gemma 3 4B | 239 | 44 | down_proj (10,240, 2,091) |
+| Qwen2.5-0.5B | 169 | 42 | down_proj (4,864, 1,018) |
+| Qwen2.5-1.5B | 197 | 43 | down_proj (8,960, 1,883) |
+| Qwen3-0.6B | 197 | 42 | down_proj (3,072, 775) |
+| Qwen3-1.7B | 197 | 43 | down_proj (6,144, 1,387) |
+| TinyLlama 1.1B | 155 | 43 | down_proj (5,632, 1,267) |
+| Mistral 7B | 225 | 44 | down_proj (14,336, 2,990) |
+
+**44 bits cover all 2,125 tensors of the 11 models, LM heads included**; the RTL builds 48.
+Most tensors need 40-42. The 128-rail compiles do not need more: SmolLM2-135M at 128 rails
+needs 41 (its busiest rail holds 383 terms of a row, against 456 at 256 rails).
+`compile_model` now records `acc_bits` for each tensor and `acc_bits_max` in the manifest
+(`railnet/compiler/acc_width.py`; `tests/unit/test_acc_width.py` checks the bound against a
+brute-force sum). A card built with narrower accumulators can then be checked against a
+model when it is compiled.
+
+**The energy at 44 bits** (`RAILNET_ACC_W=44`: the adder, the register-file words, the
+flip-flops and Stage B narrow with it; every netlist still matched its golden model). The
+Stage A adder takes 2,926 transistors instead of 3,084. With the accumulators and a
+32-word hot file:
+
+| per weight | 48 bits | 44 bits | / exact dense MAC | / BF16 MAC |
+|---|---|---|---|---|
+| q_proj, 128 rails | 12,515 | 11,704 | 0.85 | 1.48 |
+| down_proj, 256 rails | 10,666 | 10,020 | **0.71** | **1.28** |
+
+That is 6-7 % less. Gemma 3 1B alone needs only 43 bits, which would give 0.83 / 1.45 and
+0.70 / 1.25.
+
+**A decoded token with everything so far** (`research/energy_per_token.py --hot
+results/gate_level_memory_hot32_acc44.json --layout two` → `results/energy_per_token_improved.json`).
+This combines 44-bit accumulators, the 32-word hot file, the energy rail policy, and
+codebook entries of two terms and a flag (21 bits, against 30) with a side table for the
+0.3-3.4 % of weights that have three terms. RailNet against a dense BF16 accelerator, per
+token, Mistral 7B:
+
+| weights in | B = 1 | B = 8 | B = 64 |
+|---|---|---|---|
+| DDR | **0.72** | 0.73-0.75 | 0.82-0.89 |
+| HBM | **0.78-0.80** | 0.84-0.91 | 1.05-1.15 |
+| on-chip SRAM | 0.99-1.17 | 1.09-1.23 | 1.22-1.26 |
+
+Against a dense design of the same exactness it is 0.72-0.83× in every case but one: on
+chip at B = 1 it is 0.94-1.00×.

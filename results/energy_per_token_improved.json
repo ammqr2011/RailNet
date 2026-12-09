@@ -7,8 +7,8 @@
   "source": "Horowitz, Computing's energy problem, ISSCC 2014 (45 nm: FP16 mul 1.1 pJ + FP32 add 0.9 pJ)"
  },
  "compute_pj_per_weight": {
-  "railnet_short": 3.15,
-  "railnet_long": 2.697,
+  "railnet_short": 3.207,
+  "railnet_long": 2.745,
   "dense_exact": 3.817,
   "dense_bf16": 2.161
  },
@@ -42,7 +42,7 @@
  },
  "railnet_weight_bits": 11.39,
  "compute_source": {
-  "hot": "results/gate_level_memory_hot32_acc43.json",
+  "hot": "results/gate_level_memory_hot32_acc44.json",
   "base": "results/gate_level_memory_ab.json"
  },
  "models": {
@@ -50,34 +50,34 @@
    "linear_weights": 697761792,
    "short_row_share": 0.703,
    "codebook_bits_per_weight": 21.11,
-   "railnet_compute_pj_per_weight": 3.016,
+   "railnet_compute_pj_per_weight": 3.07,
    "scenarios": {
     "on_chip_sram_B1": {
      "low": {
       "pj_per_weight": {
        "dense_bf16": 10.16,
        "dense_exact": 11.82,
-       "railnet": 12.09
+       "railnet": 12.14
       },
       "mj_per_token": {
        "dense_bf16": 7.09,
-       "railnet": 8.435
+       "railnet": 8.472
       },
-      "railnet_vs_dense_bf16": 1.19,
-      "railnet_vs_dense_exact": 1.023
+      "railnet_vs_dense_bf16": 1.195,
+      "railnet_vs_dense_exact": 1.027
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 27.76,
        "dense_exact": 29.42,
-       "railnet": 27.78
+       "railnet": 27.84
       },
       "mj_per_token": {
        "dense_bf16": 19.37,
-       "railnet": 19.387
+       "railnet": 19.424
       },
-      "railnet_vs_dense_bf16": 1.001,
-      "railnet_vs_dense_exact": 0.944
+      "railnet_vs_dense_bf16": 1.003,
+      "railnet_vs_dense_exact": 0.946
      }
     },
     "on_chip_sram_B8": {
@@ -85,27 +85,27 @@
       "pj_per_weight": {
        "dense_bf16": 3.16,
        "dense_exact": 4.82,
-       "railnet": 4.15
+       "railnet": 4.2
       },
       "mj_per_token": {
        "dense_bf16": 2.205,
-       "railnet": 2.896
+       "railnet": 2.933
       },
-      "railnet_vs_dense_bf16": 1.313,
-      "railnet_vs_dense_exact": 0.861
+      "railnet_vs_dense_bf16": 1.33,
+      "railnet_vs_dense_exact": 0.873
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 5.36,
        "dense_exact": 7.02,
-       "railnet": 6.11
+       "railnet": 6.17
       },
       "mj_per_token": {
        "dense_bf16": 3.741,
-       "railnet": 4.265
+       "railnet": 4.302
       },
-      "railnet_vs_dense_bf16": 1.14,
-      "railnet_vs_dense_exact": 0.871
+      "railnet_vs_dense_bf16": 1.15,
+      "railnet_vs_dense_exact": 0.879
      }
     },
     "on_chip_sram_B64": {
@@ -113,27 +113,27 @@
       "pj_per_weight": {
        "dense_bf16": 2.29,
        "dense_exact": 3.94,
-       "railnet": 3.16
+       "railnet": 3.21
       },
       "mj_per_token": {
        "dense_bf16": 1.595,
-       "railnet": 2.203
+       "railnet": 2.241
       },
-      "railnet_vs_dense_bf16": 1.381,
-      "railnet_vs_dense_exact": 0.801
+      "railnet_vs_dense_bf16": 1.405,
+      "railnet_vs_dense_exact": 0.815
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 2.56,
        "dense_exact": 4.22,
-       "railnet": 3.4
+       "railnet": 3.46
       },
       "mj_per_token": {
        "dense_bf16": 1.787,
-       "railnet": 2.374
+       "railnet": 2.412
       },
-      "railnet_vs_dense_bf16": 1.329,
-      "railnet_vs_dense_exact": 0.807
+      "railnet_vs_dense_bf16": 1.35,
+      "railnet_vs_dense_exact": 0.82
      }
     },
     "hbm_B1": {
@@ -141,26 +141,26 @@
       "pj_per_weight": {
        "dense_bf16": 50.16,
        "dense_exact": 51.82,
-       "railnet": 40.56
+       "railnet": 40.62
       },
       "mj_per_token": {
        "dense_bf16": 35.0,
-       "railnet": 28.304
+       "railnet": 28.341
       },
-      "railnet_vs_dense_bf16": 0.809,
-      "railnet_vs_dense_exact": 0.783
+      "railnet_vs_dense_bf16": 0.81,
+      "railnet_vs_dense_exact": 0.784
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 114.16,
        "dense_exact": 115.82,
-       "railnet": 89.29
+       "railnet": 89.34
       },
       "mj_per_token": {
        "dense_bf16": 79.657,
-       "railnet": 62.303
+       "railnet": 62.341
       },
-      "railnet_vs_dense_bf16": 0.782,
+      "railnet_vs_dense_bf16": 0.783,
       "railnet_vs_dense_exact": 0.771
      }
     },
@@ -169,27 +169,27 @@
       "pj_per_weight": {
        "dense_bf16": 8.16,
        "dense_exact": 9.82,
-       "railnet": 7.71
+       "railnet": 7.76
       },
       "mj_per_token": {
        "dense_bf16": 5.694,
-       "railnet": 5.379
+       "railnet": 5.417
       },
-      "railnet_vs_dense_bf16": 0.945,
-      "railnet_vs_dense_exact": 0.785
+      "railnet_vs_dense_bf16": 0.951,
+      "railnet_vs_dense_exact": 0.791
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 16.16,
        "dense_exact": 17.82,
-       "railnet": 13.8
+       "railnet": 13.85
       },
       "mj_per_token": {
        "dense_bf16": 11.276,
-       "railnet": 9.629
+       "railnet": 9.667
       },
-      "railnet_vs_dense_bf16": 0.854,
-      "railnet_vs_dense_exact": 0.775
+      "railnet_vs_dense_bf16": 0.857,
+      "railnet_vs_dense_exact": 0.778
      }
     },
     "hbm_B64": {
@@ -197,27 +197,27 @@
       "pj_per_weight": {
        "dense_bf16": 2.91,
        "dense_exact": 4.57,
-       "railnet": 3.6
+       "railnet": 3.66
       },
       "mj_per_token": {
        "dense_bf16": 2.031,
-       "railnet": 2.514
+       "railnet": 2.551
       },
-      "railnet_vs_dense_bf16": 1.238,
-      "railnet_vs_dense_exact": 0.789
+      "railnet_vs_dense_bf16": 1.256,
+      "railnet_vs_dense_exact": 0.801
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 3.91,
        "dense_exact": 5.57,
-       "railnet": 4.36
+       "railnet": 4.42
       },
       "mj_per_token": {
        "dense_bf16": 2.729,
-       "railnet": 3.045
+       "railnet": 3.082
       },
-      "railnet_vs_dense_bf16": 1.116,
-      "railnet_vs_dense_exact": 0.784
+      "railnet_vs_dense_bf16": 1.13,
+      "railnet_vs_dense_exact": 0.793
      }
     },
     "ddr_B1": {
@@ -225,11 +225,11 @@
       "pj_per_weight": {
        "dense_bf16": 322.16,
        "dense_exact": 323.82,
-       "railnet": 234.19
+       "railnet": 234.25
       },
       "mj_per_token": {
        "dense_bf16": 224.791,
-       "railnet": 163.411
+       "railnet": 163.449
       },
       "railnet_vs_dense_bf16": 0.727,
       "railnet_vs_dense_exact": 0.723
@@ -238,11 +238,11 @@
       "pj_per_weight": {
        "dense_bf16": 642.16,
        "dense_exact": 643.82,
-       "railnet": 465.16
+       "railnet": 465.21
       },
       "mj_per_token": {
        "dense_bf16": 448.075,
-       "railnet": 324.571
+       "railnet": 324.608
       },
       "railnet_vs_dense_bf16": 0.724,
       "railnet_vs_dense_exact": 0.723
@@ -253,27 +253,27 @@
       "pj_per_weight": {
        "dense_bf16": 42.16,
        "dense_exact": 43.82,
-       "railnet": 31.91
+       "railnet": 31.97
       },
       "mj_per_token": {
        "dense_bf16": 29.418,
-       "railnet": 22.268
+       "railnet": 22.305
       },
-      "railnet_vs_dense_bf16": 0.757,
-      "railnet_vs_dense_exact": 0.728
+      "railnet_vs_dense_bf16": 0.758,
+      "railnet_vs_dense_exact": 0.73
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 82.16,
        "dense_exact": 83.82,
-       "railnet": 60.78
+       "railnet": 60.84
       },
       "mj_per_token": {
        "dense_bf16": 57.329,
-       "railnet": 42.413
+       "railnet": 42.45
       },
       "railnet_vs_dense_bf16": 0.74,
-      "railnet_vs_dense_exact": 0.725
+      "railnet_vs_dense_exact": 0.726
      }
     },
     "ddr_B64": {
@@ -281,27 +281,27 @@
       "pj_per_weight": {
        "dense_bf16": 7.16,
        "dense_exact": 8.82,
-       "railnet": 6.63
+       "railnet": 6.68
       },
       "mj_per_token": {
        "dense_bf16": 4.997,
-       "railnet": 4.625
+       "railnet": 4.662
       },
-      "railnet_vs_dense_bf16": 0.926,
-      "railnet_vs_dense_exact": 0.752
+      "railnet_vs_dense_bf16": 0.933,
+      "railnet_vs_dense_exact": 0.758
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 12.16,
        "dense_exact": 13.82,
-       "railnet": 10.24
+       "railnet": 10.29
       },
       "mj_per_token": {
        "dense_bf16": 8.485,
-       "railnet": 7.143
+       "railnet": 7.18
       },
-      "railnet_vs_dense_bf16": 0.842,
-      "railnet_vs_dense_exact": 0.741
+      "railnet_vs_dense_bf16": 0.846,
+      "railnet_vs_dense_exact": 0.745
      }
     }
    }
@@ -310,34 +310,34 @@
    "linear_weights": 6979321856,
    "short_row_share": 0.0,
    "codebook_bits_per_weight": 21.34,
-   "railnet_compute_pj_per_weight": 2.697,
+   "railnet_compute_pj_per_weight": 2.745,
    "scenarios": {
     "on_chip_sram_B1": {
      "low": {
       "pj_per_weight": {
        "dense_bf16": 10.16,
        "dense_exact": 11.82,
-       "railnet": 11.81
+       "railnet": 11.85
       },
       "mj_per_token": {
        "dense_bf16": 70.915,
-       "railnet": 82.402
+       "railnet": 82.736
       },
-      "railnet_vs_dense_bf16": 1.162,
-      "railnet_vs_dense_exact": 0.999
+      "railnet_vs_dense_bf16": 1.167,
+      "railnet_vs_dense_exact": 1.003
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 27.76,
        "dense_exact": 29.42,
-       "railnet": 27.54
+       "railnet": 27.58
       },
       "mj_per_token": {
        "dense_bf16": 193.751,
-       "railnet": 192.186
+       "railnet": 192.519
       },
-      "railnet_vs_dense_bf16": 0.992,
-      "railnet_vs_dense_exact": 0.936
+      "railnet_vs_dense_bf16": 0.994,
+      "railnet_vs_dense_exact": 0.938
      }
     },
     "on_chip_sram_B8": {
@@ -345,27 +345,27 @@
       "pj_per_weight": {
        "dense_bf16": 3.16,
        "dense_exact": 4.82,
-       "railnet": 3.84
+       "railnet": 3.88
       },
       "mj_per_token": {
        "dense_bf16": 22.06,
-       "railnet": 26.773
+       "railnet": 27.106
       },
-      "railnet_vs_dense_bf16": 1.214,
-      "railnet_vs_dense_exact": 0.796
+      "railnet_vs_dense_bf16": 1.229,
+      "railnet_vs_dense_exact": 0.806
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 5.36,
        "dense_exact": 7.02,
-       "railnet": 5.8
+       "railnet": 5.85
       },
       "mj_per_token": {
        "dense_bf16": 37.414,
-       "railnet": 40.496
+       "railnet": 40.829
       },
-      "railnet_vs_dense_bf16": 1.082,
-      "railnet_vs_dense_exact": 0.827
+      "railnet_vs_dense_bf16": 1.091,
+      "railnet_vs_dense_exact": 0.834
      }
     },
     "on_chip_sram_B64": {
@@ -373,27 +373,27 @@
       "pj_per_weight": {
        "dense_bf16": 2.29,
        "dense_exact": 3.94,
-       "railnet": 2.84
+       "railnet": 2.89
       },
       "mj_per_token": {
        "dense_bf16": 15.953,
-       "railnet": 19.819
+       "railnet": 20.152
       },
-      "railnet_vs_dense_bf16": 1.242,
-      "railnet_vs_dense_exact": 0.72
+      "railnet_vs_dense_bf16": 1.263,
+      "railnet_vs_dense_exact": 0.732
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 2.56,
        "dense_exact": 4.22,
-       "railnet": 3.09
+       "railnet": 3.13
       },
       "mj_per_token": {
        "dense_bf16": 17.872,
-       "railnet": 21.535
+       "railnet": 21.868
       },
-      "railnet_vs_dense_bf16": 1.205,
-      "railnet_vs_dense_exact": 0.732
+      "railnet_vs_dense_bf16": 1.224,
+      "railnet_vs_dense_exact": 0.743
      }
     },
     "hbm_B1": {
@@ -401,24 +401,24 @@
       "pj_per_weight": {
        "dense_bf16": 50.16,
        "dense_exact": 51.82,
-       "railnet": 40.28
+       "railnet": 40.33
       },
       "mj_per_token": {
        "dense_bf16": 350.088,
-       "railnet": 281.138
+       "railnet": 281.472
       },
-      "railnet_vs_dense_bf16": 0.803,
-      "railnet_vs_dense_exact": 0.777
+      "railnet_vs_dense_bf16": 0.804,
+      "railnet_vs_dense_exact": 0.778
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 114.16,
        "dense_exact": 115.82,
-       "railnet": 89.04
+       "railnet": 89.09
       },
       "mj_per_token": {
        "dense_bf16": 796.765,
-       "railnet": 621.456
+       "railnet": 621.789
       },
       "railnet_vs_dense_bf16": 0.78,
       "railnet_vs_dense_exact": 0.769
@@ -429,27 +429,27 @@
       "pj_per_weight": {
        "dense_bf16": 8.16,
        "dense_exact": 9.82,
-       "railnet": 7.4
+       "railnet": 7.44
       },
       "mj_per_token": {
        "dense_bf16": 56.957,
-       "railnet": 51.615
+       "railnet": 51.948
       },
-      "railnet_vs_dense_bf16": 0.906,
-      "railnet_vs_dense_exact": 0.753
+      "railnet_vs_dense_bf16": 0.912,
+      "railnet_vs_dense_exact": 0.758
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 16.16,
        "dense_exact": 17.82,
-       "railnet": 13.49
+       "railnet": 13.54
       },
       "mj_per_token": {
        "dense_bf16": 112.791,
-       "railnet": 94.155
+       "railnet": 94.488
       },
-      "railnet_vs_dense_bf16": 0.835,
-      "railnet_vs_dense_exact": 0.757
+      "railnet_vs_dense_bf16": 0.838,
+      "railnet_vs_dense_exact": 0.76
      }
     },
     "hbm_B64": {
@@ -457,27 +457,27 @@
       "pj_per_weight": {
        "dense_bf16": 2.91,
        "dense_exact": 4.57,
-       "railnet": 3.28
+       "railnet": 3.33
       },
       "mj_per_token": {
        "dense_bf16": 20.315,
-       "railnet": 22.924
+       "railnet": 23.258
       },
-      "railnet_vs_dense_bf16": 1.128,
-      "railnet_vs_dense_exact": 0.719
+      "railnet_vs_dense_bf16": 1.145,
+      "railnet_vs_dense_exact": 0.73
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 3.91,
        "dense_exact": 5.57,
-       "railnet": 4.05
+       "railnet": 4.09
       },
       "mj_per_token": {
        "dense_bf16": 27.294,
-       "railnet": 28.242
+       "railnet": 28.575
       },
-      "railnet_vs_dense_bf16": 1.035,
-      "railnet_vs_dense_exact": 0.727
+      "railnet_vs_dense_bf16": 1.047,
+      "railnet_vs_dense_exact": 0.735
      }
     },
     "ddr_B1": {
@@ -485,24 +485,24 @@
       "pj_per_weight": {
        "dense_bf16": 322.16,
        "dense_exact": 323.82,
-       "railnet": 233.91
+       "railnet": 233.96
       },
       "mj_per_token": {
        "dense_bf16": 2248.464,
-       "railnet": 1632.545
+       "railnet": 1632.878
       },
       "railnet_vs_dense_bf16": 0.726,
-      "railnet_vs_dense_exact": 0.722
+      "railnet_vs_dense_exact": 0.723
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 642.16,
        "dense_exact": 643.82,
-       "railnet": 464.91
+       "railnet": 464.96
       },
       "mj_per_token": {
        "dense_bf16": 4481.847,
-       "railnet": 3244.774
+       "railnet": 3245.107
       },
       "railnet_vs_dense_bf16": 0.724,
       "railnet_vs_dense_exact": 0.722
@@ -513,27 +513,27 @@
       "pj_per_weight": {
        "dense_bf16": 42.16,
        "dense_exact": 43.82,
-       "railnet": 31.6
+       "railnet": 31.65
       },
       "mj_per_token": {
        "dense_bf16": 294.253,
-       "railnet": 220.541
+       "railnet": 220.874
       },
-      "railnet_vs_dense_bf16": 0.749,
-      "railnet_vs_dense_exact": 0.721
+      "railnet_vs_dense_bf16": 0.751,
+      "railnet_vs_dense_exact": 0.722
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 82.16,
        "dense_exact": 83.82,
-       "railnet": 60.47
+       "railnet": 60.52
       },
       "mj_per_token": {
        "dense_bf16": 573.426,
-       "railnet": 422.069
+       "railnet": 422.403
       },
-      "railnet_vs_dense_bf16": 0.736,
-      "railnet_vs_dense_exact": 0.721
+      "railnet_vs_dense_bf16": 0.737,
+      "railnet_vs_dense_exact": 0.722
      }
     },
     "ddr_B64": {
@@ -541,27 +541,27 @@
       "pj_per_weight": {
        "dense_bf16": 7.16,
        "dense_exact": 8.82,
-       "railnet": 6.31
+       "railnet": 6.36
       },
       "mj_per_token": {
        "dense_bf16": 49.977,
-       "railnet": 44.04
+       "railnet": 44.373
       },
-      "railnet_vs_dense_bf16": 0.881,
-      "railnet_vs_dense_exact": 0.716
+      "railnet_vs_dense_bf16": 0.888,
+      "railnet_vs_dense_exact": 0.721
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 12.16,
        "dense_exact": 13.82,
-       "railnet": 9.92
+       "railnet": 9.97
       },
       "mj_per_token": {
        "dense_bf16": 84.874,
-       "railnet": 69.231
+       "railnet": 69.565
       },
-      "railnet_vs_dense_bf16": 0.816,
-      "railnet_vs_dense_exact": 0.718
+      "railnet_vs_dense_bf16": 0.82,
+      "railnet_vs_dense_exact": 0.721
      }
     }
    }
@@ -570,34 +570,34 @@
    "linear_weights": 68451041280,
    "short_row_share": 0.0,
    "codebook_bits_per_weight": 21.34,
-   "railnet_compute_pj_per_weight": 2.697,
+   "railnet_compute_pj_per_weight": 2.745,
    "scenarios": {
     "on_chip_sram_B1": {
      "low": {
       "pj_per_weight": {
        "dense_bf16": 10.16,
        "dense_exact": 11.82,
-       "railnet": 11.81
+       "railnet": 11.85
       },
       "mj_per_token": {
        "dense_bf16": 695.514,
-       "railnet": 808.176
+       "railnet": 811.445
       },
-      "railnet_vs_dense_bf16": 1.162,
-      "railnet_vs_dense_exact": 0.999
+      "railnet_vs_dense_bf16": 1.167,
+      "railnet_vs_dense_exact": 1.003
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 27.76,
        "dense_exact": 29.42,
-       "railnet": 27.54
+       "railnet": 27.58
       },
       "mj_per_token": {
        "dense_bf16": 1900.252,
-       "railnet": 1884.901
+       "railnet": 1888.17
       },
-      "railnet_vs_dense_bf16": 0.992,
-      "railnet_vs_dense_exact": 0.936
+      "railnet_vs_dense_bf16": 0.994,
+      "railnet_vs_dense_exact": 0.938
      }
     },
     "on_chip_sram_B8": {
@@ -605,27 +605,27 @@
       "pj_per_weight": {
        "dense_bf16": 3.16,
        "dense_exact": 4.82,
-       "railnet": 3.84
+       "railnet": 3.88
       },
       "mj_per_token": {
        "dense_bf16": 216.357,
-       "railnet": 262.58
+       "railnet": 265.849
       },
-      "railnet_vs_dense_bf16": 1.214,
-      "railnet_vs_dense_exact": 0.796
+      "railnet_vs_dense_bf16": 1.229,
+      "railnet_vs_dense_exact": 0.806
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 5.36,
        "dense_exact": 7.02,
-       "railnet": 5.8
+       "railnet": 5.85
       },
       "mj_per_token": {
        "dense_bf16": 366.949,
-       "railnet": 397.171
+       "railnet": 400.44
       },
-      "railnet_vs_dense_bf16": 1.082,
-      "railnet_vs_dense_exact": 0.827
+      "railnet_vs_dense_bf16": 1.091,
+      "railnet_vs_dense_exact": 0.834
      }
     },
     "on_chip_sram_B64": {
@@ -633,27 +633,27 @@
       "pj_per_weight": {
        "dense_bf16": 2.29,
        "dense_exact": 3.94,
-       "railnet": 2.84
+       "railnet": 2.89
       },
       "mj_per_token": {
        "dense_bf16": 156.462,
-       "railnet": 194.381
+       "railnet": 197.649
       },
-      "railnet_vs_dense_bf16": 1.242,
-      "railnet_vs_dense_exact": 0.72
+      "railnet_vs_dense_bf16": 1.263,
+      "railnet_vs_dense_exact": 0.732
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 2.56,
        "dense_exact": 4.22,
-       "railnet": 3.09
+       "railnet": 3.13
       },
       "mj_per_token": {
        "dense_bf16": 175.286,
-       "railnet": 211.204
+       "railnet": 214.473
       },
-      "railnet_vs_dense_bf16": 1.205,
-      "railnet_vs_dense_exact": 0.732
+      "railnet_vs_dense_bf16": 1.224,
+      "railnet_vs_dense_exact": 0.743
      }
     },
     "hbm_B1": {
@@ -661,24 +661,24 @@
       "pj_per_weight": {
        "dense_bf16": 50.16,
        "dense_exact": 51.82,
-       "railnet": 40.28
+       "railnet": 40.33
       },
       "mj_per_token": {
        "dense_bf16": 3433.556,
-       "railnet": 2757.319
+       "railnet": 2760.588
       },
-      "railnet_vs_dense_bf16": 0.803,
-      "railnet_vs_dense_exact": 0.777
+      "railnet_vs_dense_bf16": 0.804,
+      "railnet_vs_dense_exact": 0.778
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 114.16,
        "dense_exact": 115.82,
-       "railnet": 89.04
+       "railnet": 89.09
       },
       "mj_per_token": {
        "dense_bf16": 7814.422,
-       "railnet": 6095.051
+       "railnet": 6098.32
       },
       "railnet_vs_dense_bf16": 0.78,
       "railnet_vs_dense_exact": 0.769
@@ -689,27 +689,27 @@
       "pj_per_weight": {
        "dense_bf16": 8.16,
        "dense_exact": 9.82,
-       "railnet": 7.4
+       "railnet": 7.44
       },
       "mj_per_token": {
        "dense_bf16": 558.612,
-       "railnet": 506.223
+       "railnet": 509.492
       },
-      "railnet_vs_dense_bf16": 0.906,
-      "railnet_vs_dense_exact": 0.753
+      "railnet_vs_dense_bf16": 0.912,
+      "railnet_vs_dense_exact": 0.758
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 16.16,
        "dense_exact": 17.82,
-       "railnet": 13.49
+       "railnet": 13.54
       },
       "mj_per_token": {
        "dense_bf16": 1106.22,
-       "railnet": 923.439
+       "railnet": 926.708
       },
-      "railnet_vs_dense_bf16": 0.835,
-      "railnet_vs_dense_exact": 0.757
+      "railnet_vs_dense_bf16": 0.838,
+      "railnet_vs_dense_exact": 0.76
      }
     },
     "hbm_B64": {
@@ -717,27 +717,27 @@
       "pj_per_weight": {
        "dense_bf16": 2.91,
        "dense_exact": 4.57,
-       "railnet": 3.28
+       "railnet": 3.33
       },
       "mj_per_token": {
        "dense_bf16": 199.244,
-       "railnet": 224.836
+       "railnet": 228.105
       },
-      "railnet_vs_dense_bf16": 1.128,
-      "railnet_vs_dense_exact": 0.719
+      "railnet_vs_dense_bf16": 1.145,
+      "railnet_vs_dense_exact": 0.73
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 3.91,
        "dense_exact": 5.57,
-       "railnet": 4.05
+       "railnet": 4.09
       },
       "mj_per_token": {
        "dense_bf16": 267.695,
-       "railnet": 276.988
+       "railnet": 280.257
       },
-      "railnet_vs_dense_bf16": 1.035,
-      "railnet_vs_dense_exact": 0.727
+      "railnet_vs_dense_bf16": 1.047,
+      "railnet_vs_dense_exact": 0.735
      }
     },
     "ddr_B1": {
@@ -745,24 +745,24 @@
       "pj_per_weight": {
        "dense_bf16": 322.16,
        "dense_exact": 323.82,
-       "railnet": 233.91
+       "railnet": 233.96
       },
       "mj_per_token": {
        "dense_bf16": 22052.239,
-       "railnet": 16011.494
+       "railnet": 16014.763
       },
       "railnet_vs_dense_bf16": 0.726,
-      "railnet_vs_dense_exact": 0.722
+      "railnet_vs_dense_exact": 0.723
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 642.16,
        "dense_exact": 643.82,
-       "railnet": 464.91
+       "railnet": 464.96
       },
       "mj_per_token": {
        "dense_bf16": 43956.572,
-       "railnet": 31823.744
+       "railnet": 31827.013
       },
       "railnet_vs_dense_bf16": 0.724,
       "railnet_vs_dense_exact": 0.722
@@ -773,27 +773,27 @@
       "pj_per_weight": {
        "dense_bf16": 42.16,
        "dense_exact": 43.82,
-       "railnet": 31.6
+       "railnet": 31.65
       },
       "mj_per_token": {
        "dense_bf16": 2885.947,
-       "railnet": 2162.995
+       "railnet": 2166.264
       },
-      "railnet_vs_dense_bf16": 0.749,
-      "railnet_vs_dense_exact": 0.721
+      "railnet_vs_dense_bf16": 0.751,
+      "railnet_vs_dense_exact": 0.722
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 82.16,
        "dense_exact": 83.82,
-       "railnet": 60.47
+       "railnet": 60.52
       },
       "mj_per_token": {
        "dense_bf16": 5623.989,
-       "railnet": 4139.526
+       "railnet": 4142.795
       },
-      "railnet_vs_dense_bf16": 0.736,
-      "railnet_vs_dense_exact": 0.721
+      "railnet_vs_dense_bf16": 0.737,
+      "railnet_vs_dense_exact": 0.722
      }
     },
     "ddr_B64": {
@@ -801,27 +801,27 @@
       "pj_per_weight": {
        "dense_bf16": 7.16,
        "dense_exact": 8.82,
-       "railnet": 6.31
+       "railnet": 6.36
       },
       "mj_per_token": {
        "dense_bf16": 490.161,
-       "railnet": 431.932
+       "railnet": 435.201
       },
-      "railnet_vs_dense_bf16": 0.881,
-      "railnet_vs_dense_exact": 0.716
+      "railnet_vs_dense_bf16": 0.888,
+      "railnet_vs_dense_exact": 0.721
      },
      "high": {
       "pj_per_weight": {
        "dense_bf16": 12.16,
        "dense_exact": 13.82,
-       "railnet": 9.92
+       "railnet": 9.97
       },
       "mj_per_token": {
        "dense_bf16": 832.416,
-       "railnet": 678.999
+       "railnet": 682.268
       },
-      "railnet_vs_dense_bf16": 0.816,
-      "railnet_vs_dense_exact": 0.718
+      "railnet_vs_dense_bf16": 0.82,
+      "railnet_vs_dense_exact": 0.721
      }
     }
    }

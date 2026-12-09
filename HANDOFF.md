@@ -363,6 +363,10 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
    c) **Bulunan/düzeltilen ölçek hataları:** Gemma3 `layer_types`; kaynak kontrolü parça parça; `stream_layers`
       (hafif kesinlik koşusu); derleme döngüsü her tensörü tutuyordu (13,6 GB → 0,29 GB); parçalı indirme parça
       parça siliyor; `~/.cache/railnet/plans` tam modda büyüyor (17 GB'ı silindi) — kampanyada temizlenmeli.
+   a0) **(2026-12-09) Sayaç genişliği (CLM-118):** 44 bit 11 modelin 2.125 tensörüne yetiyor (RTL 48); derleyici
+      `acc_bits` yazıyor. 44 bit + sıcak rail + iki terimli codebook: token başına HBM B=1 0,78–0,80× BF16, yonga içi
+      0,99–1,17×. Sıradaki somut işler: (i) kart yetenek kaydına `acc_w` + sürücü denetimi, (ii) RTL'de ACC_W
+      parametresi (bf16w_tile/int8_tile sabit 48), (iii) iki terimli codebook kaydı + yan tablo RTL'de.
    a1) **Sayaç belleği dahil (CLM-114):** RailNet kesin yoğun MAC'le başa baş (0,89–1,12×), BF16'dan pahalı (1,6–2,0×);
       sayaç okuması darboğaz. (i) Raile göre gruplama ÖLÇÜLDÜ (CLM-115): olumsuz — aktivasyon okuması sayaç okuması
       kadar pahalı, enerji yalnız %2–19 az, rota akışı +%40–51. **Sıradaki:** terim başına tabanı (~5.700 birim:

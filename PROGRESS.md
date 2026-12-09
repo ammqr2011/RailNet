@@ -3,6 +3,19 @@
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
 
+## YENİ (2026-12-09, /loop): sayaç genişliği, Qwen3 kartta, enerji iyileştirmeleri
+
+- **44 bit sayaç 11 modelin hepsine yetiyor (CLM-118, ÖLÇÜLDÜ):** 2.125 tensörün (18,35 G parametre, LM head'ler dahil)
+  her satır/şerit/railinde terim sayısı n sayıldı → 32 + ⌈log2 n⌉: modeller 41–44 bit, en genişi Gemma 3 4B ve Mistral
+  7B down_proj (2.091 / 2.990 terim); RTL 48 kuruyor. 128 rail daha geniş istemiyor. Derleyici artık her tensöre
+  `acc_bits`, manifeste `acc_bits_max` yazıyor (`railnet/compiler/acc_width.py`, testli).
+- **44 bitte enerji (SİMÜLE/MODELLENDİ):** sayaç + 32 sıcak rail ile ağırlık başına %6–7 az: down_proj 256 rail 0,71×
+  kesin MAC / 1,28× BF16; q_proj 128 rail 0,85× / 1,48×. İki terimli codebook kaydı (30 → 21 bit) ile token başına
+  (Mistral 7B): DDR B=1 0,72×, HBM B=1 0,78–0,80×, yonga içi B=1 0,99–1,17× (önce 1,10–1,32×) BF16.
+- **Qwen3-0.6B kart RTL'inde tümüyle kesin (CLM-111)**; **Qwen iki birim tam model: bellek engeli** (dışa aktarım 13,8 GB).
+- Sıradaki: kartın yetenek kayıtlarına sayaç genişliği + sürücü denetimi (`acc_bits_max` > kartın genişliği → ret);
+  RTL'de ACC_W'yi parametre yapmak; iki terimli codebook'u RTL'de denemek.
+
 ## YENİ (2026-12-08, /loop, ikinci yarı): kapı düzeyinde enerji A/B'si + kampanya veri panosu
 
 - **"Toplama arttı, kazanç ne?" kapı düzeyinde cevaplandı (CLM-112; kapı sayısı ÖLÇÜLDÜ, anahtarlama SİMÜLE,
