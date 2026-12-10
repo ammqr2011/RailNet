@@ -459,8 +459,17 @@ def test_bf16w_tile_exact_stage_b_beyond_128_rails():
 def _assert_real_weights(data, role, part, row, cols, ids_row):
     """The route ids must reproduce the checkpoint's weights (when it is present):
     a bare np.load of the bit-packed .routeids.npy once gave real routes on the wrong weights."""
-    model = ROOT / "model_data" / "model.safetensors"
-    if not model.exists():
+    # the checkpoint compiled/ was built from (its manifest's source_model), else
+    # model_data's -- a Git LFS pointer (135 bytes) is not a checkpoint
+    paths = []
+    manifest = ROOT / "compiled" / "manifest.json"
+    if manifest.exists():
+        src = json.loads(manifest.read_text(encoding="utf-8")).get("source_model")
+        if src:
+            paths.append(Path(src))
+    paths.append(ROOT / "model_data" / "model.safetensors")
+    model = next((p for p in paths if p.exists() and p.stat().st_size > 1 << 20), None)
+    if model is None:
         return
     from railnet.dtypes.bf16 import bf16_array_to_float32
     from railnet.safetensors_reader import read_tensor_raw
