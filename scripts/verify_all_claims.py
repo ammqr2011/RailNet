@@ -1757,7 +1757,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (Amaranth simulation of 44-bit cards, real Gemma 3 1B weights) / MEASURED (CPU decode speed under both rail policies)",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "The tile class keeps ACC_W = 48 as its own default (tile-level tests); cards default to 44. A model needing more (none of the 11 campaign models does) needs a card built with a larger acc_w. FPGA place-and-route results recorded before this change were at 48 bits.",
+        "notes": "The tile class keeps ACC_W = 48 as its own default (tile-level tests); cards default to 44. A model needing more (none of the 11 campaign models does) needs a card built with a larger acc_w. FPGA place-and-route results recorded before this change were at 48 bits; on the same RTL (2026-12-09) the 4-tile card at 44 bits is 16,310 LUT4 / 8,147 DFF / 59 EBR at 86.2-87.7 MHz against 16,917 / 8,403 / 59 at 84.9-89.7 MHz at 48 (results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_acc{44,48}_r256_l3_seeds_pnr.json).",
+    },
+    {
+        "claim_id": "CLM-120",
+        "category": "Two-term codebook words with a side table for third terms",
+        "claim": "A BF16-weight card can hold two route terms a codebook word and the rare third terms in a side table: the driver writes each layer's three-term routes as a start and an end block, the decoders learn the blocks from the programming writes, and every output is the three-term card's; the coded weight stream costs nothing more.",
+        "claimed_value": "Codebook word 20 bits at 256 rails (30 before); a 4,096-entry side table holds every one of 2,533 compiled tensors (most: 2,690 three-term routes), 204,800 codebook bits a tile instead of 245,760 (-17 %). Coded-stream cost of the two blocks 0.000 bits a weight on every tensor (all three-term routes last: 0.002-0.033 at 256 rails, 0.26-0.42 on 128-rail energy-policy compiles). Decoder tests 7 passed; driver + card RTL 6 passed (a real Gemma 3 1B slice included).",
+        "source": "hardware/rtl/bf16w_tile.py (_SideBlocks, RouteDecoderN / RouteDecoderPair side); hardware/rtl/grid.py, top.py, resident.py (cb_side); railnet/runtime/pcie.py (_codebook_index, _side_layout); railnet/runtime/card_caps.py (cb_side); research/codebook_two_term.py; results/codebook_two_term.json; tests/hardware/test_codebook_side.py; tests/hardware/test_bf16w_card_cosim.py",
+        "reproduction_command": "python -m pytest -q tests/hardware/test_codebook_side.py tests/hardware/test_bf16w_card_cosim.py -k \"two_term or side\"",
+        "reproduction_timeout_s": 1800,
+        "expected_result": "all pass",
+        "actual_result": "CONFIRMED 2026-12-10: 7 + 6 passed",
+        "evidence_tier": "SIMULATED (Amaranth simulation of the decoders and the card, real Gemma 3 1B weights) / MEASURED (three-term route counts and the coded stream's short-code share on every compiled tensor)",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "A layer with more three-term routes than the card's side table is refused (none of the 13 compiles with 4,096 entries). The driver's route-table and streamed paths write codebooks in route order and refuse a two-term card; the resident path (load_resident) is the card's.",
     },
 ]
 

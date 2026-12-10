@@ -48,13 +48,15 @@ MEMORY = {  # pJ a bit read: (low, high)
 }
 CODEBOOK_PJ_BIT = (0.16, 0.31)
 CODEBOOK_BITS = 30  # three terms of 10 bits (term_width at 256 rails)
-# "two": an entry holds two terms (20 bits); the few three-term routes, a layer's last codebook
-# entries, read their third term from a side table (10 bits more) -- 0.3-3.4 % of weights
+# "two": an entry holds two terms (20 bits); the few three-term routes read their third term
+# from a side table (10 bits more) -- 0.3-3.4 % of weights
 # (results/model_campaign.json). The RTL's layout (hardware/rtl/bf16w_tile.py RouteDecoderN
 # side, CLM-120): no flag bit -- a route id at or above the layer's base reads the table.
-# Moving those routes last costs the coded stream TWO_TERM_STREAM_BITS a weight
-# (results/codebook_two_term.json, the mean over the campaign's tensors).
-TWO_TERM_STREAM_BITS = 0.012
+# The driver keeps three-term routes within the coded stream's short or long addresses (a
+# block at the codebook's start and one at its end), so the stream costs nothing more
+# (results/codebook_two_term.json: 0.000 bits a weight on all 2,533 tensors; moving them all
+# last would cost 0.002-0.42).
+TWO_TERM_STREAM_BITS = 0.0
 THREE_TERM_SHARE = {"Gemma 3 1B": 0.01102, "Mistral 7B": 0.03391, "Llama 3.1 70B": 0.03391}
 SHORT_K = 3000
 

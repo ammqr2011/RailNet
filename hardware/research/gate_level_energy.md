@@ -391,3 +391,50 @@ token, Mistral 7B:
 
 Against a dense design of the same exactness it is 0.72-0.83× in every case but one: on
 chip at B = 1 it is 0.94-1.00×.
+
+## Two-term codebook words, built (CLM-120)
+
+CLM-117/118 modelled a codebook entry of two terms with a side table for the rare third
+terms. It is now in the RTL, the driver and the card's capability registers:
+
+* **Decoder** (`hardware/rtl/bf16w_tile.py`, `RouteDecoderN` / `RouteDecoderPair(side=S)`):
+  a codebook word holds a route's first two terms (20 bits at 256 rails, against 30); the
+  third terms sit in an S-entry side table, read only for a route that has one. The
+  programming words are unchanged (whole three-term entries): the decoder splits them.
+* **Where the three-term routes are.** The driver writes each layer's codebook as three
+  blocks: the three-term routes among the coded stream's 2^10 most frequent (a start
+  block), every route without a third term, the other three-term routes (an end block),
+  each block whole program words. The decoder learns both bounds from the programming
+  writes (`_SideBlocks`, no register to set): start-block entry e reads side slot e,
+  end-block entry e slot e - (base - m1).
+* **Why two blocks.** The first version put every three-term route last. The study
+  (`research/codebook_two_term.py` -> `results/codebook_two_term.json`, all 2,533
+  compiled tensors of 13 compiles) showed what that costs the coded weight stream: frequent
+  three-term routes lose their short addresses. On 256-rail compiles that is 0.002-0.033
+  bits a weight. On the 128-rail energy-policy compiles, where 16-24 % of weights have a
+  third term, it is **0.26-0.42 bits a weight (up to 1.0 on one tensor)**. Two blocks
+  only move routes within the short or within the long addresses: **0.000 bits a weight
+  on every tensor**.
+* **Size.** The most three-term routes one tensor uses: 1,618 (Mistral 7B, 256 rails) and
+  2,690 (SmolLM2-135M's embedding at 128 rails). A 4,096-entry side table holds every
+  tensor; 2,048 holds 2,528 of 2,533. Per tile at 8,192 entries that is 204,800 codebook
+  bits against 245,760 (-17 %), and a weight reads 20 bits plus 10 when it has a third
+  term (20.3 bits a weight for Mistral 7B, 22-22.4 at 128 rails, against 30).
+* **The card reports it** (`cb_side`, CAPS7 0xA8 [26:31]); the driver refuses a layer
+  whose blocks need more side entries than the card has, and a driver configured for a
+  different layout than the card's.
+
+Verified (SIMULATED): the decoders against the three-term entries on layers programmed one
+after another into the same bank and into both banks, one, two and four entries a write,
+layers with no three-term route, only three-term routes, only a start or an end block,
+and empty entries (`tests/hardware/test_codebook_side.py`, 7 passed); the driver and card
+RTL end to end, two layers back to back and the first again, every output the three-lane
+golden model's, with one-tile and shared codebooks, double-banked codebooks, two-lane
+tiles (their empty entry in the middle block), wide programming and a coded stream
+(`tests/hardware/test_bf16w_card_cosim.py -k two_term`, 6 passed, a real Gemma 3 1B slice
+included). A test showed why the blocks must be whole words: the program word's zero
+padding after the end block moved the learnt base past it.
+
+The token-energy model now uses the built layout (20 + 10 x share bits, no stream cost;
+`results/energy_per_token_two_term.json`): Mistral 7B, HBM, B = 1 0.78-0.80x a dense
+BF16 design, on chip 0.98-1.15x.

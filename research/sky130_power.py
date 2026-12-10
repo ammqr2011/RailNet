@@ -14,7 +14,9 @@ both with a process's own numbers:
    pin and input port, one operation a period of ``period_ns``; this OpenSTA takes the
    activity as transitions a second) and returns ``report_power``: the
    library's internal power tables, the pin capacitances' switching power (plus an
-   optional wire-load model) and leakage, in watts.
+   optional wire-load model) and leakage, in watts. OpenSTA gives a net's switching power
+   to the cell driving it, so the input ports' nets are added here: 1/2 C V^2 a toggle
+   with the library's pin capacitances.
 
 Energy per operation = (internal + switching) x the period. Evidence tier: SIMULATED
 (switching on real operands) with a foundry cell library's characterized energies --
@@ -115,8 +117,13 @@ def _to_python(func: str) -> str:
     return out
 
 
+def liberty_voltage(lib: Path) -> float:
+    m = re.search(r"nom_voltage\s*:\s*([0-9.]+)", Path(lib).read_text()[:20000])
+    return float(m.group(1)) if m else 1.8
+
+
 def liberty_cells(lib: Path, names) -> dict:
-    """{cell: {"inputs": [...], "outputs": {pin: function}}} for the cells ``names``."""
+    """{cell: {"inputs": [...], "caps": {pin: pF}, "outputs": {pin: function}}} for ``names``."""
     text = Path(lib).read_text()
     out = {}
     for name in names:
@@ -124,7 +131,7 @@ def liberty_cells(lib: Path, names) -> dict:
         if not m:
             raise KeyError(f"{name} not in {lib}")
         body = _block(text, m.end())
-        ins, outs = [], {}
+        ins, outs, caps = [], {}, {}
         for pm in re.finditer(r'\bpin\s*\(\s*"?([A-Za-z0-9_]+)"?\s*\)', body):
             pb = _block(body, pm.end())
             d = re.search(r"direction\s*:\s*\"?(\w+)", pb)
@@ -132,12 +139,14 @@ def liberty_cells(lib: Path, names) -> dict:
                 continue
             if d.group(1) == "input":
                 ins.append(pm.group(1))
+                c = re.search(r"\bcapacitance\s*:\s*([0-9.eE+-]+)", pb)
+                caps[pm.group(1)] = float(c.group(1)) if c else 0.0
             elif d.group(1) == "output":
                 f = re.search(r'function\s*:\s*"([^"]*)"', pb)
                 if f is None:
                     raise ValueError(f"{name}.{pm.group(1)} has no function (sequential?)")
                 outs[pm.group(1)] = f.group(1)
-        out[name] = {"inputs": ins, "outputs": outs}
+        out[name] = {"inputs": ins, "caps": caps, "outputs": outs}
     return out
 
 
@@ -246,6 +255,14 @@ class LibSim:
                 for i, b in enumerate(p["bits"]):
                     if isinstance(b, int):
                         self.port_bit[b] = f"{pname}[{i}]" if len(p["bits"]) > 1 else pname
+        # the capacitance (pF) each input port bit drives: OpenSTA gives switching power to
+        # a net's driving cell, and a port's net has none in the design
+        self.port_load = {}
+        for _cname, t, ins, _o in self.cells:
+            for p, b in ins.items():
+                if isinstance(b, int) and b in self.port_bit:
+                    self.port_load[b] = self.port_load.get(b, 0.0) + info[t]["caps"].get(p, 0.0)
+        self.volts = liberty_voltage(lib)
         self.reset()
 
     def reset(self):
@@ -338,15 +355,20 @@ def sta_power(sim: LibSim, verilog: Path, lib: Path, period_ns: float = 10.0,
     if not m:
         raise RuntimeError(f"no power report from OpenSTA:\n{out[-3000:]}")
     internal, switching, leakage, total = (float(x) for x in m.groups())
+    # the input ports' nets, which OpenSTA leaves out (no driver in the design): 1/2 C V^2 a
+    # toggle with the library's input pin capacitances, as OpenSTA's switching power
+    port_j = sum(sim.toggles.get(b, 0) * 0.5 * c * 1e-12 * sim.volts**2
+                 for b, c in sim.port_load.items()) / n
     warnings = [ln for ln in out.splitlines() if "Warning" in ln or "Error" in ln][:10]
     shutil.rmtree(work, ignore_errors=True)
     to_pj = period_ns * 1e3  # W x ns = nJ; x 1e3 = pJ
     return {
         "watts": {"internal": internal, "switching": switching, "leakage": leakage, "total": total},
+        "input_port_pj_per_op": round(port_j * 1e12, 6),
         "period_ns": period_ns,
         "wire_load": wire_load,
         "pj_per_op": {
-            "dynamic": round((internal + switching) * to_pj, 6),
+            "dynamic": round((internal + switching) * to_pj + port_j * 1e12, 6),
             "internal": round(internal * to_pj, 6),
             "switching": round(switching * to_pj, 6),
             "leakage": round(leakage * to_pj, 6),
@@ -354,3 +376,66 @@ def sta_power(sim: LibSim, verilog: Path, lib: Path, period_ns: float = 10.0,
         "vectors": n,
         "warnings": warnings,
     }
+
+
+# ---------------------------------------------------------------------------------------
+# flip-flops
+
+
+_FF_NETLIST = """module ff(clk, d, en, y);
+  input clk, d, en;
+  output y;
+  wire q, gclk;
+  sky130_fd_sc_hd__dlclkp_1 g (.CLK(clk), .GATE(en), .GCLK(gclk));
+  sky130_fd_sc_hd__dfxtp_1 r (.CLK(gclk), .D(d), .Q(q));
+  sky130_fd_sc_hd__inv_1 i (.A(q), .Y(y));
+endmodule
+"""
+
+
+def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None) -> dict:
+    """A flip-flop's energies from the library, by OpenSTA (pJ): ``clock`` -- a clocked
+    cycle of a dfxtp_1 (its clock pin's internal energy, both edges, and its clock pin's
+    capacitance charged and discharged); ``data`` -- a data toggle (the flop's internal
+    energy for a D and Q change, and its D pin's capacitance); ``gate`` -- a dlclkp_1 clock
+    gate's enabled cycle. Q's load is the reader's, counted there. Measured at two data
+    activities (a clock on a port: this OpenSTA takes activity a clock period)."""
+    sta = sta or find_sta()
+    work = Path(tempfile.mkdtemp(prefix="ff_"))
+    (work / "ff.v").write_text(_FF_NETLIST)
+    lib = Path(lib).resolve()
+
+    def run(act: float) -> dict:
+        tcl = [
+            f"read_liberty {lib}",
+            f"read_verilog {work / 'ff.v'}",
+            "link_design ff",
+            f"create_clock -name clk -period {period_ns} [get_ports clk]",
+            "set_power_activity -input_ports {en} -activity 0 -duty 1",
+            f"set_power_activity -input_ports {{d}} -activity {act} -duty 0.5",
+            f"set_power_activity -pins {{r/Q}} -activity {act} -duty 0.5",
+            "report_power -instances [get_cells {g r}] -digits 10",
+            "exit",
+        ]
+        (work / "p.tcl").write_text("\n".join(tcl) + "\n")
+        out = subprocess.run([sta, "-no_init", "-no_splash", "-exit", str(work / "p.tcl")],
+                             capture_output=True, text=True, timeout=120).stdout
+        rows = {}
+        for ln in out.splitlines():
+            f = ln.split()
+            if len(f) == 5 and f[4] in ("g", "r"):
+                rows[f[4]] = [float(x) for x in f[:4]]
+        return rows
+
+    lo, hi = run(0.0), run(0.5)
+    to_pj = period_ns * 1e3
+    cells = liberty_cells(lib, ["sky130_fd_sc_hd__dfxtp_1"])["sky130_fd_sc_hd__dfxtp_1"]["caps"]
+    v2 = liberty_voltage(lib) ** 2
+    clock = lo["r"][0] * to_pj + cells.get("CLK", 0.0) * 1e-12 * v2 * 1e12  # two edges: C V^2
+    data = (hi["r"][0] - lo["r"][0]) / 0.5 * to_pj + 0.5 * cells.get("D", 0.0) * v2
+    gate = (lo["g"][0] + lo["g"][1]) * to_pj
+    shutil.rmtree(work, ignore_errors=True)
+    if not (1e-4 < data < 1.0 and 1e-4 < clock < 1.0):
+        raise RuntimeError(f"implausible flip-flop energies: clock {clock} pJ, data {data} pJ")
+    return {"clock_pj": round(clock, 6), "data_pj": round(data, 6), "gate_pj": round(gate, 6),
+            "cells": {"flop": "sky130_fd_sc_hd__dfxtp_1", "gate": "sky130_fd_sc_hd__dlclkp_1"}}

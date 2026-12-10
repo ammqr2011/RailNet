@@ -1,0 +1,748 @@
+{
+ "description": "Gate-level A/B of one weight's arithmetic: dense BF16 MAC (FP32 accumulate), dense exact MAC (32-bit block-fixed activations, wide integer accumulate) and RailNet (Stage A term adds + Stage B per-rail multiply-adds), synthesized to static CMOS gates and simulated on real Gemma 3 1B layer-0 weights, routes and activations.",
+ "evidence_tier": "cells and area MEASURED (Yosys, sky130_fd_sc_hd); switching SIMULATED (zero-delay, real operands, cell functions from the liberty); energy SIMULATED with the library's characterized internal power and pin capacitances by OpenSTA (pre-layout: no wires unless a wire-load model is named, no glitches). Excludes memories, weight/route fetch, clock.",
+ "yosys": "Yosys 0.71 (git sha1 b4c586fd3, Release, Clang /workspace/YoWASP/yosys/wasi-sdk-33.0-x86_64-linux/share/cmake/../..//bin/clang++ 22.1.0)",
+ "gate_library": "sky130_fd_sc_hd__tt_025C_1v80.lib (abc -liberty)",
+ "widths": {
+  "act": 32,
+  "stage_a_acc": 44,
+  "stage_b_acc": 111,
+  "dense_exact_acc": 101,
+  "shift_max": 47,
+  "rails": 256,
+  "lanes": 3
+ },
+ "designs": {
+  "dense_bf16": {
+   "cells": 1815,
+   "area_um2": 11465.9968,
+   "cell_types": {
+    "sky130_fd_sc_hd__buf_1": 32,
+    "sky130_fd_sc_hd__clkinv_1": 61,
+    "sky130_fd_sc_hd__nor3_1": 66,
+    "sky130_fd_sc_hd__nor4_1": 25,
+    "sky130_fd_sc_hd__nand3_1": 73,
+    "sky130_fd_sc_hd__nand2_1": 245,
+    "sky130_fd_sc_hd__nand4_1": 16,
+    "sky130_fd_sc_hd__xnor2_1": 102,
+    "sky130_fd_sc_hd__or2_0": 27,
+    "sky130_fd_sc_hd__xor2_1": 66,
+    "sky130_fd_sc_hd__and3_1": 16,
+    "sky130_fd_sc_hd__mux2i_1": 68,
+    "sky130_fd_sc_hd__o21ai_0": 112,
+    "sky130_fd_sc_hd__and2_0": 35,
+    "sky130_fd_sc_hd__a21oi_1": 148,
+    "sky130_fd_sc_hd__a21o_1": 20,
+    "sky130_fd_sc_hd__nor2_1": 197,
+    "sky130_fd_sc_hd__maj3_1": 37,
+    "sky130_fd_sc_hd__or3_1": 11,
+    "sky130_fd_sc_hd__nand2b_1": 28,
+    "sky130_fd_sc_hd__nor2b_1": 30,
+    "sky130_fd_sc_hd__xnor3_1": 11,
+    "sky130_fd_sc_hd__xor3_1": 14,
+    "sky130_fd_sc_hd__o21a_1": 24,
+    "sky130_fd_sc_hd__a31oi_1": 21,
+    "sky130_fd_sc_hd__o31a_1": 8,
+    "sky130_fd_sc_hd__o211ai_1": 37,
+    "sky130_fd_sc_hd__o2111ai_1": 11,
+    "sky130_fd_sc_hd__o311ai_0": 10,
+    "sky130_fd_sc_hd__o311a_1": 2,
+    "sky130_fd_sc_hd__a211o_1": 7,
+    "sky130_fd_sc_hd__o31ai_1": 27,
+    "sky130_fd_sc_hd__o2111a_1": 1,
+    "sky130_fd_sc_hd__a211oi_1": 66,
+    "sky130_fd_sc_hd__a22o_1": 3,
+    "sky130_fd_sc_hd__or4_1": 2,
+    "sky130_fd_sc_hd__a41oi_1": 3,
+    "sky130_fd_sc_hd__a21boi_0": 8,
+    "sky130_fd_sc_hd__a41o_1": 1,
+    "sky130_fd_sc_hd__o221ai_1": 4,
+    "sky130_fd_sc_hd__a221o_1": 2,
+    "sky130_fd_sc_hd__a2bb2oi_1": 1,
+    "sky130_fd_sc_hd__nor3b_1": 3,
+    "sky130_fd_sc_hd__a221oi_1": 14,
+    "sky130_fd_sc_hd__a32oi_1": 4,
+    "sky130_fd_sc_hd__o2bb2ai_1": 1,
+    "sky130_fd_sc_hd__a2111oi_0": 25,
+    "sky130_fd_sc_hd__or4b_1": 2,
+    "sky130_fd_sc_hd__nor4b_1": 3,
+    "sky130_fd_sc_hd__o22ai_1": 12,
+    "sky130_fd_sc_hd__o32ai_1": 7,
+    "sky130_fd_sc_hd__mux2_1": 14,
+    "sky130_fd_sc_hd__o21bai_1": 4,
+    "sky130_fd_sc_hd__a311oi_1": 8,
+    "sky130_fd_sc_hd__a32o_1": 1,
+    "sky130_fd_sc_hd__a31o_1": 1,
+    "sky130_fd_sc_hd__o211a_1": 5,
+    "sky130_fd_sc_hd__o32a_1": 2,
+    "sky130_fd_sc_hd__a22oi_1": 14,
+    "sky130_fd_sc_hd__and4_1": 1,
+    "sky130_fd_sc_hd__o41ai_1": 1,
+    "sky130_fd_sc_hd__a311o_1": 1,
+    "sky130_fd_sc_hd__a21bo_1": 1,
+    "sky130_fd_sc_hd__nand4b_1": 4,
+    "sky130_fd_sc_hd__nor4bb_1": 2,
+    "sky130_fd_sc_hd__and4b_1": 1,
+    "sky130_fd_sc_hd__o221a_1": 1,
+    "sky130_fd_sc_hd__a222oi_1": 1,
+    "sky130_fd_sc_hd__nand3b_1": 4
+   }
+  },
+  "dense_exact": {
+   "cells": 2301,
+   "area_um2": 16102.944,
+   "cell_types": {
+    "sky130_fd_sc_hd__clkinv_1": 57,
+    "sky130_fd_sc_hd__and2_0": 69,
+    "sky130_fd_sc_hd__o21ai_0": 117,
+    "sky130_fd_sc_hd__o2bb2ai_1": 2,
+    "sky130_fd_sc_hd__nand2_1": 421,
+    "sky130_fd_sc_hd__nor2b_1": 40,
+    "sky130_fd_sc_hd__xnor2_1": 350,
+    "sky130_fd_sc_hd__nor2_1": 230,
+    "sky130_fd_sc_hd__a31oi_1": 16,
+    "sky130_fd_sc_hd__xor2_1": 275,
+    "sky130_fd_sc_hd__o31ai_1": 9,
+    "sky130_fd_sc_hd__o41a_1": 2,
+    "sky130_fd_sc_hd__or3_1": 11,
+    "sky130_fd_sc_hd__and3_1": 37,
+    "sky130_fd_sc_hd__nand3_1": 44,
+    "sky130_fd_sc_hd__a21oi_1": 102,
+    "sky130_fd_sc_hd__nor4_1": 8,
+    "sky130_fd_sc_hd__o41ai_1": 2,
+    "sky130_fd_sc_hd__a31o_1": 4,
+    "sky130_fd_sc_hd__a22oi_1": 5,
+    "sky130_fd_sc_hd__maj3_1": 145,
+    "sky130_fd_sc_hd__a21o_1": 38,
+    "sky130_fd_sc_hd__a2bb2o_1": 1,
+    "sky130_fd_sc_hd__nand2b_1": 47,
+    "sky130_fd_sc_hd__o21a_1": 14,
+    "sky130_fd_sc_hd__nor3_1": 20,
+    "sky130_fd_sc_hd__xnor3_1": 19,
+    "sky130_fd_sc_hd__xor3_1": 14,
+    "sky130_fd_sc_hd__o22a_1": 2,
+    "sky130_fd_sc_hd__a21boi_0": 7,
+    "sky130_fd_sc_hd__o22ai_1": 9,
+    "sky130_fd_sc_hd__nand4_1": 4,
+    "sky130_fd_sc_hd__a22o_1": 1,
+    "sky130_fd_sc_hd__a32oi_1": 1,
+    "sky130_fd_sc_hd__a211oi_1": 18,
+    "sky130_fd_sc_hd__or2_0": 18,
+    "sky130_fd_sc_hd__mux4_2": 43,
+    "sky130_fd_sc_hd__mux2i_1": 34,
+    "sky130_fd_sc_hd__a211o_1": 7,
+    "sky130_fd_sc_hd__o211a_1": 7,
+    "sky130_fd_sc_hd__o211ai_1": 6,
+    "sky130_fd_sc_hd__mux2_1": 10,
+    "sky130_fd_sc_hd__o21bai_1": 6,
+    "sky130_fd_sc_hd__a311oi_1": 7,
+    "sky130_fd_sc_hd__o31a_1": 5,
+    "sky130_fd_sc_hd__o221ai_1": 1,
+    "sky130_fd_sc_hd__or4_1": 1,
+    "sky130_fd_sc_hd__o311ai_0": 8,
+    "sky130_fd_sc_hd__o311a_1": 5,
+    "sky130_fd_sc_hd__nand3b_1": 1,
+    "sky130_fd_sc_hd__a21bo_1": 1
+   }
+  },
+  "rail_a": {
+   "cells": 279,
+   "area_um2": 1891.8144,
+   "cell_types": {
+    "sky130_fd_sc_hd__clkinv_1": 10,
+    "sky130_fd_sc_hd__and2_0": 13,
+    "sky130_fd_sc_hd__nor2_1": 28,
+    "sky130_fd_sc_hd__nand2_1": 44,
+    "sky130_fd_sc_hd__o21ai_0": 10,
+    "sky130_fd_sc_hd__o31ai_1": 4,
+    "sky130_fd_sc_hd__or4_1": 1,
+    "sky130_fd_sc_hd__o41ai_1": 2,
+    "sky130_fd_sc_hd__a21o_1": 3,
+    "sky130_fd_sc_hd__a21oi_1": 12,
+    "sky130_fd_sc_hd__nand3_1": 2,
+    "sky130_fd_sc_hd__nand3b_1": 2,
+    "sky130_fd_sc_hd__nand4b_1": 1,
+    "sky130_fd_sc_hd__a21boi_0": 3,
+    "sky130_fd_sc_hd__mux2_1": 1,
+    "sky130_fd_sc_hd__mux2i_1": 1,
+    "sky130_fd_sc_hd__xnor2_1": 71,
+    "sky130_fd_sc_hd__xor2_1": 27,
+    "sky130_fd_sc_hd__nand2b_1": 2,
+    "sky130_fd_sc_hd__nor2b_1": 2,
+    "sky130_fd_sc_hd__or2_0": 3,
+    "sky130_fd_sc_hd__o22ai_1": 1,
+    "sky130_fd_sc_hd__maj3_1": 16,
+    "sky130_fd_sc_hd__a211oi_1": 2,
+    "sky130_fd_sc_hd__nor3_1": 1,
+    "sky130_fd_sc_hd__o311ai_0": 4,
+    "sky130_fd_sc_hd__a31oi_1": 3,
+    "sky130_fd_sc_hd__a311oi_1": 3,
+    "sky130_fd_sc_hd__and3_1": 2,
+    "sky130_fd_sc_hd__or3_1": 1,
+    "sky130_fd_sc_hd__nor4bb_1": 1,
+    "sky130_fd_sc_hd__o2111ai_1": 1,
+    "sky130_fd_sc_hd__o21a_1": 1,
+    "sky130_fd_sc_hd__xor3_1": 1
+   }
+  },
+  "rail_b": {
+   "cells": 3391,
+   "area_um2": 24204.464,
+   "cell_types": {
+    "sky130_fd_sc_hd__clkinv_1": 123,
+    "sky130_fd_sc_hd__or4_1": 3,
+    "sky130_fd_sc_hd__nor2_1": 438,
+    "sky130_fd_sc_hd__and2_0": 82,
+    "sky130_fd_sc_hd__xor2_1": 350,
+    "sky130_fd_sc_hd__maj3_1": 246,
+    "sky130_fd_sc_hd__xnor2_1": 625,
+    "sky130_fd_sc_hd__nand2_1": 474,
+    "sky130_fd_sc_hd__or2_0": 22,
+    "sky130_fd_sc_hd__and3_1": 35,
+    "sky130_fd_sc_hd__a21oi_1": 156,
+    "sky130_fd_sc_hd__nand3_1": 43,
+    "sky130_fd_sc_hd__o21ai_0": 180,
+    "sky130_fd_sc_hd__a21o_1": 26,
+    "sky130_fd_sc_hd__a21boi_0": 6,
+    "sky130_fd_sc_hd__or3_1": 19,
+    "sky130_fd_sc_hd__nand2b_1": 58,
+    "sky130_fd_sc_hd__o21a_1": 32,
+    "sky130_fd_sc_hd__nor2b_1": 46,
+    "sky130_fd_sc_hd__xnor3_1": 41,
+    "sky130_fd_sc_hd__a211o_1": 5,
+    "sky130_fd_sc_hd__a31oi_1": 37,
+    "sky130_fd_sc_hd__a311o_1": 3,
+    "sky130_fd_sc_hd__a311oi_1": 13,
+    "sky130_fd_sc_hd__nor3_1": 37,
+    "sky130_fd_sc_hd__o31ai_1": 24,
+    "sky130_fd_sc_hd__o311ai_0": 12,
+    "sky130_fd_sc_hd__o21ba_1": 3,
+    "sky130_fd_sc_hd__o21bai_1": 14,
+    "sky130_fd_sc_hd__o211ai_1": 13,
+    "sky130_fd_sc_hd__nor3b_1": 5,
+    "sky130_fd_sc_hd__o22ai_1": 5,
+    "sky130_fd_sc_hd__o311a_1": 2,
+    "sky130_fd_sc_hd__a22o_1": 4,
+    "sky130_fd_sc_hd__o22a_1": 3,
+    "sky130_fd_sc_hd__a22oi_1": 7,
+    "sky130_fd_sc_hd__xor3_1": 19,
+    "sky130_fd_sc_hd__a2bb2o_1": 1,
+    "sky130_fd_sc_hd__o32ai_1": 1,
+    "sky130_fd_sc_hd__o31a_1": 4,
+    "sky130_fd_sc_hd__a31o_1": 5,
+    "sky130_fd_sc_hd__nand3b_1": 2,
+    "sky130_fd_sc_hd__o2bb2ai_1": 4,
+    "sky130_fd_sc_hd__a2bb2oi_1": 2,
+    "sky130_fd_sc_hd__a211oi_1": 27,
+    "sky130_fd_sc_hd__mux4_2": 67,
+    "sky130_fd_sc_hd__mux2i_1": 22,
+    "sky130_fd_sc_hd__mux2_1": 31,
+    "sky130_fd_sc_hd__o221ai_1": 1,
+    "sky130_fd_sc_hd__o211a_1": 2,
+    "sky130_fd_sc_hd__a2111oi_0": 4,
+    "sky130_fd_sc_hd__o2111a_1": 1,
+    "sky130_fd_sc_hd__o221a_1": 1,
+    "sky130_fd_sc_hd__o2111ai_1": 1,
+    "sky130_fd_sc_hd__and4_1": 1,
+    "sky130_fd_sc_hd__a41o_1": 1,
+    "sky130_fd_sc_hd__a21bo_1": 1,
+    "sky130_fd_sc_hd__o41ai_1": 1
+   }
+  }
+ },
+ "sky130": {
+  "liberty": "sky130_fd_sc_hd__tt_025C_1v80.lib",
+  "period_ns": 10.0,
+  "wire_load": "Small",
+  "sta": "OpenSTA in OpenROAD 2.0-12381 (litex-hub)",
+  "power": {
+   "model.layers.0.self_attn.q_proj.weight": {
+    "dense_bf16": {
+     "pj_per_op": {
+      "dynamic": 10.580985,
+      "internal": 4.373003,
+      "switching": 5.665946,
+      "leakage": 4.2e-05
+     },
+     "watts": {
+      "internal": 0.000437300274,
+      "switching": 0.000566594594,
+      "leakage": 4.16742418e-09,
+      "total": 0.00100389903
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 10.119043,
+      "internal": 4.362308,
+      "switching": 5.214699,
+      "leakage": 4.2e-05
+     },
+     "vectors": 18432
+    },
+    "dense_exact": {
+     "pj_per_op": {
+      "dynamic": 17.996662,
+      "internal": 7.888373,
+      "switching": 9.199175,
+      "leakage": 6.3e-05
+     },
+     "watts": {
+      "internal": 0.000788837322,
+      "switching": 0.00091991754,
+      "leakage": 6.28218189e-09,
+      "total": 0.00170876109
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 17.329656,
+      "internal": 7.875435,
+      "switching": 8.545108,
+      "leakage": 6.3e-05
+     },
+     "vectors": 18432
+    },
+    "rail_a": {
+     "pj_per_op": {
+      "dynamic": 2.685117,
+      "internal": 1.129652,
+      "switching": 1.097333,
+      "leakage": 7e-06
+     },
+     "watts": {
+      "internal": 0.000112965237,
+      "switching": 0.000109733308,
+      "leakage": 6.64038824e-10,
+      "total": 0.000222699222
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 2.595884,
+      "internal": 1.131295,
+      "switching": 1.006458,
+      "leakage": 7e-06
+     },
+     "vectors": 33800
+    },
+    "rail_b": {
+     "pj_per_op": {
+      "dynamic": 19.177685,
+      "internal": 8.490923,
+      "switching": 10.098676,
+      "leakage": 8.5e-05
+     },
+     "watts": {
+      "internal": 0.000849092321,
+      "switching": 0.00100986764,
+      "leakage": 8.46533954e-09,
+      "total": 0.0018589684
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 18.451035,
+      "internal": 8.478221,
+      "switching": 9.384728,
+      "leakage": 8.5e-05
+     },
+     "vectors": 4096
+    }
+   },
+   "model.layers.0.mlp.down_proj.weight": {
+    "dense_bf16": {
+     "pj_per_op": {
+      "dynamic": 10.312161,
+      "internal": 4.220371,
+      "switching": 5.600856,
+      "leakage": 4.2e-05
+     },
+     "watts": {
+      "internal": 0.000422037061,
+      "switching": 0.00056008558,
+      "leakage": 4.18314849e-09,
+      "total": 0.000982126803
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 9.857112,
+      "internal": 4.209987,
+      "switching": 5.156191,
+      "leakage": 4.2e-05
+     },
+     "vectors": 110592
+    },
+    "dense_exact": {
+     "pj_per_op": {
+      "dynamic": 18.318369,
+      "internal": 8.032519,
+      "switching": 9.357003,
+      "leakage": 6.3e-05
+     },
+     "watts": {
+      "internal": 0.000803251867,
+      "switching": 0.000935700256,
+      "leakage": 6.31995389e-09,
+      "total": 0.00173895841
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 17.640222,
+      "internal": 8.018606,
+      "switching": 8.692768,
+      "leakage": 6.3e-05
+     },
+     "vectors": 110592
+    },
+    "rail_a": {
+     "pj_per_op": {
+      "dynamic": 2.764292,
+      "internal": 1.157201,
+      "switching": 1.1282,
+      "leakage": 7e-06
+     },
+     "watts": {
+      "internal": 0.000115720082,
+      "switching": 0.000112819987,
+      "leakage": 6.63593125e-10,
+      "total": 0.000228540739
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 2.673054,
+      "internal": 1.158864,
+      "switching": 1.035299,
+      "leakage": 7e-06
+     },
+     "vectors": 210468
+    },
+    "rail_b": {
+     "pj_per_op": {
+      "dynamic": 22.185053,
+      "internal": 9.815695,
+      "switching": 11.698597,
+      "leakage": 8.5e-05
+     },
+     "watts": {
+      "internal": 0.000981569523,
+      "switching": 0.00116985966,
+      "leakage": 8.53188009e-09,
+      "total": 0.0021514378
+     },
+     "pj_per_op_no_wires": {
+      "dynamic": 21.342007,
+      "internal": 9.800608,
+      "switching": 10.870638,
+      "leakage": 8.5e-05
+     },
+     "vectors": 4096
+    }
+   }
+  }
+ },
+ "model": "model_data_gemma3_1b",
+ "prompt": "The quick brown fox jumps over the lazy dog, and then it runs back home",
+ "rows": [
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "shape": [
+    1024,
+    1152
+   ],
+   "rows": [
+    16,
+    41,
+    76,
+    275,
+    314,
+    520,
+    648,
+    865
+   ],
+   "tokens": 2,
+   "weights_simulated": 18432,
+   "mean_terms_tensor": 1.8372,
+   "stage_a_ops_per_weight": 1.8338,
+   "stage_b_ops_per_weight": 0.22222,
+   "lane_ops": [
+    18432,
+    14952,
+    416
+   ],
+   "rail_exp_base": 99,
+   "weight_exp_base": 99,
+   "weight_exp_span": 26,
+   "pj_per_op": {
+    "dense_bf16": 10.581,
+    "dense_exact": 17.9967,
+    "rail_a": 2.6851,
+    "rail_b": 19.1777
+   },
+   "ops": {
+    "dense_bf16": 18432,
+    "dense_exact": 18432,
+    "rail_a": 33800,
+    "rail_b": 4096
+   },
+   "netlist_output_mismatches": {
+    "dense_bf16": 0,
+    "dense_exact": 0,
+    "rail_a": 0,
+    "rail_b": 0
+   },
+   "per_weight": {
+    "dense_bf16": 10.6,
+    "dense_exact": 18.0,
+    "railnet": 9.2,
+    "railnet_stage_a": 4.9,
+    "railnet_stage_b": 4.3
+   },
+   "railnet_vs_dense_exact": 0.51,
+   "railnet_vs_dense_bf16": 0.868
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "shape": [
+    1152,
+    6912
+   ],
+   "rows": [
+    318,
+    623,
+    642,
+    724,
+    772,
+    835,
+    939,
+    1074
+   ],
+   "tokens": 2,
+   "weights_simulated": 110592,
+   "mean_terms_tensor": 1.8993,
+   "stage_a_ops_per_weight": 1.9031,
+   "stage_b_ops_per_weight": 0.03704,
+   "lane_ops": [
+    110592,
+    97632,
+    2244
+   ],
+   "rail_exp_base": 99,
+   "weight_exp_base": 99,
+   "weight_exp_span": 26,
+   "pj_per_op": {
+    "dense_bf16": 10.3122,
+    "dense_exact": 18.3184,
+    "rail_a": 2.7643,
+    "rail_b": 22.1851
+   },
+   "ops": {
+    "dense_bf16": 110592,
+    "dense_exact": 110592,
+    "rail_a": 210468,
+    "rail_b": 4096
+   },
+   "netlist_output_mismatches": {
+    "dense_bf16": 0,
+    "dense_exact": 0,
+    "rail_a": 0,
+    "rail_b": 0
+   },
+   "per_weight": {
+    "dense_bf16": 10.3,
+    "dense_exact": 18.3,
+    "railnet": 6.1,
+    "railnet_stage_a": 5.3,
+    "railnet_stage_b": 0.8
+   },
+   "railnet_vs_dense_exact": 0.332,
+   "railnet_vs_dense_bf16": 0.59
+  }
+ ],
+ "storage_bits_per_weight_per_token": {
+  "dense": {
+   "weight_read": 16,
+   "accumulator": "one register per output, written every MAC"
+  },
+  "railnet": {
+   "route_code_read": 11.39,
+   "stage_a_accumulator_read_write": "2 x 48 bits per route term (SRAM read-modify-write)",
+   "note": "the route code is read once for a batch of tokens; the accumulator traffic is per token"
+  }
+ },
+ "logic_per_weight_per_cycle": {
+  "dense_bf16": 11465.9968,
+  "dense_exact": 16102.944,
+  "railnet": {
+   "model.layers.0.self_attn.q_proj.weight": {
+    "K": 1152,
+    "logic": 11054,
+    "vs_dense_exact": 0.686,
+    "vs_dense_bf16": 0.964
+   },
+   "model.layers.0.mlp.down_proj.weight": {
+    "K": 6912,
+    "logic": 6572,
+    "vs_dense_exact": 0.408,
+    "vs_dense_bf16": 0.573
+   }
+  },
+  "railnet_accumulator_sram_bits_per_lane_group": 33792,
+  "railnet_accumulator_sram_6t_transistors": 202752
+ },
+ "rail_count_energy": {
+  "model.layers.0.self_attn.q_proj.weight": {
+   "K": 1152,
+   "by_rails": [
+    {
+     "rails": 128,
+     "mean_terms": 2.1275,
+     "energy_per_weight": 7.8,
+     "vs_dense_exact": 0.436
+    },
+    {
+     "rails": 256,
+     "mean_terms": 1.8372,
+     "energy_per_weight": 9.2,
+     "vs_dense_exact": 0.511
+    },
+    {
+     "rails": 512,
+     "mean_terms": 1.7268,
+     "energy_per_weight": 13.2,
+     "vs_dense_exact": 0.731
+    },
+    {
+     "rails": 1024,
+     "mean_terms": 1.614,
+     "energy_per_weight": 21.4,
+     "vs_dense_exact": 1.188
+    }
+   ],
+   "best_rails": 128
+  },
+  "model.layers.0.mlp.down_proj.weight": {
+   "K": 6912,
+   "by_rails": [
+    {
+     "rails": 128,
+     "mean_terms": 2.3889,
+     "energy_per_weight": 7.0,
+     "vs_dense_exact": 0.383
+    },
+    {
+     "rails": 256,
+     "mean_terms": 1.8993,
+     "energy_per_weight": 6.1,
+     "vs_dense_exact": 0.331
+    },
+    {
+     "rails": 512,
+     "mean_terms": 1.7837,
+     "energy_per_weight": 6.6,
+     "vs_dense_exact": 0.359
+    },
+    {
+     "rails": 1024,
+     "mean_terms": 1.5456,
+     "energy_per_weight": 7.6,
+     "vs_dense_exact": 0.413
+    }
+   ],
+   "best_rails": 256
+  }
+ },
+ "models": {
+  "per_op": {
+   "dense_bf16": 10.4,
+   "dense_exact": 18.2,
+   "rail_a": 2.7,
+   "rail_b": 20.7
+  },
+  "terms_mean": 1.8859,
+  "terms_max": 1.9279,
+  "models": [
+   {
+    "model": "SmolLM2-135M",
+    "stage_b_ops_per_weight": 0.375,
+    "vs_dense_exact": 0.71,
+    "vs_dense_bf16": 1.234,
+    "vs_dense_bf16_at_max_terms": 1.245
+   },
+   {
+    "model": "Gemma 3 270M",
+    "stage_b_ops_per_weight": 0.3176,
+    "vs_dense_exact": 0.645,
+    "vs_dense_bf16": 1.121,
+    "vs_dense_bf16_at_max_terms": 1.132
+   },
+   {
+    "model": "SmolLM2-360M",
+    "stage_b_ops_per_weight": 0.225,
+    "vs_dense_exact": 0.539,
+    "vs_dense_bf16": 0.937,
+    "vs_dense_bf16_at_max_terms": 0.948
+   },
+   {
+    "model": "Qwen2.5-0.5B",
+    "stage_b_ops_per_weight": 0.2176,
+    "vs_dense_exact": 0.531,
+    "vs_dense_bf16": 0.923,
+    "vs_dense_bf16_at_max_terms": 0.934
+   },
+   {
+    "model": "Gemma 3 1B",
+    "stage_b_ops_per_weight": 0.1685,
+    "vs_dense_exact": 0.475,
+    "vs_dense_bf16": 0.825,
+    "vs_dense_bf16_at_max_terms": 0.836
+   },
+   {
+    "model": "Llama 3.2 1B",
+    "stage_b_ops_per_weight": 0.0991,
+    "vs_dense_exact": 0.396,
+    "vs_dense_bf16": 0.688,
+    "vs_dense_bf16_at_max_terms": 0.699
+   },
+   {
+    "model": "Qwen2.5-3B",
+    "stage_b_ops_per_weight": 0.0952,
+    "vs_dense_exact": 0.391,
+    "vs_dense_bf16": 0.68,
+    "vs_dense_bf16_at_max_terms": 0.691
+   },
+   {
+    "model": "Gemma 3 4B",
+    "stage_b_ops_per_weight": 0.0806,
+    "vs_dense_exact": 0.375,
+    "vs_dense_bf16": 0.651,
+    "vs_dense_bf16_at_max_terms": 0.662
+   },
+   {
+    "model": "Llama 3.2 3B",
+    "stage_b_ops_per_weight": 0.0703,
+    "vs_dense_exact": 0.363,
+    "vs_dense_bf16": 0.631,
+    "vs_dense_bf16_at_max_terms": 0.642
+   },
+   {
+    "model": "Mistral 7B",
+    "stage_b_ops_per_weight": 0.0505,
+    "vs_dense_exact": 0.341,
+    "vs_dense_bf16": 0.592,
+    "vs_dense_bf16_at_max_terms": 0.603
+   },
+   {
+    "model": "Llama 3.1 8B",
+    "stage_b_ops_per_weight": 0.0505,
+    "vs_dense_exact": 0.341,
+    "vs_dense_bf16": 0.592,
+    "vs_dense_bf16_at_max_terms": 0.603
+   },
+   {
+    "model": "Qwen2.5-32B",
+    "stage_b_ops_per_weight": 0.0382,
+    "vs_dense_exact": 0.327,
+    "vs_dense_bf16": 0.568,
+    "vs_dense_bf16_at_max_terms": 0.578
+   },
+   {
+    "model": "Llama 3.1 70B",
+    "stage_b_ops_per_weight": 0.0251,
+    "vs_dense_exact": 0.312,
+    "vs_dense_bf16": 0.542,
+    "vs_dense_bf16_at_max_terms": 0.553
+   }
+  ]
+ },
+ "seconds": 116.7
+}

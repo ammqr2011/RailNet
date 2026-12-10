@@ -76,7 +76,8 @@ def main() -> int:
     from railnet.safetensors_reader import read_tensor_bits
 
     t0 = time.perf_counter()
-    arith = {r["tensor"]: r["switched_cap_per_op"] for r in json.load(open(a.energy))["rows"]}
+    arith = {r["tensor"]: r.get("switched_cap_per_op") or r["pj_per_op"]
+             for r in json.load(open(a.energy))["rows"]}
     stream_ref = {r["tensor"]: r for r in json.load(open(a.memory))["rows"]}
     acts = gl.capture_activations(a.model_dir, a.prompt, a.tokens)
     model_file = os.path.join(a.model_dir, "model.safetensors")

@@ -1,0 +1,90 @@
+{
+  "module": "railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_acc44_r256_l3",
+  "measured": "2026-12-09",
+  "evidence_tier": "PLACED & ROUTED (nextpnr-ecp5, one run per seed)",
+  "harness": {
+    "top": "RailNetCardTop (CDC + ResidentWeightTop, external DRAM weight port)",
+    "host_clock": "clk pin P3, 100.0 MHz (LPF FREQUENCY)",
+    "core_clock": "EHXPLLL from the 100 MHz pin, 62.5 MHz (CLKI_DIV, CLKFB_DIV, CLKOP_DIV = (8, 5, 10))",
+    "num_tiles": 4,
+    "rails": 256,
+    "codebook_depth": 8192,
+    "x_depth": 2048,
+    "prog_words": 1024,
+    "datapath": "bf16w",
+    "lanes": 3,
+    "codebook_banks": 1,
+    "route_w": 13,
+    "prog_port": "external",
+    "fp16_rails": true,
+    "overlap": false,
+    "codebook_share": 2,
+    "route_code_short": 10,
+    "rail_share": true,
+    "route_code_groups": 1,
+    "term_reg": true,
+    "batch": 1,
+    "rmw_reg": false,
+    "abort": true,
+    "acc_lanes": 3,
+    "defer_depth": 0,
+    "prog_entries": 1,
+    "scope": "fit, placement, routing and per-clock static timing of the whole card logic; NOT the PCIe hard IP / DMA, the DRAM controller, a physical board, or functional correctness"
+  },
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "runs": [
+    {
+      "seed": 1,
+      "status": "PNR_COMPLETED",
+      "timing_met": true,
+      "core_mhz": 87.73,
+      "host_mhz": 136.61,
+      "resources": {
+        "lut4": 16310,
+        "dff": 8147,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      }
+    },
+    {
+      "seed": 2,
+      "status": "PNR_COMPLETED",
+      "timing_met": true,
+      "core_mhz": 87.26,
+      "host_mhz": 146.11,
+      "resources": {
+        "lut4": 16310,
+        "dff": 8147,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      }
+    },
+    {
+      "seed": 3,
+      "status": "PNR_COMPLETED",
+      "timing_met": true,
+      "core_mhz": 86.16,
+      "host_mhz": 139.35,
+      "resources": {
+        "lut4": 16310,
+        "dff": 8147,
+        "dist_ram16": 0,
+        "ebr_bram18k": 59,
+        "dsp_mult18x18": 13
+      }
+    }
+  ],
+  "core_mhz": {
+    "min": 86.16,
+    "median": 87.26,
+    "max": 87.73
+  },
+  "all_met_timing": true,
+  "wall_s": 1474.6
+}

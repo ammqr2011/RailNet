@@ -411,8 +411,9 @@ def rail_count_energy(results: list, sweep_path: str = "results/rail_count_sweep
     out = {}
     for r in results:
         k = r["shape"][1]
-        ea, eb = r["switched_cap_per_op"]["rail_a"], r["switched_cap_per_op"]["rail_b"]
-        dense = r["switched_cap_per_op"]["dense_exact"]
+        op = r.get("switched_cap_per_op") or r["pj_per_op"]
+        ea, eb = op["rail_a"], op["rail_b"]
+        dense = op["dense_exact"]
         rows = []
         for s in sweep:
             if s["tensor"] != r["tensor"] or not s.get("exact"):
@@ -434,7 +435,7 @@ def model_projection(results: list, shapes_path: str = "results/mul_reduction_by
     terms a weight (mean, and its largest for a bound)."""
     if not (os.path.exists(shapes_path) and os.path.exists(campaign_path)):
         return {}
-    per = {k: float(np.mean([r["switched_cap_per_op"][k] for r in results]))
+    per = {k: float(np.mean([(r.get("switched_cap_per_op") or r["pj_per_op"])[k] for r in results]))
            for k in ("dense_bf16", "dense_exact", "rail_a", "rail_b")}
     ts = [m["compile"]["mean_terms_a_weight"] for m in json.load(open(campaign_path))["models"]
           if m.get("compile", {}).get("mean_terms_a_weight")]

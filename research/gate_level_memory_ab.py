@@ -153,6 +153,12 @@ def main() -> int:
                     help="a lane's N busiest rails in a separate N-word register file (0: none)")
     ap.add_argument("--energy", default="results/gate_level_energy_ab.json")
     ap.add_argument("--prompt", default="The quick brown fox jumps over the lazy dog, and then it runs back home")
+    ap.add_argument("--liberty", default=None,
+                    help="a cell library (sky130_fd_sc_hd): read ports and decoders mapped to it and their energy "
+                    "from OpenSTA, flip-flop energies from its dfxtp_1 / dlclkp_1 (research/sky130_power.py); "
+                    "--energy then names a --liberty run of gate_level_energy_ab.py")
+    ap.add_argument("--period-ns", type=float, default=10.0)
+    ap.add_argument("--wire-load", default="Small")
     ap.add_argument("--out", default="results/gate_level_memory_ab.json")
     a = ap.parse_args()
     tensors = a.tensor or ["model.layers.0.self_attn.q_proj.weight", "model.layers.0.mlp.down_proj.weight"]
@@ -162,11 +168,27 @@ def main() -> int:
     from railnet.safetensors_reader import read_tensor_bits
 
     t0 = time.perf_counter()
-    arith = {r["tensor"]: r["switched_cap_per_op"] for r in json.load(open(a.energy))["rows"]}
+    arith = {r["tensor"]: r.get("switched_cap_per_op") or r["pj_per_op"]
+             for r in json.load(open(a.energy))["rows"]}
     work = Path(tempfile.mkdtemp(prefix="gate_mem_"))
-    sims, trans = {}, {}
+    sims, trans, verilog = {}, {}, {}
+    sp = ff = None
+    clk_u, d_u, gate_u = CLK, D, 0.0
+    if a.liberty:
+        import sky130_power as sp
+
+        ff = sp.ff_energies(Path(a.liberty), a.period_ns)
+        clk_u, d_u, gate_u = ff["clock_pj"], ff["data_pj"], ff["gate_pj"]
+        print("flip-flop", ff, flush=True)
     for R in rail_counts + ([a.hot] if a.hot else []):
         for kind, comp in (("read", RailRead(R)), ("dec", RailWriteDecode(R))):
+            if sp:
+                syn = sp.synthesize(comp, f"{kind}{R}", work, Path(a.liberty))
+                sims[(kind, R)] = sp.LibSim(syn["netlist"], Path(a.liberty))
+                verilog[(kind, R)] = syn["verilog"]
+                trans[f"{kind}_{R}"] = {"cells": syn["cells"], "area_um2": syn["area_um2"]}
+                print(f"{kind} {R}: {syn['cells']} cells, {syn['area_um2']} um2", flush=True)
+                continue
             syn = gl.synthesize(f"{kind}{R}", work, comp)
             sims[(kind, R)] = gl.GateSim(syn["netlist"])
             trans[f"{kind}_{R}"] = syn["transistors"]
@@ -275,30 +297,44 @@ def main() -> int:
                     r_, d_, c_ = simulate_lane(ln, sims[("read", words)], sims[("dec", words)])
                     er, ed, n = er + r_, ed + d_, n + c_
                     flips, writes = flips + ln.flip, writes + ln.writes
+                if sp:  # the stage's reads and decodes, every lane's, priced by OpenSTA
+                    er = ed = 0.0
+                    for (kind, words), s_ in sims.items():
+                        if s_.vectors:
+                            pw = sp.sta_power(s_, verilog[(kind, words)], Path(a.liberty), a.period_ns, a.wire_load)
+                            e = pw["pj_per_op"]["dynamic"] * s_.vectors
+                            er, ed = (er + e, ed) if kind == "read" else (er, ed + e)
+                            s_.reset()
                 tot[stage] = {"reads": n, "read": er, "decode": ed, "flips": flips, "writes": writes}
-            res["stage_a"] = {"read_per_term": round(tot["a"]["read"] / tot["a"]["reads"], 1),
-                              "decode_per_term": round(tot["a"]["decode"] / tot["a"]["reads"], 1),
+            dg = 4 if sp else 1  # pJ or switched-capacitance units
+            res["stage_a"] = {"read_per_term": round(tot["a"]["read"] / tot["a"]["reads"], dg),
+                              "decode_per_term": round(tot["a"]["decode"] / tot["a"]["reads"], dg),
                               "bits_flipped_per_term": round(tot["a"]["flips"] / tot["a"]["writes"], 2)}
-            res["stage_b"] = {"read_per_rail": round(tot["b"]["read"] / tot["b"]["reads"], 1),
+            res["stage_b"] = {"read_per_rail": round(tot["b"]["read"] / tot["b"]["reads"], dg),
                               "bits_cleared_per_rail": round(tot["b"]["flips"] / tot["b"]["writes"], 2)}
 
-            def per_weight(clk, d):
+            def per_weight(clk, d, gate):
+                # a write clocks its word's ACC_W flip-flops through one clock gate (gate: 0 in the
+                # switched-capacitance proxy, a dlclkp_1's enabled cycle with --liberty)
                 mem = (tot["a"]["read"] + tot["a"]["decode"] + tot["b"]["read"] + tot["b"]["decode"]
                        + (tot["a"]["flips"] + tot["b"]["flips"]) * d
-                       + (tot["a"]["writes"] + tot["b"]["writes"]) * ACC_W * clk) / weights
+                       + (tot["a"]["writes"] + tot["b"]["writes"]) * (ACC_W * clk + gate)) / weights
                 arith_a = terms / weights * e_arith["rail_a"]
                 arith_b = (R / k) * e_arith["rail_b"]  # CLM-112's Stage B op (per-op energy at R rails taken as at 256)
                 return mem, arith_a + arith_b
 
             sens = {}
-            for label, clk, d in (("nominal", CLK, D), ("ff_x0.5", CLK / 2, D / 2), ("ff_x2", CLK * 2, D * 2)):
-                mem, ar = per_weight(clk, d)
+            for label, clk, d in (("nominal", clk_u, d_u), ("ff_x0.5", clk_u / 2, d_u / 2),
+                                  ("ff_x2", clk_u * 2, d_u * 2)):
+                mem, ar = per_weight(clk, d, gate_u * clk / clk_u)
                 dense = {}
                 for name, (flip, width) in dense_reg.items():
                     dense[name] = e_arith[name] + flip * d + width * clk
                 sens[label] = {
-                    "railnet_arith": round(ar, 1), "railnet_memory": round(mem, 1), "railnet_total": round(ar + mem, 1),
-                    "dense_exact_total": round(dense["dense_exact"], 1), "dense_bf16_total": round(dense["dense_bf16"], 1),
+                    "railnet_arith": round(ar, dg + 1), "railnet_memory": round(mem, dg + 1),
+                    "railnet_total": round(ar + mem, dg + 1),
+                    "dense_exact_total": round(dense["dense_exact"], dg + 1),
+                    "dense_bf16_total": round(dense["dense_bf16"], dg + 1),
                     "vs_dense_exact": round((ar + mem) / dense["dense_exact"], 3),
                     "vs_dense_bf16": round((ar + mem) / dense["dense_bf16"], 3),
                     "memory_share_of_railnet": round(mem / (ar + mem), 3),
@@ -314,10 +350,18 @@ def main() -> int:
         "description": "Gate-level A/B including the accumulators: RailNet's per-lane rail register files (read "
                        "multiplexer and write decoder synthesized and simulated on real streams, flip-flops as stated "
                        "constants) against the dense MACs' accumulator registers, on Gemma 3 1B layer-0 real data.",
-        "evidence_tier": "gate counts MEASURED; read / decode switching SIMULATED (zero-delay, real streams); "
-                         "flip-flop clock and data costs and energy per weight MODELLED",
-        "flip_flop_constants": {"clock_per_clocked_cycle": CLK, "data_per_toggle": D,
-                                "note": "units of the CLM-112 switched-capacitance proxy; varied x0.5 and x2"},
+        "evidence_tier": ("cells MEASURED (sky130_fd_sc_hd); read / decode switching SIMULATED (zero-delay, real "
+                          "streams) and priced by OpenSTA with the library; flip-flop and clock-gate energies from "
+                          "the library by OpenSTA; energy per weight SIMULATED with stated structure (a write clocks "
+                          "one word through one clock gate; no clock tree)" if sp else
+                          "gate counts MEASURED; read / decode switching SIMULATED (zero-delay, real streams); "
+                          "flip-flop clock and data costs and energy per weight MODELLED"),
+        "flip_flop_constants": ({"clock_pj": clk_u, "data_pj": d_u, "gate_pj": gate_u, "source": ff,
+                                 "note": "pJ, sky130 tt by OpenSTA; varied x0.5 and x2"} if sp else
+                                {"clock_per_clocked_cycle": CLK, "data_per_toggle": D,
+                                 "note": "units of the CLM-112 switched-capacitance proxy; varied x0.5 and x2"}),
+        **({"sky130": {"liberty": Path(a.liberty).name, "period_ns": a.period_ns, "wire_load": a.wire_load,
+                       "unit": "pJ"}} if sp else {}),
         "transistors": trans,
         "rows": results,
         "not_counted": "weight / route fetch (dense 16 bits a weight; RailNet its coded routes), the clock tree, "
