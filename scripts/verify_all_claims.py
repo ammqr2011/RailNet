@@ -1787,7 +1787,22 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (zero-delay switching on real operands, cell functions from the liberty) with a foundry library's characterized energies by OpenSTA; pre-layout (wire-load model), no glitches",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "Needs OpenSTA (OpenROAD's sta) and the sky130_fd_sc_hd liberty, not in the repository (litex-hub conda packages). The register files are standard-cell flip-flops with one clock gate a write; an SRAM macro or a latch-based file would read and write differently. Bit-group clock gating of the accumulators measured no gain (a write changes 3.1 of 4 eleven-bit groups).",
+        "notes": "Needs OpenSTA (OpenROAD's sta) and the sky130_fd_sc_hd liberty, not in the repository (litex-hub conda packages). The register files are standard-cell flip-flops with one clock gate a write; latch-based files give 6 % less (results/sky130_memory_hot32_latch_acc44.json). Bit-group clock gating of the accumulators measured no gain (a write changes 3.1 of 4 eleven-bit groups; results/sky130_memory_hot32_groups_acc44.json).",
+    },
+    {
+        "claim_id": "CLM-122",
+        "category": "Split Stage A accumulators: high bits only on a carry",
+        "claim": "Keeping the low 32 bits of each rail's sum in one register file and the high 12 in another, touched only when the low add carries or borrows, gives the same sums bit for bit and takes 12-14 % (17-19 % with latch files) off RailNet's energy a weight in sky130; with it RailNet costs 0.65-0.78x an exact dense MAC and 1.26-1.46x a BF16 MAC with every accumulator counted.",
+        "claimed_value": "Carry or borrow on 13.3 % (q_proj, 128 rails) and 5.1 % (down_proj, 256 rails) of terms; pJ a weight q_proj 21.6 -> 19.0 (latches 18.0), down_proj 18.6 -> 16.0 (15.1); every netlist (wide add, low add, high step) matched its golden model on every operation.",
+        "source": "research/split_accumulator_ab.py; research/gate_level_memory_ab.py; research/sky130_power.py; results/sky130_split_accumulator.json; results/sky130_split_accumulator_latch.json",
+        "reproduction_command": "RAILNET_ACC_W=44 python research/split_accumulator_ab.py --liberty <sky130_fd_sc_hd__tt_025C_1v80.lib> --out results/sky130_split_accumulator.json",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "netlist_mismatches all 0; split_vs_full below 0.9 on both tensors",
+        "actual_result": "CONFIRMED 2026-12-10: 0 mismatches; 0.881 (q_proj), 0.859 (down_proj)",
+        "evidence_tier": "SIMULATED (zero-delay switching on real Gemma 3 1B streams, sky130 liberty cell functions) priced by OpenSTA; flip-flop / latch / clock-gate energies from the library; pre-layout, no clock tree",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "An ASIC energy design: the FPGA card keeps one wide accumulator per rail in block RAM (no gain there). The RTL tile does not split its accumulators yet; the study builds both designs' datapaths and register files at gate level. The two parts are the same 44-bit sum, so Stage B reads both and nothing downstream changes.",
     },
 ]
 

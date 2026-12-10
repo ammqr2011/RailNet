@@ -22,9 +22,19 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   dosyası, 32 sıcak rail): enerji politikasında q_proj 21,8 (0,95× kesin, 1,78× BF16), down_proj 18,8 (0,80×,
   1,57×). Bellek RailNet'in üçte ikisi: terim başına okuma 3,1 + yazma saati 2,1 pJ, toplama 2,7 pJ. Flip-flop
   46,5 fJ/saat, 24,4 fJ/veri; mandal 33,0 fJ. **Bit grubu saat kapılama işe yaramadı** (ölçüldü: bir yazma 4 grubun
-  3,1'ini değiştiriyor). Mandal dosyası ve OpenRAM SRAM makrosu deneniyor.
+  3,1'ini değiştiriyor; RailNet −%1, yoğun yazmaçlar −%8).
+- **Bölünmüş sayaç (CLM-122, SİMÜLE, sky130):** her railin alt 32 biti her terimde okunup yazılıyor, üst 12 bit
+  yalnız alt toplama taşınca/borç alınca (q_proj terimlerinin %13,3'ü, down_proj'un %5,1'i); aynı toplam bit bit
+  (tüm netlistler 0 fark). Ağırlık başına q_proj 21,6 → 19,0 pJ, down_proj 18,6 → 16,0 (−%12 / −%14); **mandal
+  dosyalarıyla 18,0 / 15,1 → kesin yoğun MAC'in 0,78 / 0,65'i, BF16'nın 1,46 / 1,26 katı (tüm sayaçlar dahil)**.
+  Mandal tek başına −%6. Kalan en büyük kalem okuma (terim başına 2,3–2,6 pJ). OpenRAM SRAM makrosu fiyatlanamadı
+  (open_pdks paketinde makro kütüphanesi yok).
+- **İki terimli kart P&R'ı (4096 yan tablo, YERLEŞTİRİLDİ):** 55 EBR (59'a karşı), 16.951 LUT4 (+641), 8.221 DFF,
+  82,95 / 90,96 / 91,32 MHz, hepsi zamanlamayı tuttu.
+- Testler: donanım 60, birim 1.170 geçti → main ileri sarıldı.
 - Disk dolmuştu: yeniden kurulabilen plan önbelleği (18 GB) temizlendi.
-- Sıradaki: Qwen2.5-0.5B tam modeli iki terimli kartta (Verilator); okuma portunu ucuzlatmak; SRAM makrolu sayaç.
+- Sıradaki: Qwen2.5-0.5B tam modeli iki terimli kartta (Verilator, koşuyor); bölünmüş sayacı RTL'de (ASIC yolu)
+  ve okuma portunu ucuzlatmak; sunum/panoya sky130 sonuçları.
 
 ## YENİ (2026-12-09, /loop): sayaç genişliği, Qwen3 kartta, enerji iyileştirmeleri
 

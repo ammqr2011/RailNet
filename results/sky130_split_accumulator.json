@@ -1,0 +1,220 @@
+{
+ "description": "Split Stage A accumulators (low bits every term, high bits only on a carry or borrow) against one wide accumulator, on the same real Gemma 3 1B streams, in sky130 cells.",
+ "evidence_tier": "SIMULATED (zero-delay switching on real operands, liberty cell functions) and priced by OpenSTA with sky130_fd_sc_hd tt; flip-flop and clock-gate energies from the library; pre-layout, no glitches, no clock tree",
+ "acc_bits": 44,
+ "low_bits": 32,
+ "high_bits": 12,
+ "hot_rails": 32,
+ "storage": "flop",
+ "flip_flop": {
+  "clock_pj": 0.046528,
+  "data_pj": 0.024365,
+  "gate_pj": 0.046213,
+  "gate_off_pj": 0.026513,
+  "cells": {
+   "storage": "sky130_fd_sc_hd__dfxtp_1",
+   "gate": "sky130_fd_sc_hd__dlclkp_1"
+  }
+ },
+ "cells": {
+  "rail_a": {
+   "cells": 279,
+   "area_um2": 1891.8144
+  },
+  "low_add32": {
+   "cells": 268,
+   "area_um2": 1706.6368
+  },
+  "high_step12": {
+   "cells": 56,
+   "area_um2": 371.6064
+  },
+  "read128_44": {
+   "cells": 3326,
+   "area_um2": 26115.0464
+  },
+  "dec128": {
+   "cells": 148,
+   "area_um2": 974.6848
+  },
+  "read32_44": {
+   "cells": 1346,
+   "area_um2": 8823.4624
+  },
+  "dec32": {
+   "cells": 50,
+   "area_um2": 280.2688
+  },
+  "read128_32": {
+   "cells": 2461,
+   "area_um2": 19272.2336
+  },
+  "read32_32": {
+   "cells": 991,
+   "area_um2": 6446.1824
+  },
+  "read128_12": {
+   "cells": 1046,
+   "area_um2": 7941.3664
+  },
+  "read32_12": {
+   "cells": 396,
+   "area_um2": 2623.7664
+  },
+  "read256_44": {
+   "cells": 7198,
+   "area_um2": 54086.8736
+  },
+  "dec256": {
+   "cells": 404,
+   "area_um2": 2346.0
+  },
+  "read256_32": {
+   "cells": 5293,
+   "area_um2": 39818.1888
+  },
+  "read256_12": {
+   "cells": 2238,
+   "area_um2": 16537.1104
+  }
+ },
+ "rows": [
+  {
+   "tensor": "model.layers.0.self_attn.q_proj.weight",
+   "rails": 128,
+   "K": 1152,
+   "rows": [
+    16,
+    41,
+    76,
+    275,
+    314,
+    520,
+    648,
+    865
+   ],
+   "weights": 18432,
+   "terms_per_weight": 2.1308,
+   "carry_events_per_term": 0.133,
+   "netlist_mismatches": {
+    "rail_a": 0,
+    "low_add": 0,
+    "high_step": 0
+   },
+   "pj_per_op": {
+    "full_add": 2.5785,
+    "low_add": 2.2802,
+    "high_step": 0.3919,
+    "stage_b_rail": 19.1777
+   },
+   "stage_a_per_term": {
+    "full": {
+     "read": 3.0621,
+     "decode": 0.3808,
+     "clock": 2.0934,
+     "data": 0.3696,
+     "total": 5.9059
+    },
+    "split_low": {
+     "read": 2.2664,
+     "decode": 0.3808,
+     "clock": 1.5351,
+     "data": 0.3308,
+     "total": 4.513
+    },
+    "split_high": {
+     "read": 0.1501,
+     "decode": 0.0628,
+     "clock": 0.0804,
+     "data": 0.0389,
+     "total": 0.3322
+    }
+   },
+   "per_weight_pj": {
+    "full": 21.6019,
+    "split": 19.024,
+    "split_vs_full": 0.8807
+   },
+   "dense_pj_per_weight": {
+    "exact": 23.11563,
+    "bf16": 12.29404
+   },
+   "full_check_vs_memory_ab": 21.84414,
+   "vs_dense": {
+    "full_exact": 0.935,
+    "full_bf16": 1.757,
+    "split_exact": 0.823,
+    "split_bf16": 1.547
+   }
+  },
+  {
+   "tensor": "model.layers.0.mlp.down_proj.weight",
+   "rails": 256,
+   "K": 6912,
+   "rows": [
+    318,
+    623,
+    642,
+    724,
+    772,
+    835,
+    939,
+    1074
+   ],
+   "weights": 110592,
+   "terms_per_weight": 1.9031,
+   "carry_events_per_term": 0.0511,
+   "netlist_mismatches": {
+    "rail_a": 0,
+    "low_add": 0,
+    "high_step": 0
+   },
+   "pj_per_op": {
+    "full_add": 2.6599,
+    "low_add": 2.3577,
+    "high_step": 0.407,
+    "stage_b_rail": 22.1851
+   },
+   "stage_a_per_term": {
+    "full": {
+     "read": 3.3489,
+     "decode": 0.6654,
+     "clock": 2.0934,
+     "data": 0.3076,
+     "total": 6.4153
+    },
+    "split_low": {
+     "read": 2.5792,
+     "decode": 0.6654,
+     "clock": 1.5351,
+     "data": 0.2926,
+     "total": 5.0723
+    },
+    "split_high": {
+     "read": 0.0911,
+     "decode": 0.058,
+     "clock": 0.0309,
+     "data": 0.0149,
+     "total": 0.1949
+    }
+   },
+   "per_weight_pj": {
+    "full": 18.5913,
+    "split": 15.9617,
+    "split_vs_full": 0.8586
+   },
+   "dense_pj_per_weight": {
+    "exact": 23.38475,
+    "bf16": 11.99517
+   },
+   "full_check_vs_memory_ab": 18.80242,
+   "vs_dense": {
+    "full_exact": 0.795,
+    "full_bf16": 1.55,
+    "split_exact": 0.683,
+    "split_bf16": 1.331
+   }
+  }
+ ],
+ "seconds": 250.1
+}

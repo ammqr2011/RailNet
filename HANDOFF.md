@@ -354,8 +354,8 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       (`_side_layout`: üç terimli rotalar başta [kısa kodlu en sık 2^10 içindekiler] ve sonda iki blok, tam program
       kelimeleri), yetenek alanı `cb_side` (0xA8 [26:31]). Testler 7 + 6 geçti. Çalışma (2.533 tensör): blok düzeni
       akışa 0,000 bit/ağırlık; "hepsi sonda" 128 railde 0,26–0,42 bit. 4.096 girişlik yan tablo hepsine yetiyor; tile
-      başına 245.760 → 204.800 bit. P&R (4096 yan tablo, 44 bit): tohum 1'de 59 → 55 EBR, +641 LUT4, 90,96 MHz —
-      kalan tohumlar için `results/fpga_*_acc44_side4096_*_seeds_pnr.json`.
+      başına 245.760 → 204.800 bit. P&R (4096 yan tablo, 44 bit): 59 → 55 EBR, +641 LUT4, 82,95–91,32 MHz
+      (`results/fpga_*_acc44_side4096_*_seeds_pnr.json`).
       **Kalan:** Qwen2.5-0.5B tam modeli iki terimli kartta Verilator'da (`rtl_token_on_card_verilator.py --cb-side
       4096 ...`, ~10 GB, tek başına); kartların varsayılanını `cb_side=4096` yapmak mı (EBR −4, LUT +641).
    b) **sky130 gücü (CLM-121, kullanıcı onayıyla araçlar kuruldu):** scratchpad'de micromamba + OpenROAD 2.0-12381
@@ -365,7 +365,9 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       sıcak): enerji politikasında q_proj 21,8 (0,95× kesin, 1,78× BF16), down_proj 18,8 (0,80×, 1,57×). Bellek
       RailNet'in 2/3'ü; terim başına okuma 3,1 + yazma saati 2,1 pJ. **Bit grubu saat kapılama işe yaramadı**
       (yazma 4 grubun 3,1'ini değiştiriyor; 32 bit aktivasyonlar alt bitleri hep oynatıyor). Mandal (latch) tabanlı
-      dosya ve OpenRAM SRAM makrosu deneniyor. Sıradaki: okuma portunu ucuzlatmak (bölünmüş/bankalı okuma, hot dosya).
+      dosya −%6 (YAPILDI). **Bölünmüş sayaç (CLM-122):** alt 32 bit her terim, üst 12 bit yalnız taşmada (%5–13) →
+      −%12–14, mandalla −%17–19: 0,65–0,78× kesin, 1,26–1,46× BF16. SRAM makrosu: open_pdks paketinde yok.
+      Sıradaki: bölünmüş sayacı RTL'e (`StageALaneBatched` ASIC kipi) ve okuma portunu ucuzlatmak (2,3–2,6 pJ/terim).
    c) **44 bit kart P&R (YERLEŞTİRİLDİ):** aynı RTL'de 44 bit 16.310 LUT4 / 8.147 DFF / 59 EBR, 86,2–87,7 MHz;
       48 bit 16.917 / 8.403 / 59, 84,9–89,7 MHz.
    d) **Disk:** oturum payı dolmuştu; `railnet cache --clear plans` (18 GB, kendiliğinden yeniden kurulur) temizlendi.

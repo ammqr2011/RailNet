@@ -423,6 +423,10 @@ terms. It is now in the RTL, the driver and the card's capability registers:
 * **The card reports it** (`cb_side`, CAPS7 0xA8 [26:31]); the driver refuses a layer
   whose blocks need more side entries than the card has, and a driver configured for a
   different layout than the card's.
+* **On the FPGA** (`pnr_harness.py --cb-side 4096 --acc-w 44`, the 4-tile card, seeds 1-3,
+  `results/fpga_railnet_card4_bf16w_fp16_cbshare_code10_railshare_treg_acc44_side4096_r256_l3_seeds_pnr.json`):
+  **55 EBR against 59**, 16,951 LUT4 (+641, the block bounds and the side addresses), 8,221
+  DFF (+74), core 82.95 / 90.96 / 91.32 MHz (all met; 86.2-87.7 without the side table).
 
 Verified (SIMULATED): the decoders against the three-term entries on layers programmed one
 after another into the same bank and into both banks, one, two and four entries a write,
@@ -496,3 +500,39 @@ level with an exact dense MAC on short rows and 20 % below it on long ones, and 
 BF16 MAC, because the accumulators are two thirds of its energy. A term costs about 5.9 pJ
 of memory against a 2.7 pJ add: the read 3.1 (the one-hot port and the stored bits it
 loads), the write's clock 2.1 (44 flip-flops and a gate), the decode 0.4, the data 0.4.
+
+**What lowers the accumulators' cost** (sky130, OpenSTA, the same rows; pJ a weight under
+the energy policy, q_proj at 128 rails / down_proj at 256):
+
+| register files | q_proj | down_proj | vs exact dense | vs BF16 dense |
+|---|---|---|---|---|
+| flip-flops, one wide accumulator (as above) | 21.6 | 18.6 | 0.94 / 0.80 | 1.76 / 1.55 |
+| + bit-group clock gating (8 or 11 bits) | 22.2 | 18.6 | 1.05 / 0.88 | 1.80 / 1.57 |
+| latches (dlxtp_1) | 20.2 | 17.5 | 0.88 / 0.75 | 1.65 / 1.46 |
+| **split accumulator**, flip-flops | 19.0 | 16.0 | 0.82 / 0.68 | 1.55 / 1.33 |
+| **split accumulator, latches** | **18.0** | **15.1** | **0.78 / 0.65** | **1.46 / 1.26** |
+
+* **Bit-group clock gating does not pay** (`gate_level_memory_ab.py --clock-groups`,
+  `results/sky130_memory_hot32_groups_acc44.json`; the enables synthesized and simulated on
+  the real writes, the dense registers gated the same way). A Stage A write changes 3.1 of
+  a word's four 11-bit groups (4.2 of six 8-bit ones): a 32-bit activation moves the low 32
+  bits every time. RailNet saves 1 % and the dense registers 8 %, so the ratios get worse.
+* **Latches** (`--storage latch`, `results/sky130_memory_hot32_latch_acc44.json`): a
+  latch-based standard-cell memory writes for 33.0 fJ a bit against a flip-flop's 46.5;
+  6 % off RailNet's weight.
+* **The split accumulator** (`research/split_accumulator_ab.py`,
+  `results/sky130_split_accumulator{,_latch}.json`): the low 32 bits of each rail's sum in
+  one register file, read, added (`LowAdd`, 268 cells) and written every term; the high 12
+  in another, read, stepped by the carry or borrow (`HighStep`, 56 cells) and written only
+  when the low add carries or borrows -- **13.3 % of terms on q_proj, 5.1 % on down_proj**.
+  The adder's own carry is the enable: nothing to compare. {high, low} is the one wide
+  two's-complement sum bit for bit (every netlist matched its golden model on every
+  operation), so Stage B and the result are unchanged. A term's memory falls from 5.9 to
+  4.8 pJ on q_proj (read 3.06 -> 2.42, write clock 2.09 -> 1.62) and its add from 2.58 to
+  2.33: **-12 % / -14 % a weight**, and with latches -17 % / -19 %.
+
+With both, RailNet's weight costs 0.65-0.78x an exact dense MAC's and 1.26-1.46x a BF16
+MAC's with every accumulator and register counted. What is left is the read (2.3-2.6 pJ a
+term, the one-hot port and the stored bits it loads) and Stage B's rail on short rows.
+Not counted: the clock tree, wires after placement, glitches. An SRAM macro was not
+priced: the open_pdks package here carries no SRAM macro libraries.
