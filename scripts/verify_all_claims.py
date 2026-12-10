@@ -1774,6 +1774,21 @@ CLAIMS_DATABASE = [
         "status": "CONFIRMED",
         "notes": "A layer with more three-term routes than the card's side table is refused (none of the 13 compiles with 4,096 entries). The driver's route-table and streamed paths write codebooks in route order and refuse a two-term card; the resident path (load_resident) is the card's.",
     },
+    {
+        "claim_id": "CLM-121",
+        "category": "A weight's energy in a real cell library (sky130, OpenSTA)",
+        "claim": "Mapped to SkyWater 130 nm standard cells and priced by OpenSTA on real Gemma 3 1B data, RailNet's arithmetic costs 0.33-0.51x an exact dense MAC and 0.59-0.87x a BF16 MAC a weight; with its rail accumulators in flip-flop register files it is 0.80-0.95x the exact dense MAC and 1.57-1.78x the BF16 MAC under the energy rail policy, the accumulators two thirds of its energy.",
+        "claimed_value": "pJ a weight, sky130_fd_sc_hd tt, Small wire load, 44-bit accumulators: arithmetic q_proj dense BF16 10.6 / dense exact 18.0 / RailNet 9.2, down_proj 10.3 / 18.3 / 6.1. With accumulators and a 32-word hot file: q_proj at 128 rails 21.8 (exact 23.1, BF16 12.3), down_proj at 256 rails 18.8 (23.4, 12.0). Flip-flop 46.5 fJ a clocked cycle, 24.4 fJ a data toggle; clock gate 46.2 / 26.5 fJ. Every mapped netlist matched its golden model on every operation.",
+        "source": "research/sky130_power.py; research/gate_level_energy_ab.py --liberty; research/gate_level_memory_ab.py --liberty; results/sky130_energy_ab_acc44.json; results/sky130_memory_hot32_acc44.json; tests/unit/test_sky130_power.py",
+        "reproduction_command": "RAILNET_ACC_W=44 python research/gate_level_energy_ab.py --liberty <sky130_fd_sc_hd__tt_025C_1v80.lib> --out results/sky130_energy_ab_acc44.json",
+        "reproduction_timeout_s": 3600,
+        "expected_result": "netlist_output_mismatches all 0; down_proj railnet_vs_dense_exact below 0.4",
+        "actual_result": "CONFIRMED 2026-12-10: 0 mismatches; down_proj 0.332, q_proj 0.510",
+        "evidence_tier": "SIMULATED (zero-delay switching on real operands, cell functions from the liberty) with a foundry library's characterized energies by OpenSTA; pre-layout (wire-load model), no glitches",
+        "hardware_verified": False,
+        "status": "CONFIRMED",
+        "notes": "Needs OpenSTA (OpenROAD's sta) and the sky130_fd_sc_hd liberty, not in the repository (litex-hub conda packages). The register files are standard-cell flip-flops with one clock gate a write; an SRAM macro or a latch-based file would read and write differently. Bit-group clock gating of the accumulators measured no gain (a write changes 3.1 of 4 eleven-bit groups).",
+    },
 ]
 
 

@@ -393,25 +393,34 @@ endmodule
 """
 
 
-def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None) -> dict:
+_LATCH_NETLIST = _FF_NETLIST.replace("sky130_fd_sc_hd__dfxtp_1 r (.CLK(gclk)", "sky130_fd_sc_hd__dlxtp_1 r (.GATE(gclk)")
+
+
+def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None,
+                storage: str = "flop") -> dict:
     """A flip-flop's energies from the library, by OpenSTA (pJ): ``clock`` -- a clocked
     cycle of a dfxtp_1 (its clock pin's internal energy, both edges, and its clock pin's
     capacitance charged and discharged); ``data`` -- a data toggle (the flop's internal
     energy for a D and Q change, and its D pin's capacitance); ``gate`` -- a dlclkp_1 clock
-    gate's enabled cycle. Q's load is the reader's, counted there. Measured at two data
+    gate's enabled cycle (its own energy; the gated clock's net is the flops' clock pins,
+    in ``clock``); ``gate_off`` -- its cycle clocked but not enabled. ``storage="latch"``:
+    the same for a dlxtp_1 latch (a latch-based register file: the written word's latches
+    open for half a cycle), its enable pin in place of the clock pin. Q's load is the reader's, counted there. Measured at two data
     activities (a clock on a port: this OpenSTA takes activity a clock period)."""
     sta = sta or find_sta()
     work = Path(tempfile.mkdtemp(prefix="ff_"))
-    (work / "ff.v").write_text(_FF_NETLIST)
+    (work / "ff.v").write_text(_FF_NETLIST if storage == "flop" else _LATCH_NETLIST)
+    cell = "sky130_fd_sc_hd__dfxtp_1" if storage == "flop" else "sky130_fd_sc_hd__dlxtp_1"
+    clk_pin = "CLK" if storage == "flop" else "GATE"
     lib = Path(lib).resolve()
 
-    def run(act: float) -> dict:
+    def run(act: float, en: float = 1.0) -> dict:
         tcl = [
             f"read_liberty {lib}",
             f"read_verilog {work / 'ff.v'}",
             "link_design ff",
             f"create_clock -name clk -period {period_ns} [get_ports clk]",
-            "set_power_activity -input_ports {en} -activity 0 -duty 1",
+            f"set_power_activity -input_ports {{en}} -activity 0 -duty {en}",
             f"set_power_activity -input_ports {{d}} -activity {act} -duty 0.5",
             f"set_power_activity -pins {{r/Q}} -activity {act} -duty 0.5",
             "report_power -instances [get_cells {g r}] -digits 10",
@@ -427,15 +436,19 @@ def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None) -> d
                 rows[f[4]] = [float(x) for x in f[:4]]
         return rows
 
-    lo, hi = run(0.0), run(0.5)
+    lo, hi, off = run(0.0), run(0.5), run(0.0, en=0.0)
     to_pj = period_ns * 1e3
-    cells = liberty_cells(lib, ["sky130_fd_sc_hd__dfxtp_1"])["sky130_fd_sc_hd__dfxtp_1"]["caps"]
+    cells = liberty_cells(lib, [cell])[cell]["caps"]
     v2 = liberty_voltage(lib) ** 2
-    clock = lo["r"][0] * to_pj + cells.get("CLK", 0.0) * 1e-12 * v2 * 1e12  # two edges: C V^2
+    clock = lo["r"][0] * to_pj + cells.get(clk_pin, 0.0) * 1e-12 * v2 * 1e12  # two edges: C V^2
     data = (hi["r"][0] - lo["r"][0]) / 0.5 * to_pj + 0.5 * cells.get("D", 0.0) * v2
-    gate = (lo["g"][0] + lo["g"][1]) * to_pj
+    # the gate's own (internal) energy: its gated clock's net is the flops' clock pins, which
+    # ``clock`` counts
+    gate = lo["g"][0] * to_pj
+    gate_off = (off["g"][0] + off["g"][1]) * to_pj  # clocked, not enabled
     shutil.rmtree(work, ignore_errors=True)
     if not (1e-4 < data < 1.0 and 1e-4 < clock < 1.0):
         raise RuntimeError(f"implausible flip-flop energies: clock {clock} pJ, data {data} pJ")
     return {"clock_pj": round(clock, 6), "data_pj": round(data, 6), "gate_pj": round(gate, 6),
-            "cells": {"flop": "sky130_fd_sc_hd__dfxtp_1", "gate": "sky130_fd_sc_hd__dlclkp_1"}}
+            "gate_off_pj": round(gate_off, 6),
+            "cells": {"storage": cell, "gate": "sky130_fd_sc_hd__dlclkp_1"}}

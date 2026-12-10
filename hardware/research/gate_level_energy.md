@@ -438,3 +438,61 @@ padding after the end block moved the learnt base past it.
 The token-energy model now uses the built layout (20 + 10 x share bits, no stream cost;
 `results/energy_per_token_two_term.json`): Mistral 7B, HBM, B = 1 0.78-0.80x a dense
 BF16 design, on chip 0.98-1.15x.
+
+## In a real cell library: sky130 with OpenSTA (CLM-121)
+
+Every energy above was switched capacitance in generic CMOS gates, turned into picojoules
+by one 45 nm anchor, with stated flip-flop constants. With the user's approval the open
+tools are now installed (micromamba; OpenROAD 2.0-12381 with OpenSTA from the litex-hub
+channel; the SkyWater 130 nm high-density library's liberty files streamed out of the
+open_pdks package). `research/sky130_power.py`:
+
+1. Yosys maps each design to `sky130_fd_sc_hd` cells (`abc -liberty`, tie cells, buffers
+   for port aliases);
+2. the netlist is simulated on the same real streams with each cell's Boolean function
+   read from the liberty file (a precedence-correct parser, unit-tested), counting every
+   net's toggles and high time;
+3. OpenSTA prices those activities with the library's internal-power tables, pin
+   capacitances, the "Small" wire-load model and leakage (`report_power`); the input
+   ports' nets, which OpenSTA leaves to their (absent) drivers, are added as 1/2 C V^2 a
+   toggle from the pin capacitances (checked by hand against OpenSTA's own switching
+   power on the internal nets: 1.14 against 1.18 pJ an operation).
+
+Flip-flop and clock-gate energies come from the library the same way
+(`ff_energies`: a dfxtp_1 clocked through a dlclkp_1): **46.5 fJ a clocked cycle, 24.4 fJ
+a data toggle, 46.2 fJ an enabled clock gate, 26.5 fJ a disabled one**; a dlxtp_1 latch
+33.0 fJ a write, 27.5 fJ a toggle.
+
+**The arithmetic** (`gate_level_energy_ab.py --liberty`, 44-bit accumulators,
+`results/sky130_energy_ab_acc44.json`; every netlist matched its golden model on all
+operations):
+
+| sky130 tt, pJ | cells / um2 | a weight, q_proj (K 1,152) | a weight, down_proj (K 6,912) |
+|---|---|---|---|
+| dense BF16 MAC | 1,815 / 11,466 | 10.6 | 10.3 |
+| dense exact MAC | 2,301 / 16,103 | 18.0 | 18.3 |
+| RailNet (Stage A + B) | 279 + 3,391 / 1,892 + 24,204 | **9.2** (4.9 + 4.3) | **6.1** (5.3 + 0.8) |
+| RailNet / exact, / BF16 | | 0.51, 0.87 | 0.33, 0.59 |
+
+A dense BF16 MAC costs 3.7-3.9 Stage A adds and an exact one 6.6-6.7 (the generic-gate
+proxy said 3.4-3.5 and 5.7): the cell library is a little kinder to RailNet's adds than
+the proxy was. Area for a weight a cycle: 11,055 um2 for RailNet at K = 1,152 and 6,572 at
+6,912, against 11,466 (BF16) and 16,103 (exact).
+
+**With the accumulators** (`gate_level_memory_ab.py --liberty --hot 32`,
+`results/sky130_memory_hot32_acc44.json`): each lane's rails in a standard-cell register
+file of flip-flops (the one-hot read port 7,198 cells at 256 words), a write clocking one
+word through one clock gate, the dense MACs' accumulators in flip-flop registers.
+
+| sky130, pJ a weight | RailNet | of it memory | dense exact | dense BF16 | RailNet / exact, / BF16 |
+|---|---|---|---|---|---|
+| q_proj, 128 rails (energy policy) | 21.8 | 14.0 | 23.1 | 12.3 | 0.95, 1.78 |
+| q_proj, 256 rails | 23.9 | 14.7 | 23.1 | 12.3 | 1.03, 1.94 |
+| down_proj, 256 rails (energy policy) | 18.8 | 12.7 | 23.4 | 12.0 | **0.80, 1.57** |
+| down_proj, 128 rails | 20.4 | 13.4 | 23.4 | 12.0 | 0.87, 1.70 |
+
+The library confirms CLM-114's finding and sharpens it: with the accumulators RailNet is
+level with an exact dense MAC on short rows and 20 % below it on long ones, and 1.6-1.8x a
+BF16 MAC, because the accumulators are two thirds of its energy. A term costs about 5.9 pJ
+of memory against a 2.7 pJ add: the read 3.1 (the one-hot port and the stored bits it
+loads), the write's clock 2.1 (44 flip-flops and a gate), the decode 0.4, the data 0.4.

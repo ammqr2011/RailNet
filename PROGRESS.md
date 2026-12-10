@@ -1,7 +1,30 @@
-# RailNet — İlerleme Durumu (2026-12-05)
+# RailNet — İlerleme Durumu (2026-12-10)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ (2026-12-10, /loop): iki terimli codebook RTL'de, sky130 gerçek hücre gücü, 44 bit P&R
+
+- **İki terimli codebook kaydı + yan tablo (CLM-120, SİMÜLE; çalışma ÖLÇÜLDÜ):** codebook kelimesi 30 → 20 bit;
+  üç terimli rotaların üçüncü terimi yan tabloda, yalnız gerektiğinde okunuyor. Sürücü üç terimli rotaları iki
+  blokta yazıyor (kısa kodlu en sık 2^10 içindekiler başta, kalanı sonda), kod çözücü sınırları programlama
+  yazmalarından kendisi öğreniyor. İlk tasarım ("hepsi sonda") 128 raillik enerji politikası derlemelerinde
+  ağırlık akışına 0,26–0,42 bit/ağırlık (en kötü 1,0) ekliyordu; iki blok **2.533 tensörün hepsinde 0,000**.
+  4.096 girişlik yan tablo tüm tensörlere yetiyor (en çok 2.690 üç terimli rota); tile başına 245.760 → 204.800
+  codebook biti (−%17). Kod çözücü testleri 7, sürücü+kart RTL testleri 6 geçti (gerçek Gemma dilimi dahil).
+  ECP5'te (4096 yan tablo): tohum 1'de 59 → **55 EBR**, +641 LUT4, 90,96 MHz.
+- **44 bit kart aynı RTL'de 48'e karşı P&R (YERLEŞTİRİLDİ):** 16.310 / 16.917 LUT4 (−%3,6), 8.147 / 8.403 DFF
+  (−%3,0), 59 EBR ikisinde de, çekirdek 86,2–87,7 / 84,9–89,7 MHz.
+- **sky130 ile gerçek hücre gücü (CLM-121, kullanıcı onayıyla araçlar kuruldu):** micromamba + OpenROAD/OpenSTA +
+  sky130_fd_sc_hd liberty. Tasarımlar sky130 hücrelerine eşlendi, gerçek Gemma akışlarıyla liberty fonksiyonlarından
+  simüle edildi (0 uyumsuzluk), güç OpenSTA'dan. **Aritmetik (pJ/ağırlık):** yoğun BF16 10,3–10,6, kesin yoğun
+  18,0–18,3, **RailNet 9,2 (q_proj) / 6,1 (down_proj)** → 0,87× / 0,59× BF16. **Sayaçlarla** (flip-flop yazmaç
+  dosyası, 32 sıcak rail): enerji politikasında q_proj 21,8 (0,95× kesin, 1,78× BF16), down_proj 18,8 (0,80×,
+  1,57×). Bellek RailNet'in üçte ikisi: terim başına okuma 3,1 + yazma saati 2,1 pJ, toplama 2,7 pJ. Flip-flop
+  46,5 fJ/saat, 24,4 fJ/veri; mandal 33,0 fJ. **Bit grubu saat kapılama işe yaramadı** (ölçüldü: bir yazma 4 grubun
+  3,1'ini değiştiriyor). Mandal dosyası ve OpenRAM SRAM makrosu deneniyor.
+- Disk dolmuştu: yeniden kurulabilen plan önbelleği (18 GB) temizlendi.
+- Sıradaki: Qwen2.5-0.5B tam modeli iki terimli kartta (Verilator); okuma portunu ucuzlatmak; SRAM makrolu sayaç.
 
 ## YENİ (2026-12-09, /loop): sayaç genişliği, Qwen3 kartta, enerji iyileştirmeleri
 
