@@ -123,23 +123,23 @@ def group_stats(olds, news, width: int, group: int) -> tuple[int, int, int]:
     return changed, bits, n * len(olds)
 
 
-def mem_bits(states: np.ndarray) -> np.ndarray:
-    """(n, words) 48-bit words (int64, any sign) -> (n, words * 48) bool, word w at [w * 48, ...)."""
-    u = (states.astype(np.int64) & ((1 << ACC_W) - 1)).astype("<u8")
+def mem_bits(states: np.ndarray, width: int = ACC_W) -> np.ndarray:
+    """(n, words) words (int64, any sign) -> (n, words * width) bool, word w at [w * width, ...)."""
+    u = (states.astype(np.int64) & ((1 << width) - 1)).astype("<u8")
     b = np.unpackbits(u.view(np.uint8).reshape(states.shape[0], states.shape[1], 8), axis=2, bitorder="little")
-    return b[:, :, :ACC_W].reshape(states.shape[0], -1).astype(bool)
+    return b[:, :, :width].reshape(states.shape[0], -1).astype(bool)
 
 
-def popcount48(a: np.ndarray, b: np.ndarray) -> int:
-    x = (a.astype(np.int64) ^ b.astype(np.int64)) & ((1 << ACC_W) - 1)
+def popcount48(a: np.ndarray, b: np.ndarray, width: int = ACC_W) -> int:
+    x = (a.astype(np.int64) ^ b.astype(np.int64)) & ((1 << width) - 1)
     return int(np.unpackbits(x.astype("<u8").view(np.uint8)).sum())
 
 
 class Lane:
     """One lane's register file: its ops recorded, then simulated in chunks."""
 
-    def __init__(self, words: int):
-        self.words = words
+    def __init__(self, words: int, width: int = ACC_W):
+        self.words, self.width = words, width
         self.state = np.zeros(words, dtype=np.int64)
         self.addr: list[int] = []
         self.before: list[np.ndarray] = []
@@ -154,7 +154,7 @@ class Lane:
         self.before.append(self.state.copy())
         if new is not None:
             old = self.state[addr]
-            self.flip += popcount48(np.array([old]), np.array([new]))
+            self.flip += popcount48(np.array([old]), np.array([new]), self.width)
             self.state[addr] = new
             self.writes += 1
             self.wold.append(int(old))
@@ -172,7 +172,8 @@ def simulate_lane(lane: Lane, read_sim, dec_sim, chunk: int = 1024) -> tuple[flo
     for s in range(0, n, chunk):
         st = np.stack(lane.before[s : s + chunk])
         ad = np.array(lane.addr[s : s + chunk])
-        _, sw, prev_r = read_sim.run({"mem": mem_bits(st), "addr": gl.to_bits(ad.tolist(), aw)}, prev_r)
+        _, sw, prev_r = read_sim.run({"mem": mem_bits(st, lane.width), "addr": gl.to_bits(ad.tolist(), aw)},
+                                     prev_r)
         e_read += sw
         _, sw, prev_d = dec_sim.run({"addr": gl.to_bits(ad.tolist(), aw), "we": np.ones((len(ad), 1), bool)}, prev_d)
         e_dec += sw
