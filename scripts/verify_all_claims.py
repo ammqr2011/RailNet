@@ -1802,7 +1802,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SIMULATED (zero-delay switching on real Gemma 3 1B streams, sky130 liberty cell functions) priced by OpenSTA; flip-flop / latch / clock-gate energies from the library; pre-layout, no clock tree",
         "hardware_verified": False,
         "status": "CONFIRMED",
-        "notes": "An ASIC energy design: the FPGA card keeps one wide accumulator per rail in block RAM (no gain there). The RTL tile does not split its accumulators yet; the study builds both designs' datapaths and register files at gate level. The two parts are the same 44-bit sum, so Stage B reads both and nothing downstream changes.",
+        "notes": "An ASIC energy design (on the FPGA the accumulators are block RAM either way). In the RTL since 2026-12-10: StageALaneBatched(split_low) / RailNetBf16wTile ... ResidentWeightTop(acc_split=32), the high part read at the low stage on a carry and written a stage later with one-deep forwarding; tests/hardware/test_split_accumulator.py (11 passed; removing the forwarding fails 5) and test_bf16w_card_cosim.py -k split_accumulator (4 passed, a real Gemma 3 1B slice with a two-term codebook included). The two parts are the same 44-bit sum, so Stage B reads both and nothing downstream changes.",
     },
 ]
 

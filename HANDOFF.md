@@ -367,7 +367,8 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
       (yazma 4 grubun 3,1'ini değiştiriyor; 32 bit aktivasyonlar alt bitleri hep oynatıyor). Mandal (latch) tabanlı
       dosya −%6 (YAPILDI). **Bölünmüş sayaç (CLM-122):** alt 32 bit her terim, üst 12 bit yalnız taşmada (%5–13) →
       −%12–14, mandalla −%17–19: 0,65–0,78× kesin, 1,26–1,46× BF16. SRAM makrosu: open_pdks paketinde yok.
-      Sıradaki: bölünmüş sayacı RTL'e (`StageALaneBatched` ASIC kipi) ve okuma portunu ucuzlatmak (2,3–2,6 pJ/terim).
+      Bölünmüş sayaç RTL'de YAPILDI (`acc_split=32`, testli). Sıradaki: okuma portunu ucuzlatmak (2,3–2,6 pJ/terim),
+      sky130'da bir tile'ın OpenROAD ile yerleşimi (araçlar kurulu; OpenLane yok, akış betikleri yazılmalı).
    c) **44 bit kart P&R (YERLEŞTİRİLDİ):** aynı RTL'de 44 bit 16.310 LUT4 / 8.147 DFF / 59 EBR, 86,2–87,7 MHz;
       48 bit 16.917 / 8.403 / 59, 84,9–89,7 MHz.
    d) **Disk:** oturum payı dolmuştu; `railnet cache --clear plans` (18 GB, kendiliğinden yeniden kurulur) temizlendi.

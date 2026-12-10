@@ -532,7 +532,17 @@ the energy policy, q_proj at 128 rails / down_proj at 256):
   2.33: **-12 % / -14 % a weight**, and with latches -17 % / -19 %.
 
 With both, RailNet's weight costs 0.65-0.78x an exact dense MAC's and 1.26-1.46x a BF16
-MAC's with every accumulator and register counted. What is left is the read (2.3-2.6 pJ a
+MAC's with every accumulator and register counted.
+
+**In the RTL** (`StageALaneBatched(split_low)`, a card's `acc_split=32`): the high part's
+memory is read at the low stage when a token's low add carries or borrows, stepped and
+written a stage later, with one-deep forwarding for back-to-back carries on a rail;
+Stage B reads both memories. The lane matches golden sums with 8-bit low parts (a carry
+on most terms) on four rails, one and two tokens a term, with and without the registered
+write, and on two banks with Stage B reading one while Stage A fills the other (11
+tests; without the forwarding 5 fail); the driver and card RTL at `acc_split=32` are
+exact with and without `rmw_reg` and overlap, and on a real Gemma 3 1B slice with a
+two-term codebook (4 tests). What is left is the read (2.3-2.6 pJ a
 term, the one-hot port and the stored bits it loads) and Stage B's rail on short rows.
 Not counted: the clock tree, wires after placement, glitches. An SRAM macro was not
 priced: the open_pdks package here carries no SRAM macro libraries.

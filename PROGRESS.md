@@ -28,7 +28,9 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   (tüm netlistler 0 fark). Ağırlık başına q_proj 21,6 → 19,0 pJ, down_proj 18,6 → 16,0 (−%12 / −%14); **mandal
   dosyalarıyla 18,0 / 15,1 → kesin yoğun MAC'in 0,78 / 0,65'i, BF16'nın 1,46 / 1,26 katı (tüm sayaçlar dahil)**.
   Mandal tek başına −%6. Kalan en büyük kalem okuma (terim başına 2,3–2,6 pJ). OpenRAM SRAM makrosu fiyatlanamadı
-  (open_pdks paketinde makro kütüphanesi yok).
+  (open_pdks paketinde makro kütüphanesi yok). **RTL'de de var:** `StageALaneBatched(split_low)` /
+  kart `acc_split=32` — üst kısım taşmada okunup bir aşama sonra yazılıyor, ileri besleme bir derinlikte; şerit
+  testleri 11 (ileri besleme kaldırılınca 5'i düşüyor), kart testleri 4 (gerçek Gemma dilimi dahil) geçti.
 - **İki terimli kart P&R'ı (4096 yan tablo, YERLEŞTİRİLDİ):** 55 EBR (59'a karşı), 16.951 LUT4 (+641), 8.221 DFF,
   82,95 / 90,96 / 91,32 MHz, hepsi zamanlamayı tuttu.
 - Testler: donanım 60, birim 1.170 geçti → main ileri sarıldı.
