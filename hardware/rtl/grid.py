@@ -65,6 +65,7 @@ class RailNetGrid(wiring.Component):
         k_split: int = 1,
         acc_w: int | None = None,
         cb_side: int = 0,
+        acc_split: int = 0,
     ):
         # acc_w: the BF16-weight tiles' Stage A accumulator width (CARD_ACC_W by default)
         self.acc_w = int(acc_w or CARD_ACC_W)
@@ -108,7 +109,12 @@ class RailNetGrid(wiring.Component):
         # term_reg: each tile registers its decoded route terms before the lanes; Stage A is
         # a cycle deeper, which the top's drain waits for (stage_a_extra)
         self.term_reg = term_reg
-        self.stage_a_extra = int(term_reg) + int(rmw_reg)
+        # acc_split: split accumulators (bf16w_tile.StageALaneBatched split_low) write their
+        # high parts a stage after the low ones -- a cycle more of Stage A without rmw_reg
+        if acc_split and datapath != "bf16w":
+            raise ValueError("split accumulators are a BF16-weight grid option")
+        self.acc_split = acc_split
+        self.stage_a_extra = int(term_reg) + int(rmw_reg) + int(bool(acc_split) and not rmw_reg)
         if rmw_reg and datapath != "bf16w":
             raise ValueError("registered accumulator writes are a BF16-weight (exact) grid option")
         # rmw_reg: each lane writes its accumulator a cycle after computing it (a cycle more
@@ -370,6 +376,7 @@ class RailNetGrid(wiring.Component):
                     act_w=self.act_w,
                     acc_w=self.acc_w,
                     cb_side=0 if self.codebook_share == 2 else self.cb_side,
+                    acc_split=self.acc_split,
                     lanes=self.lanes,
                     stage_b="exact",
                     codebook_banks=self.codebook_banks,

@@ -62,7 +62,11 @@ class RailNetTop(wiring.Component):
         result_lanes: int = 1,
         acc_w: int | None = None,
         cb_side: int = 0,
+        acc_split: int = 0,
     ):
+        # acc_split = L > 0: split Stage A accumulators (RailNetGrid), a cycle more of drain
+        # without rmw_reg (the high parts are written a stage after the low ones)
+        self.acc_split = int(acc_split)
         # cb_side = S > 0: two-term codebook words, third terms in an S-entry side table
         # (RailNetGrid); reported, so the driver orders each codebook for it
         self.cb_side = int(cb_side)
@@ -96,7 +100,7 @@ class RailNetTop(wiring.Component):
         self.term_reg = term_reg
         # rmw_reg: the lanes write their accumulators a cycle after computing them (RailNetGrid)
         self.rmw_reg = rmw_reg
-        self.drain_cycles = 3 + int(term_reg) + int(rmw_reg)
+        self.drain_cycles = 3 + int(term_reg) + int(rmw_reg) + int(bool(acc_split) and not rmw_reg)
         if overlap and datapath != "bf16w":
             raise ValueError("overlapped passes are a BF16-weight (exact) grid option")
         # overlap: a pass's Stage B (the walk over the rails) and result readout run while
@@ -320,6 +324,7 @@ class RailNetTop(wiring.Component):
             k_split=self.k_split,
             acc_w=self.acc_w,
             cb_side=self.cb_side,
+            acc_split=self.acc_split,
         )
         # A soft reset (CTRL bit 1, a one-cycle pulse) aborts a pass wherever it is: the
         # pass FSM restarts, so no more beats enter the broadcaster and no Stage B or gather

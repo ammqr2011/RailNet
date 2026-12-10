@@ -773,9 +773,23 @@ class StageALaneBatched(wiring.Component):
         write_reg: bool = False,
         sram: str | None = None,
         rate: int = 1,
+        split_low: int = 0,
     ):
         if batch < 1:
             raise ValueError("a lane holds at least one token")
+        # split_low = L > 0: each rail's sum in two memories -- its low L bits, read, added and
+        # written every term, and its high acc_w - L bits, read, stepped by the low add's
+        # carry or borrow and written only when there is one (a stage later). {high, low} is
+        # the one acc_w-bit two's-complement sum bit for bit, so g_data is unchanged; a term
+        # touches the high memory on 5-13 % of Gemma 3 1B's terms (an ASIC saving: 12-14 % of
+        # a weight's energy in sky130, research/split_accumulator_ab.py, CLM-122). L >= act_w
+        # keeps a carry to one; the high write is a stage after the low one (without
+        # write_reg, Stage A is a cycle deeper).
+        if split_low and not (act_w <= split_low < acc_w):
+            raise ValueError("split_low must be at least act_w and below acc_w")
+        if split_low and (rate != 1 or sram is not None):
+            raise ValueError("split accumulators are inferred memories at one rail a cycle")
+        self.split_low = split_low
         # rate = R > 1: the accumulators are R memories, rail r in memory r mod R at word
         # r // R, so Stage B reads R rails a cycle (g_addr a group of R rails, g_data their
         # R words, rail g R + j at bits [j B acc_w, ...)); Stage A's read-modify-write takes
@@ -834,16 +848,23 @@ class StageALaneBatched(wiring.Component):
         B, AW, CW, R = self.batch, self.act_w, self.acc_w, self.rate  # noqa: N806
         sel_w = (R - 1).bit_length()
         words = self.rails // R
+        LW = self.split_low or CW  # noqa: N806 - the bits the read-modify-write keeps
+        HW = CW - LW  # noqa: N806
         rds, wrs = [], []  # [bank][memory]: the accumulator bank's R memories
+        hrds, hwrs = [], []  # split_low: [bank] the high parts' memory
         for k in range(self.banks):
             rk, wk = [], []
             for j in range(R):
                 name = f"mem{k}" if R == 1 else f"mem{k}_{j}"
-                rd, wr = _accumulator_memory(m, name, B * CW, words, self.sram)
+                rd, wr = _accumulator_memory(m, name, B * LW, words, self.sram)
                 rk.append(rd)
                 wk.append(wr)
             rds.append(rk)
             wrs.append(wk)
+            if HW:
+                hrd, hwr = _accumulator_memory(m, f"hmem{k}", B * HW, words, None)
+                hrds.append(hrd)
+                hwrs.append(hwr)
         if self.banks == 2:
             a_bank, b_bank = self.a_bank, self.b_bank
         else:
@@ -876,13 +897,13 @@ class StageALaneBatched(wiring.Component):
         ]
 
         r2_written_rail = Signal(self.ridx_w)
-        r2_written_data = Signal(B * CW)
+        r2_written_data = Signal(B * LW)
         r2_written_valid = Signal()
 
         def bank_data(k):  # the word bank k read for the term in the read-modify-write
             if R == 1:
                 return rds[k][0].data
-            data = Signal(B * CW, name=f"rmw_data{k}")
+            data = Signal(B * LW, name=f"rmw_data{k}")
             with m.Switch(r1_rail[:sel_w]):
                 for j in range(R):
                     with m.Case(j):
@@ -890,11 +911,11 @@ class StageALaneBatched(wiring.Component):
             return data
 
         bram_val = bank_data(0) if self.banks == 1 else Mux(a_bank, bank_data(1), bank_data(0))
-        effective_old = Signal(B * CW)
+        effective_old = Signal(B * LW)
         if self.write_reg:
             # w: the value computed last cycle, written this cycle (r2_written_* below);
             # w2: the one written last cycle, which a read issued then did not see
-            w2_data = Signal(B * CW)
+            w2_data = Signal(B * LW)
             m.d.sync += w2_data.eq(r2_written_data)
             hit_new, hit_old = Signal(), Signal()
             m.d.sync += [
@@ -907,13 +928,67 @@ class StageALaneBatched(wiring.Component):
         else:
             forward_hit = r2_written_valid & (r2_written_rail == r1_rail)
             m.d.comb += effective_old.eq(Mux(forward_hit, r2_written_data, bram_val))
-        new_val = Signal(B * CW)
+        new_val = Signal(B * LW)
+        ups, downs = [], []  # split_low: each token's carry or borrow out of its low bits
         for b in range(B):
             xb = r1_x[b * AW : (b + 1) * AW].as_signed()
+            if HW:
+                old = effective_old[b * LW : (b + 1) * LW]  # the low bits, unsigned
+                sb = Signal(signed(LW + 2), name=f"low_sum{b}")
+                up, down = Signal(name=f"up{b}"), Signal(name=f"down{b}")
+                m.d.comb += [
+                    sb.eq(old + Mux(r1_sign, -xb, xb)),
+                    new_val[b * LW : (b + 1) * LW].eq(sb[:LW]),
+                    up.eq(~sb[LW + 1] & sb[LW]),
+                    down.eq(sb[LW + 1]),
+                ]
+                ups.append(up)
+                downs.append(down)
+                continue
             old = effective_old[b * CW : (b + 1) * CW].as_signed()
             nb = Signal(signed(CW), name=f"new{b}")
             m.d.comb += [nb.eq(old + Mux(r1_sign, -xb, xb)), new_val[b * CW : (b + 1) * CW].eq(nb)]
-        group = [Cat(*(rds[k][j].data for j in range(R))) for k in range(self.banks)]
+        if HW:
+            # The high parts: read (at the low stage) only when some token carries or
+            # borrows, stepped and written a stage later. A read issued in the cycle the
+            # term before writes the same rail's high word misses that write: forwarded.
+            carry = Signal()
+            m.d.comb += carry.eq(r1_valid & ~flushing_sig & Cat(*ups, *downs).any())
+            h2_valid, h2_rail = Signal(), Signal(self.ridx_w)
+            h2_up, h2_down = Signal(B), Signal(B)
+            m.d.sync += [
+                h2_valid.eq(carry),
+                h2_rail.eq(r1_rail),
+                h2_up.eq(Cat(*ups)),
+                h2_down.eq(Cat(*downs)),
+            ]
+            hw_valid, hw_rail, hw_data = Signal(), Signal(self.ridx_w), Signal(B * HW)
+            hbram = hrds[0].data if self.banks == 1 else Mux(a_bank, hrds[1].data, hrds[0].data)
+            h_old = Signal(B * HW)
+            m.d.comb += h_old.eq(Mux(hw_valid & (hw_rail == h2_rail), hw_data, hbram))
+            h_new = Signal(B * HW)
+            for b in range(B):
+                hb = Signal(signed(HW), name=f"high_new{b}")
+                m.d.comb += [
+                    hb.eq(h_old[b * HW : (b + 1) * HW].as_signed() + h2_up[b] - h2_down[b]),
+                    h_new[b * HW : (b + 1) * HW].eq(hb),
+                ]
+            m.d.sync += [hw_valid.eq(h2_valid), hw_rail.eq(h2_rail), hw_data.eq(h_new)]
+
+            def full(k):  # bank k's words as Stage B reads them: each token's {high, low}
+                return Cat(
+                    *(
+                        Cat(
+                            rds[k][0].data[b * LW : (b + 1) * LW],
+                            hrds[k].data[b * HW : (b + 1) * HW],
+                        )
+                        for b in range(B)
+                    )
+                )
+
+            group = [full(k) for k in range(self.banks)]
+        else:
+            group = [Cat(*(rds[k][j].data for j in range(R))) for k in range(self.banks)]
         m.d.comb += self.g_data.eq(group[0] if self.banks == 1 else Mux(b_bank, group[1], group[0]))
         with m.If(r1_valid & ~flushing_sig):
             m.d.sync += [
@@ -958,6 +1033,18 @@ class StageALaneBatched(wiring.Component):
                     m.d.comb += [wr.en.eq(1), wr.addr.eq(word_of(wr_rail)), wr.data.eq(wr_data)]
                 with m.Elif(clear_k):
                     m.d.comb += [wr.en.eq(1), wr.addr.eq(clear_addr), wr.data.eq(0)]
+            if HW:
+                hrd, hwr = hrds[k], hwrs[k]
+                # the high read: Stage A's at the low stage (its rail), Stage B's otherwise
+                m.d.comb += hrd.addr.eq(
+                    Mux(a_owns & (~b_owns | r1_valid_any | h2_valid), r1_rail, self.g_addr)
+                )
+                with m.If(a_owns & flushing_sig):
+                    m.d.comb += [hwr.en.eq(1), hwr.addr.eq(fcnt), hwr.data.eq(0)]
+                with m.Elif(a_owns & h2_valid):
+                    m.d.comb += [hwr.en.eq(1), hwr.addr.eq(h2_rail), hwr.data.eq(h_new)]
+                with m.Elif(clear_k):
+                    m.d.comb += [hwr.en.eq(1), hwr.addr.eq(clear_addr), hwr.data.eq(0)]
         return m
 
 
@@ -1450,6 +1537,7 @@ class RailNetBf16wTile(wiring.Component):
         partial: bool = False,
         k_split: int = 1,
         cb_side: int = 0,
+        acc_split: int = 0,
     ):
         if stage_b not in ("exact", "float"):
             raise ValueError(f"stage_b must be 'exact' or 'float', not {stage_b!r}")
@@ -1503,6 +1591,11 @@ class RailNetBf16wTile(wiring.Component):
         if not external_decoder:
             side_entries_ok(cb_side, codebook_depth, lanes, prog_entries)
         self.cb_side = cb_side
+        # acc_split = L > 0: the lanes keep each rail's sum as its low L bits, written every
+        # term, and its high bits, written only on a carry (StageALaneBatched split_low)
+        if acc_split and stage_b != "exact":
+            raise ValueError("split accumulators are for the exact tile")
+        self.acc_split = acc_split
         self.rails, self.codebook_depth = rails, codebook_depth
         self.act_w, self.acc_w, self.lanes = act_w, acc_w, lanes
         self.stage_b, self.shift_max = stage_b, shift_max
@@ -1628,7 +1721,11 @@ class RailNetBf16wTile(wiring.Component):
                 shared_read_port=True,
                 banks=2 if self.overlap else 1,
             )
-            if self.batch == 1 and not self.rmw_reg and self.sram is None and self.stage_b_rate == 1
+            if self.batch == 1
+            and not self.rmw_reg
+            and self.sram is None
+            and self.stage_b_rate == 1
+            and not self.acc_split
             else StageALaneBatched(
                 rails=self.rails,
                 act_w=self.act_w,
@@ -1638,6 +1735,7 @@ class RailNetBf16wTile(wiring.Component):
                 write_reg=self.rmw_reg,
                 sram=self.sram,
                 rate=self.stage_b_rate,
+                split_low=self.acc_split,
             )
             for _ in range(self.acc_lanes)
         ]

@@ -86,12 +86,15 @@ class RtlSimBridge:
         k_split: int = 1,
         result_lanes: int = 1,
         cb_side: int = 0,
+        acc_split: int = 0,
     ):
         # cb_side: two-term codebook words and a side table of that many third terms
         # (hardware/rtl/bf16w_tile.py RouteDecoderN side) -- the resident tops
-        side_kw = {"cb_side": cb_side} if cb_side else {}
-        if cb_side and not resident_words:
-            raise NotImplementedError("the driver runs a two-term codebook card resident")
+        side_kw = ({"cb_side": cb_side} if cb_side else {}) | (
+            {"acc_split": acc_split} if acc_split else {}
+        )
+        if (cb_side or acc_split) and not resident_words:
+            raise NotImplementedError("the co-simulation builds these options on the resident card")
         # wide_x (batch > 1): the activations go in on the card's wide port (x_axis), an
         # input's B activations a beat, as the card's own dispatcher sends them -- the host's
         # s_axis takes them a token a beat

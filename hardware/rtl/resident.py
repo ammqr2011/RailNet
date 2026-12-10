@@ -174,6 +174,7 @@ class ResidentWeightTop(wiring.Component):
         result_lanes: int = 1,
         acc_w: int | None = None,
         cb_side: int = 0,
+        acc_split: int = 0,
     ):
         # result_lanes = P > 1 (batched, result_words > 1): while r_axis_sel and no top-k is
         # armed, the core's results leave P tokens a beat on r_axis (r_axis_tpar; lane u's R
@@ -279,6 +280,8 @@ class ResidentWeightTop(wiring.Component):
             acc_w=acc_w,
             # two-term codebook words and a side table of this many third terms (0: none)
             cb_side=cb_side,
+            # split Stage A accumulators: the low bits every term, the high on a carry
+            acc_split=acc_split,
         )
         self.batch = batch
         self.fp16_rails = fp16_rails

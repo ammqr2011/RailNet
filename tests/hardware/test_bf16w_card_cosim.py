@@ -489,6 +489,70 @@ def test_two_term_codebook_card_real_gemma_slice():
     assert writes == 6
 
 
+@pytest.mark.parametrize("rmw_reg,overlap", [(False, False), (True, False), (False, True)])
+def test_split_accumulator_card_is_exact(rmw_reg, overlap):
+    """acc_split = 32: every lane keeps each rail's sum as its low 32 bits (written every term)
+    and its high 12 (written only when the low add carries or borrows, a stage later;
+    hardware/rtl/bf16w_tile.py StageALaneBatched split_low). Full-range activations carry
+    often; two layers and the first again: every output the golden model's."""
+    rng = np.random.default_rng(53 + rmw_reg + 2 * overlap)
+    cts = [bf16_tensor(rng, 10, 40, max_terms=3), bf16_tensor(rng, 6, 24, max_terms=3)]
+    xs = [
+        rng.standard_normal(ct.in_features) * 2.0 ** rng.integers(-8, 4, ct.in_features)
+        for ct in cts
+    ]
+    bridge = RtlSimBridge(
+        datapath="bf16w",
+        lanes=3,
+        num_tiles=4,
+        rails=16,
+        codebook_depth=64,
+        resident_words=2048,
+        x_depth=128,
+        prog_words=512,
+        rmw_reg=rmw_reg,
+        overlap=overlap,
+        acc_split=32,
+    )
+    try:
+        drv = RailNetPCIeDriver(bridge=bridge)
+        for ct in cts:
+            drv.load_resident(ct)
+        ys = [drv.dispatch_linear(x, ct) for x, ct in zip(xs, cts, strict=True)]
+        ys.append(drv.dispatch_linear(xs[0], cts[0]))
+    finally:
+        bridge.close()
+    for y, x, ct in zip(ys, xs + xs[:1], cts + cts[:1], strict=True):
+        np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+
+
+def test_split_accumulator_card_real_gemma_slice():
+    """8 x 128 of layer-0 q_proj, real weights, on a card with split accumulators and a
+    two-term codebook: exact against the golden model."""
+    ct = _gemma_slice(8, 128)
+    if int(ct.max_terms) != 3:
+        pytest.skip("three-term routes expected")
+    x = np.random.default_rng(37).standard_normal(128)
+    y, info, writes, _ = _run_resident(
+        ct,
+        x,
+        num_tiles=4,
+        rails=int(ct.rail_count),
+        codebook_depth=1024,
+        resident_words=1024,
+        x_depth=128,
+        prog_words=2048,
+        lanes=3,
+        codebook_share=2,
+        cb_side=256,
+        rmw_reg=True,
+        acc_split=32,
+    )
+    assert info["sequencer"]
+    np.testing.assert_array_equal(y, golden(ct, x, lanes=3))
+    assert writes == 6
+
+
 @pytest.mark.parametrize("result_words", [1, 8])
 def test_the_top_k_unit_returns_the_layers_largest_results(result_words):
     """REG_TOPK: a resident layer's results go into the card's top-k unit, which returns
