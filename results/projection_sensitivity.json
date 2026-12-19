@@ -1,0 +1,390 @@
+{
+ "description": "The 4,096-tile projection's inputs and its sensitivity to memory, context, clock and tile count.",
+ "computed": "2026-12-19",
+ "evidence_tier": "MODELLED (research/main_design.py's model, fitted to RTL cycles) / SIMULATED (the 12-tile anchor's cycles)",
+ "design_point": {
+  "options": {
+   "engine": "overlapped",
+   "engine_w": 8,
+   "fused": true,
+   "pass_max": 1152,
+   "lm_head_on_card": true,
+   "layer_on_card": true,
+   "layer_unit_as_built": 8,
+   "result_words": 8
+  },
+  "tiles": 4096,
+  "clock_GHz": 1.0,
+  "context": 256,
+  "single_stream_tok_s": 1786.6,
+  "card_cycles_per_token": 556713,
+  "card_cycle_parts": {
+   "passes": 312464,
+   "fixed": 52677,
+   "codebook_engine": 0,
+   "layer_unit": 191572
+  },
+  "bound": "card compute"
+ },
+ "anchor_12_tiles": {
+  "gemma3_1b": {
+   "positions": [
+    0,
+    1
+   ],
+   "card_cycles_per_step": [
+    100489476,
+    100489452
+   ],
+   "linear_cycles_per_step": [
+    100362240,
+    100362034
+   ],
+   "layer_math_cycles_per_step": [
+    127236,
+    127418
+   ],
+   "tok_s_at": {
+    "ECP5-85F, nextpnr (routed)": 0.626,
+    "XC7A200T, Vivado (routed)": 0.628,
+    "XC7A200T, open flow bitstream": 0.544,
+    "sky130 tile, 9 corners (signed off)": 0.498
+   },
+   "ms_per_token_at": {
+    "ECP5-85F, nextpnr (routed)": 1597.9,
+    "XC7A200T, Vivado (routed)": 1593.0,
+    "XC7A200T, open flow bitstream": 1837.4,
+    "sky130 tile, 9 corners (signed off)": 2009.8
+   },
+   "model_same_configuration_cycles": 100407440,
+   "model_over_simulated": 0.9992,
+   "ideal_weight_cycles": 83312640,
+   "tile_utilization": 0.8291,
+   "main_design_options_on_12_tiles": {
+    "cycles": 84211039,
+    "tok_s_at_62_89_MHz": 0.747,
+    "tok_s_at_1_GHz": 11.87
+   }
+  },
+  "qwen2_5_0_5b": {
+   "positions": [
+    0,
+    1
+   ],
+   "card_cycles_per_step": [
+    52089664,
+    52090826
+   ],
+   "linear_cycles_per_step": [
+    52016580,
+    52016374
+   ],
+   "layer_math_cycles_per_step": [
+    73084,
+    74452
+   ],
+   "tok_s_at": {
+    "ECP5-85F, nextpnr (routed)": 1.207,
+    "XC7A200T, Vivado (routed)": 1.211,
+    "XC7A200T, open flow bitstream": 1.05,
+    "sky130 tile, 9 corners (signed off)": 0.96
+   },
+   "ms_per_token_at": {
+    "ECP5-85F, nextpnr (routed)": 828.3,
+    "XC7A200T, Vivado (routed)": 825.8,
+    "XC7A200T, open flow bitstream": 952.5,
+    "sky130 tile, 9 corners (signed off)": 1041.8
+   }
+  }
+ },
+ "design_point_needs": {
+  "weights": 999751680,
+  "coded_bits_per_weight": 11.3895,
+  "weight_GB_per_token": 1.4233,
+  "dense_bf16_GB_per_token": 1.9995,
+  "pass_us": 556.71,
+  "weight_GBps_to_keep_tiles_busy": 2556.7,
+  "kv_MB_per_token_by_context": {
+   "256": 20.45,
+   "1024": 47.19,
+   "4096": 84.93,
+   "8192": 135.27,
+   "32768": 437.26
+  },
+  "kv_GBps_at_design_rate_by_context": {
+   "256": 36.53,
+   "1024": 84.3,
+   "4096": 151.74,
+   "8192": 241.67,
+   "32768": 781.2
+  },
+  "hbm3_stacks_at_80pct_to_stream_weights": 3.9,
+  "resident_weight_Gbit": 11.39,
+  "resident_weight_kbit_per_tile": 2779.9,
+  "tile_codebook_kbit": 245.8,
+  "tile_accumulator_kbit": 36.9,
+  "activation_buffer_kbit_per_tile": 262.1,
+  "sram_mm2_for_resident_weights_by_node": {
+   "N28 (0.127 um^2 cell)": 2423,
+   "N7 (0.027 um^2)": 513,
+   "N5 (0.021 um^2)": 398
+  }
+ },
+ "delivery": {
+  "need_GBps_weights_and_kv_at_256": 2593.2,
+  "rows": [
+   {
+    "delivered_fraction_of_need": 1.0,
+    "GBps": 2593.2,
+    "single_stream_tok_s": 1786.5,
+    "bound": "weight memory"
+   },
+   {
+    "delivered_fraction_of_need": 0.75,
+    "GBps": 1944.9,
+    "single_stream_tok_s": 1341.7,
+    "bound": "weight memory"
+   },
+   {
+    "delivered_fraction_of_need": 0.5,
+    "GBps": 1296.6,
+    "single_stream_tok_s": 895.6,
+    "bound": "weight memory"
+   },
+   {
+    "delivered_fraction_of_need": 0.25,
+    "GBps": 648.3,
+    "single_stream_tok_s": 448.4,
+    "bound": "weight memory"
+   },
+   {
+    "delivered_fraction_of_need": 0.1,
+    "GBps": 259.3,
+    "single_stream_tok_s": 179.5,
+    "bound": "weight memory"
+   }
+  ],
+  "memories": [
+   {
+    "memory": "DDR4-3200 x64",
+    "usable_GBps": 20.5,
+    "railnet_tok_s": 14.2,
+    "railnet_bound": "weight memory",
+    "dense_bf16_same_tiles_tok_s": 10.1,
+    "railnet_over_dense": 1.406
+   },
+   {
+    "memory": "LPDDR5X-8533 x128",
+    "usable_GBps": 109.2,
+    "railnet_tok_s": 75.6,
+    "railnet_bound": "weight memory",
+    "dense_bf16_same_tiles_tok_s": 54.1,
+    "railnet_over_dense": 1.397
+   },
+   {
+    "memory": "GDDR6 256-bit 16 Gb/s",
+    "usable_GBps": 409.6,
+    "railnet_tok_s": 283.5,
+    "railnet_bound": "weight memory",
+    "dense_bf16_same_tiles_tok_s": 202.7,
+    "railnet_over_dense": 1.399
+   },
+   {
+    "memory": "HBM3 one stack (6.4 Gb/s)",
+    "usable_GBps": 655.4,
+    "railnet_tok_s": 453.3,
+    "railnet_bound": "weight memory",
+    "dense_bf16_same_tiles_tok_s": 324.1,
+    "railnet_over_dense": 1.399
+   },
+   {
+    "memory": "HBM3 four stacks",
+    "usable_GBps": 2621.4,
+    "railnet_tok_s": 1786.6,
+    "railnet_bound": "card compute",
+    "dense_bf16_same_tiles_tok_s": 1292.7,
+    "railnet_over_dense": 1.382
+   }
+  ],
+  "resident_dense_bf16_same_tiles_tok_s": 1786.6
+ },
+ "context": [
+  {
+   "context": 256,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 191572,
+   "card_cycles_per_token": 556713,
+   "resident_tok_s": 1786.6,
+   "one_hbm3_stack_tok_s": 453.3,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 256,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 171957,
+   "card_cycles_per_token": 537098,
+   "resident_tok_s": 1851.5,
+   "one_hbm3_stack_tok_s": 453.3,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 1024,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 277080,
+   "card_cycles_per_token": 642221,
+   "resident_tok_s": 1549.9,
+   "one_hbm3_stack_tok_s": 445.1,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 1024,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 231814,
+   "card_cycles_per_token": 596955,
+   "resident_tok_s": 1666.8,
+   "one_hbm3_stack_tok_s": 445.1,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 4096,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 397797,
+   "card_cycles_per_token": 762938,
+   "resident_tok_s": 1305.6,
+   "one_hbm3_stack_tok_s": 433.9,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 4096,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 316318,
+   "card_cycles_per_token": 681460,
+   "resident_tok_s": 1461.0,
+   "one_hbm3_stack_tok_s": 433.9,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 8192,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 558754,
+   "card_cycles_per_token": 923895,
+   "resident_tok_s": 1078.9,
+   "one_hbm3_stack_tok_s": 420.0,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 8192,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 428991,
+   "card_cycles_per_token": 794132,
+   "resident_tok_s": 1254.5,
+   "one_hbm3_stack_tok_s": 420.0,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 32768,
+   "attention_lanes": 8,
+   "layer_unit_cycles": 1524492,
+   "card_cycles_per_token": 1889633,
+   "resident_tok_s": 528.4,
+   "one_hbm3_stack_tok_s": 351.9,
+   "one_hbm3_bound": "weight memory"
+  },
+  {
+   "context": 32768,
+   "attention_lanes": 16,
+   "layer_unit_cycles": 1105028,
+   "card_cycles_per_token": 1470169,
+   "resident_tok_s": 678.8,
+   "one_hbm3_stack_tok_s": 351.9,
+   "one_hbm3_bound": "weight memory"
+  }
+ ],
+ "clock": [
+  {
+   "clock_MHz": 50.0,
+   "resident_tok_s": 89.8,
+   "one_hbm3_stack_tok_s": 89.8
+  },
+  {
+   "clock_MHz": 100.0,
+   "resident_tok_s": 179.5,
+   "one_hbm3_stack_tok_s": 179.5
+  },
+  {
+   "clock_MHz": 250.0,
+   "resident_tok_s": 448.5,
+   "one_hbm3_stack_tok_s": 448.5
+  },
+  {
+   "clock_MHz": 500.0,
+   "resident_tok_s": 895.7,
+   "one_hbm3_stack_tok_s": 453.3
+  },
+  {
+   "clock_MHz": 1000.0,
+   "resident_tok_s": 1786.6,
+   "one_hbm3_stack_tok_s": 453.3
+  }
+ ],
+ "tile_count": {
+  "dispatches_per_token": 105,
+  "rows": [
+   {
+    "tiles": 12,
+    "card_cycles_per_token": 84211039,
+    "result_gather_cycles": 0,
+    "broadcast_tree_levels": 2,
+    "broadcast_latency_cycles_per_token": 210,
+    "resident_tok_s": 11.9,
+    "one_result_word_cycles_per_token": 84211039,
+    "one_result_word_tok_s": 11.9,
+    "resident_weight_kbit_per_tile": 948889.3
+   },
+   {
+    "tiles": 256,
+    "card_cycles_per_token": 4193585,
+    "result_gather_cycles": 0,
+    "broadcast_tree_levels": 4,
+    "broadcast_latency_cycles_per_token": 420,
+    "resident_tok_s": 238.3,
+    "one_result_word_cycles_per_token": 4193585,
+    "one_result_word_tok_s": 238.3,
+    "resident_weight_kbit_per_tile": 44479.2
+   },
+   {
+    "tiles": 1024,
+    "card_cycles_per_token": 1289459,
+    "result_gather_cycles": 0,
+    "broadcast_tree_levels": 5,
+    "broadcast_latency_cycles_per_token": 525,
+    "resident_tok_s": 773.7,
+    "one_result_word_cycles_per_token": 1289459,
+    "one_result_word_tok_s": 773.7,
+    "resident_weight_kbit_per_tile": 11119.8
+   },
+   {
+    "tiles": 4096,
+    "card_cycles_per_token": 556713,
+    "result_gather_cycles": 0,
+    "broadcast_tree_levels": 6,
+    "broadcast_latency_cycles_per_token": 630,
+    "resident_tok_s": 1786.6,
+    "one_result_word_cycles_per_token": 1062857,
+    "one_result_word_tok_s": 938.2,
+    "resident_weight_kbit_per_tile": 2779.9
+   },
+   {
+    "tiles": 8192,
+    "card_cycles_per_token": 429003,
+    "result_gather_cycles": 0,
+    "broadcast_tree_levels": 7,
+    "broadcast_latency_cycles_per_token": 735,
+    "resident_tok_s": 2314.8,
+    "one_result_word_cycles_per_token": 1032587,
+    "one_result_word_tok_s": 965.6,
+    "resident_weight_kbit_per_tile": 1390.0
+   }
+  ]
+ }
+}

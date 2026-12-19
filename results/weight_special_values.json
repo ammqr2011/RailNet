@@ -1,0 +1,73 @@
+{
+ "description": "Special values among the checkpoints' BF16 weights: signed zeros, subnormals, NaN, Inf.",
+ "measured": "2026-12-19",
+ "evidence_tier": "MEASURED (every 2-D BF16 tensor of each checkpoint)",
+ "models": {
+  "gemma3_270m": {
+   "weights": 268042240,
+   "pos_zero": 0,
+   "neg_zero": 0,
+   "subnormal": 0,
+   "nan": 0,
+   "inf": 0,
+   "tensors": 127,
+   "tensors_with_subnormals": 0,
+   "weight_binades_span_max": 32
+  },
+  "gemma3_1b": {
+   "weights": 999751680,
+   "pos_zero": 0,
+   "neg_zero": 0,
+   "subnormal": 0,
+   "nan": 0,
+   "inf": 0,
+   "tensors": 183,
+   "tensors_with_subnormals": 0,
+   "weight_binades_span_max": 36
+  },
+  "qwen2_5_0_5b": {
+   "weights": 493961216,
+   "pos_zero": 0,
+   "neg_zero": 0,
+   "subnormal": 0,
+   "nan": 0,
+   "inf": 0,
+   "tensors": 169,
+   "tensors_with_subnormals": 0,
+   "weight_binades_span_max": 32
+  },
+  "qwen3_0_6b": {
+   "weights": 751566848,
+   "pos_zero": 0,
+   "neg_zero": 0,
+   "subnormal": 0,
+   "nan": 0,
+   "inf": 0,
+   "tensors": 198,
+   "tensors_with_subnormals": 0,
+   "weight_binades_span_max": 35
+  },
+  "smollm2_135m": {
+   "weights": 134479872,
+   "pos_zero": 0,
+   "neg_zero": 0,
+   "subnormal": 0,
+   "nan": 0,
+   "inf": 0,
+   "tensors": 211,
+   "tensors_with_subnormals": 0,
+   "weight_binades_span_max": 32
+  },
+  "smollm2_360m": {
+   "weights": 361758720,
+   "pos_zero": 0,
+   "neg_zero": 0,
+   "subnormal": 0,
+   "nan": 0,
+   "inf": 0,
+   "tensors": 225,
+   "tensors_with_subnormals": 0,
+   "weight_binades_span_max": 32
+  }
+ }
+}

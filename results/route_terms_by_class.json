@@ -1,0 +1,904 @@
+{
+ "description": "Route terms, busiest rail and per-token traffic by tensor class (compiled artifacts).",
+ "measured": "2026-12-19",
+ "evidence_tier": "MEASURED (counts over the compiled artifacts)",
+ "stream_code": {
+  "short_bits": 10,
+  "long_bits": 13,
+  "flag_bits": 1
+ },
+ "codebook_word_bits": 30,
+ "models": {
+  "compiled": {
+   "model": "gemma3_text",
+   "source": "model_data_gemma3_1b",
+   "classes": {
+    "q_proj": {
+     "tensors": 26,
+     "weights": 30670848,
+     "terms_share_1_2_3": [
+      0.15064,
+      0.84663,
+      0.00273
+     ],
+     "mean_terms": 1.8521,
+     "routes_mean": 3580.7,
+     "routes_max": 3927,
+     "three_term_row_max": 54,
+     "busiest_rail_max": 341,
+     "busiest_rail_median_row_median": 151.5,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 28.6,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 349129845,
+      "codebook": 2792910,
+      "rails": 106496,
+      "activations_and_results": 1810432,
+      "railnet_weight_side": 352029251,
+      "dense_bf16_weights": 490733568
+     },
+     "weight_side_bits_per_weight": 11.4776,
+     "route_stream_bits_per_weight": 11.3831,
+     "codebook_and_rails_bits_per_weight": 0.0945,
+     "railnet_over_dense_bf16": 0.7174
+    },
+    "k_proj": {
+     "tensors": 26,
+     "weights": 7667712,
+     "terms_share_1_2_3": [
+      0.18933,
+      0.80898,
+      0.00169
+     ],
+     "mean_terms": 1.8124,
+     "routes_mean": 2945.8,
+     "routes_max": 3306,
+     "three_term_row_max": 22,
+     "busiest_rail_max": 341,
+     "busiest_rail_median_row_median": 173.75,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 35.217,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 87124719,
+      "codebook": 2297760,
+      "rails": 106496,
+      "activations_and_results": 1171456,
+      "railnet_weight_side": 89528975,
+      "dense_bf16_weights": 122683392
+     },
+     "weight_side_bits_per_weight": 11.6761,
+     "route_stream_bits_per_weight": 11.3625,
+     "codebook_and_rails_bits_per_weight": 0.3136,
+     "railnet_over_dense_bf16": 0.7298
+    },
+    "v_proj": {
+     "tensors": 26,
+     "weights": 7667712,
+     "terms_share_1_2_3": [
+      0.19355,
+      0.80511,
+      0.00134
+     ],
+     "mean_terms": 1.8078,
+     "routes_mean": 2835.9,
+     "routes_max": 3100,
+     "three_term_row_max": 23,
+     "busiest_rail_max": 377,
+     "busiest_rail_median_row_median": 186.5,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 41.418,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 86728080,
+      "codebook": 2211990,
+      "rails": 106496,
+      "activations_and_results": 1171456,
+      "railnet_weight_side": 89046566,
+      "dense_bf16_weights": 122683392
+     },
+     "weight_side_bits_per_weight": 11.6132,
+     "route_stream_bits_per_weight": 11.3108,
+     "codebook_and_rails_bits_per_weight": 0.3024,
+     "railnet_over_dense_bf16": 0.7258
+    },
+    "o_proj": {
+     "tensors": 26,
+     "weights": 30670848,
+     "terms_share_1_2_3": [
+      0.15254,
+      0.83972,
+      0.00774
+     ],
+     "mean_terms": 1.8552,
+     "routes_mean": 3607.7,
+     "routes_max": 4093,
+     "three_term_row_max": 111,
+     "busiest_rail_max": 266,
+     "busiest_rail_median_row_median": 140.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 29.087,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 348316038,
+      "codebook": 2813970,
+      "rails": 106496,
+      "activations_and_results": 1810432,
+      "railnet_weight_side": 351236504,
+      "dense_bf16_weights": 490733568
+     },
+     "weight_side_bits_per_weight": 11.4518,
+     "route_stream_bits_per_weight": 11.3566,
+     "codebook_and_rails_bits_per_weight": 0.0952,
+     "railnet_over_dense_bf16": 0.7157
+    },
+    "gate_proj": {
+     "tensors": 26,
+     "weights": 207028224,
+     "terms_share_1_2_3": [
+      0.12181,
+      0.86549,
+      0.01271
+     ],
+     "mean_terms": 1.8909,
+     "routes_mean": 4592.7,
+     "routes_max": 4780,
+     "three_term_row_max": 123,
+     "busiest_rail_max": 343,
+     "busiest_rail_median_row_median": 149.5,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 30.301,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 2364397794,
+      "codebook": 3582300,
+      "rails": 106496,
+      "activations_and_results": 6709248,
+      "railnet_weight_side": 2368086590,
+      "dense_bf16_weights": 3312451584
+     },
+     "weight_side_bits_per_weight": 11.4385,
+     "route_stream_bits_per_weight": 11.4207,
+     "codebook_and_rails_bits_per_weight": 0.0178,
+     "railnet_over_dense_bf16": 0.7149
+    },
+    "up_proj": {
+     "tensors": 26,
+     "weights": 207028224,
+     "terms_share_1_2_3": [
+      0.12679,
+      0.86086,
+      0.01235
+     ],
+     "mean_terms": 1.8856,
+     "routes_mean": 4492.9,
+     "routes_max": 4644,
+     "three_term_row_max": 66,
+     "busiest_rail_max": 297,
+     "busiest_rail_median_row_median": 162.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 29.002,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 2360904039,
+      "codebook": 3504450,
+      "rails": 106496,
+      "activations_and_results": 6709248,
+      "railnet_weight_side": 2364514985,
+      "dense_bf16_weights": 3312451584
+     },
+     "weight_side_bits_per_weight": 11.4212,
+     "route_stream_bits_per_weight": 11.4038,
+     "codebook_and_rails_bits_per_weight": 0.0174,
+     "railnet_over_dense_bf16": 0.7138
+    },
+    "down_proj": {
+     "tensors": 26,
+     "weights": 207028224,
+     "terms_share_1_2_3": [
+      0.13119,
+      0.85838,
+      0.01043
+     ],
+     "mean_terms": 1.8792,
+     "routes_mean": 4368.0,
+     "routes_max": 4756,
+     "three_term_row_max": 215,
+     "busiest_rail_max": 1446,
+     "busiest_rail_median_row_median": 915.0,
+     "accumulator_bits_needed": 43,
+     "rail_load_max_over_mean_max": 25.664,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 2350575798,
+      "codebook": 3407010,
+      "rails": 106496,
+      "activations_and_results": 6709248,
+      "railnet_weight_side": 2354089304,
+      "dense_bf16_weights": 3312451584
+     },
+     "weight_side_bits_per_weight": 11.3709,
+     "route_stream_bits_per_weight": 11.3539,
+     "codebook_and_rails_bits_per_weight": 0.017,
+     "railnet_over_dense_bf16": 0.7107
+    },
+    "lm_head": {
+     "tensors": 1,
+     "weights": 301989888,
+     "terms_share_1_2_3": [
+      0.10964,
+      0.86651,
+      0.02385
+     ],
+     "mean_terms": 1.9142,
+     "routes_mean": 6094.0,
+     "routes_max": 6094,
+     "three_term_row_max": 92,
+     "busiest_rail_max": 271,
+     "busiest_rail_median_row_median": 210.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 24.313,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 3444085236,
+      "codebook": 182820,
+      "rails": 4096,
+      "activations_and_results": 8425472,
+      "railnet_weight_side": 3444272152,
+      "dense_bf16_weights": 4831838208
+     },
+     "weight_side_bits_per_weight": 11.4053,
+     "route_stream_bits_per_weight": 11.4046,
+     "codebook_and_rails_bits_per_weight": 0.0006,
+     "railnet_over_dense_bf16": 0.7128
+    }
+   },
+   "linears_without_lm_head": {
+    "tensors": 182,
+    "weights": 697761792,
+    "terms_share_1_2_3": [
+     0.13022,
+     0.85876,
+     0.01102
+    ],
+    "mean_terms": 1.8808,
+    "routes_mean": 3774.8,
+    "routes_max": 4780,
+    "three_term_row_max": 215,
+    "busiest_rail_max": 1446,
+    "busiest_rail_median_row_median": 169.0,
+    "accumulator_bits_needed": 43,
+    "rail_load_max_over_mean_max": 41.418,
+    "traffic_bits_per_token": {
+     "route_stream_coded": 7947176313,
+     "codebook": 20610390,
+     "rails": 745472,
+     "activations_and_results": 26091520,
+     "railnet_weight_side": 7968532175,
+     "dense_bf16_weights": 11164188672
+    },
+    "weight_side_bits_per_weight": 11.4201,
+    "route_stream_bits_per_weight": 11.3895,
+    "codebook_and_rails_bits_per_weight": 0.0306,
+    "railnet_over_dense_bf16": 0.7138
+   },
+   "all_with_lm_head": {
+    "tensors": 183,
+    "weights": 999751680,
+    "terms_share_1_2_3": [
+     0.124,
+     0.8611,
+     0.0149
+    ],
+    "mean_terms": 1.8909,
+    "routes_mean": 3787.5,
+    "routes_max": 6094,
+    "three_term_row_max": 215,
+    "busiest_rail_max": 1446,
+    "busiest_rail_median_row_median": 169.0,
+    "accumulator_bits_needed": 43,
+    "rail_load_max_over_mean_max": 41.418,
+    "traffic_bits_per_token": {
+     "route_stream_coded": 11391261549,
+     "codebook": 20793210,
+     "rails": 749568,
+     "activations_and_results": 34516992,
+     "railnet_weight_side": 11412804327,
+     "dense_bf16_weights": 15996026880
+    },
+    "weight_side_bits_per_weight": 11.4156,
+    "route_stream_bits_per_weight": 11.3941,
+    "codebook_and_rails_bits_per_weight": 0.0215,
+    "railnet_over_dense_bf16": 0.7135
+   },
+   "seconds": 42.1
+  },
+  "compiled_qwen": {
+   "model": "qwen2",
+   "source": "model_data_qwen",
+   "classes": {
+    "q_proj": {
+     "tensors": 24,
+     "weights": 19267584,
+     "terms_share_1_2_3": [
+      0.14089,
+      0.85348,
+      0.00563
+     ],
+     "mean_terms": 1.8647,
+     "routes_mean": 3904.1,
+     "routes_max": 4209,
+     "three_term_row_max": 56,
+     "busiest_rail_max": 285,
+     "busiest_rail_median_row_median": 132.5,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 34.561,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 223514637,
+      "codebook": 2810970,
+      "rails": 98304,
+      "activations_and_results": 1376256,
+      "railnet_weight_side": 226423911,
+      "dense_bf16_weights": 308281344
+     },
+     "weight_side_bits_per_weight": 11.7515,
+     "route_stream_bits_per_weight": 11.6006,
+     "codebook_and_rails_bits_per_weight": 0.151,
+     "railnet_over_dense_bf16": 0.7345
+    },
+    "k_proj": {
+     "tensors": 24,
+     "weights": 2752512,
+     "terms_share_1_2_3": [
+      0.17942,
+      0.81533,
+      0.00524
+     ],
+     "mean_terms": 1.8258,
+     "routes_mean": 3018.1,
+     "routes_max": 3269,
+     "three_term_row_max": 84,
+     "busiest_rail_max": 294,
+     "busiest_rail_median_row_median": 139.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 40.912,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 31780737,
+      "codebook": 2173020,
+      "rails": 98304,
+      "activations_and_results": 786432,
+      "railnet_weight_side": 34052061,
+      "dense_bf16_weights": 44040192
+     },
+     "weight_side_bits_per_weight": 12.3713,
+     "route_stream_bits_per_weight": 11.5461,
+     "codebook_and_rails_bits_per_weight": 0.8252,
+     "railnet_over_dense_bf16": 0.7732
+    },
+    "v_proj": {
+     "tensors": 24,
+     "weights": 2752512,
+     "terms_share_1_2_3": [
+      0.1853,
+      0.81149,
+      0.00321
+     ],
+     "mean_terms": 1.8179,
+     "routes_mean": 2950.8,
+     "routes_max": 3244,
+     "three_term_row_max": 50,
+     "busiest_rail_max": 312,
+     "busiest_rail_median_row_median": 185.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 42.419,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 31653384,
+      "codebook": 2124600,
+      "rails": 98304,
+      "activations_and_results": 786432,
+      "railnet_weight_side": 33876288,
+      "dense_bf16_weights": 44040192
+     },
+     "weight_side_bits_per_weight": 12.3074,
+     "route_stream_bits_per_weight": 11.4998,
+     "codebook_and_rails_bits_per_weight": 0.8076,
+     "railnet_over_dense_bf16": 0.7692
+    },
+    "o_proj": {
+     "tensors": 24,
+     "weights": 19267584,
+     "terms_share_1_2_3": [
+      0.13947,
+      0.85497,
+      0.00556
+     ],
+     "mean_terms": 1.8661,
+     "routes_mean": 3874.9,
+     "routes_max": 4074,
+     "three_term_row_max": 78,
+     "busiest_rail_max": 236,
+     "busiest_rail_median_row_median": 141.25,
+     "accumulator_bits_needed": 40,
+     "rail_load_max_over_mean_max": 28.043,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 222222693,
+      "codebook": 2789910,
+      "rails": 98304,
+      "activations_and_results": 1376256,
+      "railnet_weight_side": 225110907,
+      "dense_bf16_weights": 308281344
+     },
+     "weight_side_bits_per_weight": 11.6834,
+     "route_stream_bits_per_weight": 11.5335,
+     "codebook_and_rails_bits_per_weight": 0.1499,
+     "railnet_over_dense_bf16": 0.7302
+    },
+    "gate_proj": {
+     "tensors": 24,
+     "weights": 104595456,
+     "terms_share_1_2_3": [
+      0.12546,
+      0.86676,
+      0.00778
+     ],
+     "mean_terms": 1.8823,
+     "routes_mean": 4497.5,
+     "routes_max": 4615,
+     "three_term_row_max": 51,
+     "busiest_rail_max": 244,
+     "busiest_rail_median_row_median": 141.5,
+     "accumulator_bits_needed": 40,
+     "rail_load_max_over_mean_max": 28.099,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 1198602192,
+      "codebook": 3238230,
+      "rails": 98304,
+      "activations_and_results": 4423680,
+      "railnet_weight_side": 1201938726,
+      "dense_bf16_weights": 1673527296
+     },
+     "weight_side_bits_per_weight": 11.4913,
+     "route_stream_bits_per_weight": 11.4594,
+     "codebook_and_rails_bits_per_weight": 0.0319,
+     "railnet_over_dense_bf16": 0.7182
+    },
+    "up_proj": {
+     "tensors": 24,
+     "weights": 104595456,
+     "terms_share_1_2_3": [
+      0.1276,
+      0.86341,
+      0.00899
+     ],
+     "mean_terms": 1.8814,
+     "routes_mean": 4447.6,
+     "routes_max": 4643,
+     "three_term_row_max": 61,
+     "busiest_rail_max": 209,
+     "busiest_rail_median_row_median": 125.0,
+     "accumulator_bits_needed": 40,
+     "rail_load_max_over_mean_max": 24.698,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 1196623686,
+      "codebook": 3202260,
+      "rails": 98304,
+      "activations_and_results": 4423680,
+      "railnet_weight_side": 1199924250,
+      "dense_bf16_weights": 1673527296
+     },
+     "weight_side_bits_per_weight": 11.472,
+     "route_stream_bits_per_weight": 11.4405,
+     "codebook_and_rails_bits_per_weight": 0.0316,
+     "railnet_over_dense_bf16": 0.717
+    },
+    "down_proj": {
+     "tensors": 24,
+     "weights": 104595456,
+     "terms_share_1_2_3": [
+      0.12303,
+      0.86826,
+      0.00871
+     ],
+     "mean_terms": 1.8857,
+     "routes_mean": 4501.8,
+     "routes_max": 4632,
+     "three_term_row_max": 233,
+     "busiest_rail_max": 1019,
+     "busiest_rail_median_row_median": 751.0,
+     "accumulator_bits_needed": 42,
+     "rail_load_max_over_mean_max": 25.145,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 1199448216,
+      "codebook": 3241260,
+      "rails": 98304,
+      "activations_and_results": 4423680,
+      "railnet_weight_side": 1202787780,
+      "dense_bf16_weights": 1673527296
+     },
+     "weight_side_bits_per_weight": 11.4994,
+     "route_stream_bits_per_weight": 11.4675,
+     "codebook_and_rails_bits_per_weight": 0.0319,
+     "railnet_over_dense_bf16": 0.7187
+    },
+    "lm_head": {
+     "tensors": 1,
+     "weights": 136134656,
+     "terms_share_1_2_3": [
+      0.08777,
+      0.85414,
+      0.05809
+     ],
+     "mean_terms": 1.9703,
+     "routes_mean": 5716.0,
+     "routes_max": 5716,
+     "three_term_row_max": 91,
+     "busiest_rail_max": 187,
+     "busiest_rail_median_row_median": 132.0,
+     "accumulator_bits_needed": 40,
+     "rail_load_max_over_mean_max": 19.086,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 1556054116,
+      "codebook": 171480,
+      "rails": 4096,
+      "activations_and_results": 4890624,
+      "railnet_weight_side": 1556229692,
+      "dense_bf16_weights": 2178154496
+     },
+     "weight_side_bits_per_weight": 11.4315,
+     "route_stream_bits_per_weight": 11.4303,
+     "codebook_and_rails_bits_per_weight": 0.0013,
+     "railnet_over_dense_bf16": 0.7145
+    }
+   },
+   "linears_without_lm_head": {
+    "tensors": 168,
+    "weights": 357826560,
+    "terms_share_1_2_3": [
+     0.12784,
+     0.86405,
+     0.00811
+    ],
+    "mean_terms": 1.8803,
+    "routes_mean": 3885.0,
+    "routes_max": 4643,
+    "three_term_row_max": 233,
+    "busiest_rail_max": 1019,
+    "busiest_rail_median_row_median": 149.0,
+    "accumulator_bits_needed": 42,
+    "rail_load_max_over_mean_max": 42.419,
+    "traffic_bits_per_token": {
+     "route_stream_coded": 4103845545,
+     "codebook": 19580250,
+     "rails": 688128,
+     "activations_and_results": 17596416,
+     "railnet_weight_side": 4124113923,
+     "dense_bf16_weights": 5725224960
+    },
+    "weight_side_bits_per_weight": 11.5255,
+    "route_stream_bits_per_weight": 11.4688,
+    "codebook_and_rails_bits_per_weight": 0.0566,
+    "railnet_over_dense_bf16": 0.7203
+   },
+   "all_with_lm_head": {
+    "tensors": 169,
+    "weights": 493961216,
+    "terms_share_1_2_3": [
+     0.11679,
+     0.86132,
+     0.02189
+    ],
+    "mean_terms": 1.9051,
+    "routes_mean": 3895.8,
+    "routes_max": 5716,
+    "three_term_row_max": 233,
+    "busiest_rail_max": 1019,
+    "busiest_rail_median_row_median": 149.0,
+    "accumulator_bits_needed": 42,
+    "rail_load_max_over_mean_max": 42.419,
+    "traffic_bits_per_token": {
+     "route_stream_coded": 5659899661,
+     "codebook": 19751730,
+     "rails": 692224,
+     "activations_and_results": 22487040,
+     "railnet_weight_side": 5680343615,
+     "dense_bf16_weights": 7903379456
+    },
+    "weight_side_bits_per_weight": 11.4996,
+    "route_stream_bits_per_weight": 11.4582,
+    "codebook_and_rails_bits_per_weight": 0.0414,
+    "railnet_over_dense_bf16": 0.7187
+   },
+   "seconds": 37.7
+  },
+  "compiled_smollm2_360m": {
+   "model": "llama",
+   "source": "model_data_smollm2_360m",
+   "classes": {
+    "q_proj": {
+     "tensors": 32,
+     "weights": 29491200,
+     "terms_share_1_2_3": [
+      0.14237,
+      0.85342,
+      0.00421
+     ],
+     "mean_terms": 1.8618,
+     "routes_mean": 3847.6,
+     "routes_max": 4322,
+     "three_term_row_max": 41,
+     "busiest_rail_max": 309,
+     "busiest_rail_median_row_median": 161.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 35.121,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 339797448,
+      "codebook": 3693660,
+      "rails": 131072,
+      "activations_and_results": 1966080,
+      "railnet_weight_side": 343622180,
+      "dense_bf16_weights": 471859200
+     },
+     "weight_side_bits_per_weight": 11.6517,
+     "route_stream_bits_per_weight": 11.522,
+     "codebook_and_rails_bits_per_weight": 0.1297,
+     "railnet_over_dense_bf16": 0.7282
+    },
+    "k_proj": {
+     "tensors": 32,
+     "weights": 9830400,
+     "terms_share_1_2_3": [
+      0.15985,
+      0.83734,
+      0.00281
+     ],
+     "mean_terms": 1.843,
+     "routes_mean": 3364.8,
+     "routes_max": 3849,
+     "three_term_row_max": 45,
+     "busiest_rail_max": 304,
+     "busiest_rail_median_row_median": 159.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 37.07,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 113128047,
+      "codebook": 3230160,
+      "rails": 131072,
+      "activations_and_results": 1310720,
+      "railnet_weight_side": 116489279,
+      "dense_bf16_weights": 157286400
+     },
+     "weight_side_bits_per_weight": 11.8499,
+     "route_stream_bits_per_weight": 11.508,
+     "codebook_and_rails_bits_per_weight": 0.3419,
+     "railnet_over_dense_bf16": 0.7406
+    },
+    "v_proj": {
+     "tensors": 32,
+     "weights": 9830400,
+     "terms_share_1_2_3": [
+      0.1671,
+      0.83072,
+      0.00219
+     ],
+     "mean_terms": 1.8351,
+     "routes_mean": 3297.9,
+     "routes_max": 3500,
+     "three_term_row_max": 21,
+     "busiest_rail_max": 365,
+     "busiest_rail_median_row_median": 164.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 47.11,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 112758546,
+      "codebook": 3165990,
+      "rails": 131072,
+      "activations_and_results": 1310720,
+      "railnet_weight_side": 116055608,
+      "dense_bf16_weights": 157286400
+     },
+     "weight_side_bits_per_weight": 11.8058,
+     "route_stream_bits_per_weight": 11.4704,
+     "codebook_and_rails_bits_per_weight": 0.3354,
+     "railnet_over_dense_bf16": 0.7379
+    },
+    "o_proj": {
+     "tensors": 32,
+     "weights": 29491200,
+     "terms_share_1_2_3": [
+      0.14507,
+      0.85103,
+      0.0039
+     ],
+     "mean_terms": 1.8588,
+     "routes_mean": 3790.8,
+     "routes_max": 4017,
+     "three_term_row_max": 52,
+     "busiest_rail_max": 263,
+     "busiest_rail_median_row_median": 157.5,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 32.449,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 337873710,
+      "codebook": 3639180,
+      "rails": 131072,
+      "activations_and_results": 1966080,
+      "railnet_weight_side": 341643962,
+      "dense_bf16_weights": 471859200
+     },
+     "weight_side_bits_per_weight": 11.5846,
+     "route_stream_bits_per_weight": 11.4568,
+     "codebook_and_rails_bits_per_weight": 0.1278,
+     "railnet_over_dense_bf16": 0.724
+    },
+    "gate_proj": {
+     "tensors": 32,
+     "weights": 78643200,
+     "terms_share_1_2_3": [
+      0.13339,
+      0.85607,
+      0.01053
+     ],
+     "mean_terms": 1.8771,
+     "routes_mean": 4187.9,
+     "routes_max": 4372,
+     "three_term_row_max": 155,
+     "busiest_rail_max": 250,
+     "busiest_rail_median_row_median": 135.0,
+     "accumulator_bits_needed": 40,
+     "rail_load_max_over_mean_max": 25.265,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 899203917,
+      "codebook": 4020360,
+      "rails": 131072,
+      "activations_and_results": 3604480,
+      "railnet_weight_side": 903355349,
+      "dense_bf16_weights": 1258291200
+     },
+     "weight_side_bits_per_weight": 11.4868,
+     "route_stream_bits_per_weight": 11.434,
+     "codebook_and_rails_bits_per_weight": 0.0528,
+     "railnet_over_dense_bf16": 0.7179
+    },
+    "up_proj": {
+     "tensors": 32,
+     "weights": 78643200,
+     "terms_share_1_2_3": [
+      0.13475,
+      0.84816,
+      0.01709
+     ],
+     "mean_terms": 1.8823,
+     "routes_mean": 4100.8,
+     "routes_max": 4273,
+     "three_term_row_max": 123,
+     "busiest_rail_max": 259,
+     "busiest_rail_median_row_median": 138.0,
+     "accumulator_bits_needed": 41,
+     "rail_load_max_over_mean_max": 30.735,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 898744194,
+      "codebook": 3936780,
+      "rails": 131072,
+      "activations_and_results": 3604480,
+      "railnet_weight_side": 902812046,
+      "dense_bf16_weights": 1258291200
+     },
+     "weight_side_bits_per_weight": 11.4798,
+     "route_stream_bits_per_weight": 11.4281,
+     "codebook_and_rails_bits_per_weight": 0.0517,
+     "railnet_over_dense_bf16": 0.7175
+    },
+    "down_proj": {
+     "tensors": 32,
+     "weights": 78643200,
+     "terms_share_1_2_3": [
+      0.13293,
+      0.85806,
+      0.00901
+     ],
+     "mean_terms": 1.8761,
+     "routes_mean": 4173.3,
+     "routes_max": 4363,
+     "three_term_row_max": 225,
+     "busiest_rail_max": 592,
+     "busiest_rail_median_row_median": 365.5,
+     "accumulator_bits_needed": 42,
+     "rail_load_max_over_mean_max": 27.131,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 899318730,
+      "codebook": 4006350,
+      "rails": 131072,
+      "activations_and_results": 3604480,
+      "railnet_weight_side": 903456152,
+      "dense_bf16_weights": 1258291200
+     },
+     "weight_side_bits_per_weight": 11.488,
+     "route_stream_bits_per_weight": 11.4354,
+     "codebook_and_rails_bits_per_weight": 0.0526,
+     "railnet_over_dense_bf16": 0.718
+    },
+    "lm_head": {
+     "tensors": 1,
+     "weights": 47185920,
+     "terms_share_1_2_3": [
+      0.10415,
+      0.87721,
+      0.01864
+     ],
+     "mean_terms": 1.9145,
+     "routes_mean": 5526.0,
+     "routes_max": 5526,
+     "three_term_row_max": 39,
+     "busiest_rail_max": 202,
+     "busiest_rail_median_row_median": 149.0,
+     "accumulator_bits_needed": 40,
+     "rail_load_max_over_mean_max": 20.702,
+     "traffic_bits_per_token": {
+      "route_stream_coded": 539070096,
+      "codebook": 165780,
+      "rails": 4096,
+      "activations_and_results": 1603584,
+      "railnet_weight_side": 539239972,
+      "dense_bf16_weights": 754974720
+     },
+     "weight_side_bits_per_weight": 11.428,
+     "route_stream_bits_per_weight": 11.4244,
+     "codebook_and_rails_bits_per_weight": 0.0036,
+     "railnet_over_dense_bf16": 0.7142
+    }
+   },
+   "linears_without_lm_head": {
+    "tensors": 224,
+    "weights": 314572800,
+    "terms_share_1_2_3": [
+     0.13743,
+     0.85249,
+     0.01007
+    ],
+    "mean_terms": 1.8726,
+    "routes_mean": 3823.3,
+    "routes_max": 4372,
+    "three_term_row_max": 225,
+    "busiest_rail_max": 592,
+    "busiest_rail_median_row_median": 161.0,
+    "accumulator_bits_needed": 42,
+    "rail_load_max_over_mean_max": 47.11,
+    "traffic_bits_per_token": {
+     "route_stream_coded": 3600824592,
+     "codebook": 25692480,
+     "rails": 917504,
+     "activations_and_results": 17367040,
+     "railnet_weight_side": 3627434576,
+     "dense_bf16_weights": 5033164800
+    },
+    "weight_side_bits_per_weight": 11.5313,
+    "route_stream_bits_per_weight": 11.4467,
+    "codebook_and_rails_bits_per_weight": 0.0846,
+    "railnet_over_dense_bf16": 0.7207
+   },
+   "all_with_lm_head": {
+    "tensors": 225,
+    "weights": 361758720,
+    "terms_share_1_2_3": [
+     0.13309,
+     0.85572,
+     0.01119
+    ],
+    "mean_terms": 1.8781,
+    "routes_mean": 3830.9,
+    "routes_max": 5526,
+    "three_term_row_max": 225,
+    "busiest_rail_max": 592,
+    "busiest_rail_median_row_median": 161.0,
+    "accumulator_bits_needed": 42,
+    "rail_load_max_over_mean_max": 47.11,
+    "traffic_bits_per_token": {
+     "route_stream_coded": 4139894688,
+     "codebook": 25858260,
+     "rails": 921600,
+     "activations_and_results": 18970624,
+     "railnet_weight_side": 4166674548,
+     "dense_bf16_weights": 5788139520
+    },
+    "weight_side_bits_per_weight": 11.5178,
+    "route_stream_bits_per_weight": 11.4438,
+    "codebook_and_rails_bits_per_weight": 0.074,
+    "railnet_over_dense_bf16": 0.7199
+   },
+   "seconds": 37.5
+  }
+ }
+}

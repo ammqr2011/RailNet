@@ -1,0 +1,1949 @@
+{
+ "description": "A small replayable decode trace with per-layer checkpoints.",
+ "measured": "2026-12-19",
+ "evidence_tier": "MEASURED (CPU execution of the card's arithmetic model and of the host's exact path)",
+ "model": "Qwen2.5-0.5B-Instruct",
+ "artifact": "compiled_qwen",
+ "digest": "SHA-256 of the row's float64 values, little endian",
+ "prompt_ids": [
+  785,
+  6722
+ ],
+ "layers": 24,
+ "hidden": 896,
+ "steps": [
+  {
+   "position": 0,
+   "token_in": 785,
+   "layers": [
+    {
+     "layer": 0,
+     "card_sha256": "345c54efec54f4bd0d236115c3280ef00e5b3bf5e24b9951da78895c68c0c11a",
+     "card_first_values_hex": [
+      "bfd455729c000000",
+      "bfc9beb159000000",
+      "bfaef67010000000"
+     ],
+     "host_sha256": "28915865867de045eead36b2ccbf49630c87e350bdf2a5caa6dea7ff7324883f",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.4890268936786397e-08
+    },
+    {
+     "layer": 1,
+     "card_sha256": "40d8347562051ea52ef5bdd2977f6f6b3c32b47b7d3d5a4a81e290767db5ee93",
+     "card_first_values_hex": [
+      "bfcba3a110000000",
+      "bfc7331789000000",
+      "bf505e3300000000"
+     ],
+     "host_sha256": "3ee82a8effa45928ad67300652e424f46742583556be3faece0c3eaf714311b0",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.040808055061433e-08
+    },
+    {
+     "layer": 2,
+     "card_sha256": "288f93d9070f3c74b47bb211272885894ce348664e0ae5ab6e3f929d9a782855",
+     "card_first_values_hex": [
+      "bfe7d8578f000000",
+      "c013342c2ec80000",
+      "c0009edba2000000"
+     ],
+     "host_sha256": "2c7df87de1833c88dbbf078a00eb607d3dac37fcd7def7e432263339a2d3f8c8",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.324417531384082e-08
+    },
+    {
+     "layer": 3,
+     "card_sha256": "cede1031131e618885b888dcecc54c5d2c9495b12eb3f991d80645c0ef1dbfb1",
+     "card_first_values_hex": [
+      "bffa103c71f80000",
+      "c02052dc974c0000",
+      "c01227072d080000"
+     ],
+     "host_sha256": "9903b089de787b792cd756080e7c5ee72350570efc79e574042a121a2079899b",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.206023841170986e-09
+    },
+    {
+     "layer": 4,
+     "card_sha256": "20cbc34b78616b1ad3d0abc6bb8d104491bcdb9d818203008492c2361b19d6f7",
+     "card_first_values_hex": [
+      "bffa9f8d06f80000",
+      "c020408f384c0000",
+      "c01272f6b1880000"
+     ],
+     "host_sha256": "ef140acae39535088e8b071fa5c7c8a185893489a4299c90c8569fab87162ad8",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.174054151534872e-09
+    },
+    {
+     "layer": 5,
+     "card_sha256": "59a872898620ef56d44616a4d731549540b0cbdb3aef92a3e4dc4ed8b00c7801",
+     "card_first_values_hex": [
+      "bffb146258380000",
+      "c020a6dad6cc0000",
+      "c012277571a80000"
+     ],
+     "host_sha256": "e103b079dc2110924b47443be2053c316619c0df608741283c6fd02f9fe1538a",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 9.014616539169293e-09
+    },
+    {
+     "layer": 6,
+     "card_sha256": "bdd859f61c72b672ad44a24498c578c556450ff710f787abf1ab2d8c8bdbf2c9",
+     "card_first_values_hex": [
+      "bffb698d1c980000",
+      "c0210d8c7e9c0000",
+      "c01203bd2c380000"
+     ],
+     "host_sha256": "ca86b3a47023e1de2417169bc44c9803b84ceec6de7a464d25dd203eb35dd4f2",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.999651359050534e-09
+    },
+    {
+     "layer": 7,
+     "card_sha256": "494c173220890158809897de4cb4aea09199308bf8662bc4ce1e63e9517eeaec",
+     "card_first_values_hex": [
+      "bffb1f0776180000",
+      "c0214dcf89980000",
+      "c0120c92a0680000"
+     ],
+     "host_sha256": "d3beeccb49d2ac76de31d71d63f23393f97bfd35b9efdf4d5d6b55ef6491ee07",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.948217927889498e-09
+    },
+    {
+     "layer": 8,
+     "card_sha256": "d045b57cd03caf65366ab2fec1d4ade641d7d3b62ea8be2d61475f91564a87b1",
+     "card_first_values_hex": [
+      "bffbd248ad880000",
+      "c02164aff2a80000",
+      "c0119a989e480000"
+     ],
+     "host_sha256": "901dae544c2e8a875c7e2324ce57b494862ac51732103096c2e64da136bf6448",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.873019219549463e-09
+    },
+    {
+     "layer": 9,
+     "card_sha256": "4452773cb27c5abe8c93cdade5dc138a3f3581f5692cdf3a14fa4b32b5289618",
+     "card_first_values_hex": [
+      "bffc6cf95e080000",
+      "c021509ed7e80000",
+      "c011d1f288080000"
+     ],
+     "host_sha256": "000b807d35af9296cce27c32b6ea690113f03ef33ba2971b27f2aaa1f65eb7af",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.848700477214652e-09
+    },
+    {
+     "layer": 10,
+     "card_sha256": "7fb8fe996996b784bd908393fe554b1faf40b34fc10104cf82db7dd289c98e55",
+     "card_first_values_hex": [
+      "bffbeb5a9ef40000",
+      "c02116fe72200000",
+      "c011e94a76780000"
+     ],
+     "host_sha256": "7fc8652f94e9bc7034c964f8cc538ebd738ecf95b196a1d640f36896e4a1d6af",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.75992750766808e-09
+    },
+    {
+     "layer": 11,
+     "card_sha256": "2543fc6e3fdba5b3b5b9d3c6e7611cccb577433574fdb9022ee8f5c660f005e1",
+     "card_first_values_hex": [
+      "bffb3fcfeda70000",
+      "c0210dae26830000",
+      "c0114d0b83780000"
+     ],
+     "host_sha256": "47513ac654b8a97266863027d3116f4b24a23196ec5dccd566a6c853296d46bc",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.696450014595685e-09
+    },
+    {
+     "layer": 12,
+     "card_sha256": "89c4d8665d4fa79f9ed3099a4abbe2b6027c4b89713d173333ca68c3c2f1e906",
+     "card_first_values_hex": [
+      "bffbdda8f7770000",
+      "c0212ad33f0b0000",
+      "c01145ce6e180000"
+     ],
+     "host_sha256": "ff66665322a3e4397a6469ac55bfded7a1ccaca93f6e5ec4584a5dc607ffdebe",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.632453831803802e-09
+    },
+    {
+     "layer": 13,
+     "card_sha256": "3c10b94cfc57592bd416a7cec7da8a9ca2a65d673a0522376f7315a6dadb002e",
+     "card_first_values_hex": [
+      "bffce69a4c770000",
+      "c02146b1e1cb0000",
+      "c01129fac4980000"
+     ],
+     "host_sha256": "836a275c3ceace54f6af67af988dedb09af28f920a35dbf10facd17f115901ca",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.594541474621241e-09
+    },
+    {
+     "layer": 14,
+     "card_sha256": "ff69aae7e937c5abfb7048d9225a1f04e7435d2507b99852a3bc9f0c5b300eba",
+     "card_first_values_hex": [
+      "bffd5705b3770000",
+      "c02120b0fe1b0000",
+      "c0114ab077230000"
+     ],
+     "host_sha256": "37322b352e3e787b0356e9d4915a4cca0736ffe64723412294cd69ac26d0dedf",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.569753713578086e-09
+    },
+    {
+     "layer": 15,
+     "card_sha256": "f467f12742149cb7d537af94d5f62a4bec6949bf77fa3b9b64dc73d32e5268ca",
+     "card_first_values_hex": [
+      "bffde42d7e770000",
+      "c0211a87d99b0000",
+      "c0115e61267b0000"
+     ],
+     "host_sha256": "c9fab7b4641757715e10add4005c64a43e5d24e510fbe3b7846dc7e0b735512c",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.515749564754358e-09
+    },
+    {
+     "layer": 16,
+     "card_sha256": "aa33c93e20df7c17bbbbd0992271a9788dd820aacdac3790d21b80b70246102a",
+     "card_first_values_hex": [
+      "bffe4fa448070000",
+      "c0213d0cc81f0000",
+      "c011320795320000"
+     ],
+     "host_sha256": "35971a2594286f190328abef59a7ca2e9c59041920065667d594e77359be8583",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.49158970906682e-09
+    },
+    {
+     "layer": 17,
+     "card_sha256": "147b9ce45dfee0275fd7524388784941738993bad20163fa5a55d90f22f019a9",
+     "card_first_values_hex": [
+      "bfff7d407ddb0000",
+      "c0213d61d21f0000",
+      "c011641038d20000"
+     ],
+     "host_sha256": "8dbc277a1df08701b27d28bb45031eafc808d62fc6dcb9efc292b21cbaf671b8",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.488596715346342e-09
+    },
+    {
+     "layer": 18,
+     "card_sha256": "edab1a4bf6b1dbb2d3f7fbce1aa393d9de711b45f242d8bdb5e6460602485699",
+     "card_first_values_hex": [
+      "bfff0d0f3d1b0000",
+      "c0212a98ab930000",
+      "c0110c052de20000"
+     ],
+     "host_sha256": "04f8924007a79ffada193b0d53bf6e57985c9a039f66e940783b4fd9f22b859f",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.469109443757232e-09
+    },
+    {
+     "layer": 19,
+     "card_sha256": "1327392acf8b4f59c561c68b02da761fd2a4f74e403ad1bc9238b7d86d8b828e",
+     "card_first_values_hex": [
+      "bfff33f9fe1b0000",
+      "c0215c727c230000",
+      "c011578325d20000"
+     ],
+     "host_sha256": "de490953d808ef122a35893484a2ec6159a579c9cc5c96cf0f9d8ba7bb0d9daf",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.408347868133873e-09
+    },
+    {
+     "layer": 20,
+     "card_sha256": "622a3128d67d37f08c5343a69e5798ccee5e2d2f5b0cd07d68b2f0af351df072",
+     "card_first_values_hex": [
+      "bfff49a2285b0000",
+      "c02160e5c0230000",
+      "c0110de300cb8000"
+     ],
+     "host_sha256": "37e5704fdcbe707166d97b56c513929141de3344935dd3577e5f39d509e9c96e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.258929839213844e-09
+    },
+    {
+     "layer": 21,
+     "card_sha256": "61d0bec8e500e035682e7da216150260172e97c7b3ffb530e93d234d0f32d6a9",
+     "card_first_values_hex": [
+      "3f7fa1fba5000000",
+      "bfd6fc30a4600000",
+      "bfa4551165c00000"
+     ],
+     "host_sha256": "ca9726c6a394b5c50d6c09d870c087667d245f015b244f5b1c2345a29d01b437",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.201319230783382e-06
+    },
+    {
+     "layer": 22,
+     "card_sha256": "fdf7eb347761bedd0d3280d0865061848461400f3e83d1b9be94d8d414fc49d9",
+     "card_first_values_hex": [
+      "bfd46271956c0000",
+      "bff97a2ab7980000",
+      "40107abeff948000"
+     ],
+     "host_sha256": "95597c83097e8e9bbec8ffa664df41c53ce789d0838ee4b722a1d9277bc65290",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 9.481827653972503e-07
+    },
+    {
+     "layer": 23,
+     "card_sha256": "d3f438c780b147eb33bd4af2e7f53f953163756cc1445d478e65f7f1ac6c4426",
+     "card_first_values_hex": [
+      "c004c1e95aad8000",
+      "c01031a682e60000",
+      "400e539008a90000"
+     ],
+     "host_sha256": "40e9728c63da74c460faa5793d47da0bd28462cf3cdaf40aae54ae5d51c22615",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.0178276150267244e-07
+    }
+   ],
+   "final_norm_sha256": "c66e744890e1b69c7ce6b989c163d631ed7b835529688851adc9a9d755da6505",
+   "card_topk_ids": [
+    2701,
+    220,
+    2790,
+    330,
+    729,
+    5109,
+    2038,
+    364
+   ],
+   "card_topk_values": [
+    15.738883972167969,
+    13.246251106262207,
+    12.04466724395752,
+    12.039844512939453,
+    11.748603820800781,
+    11.678085327148438,
+    11.48680305480957,
+    11.465524673461914
+   ],
+   "card_argmax": 2701,
+   "certificate_margin": 1.6239910035224195e-06,
+   "certified_token": 2701,
+   "greedy_token_card_path": 2701,
+   "greedy_token_host_path": 2701,
+   "tokens_agree": true,
+   "layers_bit_identical": 0
+  },
+  {
+   "position": 1,
+   "token_in": 6722,
+   "layers": [
+    {
+     "layer": 0,
+     "card_sha256": "4ebbc473a10c599d306cbde6e10f62f9105144105931bab10dcb891572120ab6",
+     "card_first_values_hex": [
+      "3fd0158968000000",
+      "3f9983320a000000",
+      "bfcde0732e400000"
+     ],
+     "host_sha256": "dd5c4e8e99923f7c192013b8b7ed780cd65342fb73301105449d98ad1fcc0eb5",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.415311294536642e-08
+    },
+    {
+     "layer": 1,
+     "card_sha256": "d3db9659dd70129e8c048de10d29d6938337f8db42e6fdd3c7ac58868416fd50",
+     "card_first_values_hex": [
+      "3fd135cd76000000",
+      "bf9f098776000000",
+      "bfd4c8bc31200000"
+     ],
+     "host_sha256": "54fbd607e77687b3bd3d54bdfeb50123f5e83f9d38f41f4c7b20c84a2ad485d9",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.3786549669998093e-08
+    },
+    {
+     "layer": 2,
+     "card_sha256": "23e8ed55acf920356078067f12e187d5c99bd1a928a9d3b0515f62dbba309cfa",
+     "card_first_values_hex": [
+      "3fc770b868000000",
+      "bfaa36ca1b000000",
+      "bfdbf59436200000"
+     ],
+     "host_sha256": "4042fffd2b27691481e90e153ea67e86448cbcf0f2225774e51843bb96d3f5fb",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.191202112891449e-08
+    },
+    {
+     "layer": 3,
+     "card_sha256": "4d1ad4be4b05db24bd9170bad031164d343c4e8c9a123bbf88aae1e44df0781f",
+     "card_first_values_hex": [
+      "3fce2ad00e000000",
+      "3fa8bdb7c5000000",
+      "bfd1636cf6200000"
+     ],
+     "host_sha256": "4b362be9e009ac353c677fb97dc7a55db77b1b254e1e58f42864b05bf6418146",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.85394012086816e-08
+    },
+    {
+     "layer": 4,
+     "card_sha256": "8b373c60e1a1b54b9ae454a2ffa49b79617a01f5c3835a231fb6ac8c622b96d8",
+     "card_first_values_hex": [
+      "3fd56a64fd000000",
+      "3fb132fb03800000",
+      "bfd459bca9200000"
+     ],
+     "host_sha256": "04d1a2448caac7829efa6cdc4adf7c70686a996c05a5e3e52681faacdd48da39",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.1031075977351847e-07
+    },
+    {
+     "layer": 5,
+     "card_sha256": "a3cf0ebba991a87fd26351ee4fadfc7e361af33ba84e7c839990b865830813d6",
+     "card_first_values_hex": [
+      "3fd8108cfd000000",
+      "bfc9b3bd64400000",
+      "bfe60d3d0e900000"
+     ],
+     "host_sha256": "b70bcf3805bb079e55784bcfd4769565552a613460a8072f7bf35a2368c18315",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.2357912917585203e-08
+    },
+    {
+     "layer": 6,
+     "card_sha256": "5dca70d41fdfed09c5eedae9e43a1ffb1afeb7415be9080cd3769d178609c72d",
+     "card_first_values_hex": [
+      "3fd6600c34000000",
+      "bf87d27e44000000",
+      "bfe52c0c01100000"
+     ],
+     "host_sha256": "3707e92047259879b410551f77ee803616e2500f96e2481328ef4caddcf837bc",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.586757823564715e-08
+    },
+    {
+     "layer": 7,
+     "card_sha256": "9026daec929b23fde5e29f9fc12338b5379c21e05ba91184d42ec0881000b071",
+     "card_first_values_hex": [
+      "3fd2586171800000",
+      "bfbdd301a0800000",
+      "bfe60480c7d00000"
+     ],
+     "host_sha256": "ee1fcb466e2f6ecd287d5f2a71ad9c66c749d3114cec46e83c831f603c00cde8",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.724375216631564e-08
+    },
+    {
+     "layer": 8,
+     "card_sha256": "3129b407129f6be585641bfe77a8694cdd28e3ba20dcbbc0de5ccf92251e321f",
+     "card_first_values_hex": [
+      "3fda5b8b00800000",
+      "bfc3c61500400000",
+      "bfde771bece00000"
+     ],
+     "host_sha256": "04f0c136462faabfa7693d1ea536f42f3d9070bcad394f983b281ae2e48e023c",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.6097427644030102e-08
+    },
+    {
+     "layer": 9,
+     "card_sha256": "9a5055872afbb7aee51d2d5b2cf65d79cfc8d5d6f3a5282b1de31f5555734456",
+     "card_first_values_hex": [
+      "3fdc52ca87000000",
+      "bfd6c79ce8200000",
+      "bfdbc80988e00000"
+     ],
+     "host_sha256": "f8cb1ea8ee013fdcdcc8b8b5f5514eb3620761143517ad9c815ee618f32e18e3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.0216406700718e-08
+    },
+    {
+     "layer": 10,
+     "card_sha256": "f66a3550a385ad5b4e80496fe9b3ce87825e341ae32dcd55a0403a6b3b386bb3",
+     "card_first_values_hex": [
+      "3fe0184f1a800000",
+      "bfd343785f200000",
+      "bfd648b020600000"
+     ],
+     "host_sha256": "c1a501a0de90c551e0f3bdd93315387470f98353a879a5e09a846ad1a1760b58",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.2266991928871693e-08
+    },
+    {
+     "layer": 11,
+     "card_sha256": "78bdbc48718fa7987666e8e1296211fa5aa6aeb18f6e23220d8ee2ae428cfc90",
+     "card_first_values_hex": [
+      "3fe1ec2a52b00000",
+      "bfd5bfb24b200000",
+      "bfd4bd2c3c600000"
+     ],
+     "host_sha256": "828d24e7a3118474e7dc0516473c70557746607f77994b3be64c08519ca5cf38",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.1825936825526317e-08
+    },
+    {
+     "layer": 12,
+     "card_sha256": "7f27e88c1bce60af5186dec6b3ebad17f77e12c9f7b42bbb110c763df5a524e2",
+     "card_first_values_hex": [
+      "3fddc6a3b7600000",
+      "bfd69cd09f200000",
+      "bfd313ec5b600000"
+     ],
+     "host_sha256": "5227d363ccd23a34c120c07f3987d9f3761ca9d99471293ee149b23b78683fa0",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.846093459279641e-08
+    },
+    {
+     "layer": 13,
+     "card_sha256": "1caea4288438f0ba4abede4ad1db1e8712607dd00d51c992b192bdac47ba81d3",
+     "card_first_values_hex": [
+      "3fdb060a81600000",
+      "bfd5207d7b200000",
+      "bfcc720f66c00000"
+     ],
+     "host_sha256": "7dd20a03c956a02d3df3a3afa7a54ec17973b5e3c907141014964bf3208292bb",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.049366872046479e-08
+    },
+    {
+     "layer": 14,
+     "card_sha256": "c0dde5c7e2b54617db11c9ce00308f718d4c7eadacab83dbe361f35687bd6bd8",
+     "card_first_values_hex": [
+      "3fdd678e91600000",
+      "3f9af070ce000000",
+      "bfc1eee79ec00000"
+     ],
+     "host_sha256": "1def02c2b8dc25289b0960699350c66a6b34907bf8c530fd37144d3ebe5a6b25",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.1742995139952415e-08
+    },
+    {
+     "layer": 15,
+     "card_sha256": "c75c982c885dffd423b9b8701a249bcb2efc66bf84a34cdd924166d44fa66ea8",
+     "card_first_values_hex": [
+      "3fe139a3a6300000",
+      "bfc0c9bed6400000",
+      "bfcb8ef13cc00000"
+     ],
+     "host_sha256": "a0249f4d4fefd3af365ed9b4cbab4b7097e3fdd2691a48594e7f544e6192e975",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.5155640296320654e-08
+    },
+    {
+     "layer": 16,
+     "card_sha256": "95be53dd8fd586f4fe297f18605c5666db517f86e6110a6119d9efd42a8114a5",
+     "card_first_values_hex": [
+      "3fdde7b02e600000",
+      "3fb9ce95d3800000",
+      "3fb066e016800000"
+     ],
+     "host_sha256": "a3e42a9d564a98d825976187d30fb061a29a0610e004d00cc4d4f2ce05b9d429",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.963547476535357e-08
+    },
+    {
+     "layer": 17,
+     "card_sha256": "3a8d3c86e20831a5dfcad6f1dab3689efc31f270c790d52caee8c8b696a78c9c",
+     "card_first_values_hex": [
+      "3fe08948ff300000",
+      "bf77c31f88000000",
+      "bfb6c07ad9800000"
+     ],
+     "host_sha256": "289571047898cd4059833edc76bfad5743752423a3c6056603e07332465e224f",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.0852331141638848e-08
+    },
+    {
+     "layer": 18,
+     "card_sha256": "31a3ad73d643ab7ae896ce4a33b259a3248aa2250a6c35b098cbe0361ee04932",
+     "card_first_values_hex": [
+      "3fe607d18f300000",
+      "bfaa7cff91000000",
+      "bfd267703a600000"
+     ],
+     "host_sha256": "cbf9131e46666600db9d6d99836cd3bfbeea0e8bf5d229aec7da52ee8916af3e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.609951794029135e-08
+    },
+    {
+     "layer": 19,
+     "card_sha256": "5142f1a441b0990ba590f3249c07b42b209f3ce63456d5d29103fc809494251f",
+     "card_first_values_hex": [
+      "3ff0b02995180000",
+      "3fc13e202bc00000",
+      "bfd22ee436e00000"
+     ],
+     "host_sha256": "e6402ca6ab1a25fbdf54f4f0ab474ebb6824ee9eae647def89d4da4292ac58f4",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.305328693710799e-08
+    },
+    {
+     "layer": 20,
+     "card_sha256": "22eb0e1cb80b75470ea8d4c7c489e603dc265ab8cba4d82b6b22bdb3f3343e56",
+     "card_first_values_hex": [
+      "3fe5f1f891b00000",
+      "bfcafbdc8c400000",
+      "bfd4322ec8e00000"
+     ],
+     "host_sha256": "dda75ae54b68debc1acad8cf96409904fb9b789f46c7e8c8b7e5c54238e84d68",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 9.260118958255845e-09
+    },
+    {
+     "layer": 21,
+     "card_sha256": "cb16837290efd292833e560ddb3097036af21dc8992c4953260a2be5d7e8a83f",
+     "card_first_values_hex": [
+      "3fe39872beb00000",
+      "bfd8bd311a200000",
+      "3fc8874a9e400000"
+     ],
+     "host_sha256": "e2cae46b9f4aa91032fde9ff2aaca0729e016fd57efa873327ccd007a9a7d50b",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.218963981715728e-08
+    },
+    {
+     "layer": 22,
+     "card_sha256": "f0d2c65347a3a9327f0434f411876801b2c574cca5323fd09516e926be63c71d",
+     "card_first_values_hex": [
+      "3fc6479ebac00000",
+      "bfd56c0c4b200000",
+      "3fd460a08f200000"
+     ],
+     "host_sha256": "c8df811137d184387420064a139185325808419bb1212947d2415fddc80b5ed9",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.789062282884717e-08
+    },
+    {
+     "layer": 23,
+     "card_sha256": "c0bd16d55380e0227764487c7664bfc83edf5f0bf5d5e510ce8714105cc53503",
+     "card_first_values_hex": [
+      "bffa1dc440a80000",
+      "bff30f40f2c80000",
+      "bfc149be04c00000"
+     ],
+     "host_sha256": "5ff554be06cb824c467bb563e49a50e12728e341ff3cd9980fc0b5bf6e245fe9",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.525381757329655e-07
+    }
+   ],
+   "final_norm_sha256": "9a94dd3075d3d735417a1df1128d8c66a715b6428e9cc3921d70f4cf4d3f7554",
+   "card_topk_ids": [
+    315,
+    3283,
+    5591,
+    3081,
+    374,
+    9720,
+    323,
+    8039
+   ],
+   "card_topk_values": [
+    19.301162719726562,
+    17.681869506835938,
+    14.95228385925293,
+    14.859930992126465,
+    14.727563858032227,
+    14.204808235168457,
+    14.063780784606934,
+    13.884650230407715
+   ],
+   "card_argmax": 315,
+   "certificate_margin": 2.7194483009405014e-06,
+   "certified_token": 315,
+   "greedy_token_card_path": 315,
+   "greedy_token_host_path": 315,
+   "tokens_agree": true,
+   "layers_bit_identical": 0
+  },
+  {
+   "position": 2,
+   "token_in": 315,
+   "layers": [
+    {
+     "layer": 0,
+     "card_sha256": "4edf3a20837ae13b2120c785f5aa9f03f41bf2ee020a7fa2119b69ee73052381",
+     "card_first_values_hex": [
+      "bfbfebb320000000",
+      "3f8e7304a0000000",
+      "3f933ef8f0000000"
+     ],
+     "host_sha256": "76857bac1670f7d6763f4813a72f8408b3e0f2dd3c4487f2be71e6c79afd5848",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.802056509385233e-08
+    },
+    {
+     "layer": 1,
+     "card_sha256": "2cf959a8e50c689842840759b187e3e9f1d82f5a8458e7bce2e7dbd261dbbb57",
+     "card_first_values_hex": [
+      "bfa50b4b20000000",
+      "3fc14e9ad2000000",
+      "3fb51ef4b4000000"
+     ],
+     "host_sha256": "5a89ae53722c09232bf9c3a1230aab619b9af3a6a3c61ddec58fabbcfaade6b4",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.494931342528782e-08
+    },
+    {
+     "layer": 2,
+     "card_sha256": "4a49bba40917a7e51e761daf6766c317b6acf667ef6128655d33749594e4bc98",
+     "card_first_values_hex": [
+      "bfc6f6bdb0000000",
+      "3fc929a572000000",
+      "bfc3cfbab6000000"
+     ],
+     "host_sha256": "6ea02e799c34867c8978836aeab3c71385e50ec18c8418d6fd7bf46551846c0c",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.008165655360889e-08
+    },
+    {
+     "layer": 3,
+     "card_sha256": "f867d791fbca1139224de4a8bef872368ba5a4fe3b4034d56e770e5ff1236609",
+     "card_first_values_hex": [
+      "bfd3e23a18000000",
+      "3fcad39507000000",
+      "bfadb156aa000000"
+     ],
+     "host_sha256": "8686009e74d14c12666ebee003728bcb4eff28375c068d098b13e406330b6da4",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.296050952239746e-08
+    },
+    {
+     "layer": 4,
+     "card_sha256": "585fafcbcf187d523f3fc26e4c002062f989c1811b54fe2c20d70d683f25d4fc",
+     "card_first_values_hex": [
+      "bfdfb74bb8000000",
+      "3fd40f12f3800000",
+      "3fa9691966000000"
+     ],
+     "host_sha256": "bceb4b0d024f3312516d45c2a7d72ca787e8d0c2caebf8f2e92057dd67095f6a",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.0867797019151375e-08
+    },
+    {
+     "layer": 5,
+     "card_sha256": "4da2244ce28dc7439f30276b366ecb683820062f3daf220fa76f656c298d5823",
+     "card_first_values_hex": [
+      "bfda3be93d800000",
+      "bfc0e9e119000000",
+      "3fb75015f7000000"
+     ],
+     "host_sha256": "6f6dcc977f0b349ce43e546710b7a70997491b4251098b4151de505db062b0cc",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.540929045872707e-08
+    },
+    {
+     "layer": 6,
+     "card_sha256": "11f5fab5e83890aa1d5582a6c35156dcec15001018814f8705aad194c5c9a7d7",
+     "card_first_values_hex": [
+      "bfdc696ac8600000",
+      "3fc677e20f000000",
+      "3fd109ea45c00000"
+     ],
+     "host_sha256": "02b80e0331483436fb471004950af455a8de8a6a5a337d8df5e2984b31d0a928",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.842532940190599e-08
+    },
+    {
+     "layer": 7,
+     "card_sha256": "1e998920d10d71383bc2164a77c2e733dbafa6286897a771dd07ed4c8491a93f",
+     "card_first_values_hex": [
+      "bfe1e1f634300000",
+      "3fd110904f800000",
+      "3fd811b7e1c00000"
+     ],
+     "host_sha256": "1e832a4fb54712490be3eaf8f9cdc2e5c4ca0454a1746a62ef57e40e484a794b",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.107338200348158e-08
+    },
+    {
+     "layer": 8,
+     "card_sha256": "2d1169be20295e20eab9cca2b4f6430bbedcbe12567e3ed7e34d42a7206c4d82",
+     "card_first_values_hex": [
+      "bfd8b09cde600000",
+      "3fd33b89cd800000",
+      "3fe0612b92e00000"
+     ],
+     "host_sha256": "79619c8f13b3efc6290f81bd46285b1703fe760d2a2889b7e38c739694cb87d9",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.5099832204237973e-08
+    },
+    {
+     "layer": 9,
+     "card_sha256": "5c48c828a60dc2bc4f5604d6d0a4f41200532df20efb975805572eaa5edbb89f",
+     "card_first_values_hex": [
+      "bfd83154af800000",
+      "bfa97de114000000",
+      "3fdcf0845fc00000"
+     ],
+     "host_sha256": "f110f9be960134ed5c87b1a91074155608ce0f40d6cdf3e2a91ec89213ada15c",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.3851614804434006e-08
+    },
+    {
+     "layer": 10,
+     "card_sha256": "04b8ca20c82d1805663c5bff0ccbd248631618030095f0ac0a334bf853a63ba9",
+     "card_first_values_hex": [
+      "bfd48aebf5800000",
+      "3fdc92364b800000",
+      "3fdd2cc4acc00000"
+     ],
+     "host_sha256": "8712ac2bb3c0b5bd7aec9771935460b3913a11037bf892582e238e6dcda57a7d",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.87759699606076e-08
+    },
+    {
+     "layer": 11,
+     "card_sha256": "572119ed2eb4f40893b175173cfd3b37742a7a99f92f43f8d201c9710d69252f",
+     "card_first_values_hex": [
+      "bfd111fe33400000",
+      "3fcd887a79000000",
+      "3fdd1c7c71c00000"
+     ],
+     "host_sha256": "0e74599584c80bf70cb05bf4d576d29f5486d0181f6cf9010da48723fabb2135",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.12659956364835e-08
+    },
+    {
+     "layer": 12,
+     "card_sha256": "397691c9372dddcc43dcddccac9be8b81fd83d48c264330a8d7e5ea26ee7b4af",
+     "card_first_values_hex": [
+      "bfd18a144f000000",
+      "3fdf3c8f4c800000",
+      "3fdd489831c00000"
+     ],
+     "host_sha256": "845607d6c4f4991b1b2fa3e27aabb568aef0932b6ace3f7091aaf58c2f6dc470",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.915854229900398e-08
+    },
+    {
+     "layer": 13,
+     "card_sha256": "eb41c276c375b5adeff40358f74c5c85734fd6ec8ab7e3cd62e5c83afbc0473a",
+     "card_first_values_hex": [
+      "bfd55fce93f00000",
+      "3fd96e7338800000",
+      "3fd878bb21c00000"
+     ],
+     "host_sha256": "574c36f0aff88d14f3da950eb2f4478001e0ec7d45249635189815166ffa1498",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 7.576602343844962e-08
+    },
+    {
+     "layer": 14,
+     "card_sha256": "6c2532c1881cf5563b42c84a447e9b3051ac77f86359797f987d3c78db2ef76c",
+     "card_first_values_hex": [
+      "bfd870aacff00000",
+      "3fd8638a45800000",
+      "3fdb303029c00000"
+     ],
+     "host_sha256": "9f3a98e3b5b6c4ac5669d3d9885465ea6498232918979a43c2d0fceaa05ca3bf",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.0844939013544224e-07
+    },
+    {
+     "layer": 15,
+     "card_sha256": "7c114052f57497661816bb9c92676b0f96bc534bd8fb763a8b77fda867d49b56",
+     "card_first_values_hex": [
+      "bfd4d866b7300000",
+      "3fddcca923800000",
+      "3fdc209d87c00000"
+     ],
+     "host_sha256": "b1f63396b8e619609c41849a5328840077e1094bddaa66b6e03a6cec7ca8e4b7",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.4348234077063391e-07
+    },
+    {
+     "layer": 16,
+     "card_sha256": "d3a82cf4f25c600cde62551696ba57df35a4ff728cefc29c86e59685b0309f5c",
+     "card_first_values_hex": [
+      "bfdc47658f300000",
+      "3fe152e149c00000",
+      "3fe39b9b5d600000"
+     ],
+     "host_sha256": "44b2d1f5acf5493a82e37e150e01ce637156aef1ffd19d886257a2e910179710",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.196089710512256e-07
+    },
+    {
+     "layer": 17,
+     "card_sha256": "f6c216001b603543987043b0797346974aa11a968bee957d1bb129c95e0e9f02",
+     "card_first_values_hex": [
+      "bfd1889ebf300000",
+      "3fd427d90b800000",
+      "3fe3bf7243600000"
+     ],
+     "host_sha256": "cf4e19d3a54d671fa325d1ec334a636f48364f59021c7429ac6ab4f21738177e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 7.055331022909296e-08
+    },
+    {
+     "layer": 18,
+     "card_sha256": "58ecf5f1e7d598864c09b8297228bfaee84d90f533f206899c0b06ae5561b472",
+     "card_first_values_hex": [
+      "bfe0b1af75980000",
+      "3fd44d288b800000",
+      "3fe2bf1aa4600000"
+     ],
+     "host_sha256": "6cef06ed6a1c385d95800534d51cf0c40ac80e1797e208af1df0a207e64907c3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.90836774766089e-08
+    },
+    {
+     "layer": 19,
+     "card_sha256": "15c6bef3fb02ce266f6c2572be25c3ba9146d455a6ad096e4530a82329c6f5e8",
+     "card_first_values_hex": [
+      "bfca0f24b1600000",
+      "3fda427909800000",
+      "3fd083132cc00000"
+     ],
+     "host_sha256": "9a1b8c7f22b041819c8c5586db7583da358461298a2e10f49d4cc0c5edecebe7",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 7.054208908378826e-08
+    },
+    {
+     "layer": 20,
+     "card_sha256": "94f1a49181f8cb09d6a3cdc1d8101c24b265d6424c5ac44bd11c49789eedc578",
+     "card_first_values_hex": [
+      "bfd316dbc8b00000",
+      "3fc43391d3000000",
+      "3fe78c8808600000"
+     ],
+     "host_sha256": "d2f5dd1f5c411bddd125cad66bd8676f125da5de15068d4ca0a865c3d1a66aea",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.963348691720284e-08
+    },
+    {
+     "layer": 21,
+     "card_sha256": "ceae403f3100514503552cdd23356b8d2b6cfbab8d7840c718508657b5308c93",
+     "card_first_values_hex": [
+      "bfe601963c580000",
+      "3fef07420cc00000",
+      "3fe8e90308600000"
+     ],
+     "host_sha256": "05894577bd1527471a8da2587393c72771e3cb1814627421726bfed19bf7037b",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.8938327722233776e-08
+    },
+    {
+     "layer": 22,
+     "card_sha256": "ab6758f58cca1fe4d8c60ab2ecf83a9acae54a01a075c31dd92ceda02fe2523a",
+     "card_first_values_hex": [
+      "bfe1f996d4580000",
+      "3ffc7fe55fe00000",
+      "3fec887114600000"
+     ],
+     "host_sha256": "da45edc2a3db2860cae397055b0f1abd55680e9d2f2c5b18575587efdccc0034",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.1727228166844923e-08
+    },
+    {
+     "layer": 23,
+     "card_sha256": "8b1010e15e9996c6d1c9e269be4dd8b31e0c88c4c97d3e8dfa983ae9ddbd4b49",
+     "card_first_values_hex": [
+      "bffacbe19a2c0000",
+      "400663618bf00000",
+      "3fe8a105dc600000"
+     ],
+     "host_sha256": "38325794fbb44136856855438ae4effa05e4fa9400527a814fdb7db03916f0ec",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.0736643176875252e-07
+    }
+   ],
+   "final_norm_sha256": "99b9483c78067871cc171c2c3391a25e39dba3a0658610f73f8f489bef909893",
+   "card_topk_ids": [
+    279,
+    264,
+    8907,
+    8359,
+    6323,
+    15948,
+    6747,
+    6864
+   ],
+   "card_topk_values": [
+    13.042718887329102,
+    12.609758377075195,
+    12.271717071533203,
+    11.211263656616211,
+    10.968002319335938,
+    10.894307136535645,
+    10.583202362060547,
+    10.536643028259277
+   ],
+   "card_argmax": 279,
+   "certificate_margin": 2.764570448959983e-06,
+   "certified_token": 279,
+   "greedy_token_card_path": 279,
+   "greedy_token_host_path": 279,
+   "tokens_agree": true,
+   "layers_bit_identical": 0
+  },
+  {
+   "position": 3,
+   "token_in": 279,
+   "layers": [
+    {
+     "layer": 0,
+     "card_sha256": "bb9e0f592e159edb9e31261d703f2f16507acbeb1a7115112862f34dcc7b6182",
+     "card_first_values_hex": [
+      "bfa20caa2e000000",
+      "bf829e2da6000000",
+      "bfb4efb5e9000000"
+     ],
+     "host_sha256": "336be2081ab68802bf10a3de3c8f950e115cd2bd13a189d6ef91aa5658167103",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.227603373526804e-08
+    },
+    {
+     "layer": 1,
+     "card_sha256": "3e2500a3af7be19d7e114574488b95703ae8b9a0c17334453115a34ccc3ae3ce",
+     "card_first_values_hex": [
+      "bf7447f370000000",
+      "3fc8aa0c3da00000",
+      "3fa076303e000000"
+     ],
+     "host_sha256": "b06e1338c2bb2509724862701800906132bb27fa8ea2c68808eb7e38049e842e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.760760629439511e-08
+    },
+    {
+     "layer": 2,
+     "card_sha256": "099da2125115ca35ff3a83a4163491dc52f26976dd52bd66c5bc4634416f916f",
+     "card_first_values_hex": [
+      "bfb671903f000000",
+      "3fd476b636d00000",
+      "bfd5017f20400000"
+     ],
+     "host_sha256": "905157014786f93552885252e97d4d0ac5f3b965d5f979a8fdf38583e723f2a8",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.286407697068109e-08
+    },
+    {
+     "layer": 3,
+     "card_sha256": "338b86fd8aff148458e64fe17b03987a1b023526f5bc35bcfa3f8f1c9c8678ea",
+     "card_first_values_hex": [
+      "bfb12ad8ef000000",
+      "3fe185db27680000",
+      "bfc4ef5e30800000"
+     ],
+     "host_sha256": "f8f7096df6d8db38f007c63d0064ab6f4a1d4018def1b388042fc95b30526482",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.2101480440291463e-07
+    },
+    {
+     "layer": 4,
+     "card_sha256": "8f47711670371924103e398907d21af932e5e2abcea8bdb6df5dd06b24d83803",
+     "card_first_values_hex": [
+      "bfcf288c67800000",
+      "3fe0531a0c680000",
+      "3fb53aa0b5000000"
+     ],
+     "host_sha256": "4d4d5ee556962af6665e6d23b84a55537e462f0013281b1f507d007038f896d1",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.215963344088459e-08
+    },
+    {
+     "layer": 5,
+     "card_sha256": "a275b9d29b3078076ba80234b1e1e59fe7755226ff5a8e8776a6610d50bb7b02",
+     "card_first_values_hex": [
+      "bfd09cb4a5c00000",
+      "3fbde2b723400000",
+      "bfa7350936000000"
+     ],
+     "host_sha256": "d28ec82acb3075bc6b581709189c70eee2cdc46981ce12ea824e7e3adcae7bd6",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.3033334355407484e-08
+    },
+    {
+     "layer": 6,
+     "card_sha256": "890c83639c669634e4cdb053814d37408b8a1dc4cb511a6ff86f52b226419904",
+     "card_first_values_hex": [
+      "3f90d2b444000000",
+      "bfc06772ae600000",
+      "bfc7f52c25800000"
+     ],
+     "host_sha256": "b1ef8ae5783d35b108e6d93a6312156213906b4b2f80a04384b700ea2bbd80e3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.639712937074521e-08
+    },
+    {
+     "layer": 7,
+     "card_sha256": "231604b40ad34d73d8ca03bc1f328279f8d1cd1a31e8b2538a87fff426a3c26c",
+     "card_first_values_hex": [
+      "3fb00a7c01000000",
+      "3fcbb29711a00000",
+      "3fabcb572a000000"
+     ],
+     "host_sha256": "096c5ebdb1bd0651f980c85b7e044f9c2b05f9bc3d6c96141545e25a60e697d1",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.0541275680246731e-07
+    },
+    {
+     "layer": 8,
+     "card_sha256": "ffa4e377cee5748ceba63f4467b61d177a1ed80727746e9aefd154f8af9f33af",
+     "card_first_values_hex": [
+      "3fb34a9dc9000000",
+      "3fe0e94820680000",
+      "3fbd9893a9000000"
+     ],
+     "host_sha256": "4d2037ca9f4be55262913d88c884c12fd9ac73bab11279209c93e53ede769ccc",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.520619713974424e-08
+    },
+    {
+     "layer": 9,
+     "card_sha256": "6ec9770a67e1039976ed679122983b733e348878ec88e0f0a09d79573c819905",
+     "card_first_values_hex": [
+      "3fc0b5a26c800000",
+      "3fe56da4f2680000",
+      "3fcb65b8c0800000"
+     ],
+     "host_sha256": "ecdfe07be1cbf9e58ea3672526d04fd33ec6700da23ccbcab0aa34e3e11492fb",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.034476020316126e-08
+    },
+    {
+     "layer": 10,
+     "card_sha256": "449c9e0db1cc9f99a40643bf2b3d1634b167380452921445a40ea93d3445b565",
+     "card_first_values_hex": [
+      "3fc860ea7a800000",
+      "3fef1179d6680000",
+      "3fd70b6706400000"
+     ],
+     "host_sha256": "cb34b35c85a6297603201332564dae9b3e045ec7367c4ab3be1af9a5e5efe814",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.603071439279739e-08
+    },
+    {
+     "layer": 11,
+     "card_sha256": "bbb1f7921225c707c5a625fc90a09bf67112acd27845e3958b30b8625efa8f22",
+     "card_first_values_hex": [
+      "3fca230a5b800000",
+      "3febcd1d14e80000",
+      "3fd2fee512400000"
+     ],
+     "host_sha256": "44104bc05f5411c8c10a4fdcbb03062bcba58d235c9e77e2dba899df393b8b1d",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.843138948743095e-08
+    },
+    {
+     "layer": 12,
+     "card_sha256": "a2884f295dd0ad8f93a7406760e8277b81976efde3ed59577a21a1468fd2bc8a",
+     "card_first_values_hex": [
+      "3fc365bc7d800000",
+      "3fe7fc60a4e80000",
+      "3fcf0ef0f0800000"
+     ],
+     "host_sha256": "c2971c5b8d6edd949da25a11865ca2ca6f9008c68eeee1dcaf5f92e8332cb7a3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.7293912505137976e-08
+    },
+    {
+     "layer": 13,
+     "card_sha256": "69715024764212f5e4a51c48965cf7656b5a6b6bf628be3a8809bcfdb83ce0d0",
+     "card_first_values_hex": [
+      "3fa519f242000000",
+      "3fe16c9ab7e80000",
+      "bf9f3f655c000000"
+     ],
+     "host_sha256": "efaa304c84f5ac7fca3570189a8c87270de5e6e8ef96748c126bb39384a9d461",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.5760006623135235e-08
+    },
+    {
+     "layer": 14,
+     "card_sha256": "dcbba9de4f8c4dd06a565e8e1d4429ac973bfeefabb38f556ef8a3e8971ef408",
+     "card_first_values_hex": [
+      "3fa5b4e762000000",
+      "3fd7edc85fd00000",
+      "3fbb319a49000000"
+     ],
+     "host_sha256": "a57ff64ef409f0f70057c4af5b29cebb6202570dea66582880aee91fcedfd30e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.694710613051484e-08
+    },
+    {
+     "layer": 15,
+     "card_sha256": "132010f55235fc8dbd309665a8ae5ba3ed707a3ad7a88b5caccbe86645afbe4b",
+     "card_first_values_hex": [
+      "3fb6dbf0d9000000",
+      "3febf22d77e80000",
+      "3fd5225af3400000"
+     ],
+     "host_sha256": "55c7c7237dff503b75c309e1c060cb0b71b8b17e2ef24c08c0f4ca660fca77d9",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.103769881045647e-08
+    },
+    {
+     "layer": 16,
+     "card_sha256": "d0087f0e796e891f73e7d4bbe0e29d6a57d249e4e0ed7a7a6765e0715aab3d3d",
+     "card_first_values_hex": [
+      "3fb846faf9000000",
+      "3fea68a414680000",
+      "3fd78f82d9400000"
+     ],
+     "host_sha256": "2e10cbdffe4b8becb6217138015702c452b7bcbc0a87ca5f8363de32498147cb",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.648279081746149e-08
+    },
+    {
+     "layer": 17,
+     "card_sha256": "5155cc8ac49ea9fec7dc1cbd908baa34a0ce7ac3231955f7c9d28105c6e59c9f",
+     "card_first_values_hex": [
+      "3fbcd24179000000",
+      "3fd9d20800d00000",
+      "3fe0931416200000"
+     ],
+     "host_sha256": "c836af7b11505d80088ceb881b00a9be8493d73f13ef0b36a593a7d08ffdc13c",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.3415889426588467e-08
+    },
+    {
+     "layer": 18,
+     "card_sha256": "1154a6e7e9f08bf6a869177ffb0d4a9788098e3073b7946d8bf31fedf71d32b0",
+     "card_first_values_hex": [
+      "bfd0318c69c00000",
+      "3fe06798f2680000",
+      "3fdbf60e84400000"
+     ],
+     "host_sha256": "8a5646fe8fc75cfaaa442b2db5f47acce439e54a2490144f0eb30f6622557cbb",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.5904834326844484e-08
+    },
+    {
+     "layer": 19,
+     "card_sha256": "289b56614658e1789c510179baf1664032e4849dcf42b1652cd155e5da9fe6dd",
+     "card_first_values_hex": [
+      "3f74bc8390000000",
+      "3fcd313cc1a00000",
+      "3fda08b31c400000"
+     ],
+     "host_sha256": "8a700a3f18ca9d7e02029fe44944393b8ed34560f87a5773980db81df2ae3f78",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.373795088630955e-08
+    },
+    {
+     "layer": 20,
+     "card_sha256": "abdb8d97bd23cf084b004780cc596d6b69af41dbff749cf23f422db97c4a7fc1",
+     "card_first_values_hex": [
+      "3fbfe73939000000",
+      "3fe5267e30680000",
+      "3fe949d007200000"
+     ],
+     "host_sha256": "0d73227dc588d9f3dcde99753555322d837f8dcb5c573db235b71179c1a52410",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.1404767069596186e-08
+    },
+    {
+     "layer": 21,
+     "card_sha256": "a3f7c9063a9994b9c64ec0d33bae0a3e6de68ce647bb493659fe6e1228aa40b0",
+     "card_first_values_hex": [
+      "bfb2380fe7000000",
+      "3ff2318994340000",
+      "3fccab07fc800000"
+     ],
+     "host_sha256": "27f8ae67c66477825c151acf8954a9a7b87ea71f34af6657bfcd1f074ace8001",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.1315062293272648e-08
+    },
+    {
+     "layer": 22,
+     "card_sha256": "1b80d737fffdbf0f31dfde0e613e7eaed1c3764cdd8a1fbac314f7daf5c84262",
+     "card_first_values_hex": [
+      "bfb8367417000000",
+      "3ffe02ca12b40000",
+      "3fdc35fd6e400000"
+     ],
+     "host_sha256": "7707e179b590d1d5a8426d040d1bb28031e02889ccfc3279b2950d0821a3b7a3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.0632169456078744e-08
+    },
+    {
+     "layer": 23,
+     "card_sha256": "48bd836c0f2c7ac4e7e1c63c4324333d6fd27f5ac21921598ce9390a11f00bbf",
+     "card_first_values_hex": [
+      "bff38db439700000",
+      "40007698ad5a0000",
+      "3fead2415f200000"
+     ],
+     "host_sha256": "1b1573408fcb71420dba9bd5e41766d81db10d8b8aac2f9cfaea4434d7c8fe85",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.1211574848050894e-08
+    }
+   ],
+   "final_norm_sha256": "4f53a7383b2040099f89106ad6142f8487ef04db4397cf9b490c45c25153e42a",
+   "card_topk_ids": [
+    3146,
+    3639,
+    12922,
+    8907,
+    15072,
+    12592,
+    1584,
+    25662
+   ],
+   "card_topk_values": [
+    12.739246368408203,
+    12.27464771270752,
+    11.780569076538086,
+    11.223132133483887,
+    11.137872695922852,
+    11.084651947021484,
+    10.952559471130371,
+    10.819375038146973
+   ],
+   "card_argmax": 3146,
+   "certificate_margin": 2.7769483647175713e-06,
+   "certified_token": 3146,
+   "greedy_token_card_path": 3146,
+   "greedy_token_host_path": 3146,
+   "tokens_agree": true,
+   "layers_bit_identical": 0
+  },
+  {
+   "position": 4,
+   "token_in": 3146,
+   "layers": [
+    {
+     "layer": 0,
+     "card_sha256": "4c5f3d548c51299bc8f69db16937159e2d41b0a81cdec9f6ba08db5eb151f9a9",
+     "card_first_values_hex": [
+      "bfd287a62ce00000",
+      "3fd00ed272c00000",
+      "bfc455c069000000"
+     ],
+     "host_sha256": "f7320689c5d32c890a9e16afbb3fb147cb7d69dcf868564d7733bbce2755604f",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 6.359019259815874e-08
+    },
+    {
+     "layer": 1,
+     "card_sha256": "c0ad57e19011bfb3a55f2da365e5456aa1f3ae0c5de982baf261fb7aafc55537",
+     "card_first_values_hex": [
+      "bfdf46f52fe00000",
+      "3fd2af3f25800000",
+      "bfd0b6dbbe000000"
+     ],
+     "host_sha256": "09810b43f98f3538a6860fee6b4975332e3889891f645d9607468c78ee8c39d3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.146494980026649e-08
+    },
+    {
+     "layer": 2,
+     "card_sha256": "6368561c6ec9d7d4c8bc5a5a5616ae5528cdf05e7a05e44cdc969c9572982280",
+     "card_first_values_hex": [
+      "bfe24b349af00000",
+      "3fd9279037800000",
+      "bfc98cede4000000"
+     ],
+     "host_sha256": "5542db2dc0fd8f8134aa6728d9d8adbe7417c49d5ac4fd0bc7be37dfca89351a",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.8074286384057456e-08
+    },
+    {
+     "layer": 3,
+     "card_sha256": "f4b183b18ec1fd3c94099a4bfc4cebeeed63489c889242675a4b60989ad60117",
+     "card_first_values_hex": [
+      "bfe6a2b2d2f00000",
+      "3fd145a517800000",
+      "bfd7f219f6000000"
+     ],
+     "host_sha256": "47128e1d3b1d05c2357a69bc3da32d8f171c63ed3129af86753fd31256306269",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.821403210527136e-08
+    },
+    {
+     "layer": 4,
+     "card_sha256": "74eb6d0fe78a5b147d980ac48ea3dbca27b96008d997b7db2375a4ea45249892",
+     "card_first_values_hex": [
+      "bfe87a0de6f00000",
+      "3fc8fee8d7000000",
+      "bfd472d32a000000"
+     ],
+     "host_sha256": "4adeb6b6aa0d4d18b469a4784e33f58ddf4f6809b399c07bca9dc368d46802a7",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.680102016361967e-08
+    },
+    {
+     "layer": 5,
+     "card_sha256": "0c84a17e122cc7488dac7f7ad72672fd68eb8468b506e503cfee44c0e4dbc134",
+     "card_first_values_hex": [
+      "bfeb7f0ef8f00000",
+      "bfc4b5b372000000",
+      "bfd761cae6000000"
+     ],
+     "host_sha256": "829068ccf4fd9a5e2b32f56d9f161468a7ac15dd9f872d0ae3881a4e8538bf93",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.1290080428777207e-08
+    },
+    {
+     "layer": 6,
+     "card_sha256": "5ef8a7d7ff26ff13f15815dd4fbb2407bf5f52ef3c020be9c5af2352310ee3a4",
+     "card_first_values_hex": [
+      "bfe9e9d368f00000",
+      "bf94bee2ce000000",
+      "bfd56c58ee000000"
+     ],
+     "host_sha256": "c0e71334395b8dcc7e68f8514e98934351c137b02f5692861ff93bf628f1b018",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.516108802910451e-08
+    },
+    {
+     "layer": 7,
+     "card_sha256": "8fe36339c06ac5032204dbe75db12ccbe7b552f4a65178eece686842b93d7245",
+     "card_first_values_hex": [
+      "bfe7fad434f00000",
+      "bf8cf10f9c000000",
+      "bfd1c4c2b0000000"
+     ],
+     "host_sha256": "b66442216e26cc70fa2c64447a03e2dd4b94388af02bd942ccdcd4a221b79421",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.7674709627777246e-08
+    },
+    {
+     "layer": 8,
+     "card_sha256": "b54f08b8a93c1ea816f6a3fcc90b6a02b499a6c549465ac0a475ea8a1f86f094",
+     "card_first_values_hex": [
+      "bfe5334f87f00000",
+      "3fe16d4cd1900000",
+      "bfc8aecc98000000"
+     ],
+     "host_sha256": "ed7b59767b8a47656c0d38e6201b4a115f32c9f8cde5904fadb2e537c945e35e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.9523360857477255e-08
+    },
+    {
+     "layer": 9,
+     "card_sha256": "1f603831930319e6a105d62e460e9633b841ba61679260432170d3d556dc14bf",
+     "card_first_values_hex": [
+      "bfe4ebb638900000",
+      "3fdc4a8683200000",
+      "bfc182a10c000000"
+     ],
+     "host_sha256": "2b831587826760f73739d0b2105e4c945b1e449378ddf34f38a4a101b0707f00",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.1820953298074337e-08
+    },
+    {
+     "layer": 10,
+     "card_sha256": "d5a00a3f58b5ea6f1ee8240965286cdc0f8cc9af3adfecbe3e42431cc5673ee3",
+     "card_first_values_hex": [
+      "bfe4a42dfc100000",
+      "3fe40be77f900000",
+      "bfc2f76d48000000"
+     ],
+     "host_sha256": "71b5dce74cc425a3eaed35f24fb3e238c06ec825c91e08689ed94a63ffbb4b9e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.7901025092752795e-08
+    },
+    {
+     "layer": 11,
+     "card_sha256": "2f1fd068904d74e01646c85bd8c4723c8e90063e43a7d1ea950972a5cd54a255",
+     "card_first_values_hex": [
+      "bfe27eae7d100000",
+      "3fe4307eff100000",
+      "bfc9ec3280000000"
+     ],
+     "host_sha256": "a6099d0e39d410f4b3d2e36f860f5d83965ef5389da72ec287727fd6b193f1fd",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.072783294525183e-08
+    },
+    {
+     "layer": 12,
+     "card_sha256": "de9582aad1b0a96e7a77693dcdc0f2a8f7b711ae67350c14f1be5012a5f0a9b7",
+     "card_first_values_hex": [
+      "bfe3f2a268100000",
+      "3fe43b20a7100000",
+      "bfd24a9e98000000"
+     ],
+     "host_sha256": "cc095ad34c4333e798c574c73925a35ad2ee7dd96c5e0e8741716915c232d7ea",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.798303019122558e-08
+    },
+    {
+     "layer": 13,
+     "card_sha256": "f6ae7cbd2a8e9f22206e2027d77e6f2579f69c632d3ee103f941aba9ddf49c54",
+     "card_first_values_hex": [
+      "bfe79f4dbc100000",
+      "3fd6aa6fea200000",
+      "bfdb4fd358000000"
+     ],
+     "host_sha256": "8e9aaa4bd9677ace999600aa406fb0f04543c220a40b3bf91bc7398cec9a0825",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.6452507896306393e-08
+    },
+    {
+     "layer": 14,
+     "card_sha256": "3aaa00705921bcd9b83fa77c14db57afaf5a0995db607215819b7df0472947d8",
+     "card_first_values_hex": [
+      "bfe7313359900000",
+      "3fe3633205100000",
+      "bfde2a962b000000"
+     ],
+     "host_sha256": "7a56cacc3941abc7e511319ae1756014f5efa9a48a9e42752ba202f676c4e519",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.651217431101278e-08
+    },
+    {
+     "layer": 15,
+     "card_sha256": "336ce35c4e85a23667a517edc077232ad2c64db8bfb6d160f982238a65f526b0",
+     "card_first_values_hex": [
+      "bfe57bc2b6900000",
+      "3fe56f720c100000",
+      "bfde05fe7c000000"
+     ],
+     "host_sha256": "82126f266974a694f9327519ea2599e537be1627bebe996d93378d174bfdcb1b",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.3722922745716238e-08
+    },
+    {
+     "layer": 16,
+     "card_sha256": "b131e4a9cd667eb2471c86786ad3d0b3135fa0408baa0eb9cd6b71d41080c8b5",
+     "card_first_values_hex": [
+      "bff57e8677480000",
+      "3fe0afd8c7140000",
+      "bfdf57135ce00000"
+     ],
+     "host_sha256": "f8253243f9f34670a3b9e3632b0715ddebaaacb84afadebf400b468b10c38040",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.6352175707521872e-08
+    },
+    {
+     "layer": 17,
+     "card_sha256": "9b417974b92605d022f46719735742eecca23a4c4da85e6a4acb440822c78db6",
+     "card_first_values_hex": [
+      "bff696b305c80000",
+      "3fd3bc98ee280000",
+      "bfea99de92700000"
+     ],
+     "host_sha256": "a162b6c54fddf930c8a01d2a70a8d442a205223a41711dac9b0ad2f3ee0e12fe",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.407349791125933e-08
+    },
+    {
+     "layer": 18,
+     "card_sha256": "8523dcab92c0722157773a6558b482be73caedc98868a7be1c438f0e9f882aeb",
+     "card_first_values_hex": [
+      "bff617b965c80000",
+      "3fdce7e7ea280000",
+      "bfe703c836700000"
+     ],
+     "host_sha256": "2c62d13d2e0514233960294bc0ef49c5fcf6a900fc5f32300c555840fa82d3ac",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.1208101724943057e-08
+    },
+    {
+     "layer": 19,
+     "card_sha256": "0104e63869ab4ff35ec7fad02cbed256cdd906ed335e2d8a0cf0e5ac4d09fa3a",
+     "card_first_values_hex": [
+      "bff541ca01c80000",
+      "3fd0b89f06280000",
+      "bfede70866700000"
+     ],
+     "host_sha256": "825170d7e640f1b4135a5aaa89638d01707214533810ef1e03f7cb780155bd4c",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.7939423683824298e-08
+    },
+    {
+     "layer": 20,
+     "card_sha256": "06ddbada5c7c6e6364cada8ec5ac324aa0bd7fe57d06a4077ad493fa6938abe3",
+     "card_first_values_hex": [
+      "bff6cfc38c180000",
+      "3fe014e6e3140000",
+      "bfee5877b6220000"
+     ],
+     "host_sha256": "cf73055f3b1fa8387342ffe70ca22b2823be620351c53f619ef8516fd935ea42",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.520590408491923e-08
+    },
+    {
+     "layer": 21,
+     "card_sha256": "d61c44c1b56f95cfba9f7339665dd6ba5ce6a6780755028939a99132428943fb",
+     "card_first_values_hex": [
+      "bffb8cee59980000",
+      "3fcf9cbe3c500000",
+      "3fd9a66d13bc0000"
+     ],
+     "host_sha256": "868534e7c4fe78cdb7a082d6adc730735c88823e103aee5719f2c35da5fcc0f1",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.2041487462003624e-08
+    },
+    {
+     "layer": 22,
+     "card_sha256": "24d1cc96b3d55e51b35f79d7e32b576a1bb708ca5cc0d0780eb12592c9402b23",
+     "card_first_values_hex": [
+      "bffea95c1f380000",
+      "3ff012ffea8a0000",
+      "3feab475f9de0000"
+     ],
+     "host_sha256": "9df9d67acb29c4bac90b80d8141aae5723d38b9d056c9e06b4c6de1b02073de4",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.6057492708917043e-08
+    },
+    {
+     "layer": 23,
+     "card_sha256": "04b3ebe5f45a4c5eb3dc6aa34832476f8572f84fa59c23984c39e042c1ec0aa7",
+     "card_first_values_hex": [
+      "bff4193baf380000",
+      "3fa2771551400000",
+      "3fd081a8a3bc0000"
+     ],
+     "host_sha256": "c3850655939b0d0bfb7ffa807b547aa023455fc65ccf3dc0d711714ccb264f18",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 7.864480086482423e-08
+    }
+   ],
+   "final_norm_sha256": "f1b8277267aa0ba13522c3c99fedf99d84f2eb0839b39e8c920f84eb5ccef10e",
+   "card_topk_ids": [
+    374,
+    315,
+    1380,
+    448,
+    11,
+    429,
+    304,
+    702
+   ],
+   "card_topk_values": [
+    16.001676559448242,
+    14.32205581665039,
+    14.244309425354004,
+    13.790135383605957,
+    13.699835777282715,
+    13.560876846313477,
+    13.418739318847656,
+    13.418009757995605
+   ],
+   "card_argmax": 374,
+   "certificate_margin": 2.7709374798258454e-06,
+   "certified_token": 374,
+   "greedy_token_card_path": 374,
+   "greedy_token_host_path": 374,
+   "tokens_agree": true,
+   "layers_bit_identical": 0
+  },
+  {
+   "position": 5,
+   "token_in": 374,
+   "layers": [
+    {
+     "layer": 0,
+     "card_sha256": "1d3a7b29bf5c44e727b863f4bf00880a145264025cd2fd07f63ab527151aac56",
+     "card_first_values_hex": [
+      "3fce25b4c8000000",
+      "bfb234b78a000000",
+      "3fbd9544cb000000"
+     ],
+     "host_sha256": "04b3b8250ce6817294b7bc709bf4fc5f3639c5ede3e964cbb3597407cc11c023",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.9437918902298805e-08
+    },
+    {
+     "layer": 1,
+     "card_sha256": "ea28697915fe878419175ada0dc9d9cbfebfcc87356b09165f3cf0a5dc0ab5a5",
+     "card_first_values_hex": [
+      "3fd09851b3800000",
+      "bfcf80af55000000",
+      "3fc6aca70d800000"
+     ],
+     "host_sha256": "c11019182e71a24a969556a7cb605bc2863de4dd9b31d2108abdd3bdaa380fd3",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.825213937962504e-08
+    },
+    {
+     "layer": 2,
+     "card_sha256": "ad165677d0942772ab06e1442954772fc47e8e2546afd6706684584937e18c08",
+     "card_first_values_hex": [
+      "3fd4443e19800000",
+      "bfc1a49cad000000",
+      "3fcb03ed8e000000"
+     ],
+     "host_sha256": "0639352f04dd73c377b4b9120b4a1816360edded32ae96540c6ab8bf8b4dc695",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.3294842943992786e-08
+    },
+    {
+     "layer": 3,
+     "card_sha256": "c789b2ddbb7ac0d583ed7ed7bb7656a069b05f9fac252115652e37bf2ca30e53",
+     "card_first_values_hex": [
+      "3fe03bd21cc00000",
+      "bfa88f1294000000",
+      "3fc950ae5e000000"
+     ],
+     "host_sha256": "4c02909e184992a68c6bb53d714cf3f3b0149932a67e0b62449b1a47e45799b7",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.9013737387250956e-08
+    },
+    {
+     "layer": 4,
+     "card_sha256": "2104fd972e456426725f78186360e73637b336024c05b26ba4c021bcf4b4ee0c",
+     "card_first_values_hex": [
+      "3fda6da495800000",
+      "bfd2e4a6b6800000",
+      "3fcdebaac2000000"
+     ],
+     "host_sha256": "d08659adbd8a3565ab625c1d56e81b1d2ffce6b49b84e9fdb79271404d0c5c85",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.2515686367847686e-08
+    },
+    {
+     "layer": 5,
+     "card_sha256": "acbd99b3c342f8985daaddcf31e7aea9c2d41b831ffb2d9e8221776023adf0ae",
+     "card_first_values_hex": [
+      "3fdafa705f800000",
+      "bfe49b5923400000",
+      "3fc5269ece000000"
+     ],
+     "host_sha256": "0df3c81668541cccd9cd1ba2d9ec2c40c40b96e9bff2a2d3040d97547af7650b",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.575708804168137e-08
+    },
+    {
+     "layer": 6,
+     "card_sha256": "11a773c9e897a5ea4dbe2f51ccd56b65817dec1239bd463eccc7f23d19498eaa",
+     "card_first_values_hex": [
+      "3fd9238a0b800000",
+      "bfeaa055d1c00000",
+      "3fb03eff4c000000"
+     ],
+     "host_sha256": "cce1ac5d3b2f1c3d17bfb6bb7f8f3c59d7307c603771413b460785e73bae5584",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 8.422766212336387e-08
+    },
+    {
+     "layer": 7,
+     "card_sha256": "45a976dbe6ec13cb16d4546f0d5a2a0aab88cb96072c7f6adeeba54e50be1b5b",
+     "card_first_values_hex": [
+      "3fd4fe768a800000",
+      "bfe61a1c39c00000",
+      "bfd0ed103d000000"
+     ],
+     "host_sha256": "89a24b049414c5bbbe45d407e2a0ce78853e37b75f17e437edfbbd8ac008e282",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.788371937134924e-08
+    },
+    {
+     "layer": 8,
+     "card_sha256": "e9d5dee086829b8b5b97a6f514317587021614f876aff4e967d4e7947db1b1b1",
+     "card_first_values_hex": [
+      "3fd56feb0f700000",
+      "bfe3b335fc000000",
+      "bfcddfcc7e000000"
+     ],
+     "host_sha256": "97ccfbc25fecd5d8caa9f30ab80d7ef5caa69e2f23e23284cf725e2ce78f58e2",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.051281802792493e-08
+    },
+    {
+     "layer": 9,
+     "card_sha256": "42678d2abea7a897078fd537148a4cb714d4066e11e64dafc2c28fc405a454ae",
+     "card_first_values_hex": [
+      "3fd61f3bd0700000",
+      "bfe89c56aa000000",
+      "bfcf3d5174000000"
+     ],
+     "host_sha256": "61bf1a37f9d13bde22d401c7b21564832a7ea73c5488216e32cac4aaaa8becdf",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.8948919625242347e-08
+    },
+    {
+     "layer": 10,
+     "card_sha256": "1435a1432210bbacc3f7ba5642041cd3a8808d7c31bb31b832d6f398a4560698",
+     "card_first_values_hex": [
+      "3fd7278d89700000",
+      "bfe316e644000000",
+      "bfc0fc5fa4000000"
+     ],
+     "host_sha256": "b4268647613487fb2c12fd9e1b1543c1086e2b754f2ac17b1a7087269b81fc56",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.3880263121916682e-08
+    },
+    {
+     "layer": 11,
+     "card_sha256": "1cc8f068c3f5ffaee0490f95da9495c4e19ff75f5d42ea2f320aac264734a77e",
+     "card_first_values_hex": [
+      "3fdb3f8c02700000",
+      "bfdd5ea3ce000000",
+      "bfc1de72b4000000"
+     ],
+     "host_sha256": "a3f8077829bababd2f18de6690b419aed1f2ab485deec50a1716055f49a6115a",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 2.478364582946808e-08
+    },
+    {
+     "layer": 12,
+     "card_sha256": "4e63cd39bb707da149a20aa60f4f4604f7d48aefa3aae1e1a7653d692343449a",
+     "card_first_values_hex": [
+      "3fd4ed4ac6700000",
+      "bfd758690a000000",
+      "bfc3f81604000000"
+     ],
+     "host_sha256": "347fe6b93dc33086b4bddf993d1df656d4b46967e72e214e55d0969cb15259b9",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.845333421292344e-08
+    },
+    {
+     "layer": 13,
+     "card_sha256": "b02a0b8ed56d3ca574d96429880af12ada4d929f041c89afc4b3ccedff9a3fd6",
+     "card_first_values_hex": [
+      "3fccf5f9d7e00000",
+      "bfe24b153b000000",
+      "bfc53b3cb0000000"
+     ],
+     "host_sha256": "bcda4e7979c10a5303889abfe8b3ab0134cb097dc8bd7e5091ea4036472a14a1",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.436330219670904e-08
+    },
+    {
+     "layer": 14,
+     "card_sha256": "681906109a2f24553097e7bd05bda7c77035eaa44968c73aea61203439fff93d",
+     "card_first_values_hex": [
+      "3fc4b06c97e00000",
+      "bfd8f601e2000000",
+      "bfbe44011d000000"
+     ],
+     "host_sha256": "4dcac887601c808e4a1ec50ce4909d64e6fb2f06162ac9d6e6b821839bf38143",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 3.225989641182493e-08
+    },
+    {
+     "layer": 15,
+     "card_sha256": "1cc052532a94778fe42dab72deb2f899f4df941222196ad5fa13f24e2d946fcc",
+     "card_first_values_hex": [
+      "bf90c27261000000",
+      "bfe69cf982800000",
+      "3fa9a23186000000"
+     ],
+     "host_sha256": "079dc41ac014d54d48bfcee82249d43a3992705935e679e9a3b2d19851e733be",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.4217557049328e-08
+    },
+    {
+     "layer": 16,
+     "card_sha256": "312a2ab185283d2841aabf015e65ff40b25dfb59cf1dbc028b43db84f5c98579",
+     "card_first_values_hex": [
+      "3fd1c351b9f00000",
+      "bfe8064dbe800000",
+      "3fafb10436000000"
+     ],
+     "host_sha256": "cf72f0717f71d3982a80c6caebe8da1e35b1ab7e284425acbd3806cb006ae354",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 4.8458833062854914e-08
+    },
+    {
+     "layer": 17,
+     "card_sha256": "bdb734ee9454c6f8f95316b5b1ee215298fce0b2007843d1bff8ccb460ae169e",
+     "card_first_values_hex": [
+      "bf91fa40e1000000",
+      "bfecc72b6d780000",
+      "bfc7aa9632800000"
+     ],
+     "host_sha256": "f7ba81a7d8cf1cacd798ec8aa5b83a093fe11286c128b2d5a37cb8aa136d8feb",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.9885680487858526e-08
+    },
+    {
+     "layer": 18,
+     "card_sha256": "5f0e28cb41d40187a9a7e2427be08182e001ce8d4648ecd919b1d935f33b621e",
+     "card_first_values_hex": [
+      "3fbca5ff28000000",
+      "bfea80018b780000",
+      "bfbfd67de5000000"
+     ],
+     "host_sha256": "099e2985df4d80de89f19a30ed082f41440921a14868a4c143d1da0b936604ef",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.5137772367438412e-08
+    },
+    {
+     "layer": 19,
+     "card_sha256": "7f04830f60bd86464d8225a9f03b1a5c2c32e1d17641abc21444e725a078b9cb",
+     "card_first_values_hex": [
+      "3fca0768e4000000",
+      "bff5ae8d11bc0000",
+      "bfd04bedb9400000"
+     ],
+     "host_sha256": "978c06f7798fc7bca70aadd24d361f1a59ed1c2ea8f4fb414493db21b5a66cac",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.4740879393758566e-08
+    },
+    {
+     "layer": 20,
+     "card_sha256": "87ae19573e6fa35543f562124395b15639bd3b7d95b7ba2bc6af49fc8a0769cb",
+     "card_first_values_hex": [
+      "3fc009508e000000",
+      "c00132eaecde0000",
+      "bfc4b758f2800000"
+     ],
+     "host_sha256": "51ffcb0733ce92e2a7c2baf19fa380e065aafd5b1939d8845f404b94e43a785f",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.3839448034101e-08
+    },
+    {
+     "layer": 21,
+     "card_sha256": "ce70caff31db48f3d2758bf63d1904e7bfccdff96b812a5206a0b0d8abdd2c48",
+     "card_first_values_hex": [
+      "bfcc1eb688c00000",
+      "c00091c5285e0000",
+      "bfd3a6970d400000"
+     ],
+     "host_sha256": "b145348dcf46ba13e3d0c463cd2f57388e50c3be87a61b27634c3f4612f83828",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.0701753280900019e-08
+    },
+    {
+     "layer": 22,
+     "card_sha256": "cf2ec871ade22c0945c8a81e8905e05ce922b7c04b7d333bd0d0c7634b2c8682",
+     "card_first_values_hex": [
+      "bfc4b95dd8c00000",
+      "bffbcf2039bc0000",
+      "bfd4ae8b05400000"
+     ],
+     "host_sha256": "1aa577cfe4c75ff2dfd56f202918cd533085c2ae9c3f8478657a456d5267757d",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 1.7701186789564456e-08
+    },
+    {
+     "layer": 23,
+     "card_sha256": "59c9cebfb09ef7e1aa547e9eda5cbbd26ab453688d1a59841b7d7be09402ae9b",
+     "card_first_values_hex": [
+      "bfe0e75e9e300000",
+      "c0007e6d5fde0000",
+      "bfc96e462a800000"
+     ],
+     "host_sha256": "9a2423e75a8c0a345db93acef87544dc950ae0cdd7300aedbea02fc7b25de00e",
+     "values_differing_card_vs_host": 896,
+     "max_abs_diff_over_max_abs": 5.813693798017145e-08
+    }
+   ],
+   "final_norm_sha256": "29499ea4f2a2fd2bebb364aa544630c6cc6c083d825e3d0106fa2b25d2518614",
+   "card_topk_ids": [
+    264,
+    7407,
+    279,
+    12095,
+    1532,
+    304,
+    7148,
+    2598
+   ],
+   "card_topk_values": [
+    12.639321327209473,
+    12.580692291259766,
+    12.50218677520752,
+    11.095879554748535,
+    11.081791877746582,
+    11.03145694732666,
+    10.769794464111328,
+    10.444292068481445
+   ],
+   "card_argmax": 264,
+   "certificate_margin": 2.75261010737594e-06,
+   "certified_token": 264,
+   "greedy_token_card_path": 264,
+   "greedy_token_host_path": 264,
+   "tokens_agree": true,
+   "layers_bit_identical": 0
+  }
+ ],
+ "seconds": 9.4
+}

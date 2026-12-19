@@ -1,0 +1,154 @@
+{
+ "description": "Table V's residual outputs at BF16 granularity, evaluated exactly: the CPU path's dot product with float64 activations against the exact tile's with 32-bit block-fixed activations (both in exact rational arithmetic, each rounded once to float32).",
+ "prompt": "The capital of France is",
+ "layers": [
+  0,
+  25
+ ],
+ "outputs": [
+  {
+   "layer": 0,
+   "tensor": "up_proj",
+   "token_position": 0,
+   "output_row": 3522,
+   "inputs": 1152,
+   "activation_scale_log2": -26,
+   "max_abs_activation": 24.381256909492148,
+   "exact_dot_float64_activations": 0.036132812049292404,
+   "exact_dot_block_fixed_activations": 0.03613280769374683,
+   "difference_from_conversion": -4.355545579059562e-09,
+   "relative_difference": -1.2054266834028096e-07,
+   "float32_rne": {
+    "cpu_reference": 0.0361328125,
+    "card": 0.0361328087747097
+   },
+   "bf16_keys": {
+    "cpu_reference": "0x3d14",
+    "card": "0x3d13"
+   },
+   "bf16_boundary_between_them": 0.0361328125,
+   "largest_conversion_contributions": [
+    {
+     "input": 530,
+     "x": 0.16481494174042066,
+     "q": 11060544,
+     "x_after_conversion": 0.16481494903564453,
+     "weight": 0.11572265625,
+     "contribution": 8.442226841101456e-10
+    },
+    {
+     "input": 769,
+     "x": -0.3384540149785544,
+     "q": -22713264,
+     "x_after_conversion": -0.338454008102417,
+     "weight": 0.09912109375,
+     "contribution": 6.815702580499714e-10
+    },
+    {
+     "input": 260,
+     "x": -0.1863372388586315,
+     "q": -12504880,
+     "x_after_conversion": -0.18633723258972168,
+     "weight": 0.1025390625,
+     "contribution": 6.428081346019059e-10
+    }
+   ]
+  },
+  {
+   "layer": 25,
+   "tensor": "up_proj",
+   "token_position": 4,
+   "output_row": 3092,
+   "inputs": 1152,
+   "activation_scale_log2": -27,
+   "max_abs_activation": 12.776716378587373,
+   "exact_dot_float64_activations": 0.3261718588637418,
+   "exact_dot_block_fixed_activations": 0.3261718602896426,
+   "difference_from_conversion": 1.42590082940284e-09,
+   "relative_difference": 4.3716243159975055e-09,
+   "float32_rne": {
+    "cpu_reference": 0.3261718451976776,
+    "card": 0.326171875
+   },
+   "bf16_keys": {
+    "cpu_reference": "0x3ea6",
+    "card": "0x3ea7"
+   },
+   "bf16_boundary_between_them": 0.326171875,
+   "largest_conversion_contributions": [
+    {
+     "input": 345,
+     "x": 0.19009469032637966,
+     "q": 25514077,
+     "x_after_conversion": 0.19009468704462051,
+     "weight": -0.10498046875,
+     "contribution": 3.4452061307434743e-10
+    },
+    {
+     "input": 109,
+     "x": 0.2366779634902217,
+     "q": 31766379,
+     "x_after_conversion": 0.23667796701192856,
+     "weight": 0.09619140625,
+     "contribution": 3.3875793628026195e-10
+    },
+    {
+     "input": 536,
+     "x": 0.1735126335537884,
+     "q": 23288471,
+     "x_after_conversion": 0.17351263016462326,
+     "weight": 0.09765625,
+     "contribution": -3.3097315849366787e-10
+    }
+   ]
+  },
+  {
+   "layer": 25,
+   "tensor": "up_proj",
+   "token_position": 5,
+   "output_row": 4867,
+   "inputs": 1152,
+   "activation_scale_log2": -27,
+   "max_abs_activation": 14.885370611428643,
+   "exact_dot_float64_activations": 0.000808715559690111,
+   "exact_dot_block_fixed_activations": 0.000808717549027449,
+   "difference_from_conversion": 1.9893373380253816e-09,
+   "relative_difference": 2.4598727132042188e-06,
+   "float32_rne": {
+    "cpu_reference": 0.0008087155874818563,
+    "card": 0.0008087175665423274
+   },
+   "bf16_keys": {
+    "cpu_reference": "0x3a53",
+    "card": "0x3a54"
+   },
+   "bf16_boundary_between_them": 0.0008087158203125,
+   "largest_conversion_contributions": [
+    {
+     "input": 932,
+     "x": 0.05077971176410325,
+     "q": 6815538,
+     "x_after_conversion": 0.050779715180397034,
+     "weight": -0.0947265625,
+     "contribution": -3.236137665146529e-10
+    },
+    {
+     "input": 1096,
+     "x": -0.059257012418926155,
+     "q": -7953342,
+     "x_after_conversion": -0.05925701558589935,
+     "weight": 0.09912109375,
+     "contribution": -3.1391384722076433e-10
+    },
+    {
+     "input": 1115,
+     "x": -0.03224128810500219,
+     "q": -4327352,
+     "x_after_conversion": -0.03224128484725952,
+     "weight": -0.08935546875,
+     "contribution": -2.9109712297903964e-10
+    }
+   ]
+  }
+ ]
+}
