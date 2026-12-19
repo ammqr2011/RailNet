@@ -120,3 +120,29 @@ def test_exact_tile_row_is_the_rational_dot_product_rounded_once():
         134 - rail_exp_base(rails)
     )
     assert exact.denominator == 1 and got == int_to_f32_bits(int(exact))
+
+
+def test_block_fixed_special_activations():
+    """Where the activation conversion meets special values: an all-zero vector is zeros
+    with scale 1; -0.0 becomes the integer 0; subnormal entries are exact when the
+    vector's largest magnitude is small, and round to 0 beside a normal maximum (within
+    the conversion's bound); non-finite activations and a vector whose scale would fall
+    below float64's range are refused, never converted to wrong integers."""
+    import pytest
+
+    from railnet.runtime.bf16_tile_model import block_fixed
+
+    q, s = block_fixed(np.zeros(4))
+    assert s == 1.0 and not q.any()
+    q, s = block_fixed(np.array([-0.0, 1.0]))
+    assert q[0] == 0 and q[1] * s == 1.0
+    tiny = np.array([2.0**-1030, -(2.0**-1035), 2.0**-1040])  # subnormals, scale 2^-1060
+    q, s = block_fixed(tiny)
+    assert np.array_equal(q.astype(np.float64) * s, tiny)
+    q, s = block_fixed(np.array([1.0, 2.0**-1060]))
+    assert q[1] == 0 and abs(2.0**-1060 - q[1] * s) <= s / 2
+    for bad in (np.array([1.0, np.nan]), np.array([np.inf, 1.0])):
+        with pytest.raises(ValueError, match="finite"):
+            block_fixed(bad)
+    with pytest.raises(ValueError, match="too small"):
+        block_fixed(np.array([2.0**-1070, 2.0**-1074]))

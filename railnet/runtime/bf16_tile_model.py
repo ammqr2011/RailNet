@@ -263,6 +263,12 @@ def block_fixed(x, act_w: int = 32) -> tuple[np.ndarray, float]:
     if m == 0.0:
         return np.zeros(xf.shape, dtype=np.int64), 1.0
     scale = 2.0 ** (np.floor(np.log2(m)) + 1 - (act_w - 1))
+    if scale == 0.0:
+        # a vector of deep subnormals only (largest magnitude below 2^(act_w - 1076)): its
+        # power of two is below float64's range, so x / scale would not be the exact quotient
+        raise ValueError(
+            f"activations too small for a block-fixed scale (largest magnitude {m!r})"
+        )
     top = 2 ** (act_w - 1) - 1
     return np.clip(np.rint(xf / scale), -top, top).astype(np.int64), float(scale)
 
