@@ -7,7 +7,7 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 - **Kabul mektubu:** SCIBT 2027, Paper ID 243, koşullu kabul; kamera-hazır + kayıt + ödeme son tarihi **21 Aralık
   2026**; IEEE PDF eXpress (Conference ID 71700X) doğrulaması ve CMT yüklemesi kullanıcının adımları.
-- **`paper/railnet_ieee_v3.tex/.pdf`** (8 sayfa A4, fontlar gömülü) ve **`paper/response_to_reviewers.tex/.pdf`**
+- **`paper/railnet_ieee_v3.tex/.pdf`** (8 sayfa, US Letter — SCIBT'nin kenar boşlukları Letter şablonununki; yer imi/köprü yok; fontlar gömülü) ve **`paper/response_to_reviewers.tex/.pdf`**
   (34 notun hepsi, hakem metni aynen alıntılanmış, her birine bölüm/tablo). Yeni tablolar: kanıt katmanları,
   her karşılaştırmanın referans aritmetiği (CR/BI/BA), tensör sınıfına göre rota terimleri, RTL tam adım koşuları,
   yeniden oynatılabilir iz, duyarlılık tablosu.
