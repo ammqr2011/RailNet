@@ -20,7 +20,16 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   token/s (SİMÜLE çevrim × P&R saat). 1.787 token/s ağırlıklar yongada (11,39 Gbit, 5–7 nm'de ~400–510 mm² SRAM)
   varsayımıyla; akışla 2,56 TB/s gerekir; bant %75/50/25 → 1.342/896/448; bağlam 4.096 → 1.306; 250/500 MHz →
   448/896; tek sonuç sözcüğüyle 938; aynı belleğe dense BF16 324'e karşı 453.
-- Kalan: kullanıcı PDF eXpress + CMT + kayıt/ödeme (21 Ara); resmi SCIBT şablonu/sayfa sınırı kontrolü.
+- **İki ortak istek açıkça kapatıldı (kullanıcı denetimi sonrası):** (1) Projeksiyon denklemlerle (Denk. 6–9:
+  T = max(C/f, (W·b̄/8 + M_KV)/B_mem); C_pass, C_LU, M_KV açık formüller) ve 12 karo 50 MHz → 4.096 karo 1 GHz
+  dört adımlı merdiven (0,50 → 9,95 → 11,9 → 1.787 token/s); bellek (yerel SRAM 5,8 TB/s, akışla 2,59 TB/s), KV
+  (256/4.096/32.768 anahtarda 20,5/84,9/437 MB/token, 37/111/231 GB/s), ara bağlantı (R ≥ 3,5 koşulu), güç
+  (~40–69 W, MODELLENDİ). (2) Aritmetik: iki yuvarlama noktası (ikisi de en yakına, eşitlikte çifte), dönüşüm
+  sınırı (kırpmada 2^e), aşama aşama NaN/Inf/−0/altnormal haritası, |S_j| < 2^112 → float32 taşma/altnormal yok.
+- **Kod düzeltmesi:** `block_fixed` yalnız derin altnormallerden oluşan vektörü (en büyük < 2^-1044, ölçek float64'te
+  sıfıra düşüyordu) sessizce yanlış dönüştürüyordu; artık açık hata, yeni test (`test_block_fixed_special_activations`).
+- Makale hâlâ 8 sayfa (SCIBT: >8 reddedilir; 7–8. sayfa için sayfa başına 38,5 OMR).
+- Kalan: kullanıcı PDF eXpress + CMT + kayıt/ödeme (21 Ara).
 
 ## YENİ (2026-12-10, /loop): iki terimli codebook RTL'de, sky130 gerçek hücre gücü, 44 bit P&R
 
