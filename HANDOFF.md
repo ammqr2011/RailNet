@@ -349,6 +349,14 @@ Ortam: `NUMPY_MADVISE_HUGEPAGE=0` bu VM'de TTFT'yi 15.6 s'ye indiriyor (THP sık
 
 ## 4. Sıradaki adımlar (öncelik sırasıyla)
 
+**000a (2026-12-19) — SCIBT 2027 kamera-hazır makale, SON TARİH 21 ARALIK 2026.** `paper/railnet_ieee_v3.pdf`
+(8 sayfa, US Letter, yer imi/köprü yok) ve `paper/response_to_reviewers.pdf` (34 not) hazır ve push edildi.
+Kullanıcının adımları: IEEE PDF eXpress (Conference ID 71700X) ile PDF doğrulama → CMT
+(https://cmt3.research.microsoft.com/SCIBT2027, Paper ID 243) kamera-hazır yükleme → kayıt + ödeme
+(normal ücret; 7. ve 8. sayfa için sayfa başına 38,5 OMR ek ücret). Kullanıcı 6 sayfaya indirmeyi isterse:
+Şekil 1 ve Tablo VII/VIII kısaltılabilir; hakem yanıtındaki tablo numaraları buna göre güncellenmeli.
+
+
 000. **(2026-12-10, /loop) İki terimli codebook, sky130 gücü, 44 bit P&R** (PROGRESS'in en üstü):
    a) **İki terimli codebook (CLM-120, SİMÜLE):** RTL (`RouteDecoderN/Pair(side=S)`, `_SideBlocks`), sürücü
       (`_side_layout`: üç terimli rotalar başta [kısa kodlu en sık 2^10 içindekiler] ve sonda iki blok, tam program
