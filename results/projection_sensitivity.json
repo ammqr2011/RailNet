@@ -46,13 +46,13 @@
    ],
    "tok_s_at": {
     "ECP5-85F, nextpnr (routed)": 0.626,
-    "XC7A200T, Vivado (routed)": 0.628,
+    "XC7A200T, nextpnr-xilinx (routed)": 0.628,
     "XC7A200T, open flow bitstream": 0.544,
     "sky130 tile, 9 corners (signed off)": 0.498
    },
    "ms_per_token_at": {
     "ECP5-85F, nextpnr (routed)": 1597.9,
-    "XC7A200T, Vivado (routed)": 1593.0,
+    "XC7A200T, nextpnr-xilinx (routed)": 1593.0,
     "XC7A200T, open flow bitstream": 1837.4,
     "sky130 tile, 9 corners (signed off)": 2009.8
    },
@@ -85,13 +85,13 @@
    ],
    "tok_s_at": {
     "ECP5-85F, nextpnr (routed)": 1.207,
-    "XC7A200T, Vivado (routed)": 1.211,
+    "XC7A200T, nextpnr-xilinx (routed)": 1.211,
     "XC7A200T, open flow bitstream": 1.05,
     "sky130 tile, 9 corners (signed off)": 0.96
    },
    "ms_per_token_at": {
     "ECP5-85F, nextpnr (routed)": 828.3,
-    "XC7A200T, Vivado (routed)": 825.8,
+    "XC7A200T, nextpnr-xilinx (routed)": 825.8,
     "XC7A200T, open flow bitstream": 952.5,
     "sky130 tile, 9 corners (signed off)": 1041.8
    }

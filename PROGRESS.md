@@ -1,7 +1,26 @@
-# RailNet — İlerleme Durumu (2026-12-10)
+# RailNet — İlerleme Durumu (2026-12-19)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ (2026-12-19): SCIBT 2027 kamera-hazır makale + hakemlere yanıt (34 not), yeni ölçümler
+
+- **Kabul mektubu:** SCIBT 2027, Paper ID 243, koşullu kabul; kamera-hazır + kayıt + ödeme son tarihi **21 Aralık
+  2026**; IEEE PDF eXpress (Conference ID 71700X) doğrulaması ve CMT yüklemesi kullanıcının adımları.
+- **`paper/railnet_ieee_v3.tex/.pdf`** (8 sayfa A4, fontlar gömülü) ve **`paper/response_to_reviewers.tex/.pdf`**
+  (34 notun hepsi, hakem metni aynen alıntılanmış, her birine bölüm/tablo). Yeni tablolar: kanıt katmanları,
+  her karşılaştırmanın referans aritmetiği (CR/BI/BA), tensör sınıfına göre rota terimleri, RTL tam adım koşuları,
+  yeniden oynatılabilir iz, duyarlılık tablosu.
+- **Yeni ölçümler (ÖLÇÜLDÜ):** sınıfa göre 1/2/3 terim (Gemma 3 terim %0,13–1,27, LM head %2,38), en yoğun rail
+  1.446 terim → 43 bit; token başına ağırlık trafiği dense BF16'nın 0,714×'i (codebook+rail 0,02 bit/ağırlık);
+  Tablo V'in 3 kalan çıktısı kesin rasyonel aritmetikle açıklandı (aktivasyon dönüşümü BF16 sınırını ~1e-9 ile
+  geçiriyor); 6 checkpoint'te hiç ±0, altnormal, NaN, Inf yok (en geniş 36 ikili basamak); Qwen2.5-0.5B 6 konumlu
+  iz: kart/host token ve sertifika her konumda aynı, katman farkı ≤1,2e-6 göreli.
+- **Projeksiyon (MODELLENDİ):** model 12 karo RTL adımını 100,41 M / 100,49 M (−%0,08) tuttu; 12 karo 0,50–0,63
+  token/s (SİMÜLE çevrim × P&R saat). 1.787 token/s ağırlıklar yongada (11,39 Gbit, 5–7 nm'de ~400–510 mm² SRAM)
+  varsayımıyla; akışla 2,56 TB/s gerekir; bant %75/50/25 → 1.342/896/448; bağlam 4.096 → 1.306; 250/500 MHz →
+  448/896; tek sonuç sözcüğüyle 938; aynı belleğe dense BF16 324'e karşı 453.
+- Kalan: kullanıcı PDF eXpress + CMT + kayıt/ödeme (21 Ara); resmi SCIBT şablonu/sayfa sınırı kontrolü.
 
 ## YENİ (2026-12-10, /loop): iki terimli codebook RTL'de, sky130 gerçek hücre gücü, 44 bit P&R
 
