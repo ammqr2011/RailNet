@@ -1,0 +1,107 @@
+{
+  "what": "exact checksum unit (hardware/rtl/exact_checksum.py), sky130_fd_sc_hd cells",
+  "evidence_tier": "SYNTHESIZED (Yosys + ABC, typical-corner liberty; no placement)",
+  "tile": {
+    "source": "results/sky130_exact_tile_sram.json",
+    "instance_area_um2": 1304010.0,
+    "evidence_tier": "PLACED AND ROUTED (open-source tools, sky130A PDK; not fabricated)"
+  },
+  "placement": "one output-side unit per tile; one input-side unit per card (activation broadcaster) and token of the batch",
+  "units": {
+    "checksum_out_2p": {
+      "cells": 25679,
+      "area_um2": 141039.0,
+      "area_mm2": 0.141,
+      "abc": "-fast",
+      "value_bits": 113,
+      "primes": [
+        2147483647,
+        2147483629
+      ],
+      "cycles_per_value": 1,
+      "vs_tile_instance_area": 0.1082,
+      "synth_s": 15.5
+    },
+    "checksum_out_1p": {
+      "cells": 11931,
+      "area_um2": 64586.9,
+      "area_mm2": 0.0646,
+      "abc": "-fast",
+      "value_bits": 113,
+      "primes": [
+        2147483647
+      ],
+      "cycles_per_value": 1,
+      "vs_tile_instance_area": 0.0495,
+      "synth_s": 5.8
+    },
+    "checksum_out_serial_d1_2p": {
+      "cells": 3810,
+      "area_um2": 28317.2,
+      "area_mm2": 0.0283,
+      "abc": "full script",
+      "value_bits": 113,
+      "primes": [
+        2147483647,
+        2147483629
+      ],
+      "cycles_per_value": 38,
+      "vs_tile_instance_area": 0.0217,
+      "synth_s": 5.4
+    },
+    "checksum_out_serial_d4_2p": {
+      "cells": 4674,
+      "area_um2": 35099.9,
+      "area_mm2": 0.0351,
+      "abc": "full script",
+      "value_bits": 113,
+      "primes": [
+        2147483647,
+        2147483629
+      ],
+      "cycles_per_value": 15,
+      "vs_tile_instance_area": 0.0269,
+      "synth_s": 5.2
+    },
+    "checksum_out_serial_d4_1p": {
+      "cells": 2508,
+      "area_um2": 18609.1,
+      "area_mm2": 0.0186,
+      "abc": "full script",
+      "value_bits": 113,
+      "primes": [
+        2147483647
+      ],
+      "cycles_per_value": 15,
+      "vs_tile_instance_area": 0.0143,
+      "synth_s": 2.5
+    },
+    "checksum_in_2p": {
+      "cells": 19710,
+      "area_um2": 110249.5,
+      "area_mm2": 0.1102,
+      "abc": "-fast",
+      "value_bits": 32,
+      "primes": [
+        2147483647,
+        2147483629
+      ],
+      "cycles_per_value": 1,
+      "vs_tile_instance_area": 0.0845,
+      "synth_s": 9.8
+    },
+    "checksum_in_1p": {
+      "cells": 10729,
+      "area_um2": 58367.2,
+      "area_mm2": 0.0584,
+      "abc": "-fast",
+      "value_bits": 32,
+      "primes": [
+        2147483647
+      ],
+      "cycles_per_value": 1,
+      "vs_tile_instance_area": 0.0448,
+      "synth_s": 4.5
+    }
+  }
+}

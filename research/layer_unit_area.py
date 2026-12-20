@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 LIB = "sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib"
 
 
-def synth(name: str, module, yosys: str, liberty: str, work: Path) -> dict:
+def synth(name: str, module, yosys: str, liberty: str, work: Path, abc_args: str = "") -> dict:
     from amaranth.back import rtlil
 
     il = work / f"{name}.il"
@@ -35,7 +35,7 @@ def synth(name: str, module, yosys: str, liberty: str, work: Path) -> dict:
     script = work / f"{name}.ys"
     script.write_text(
         f"read_rtlil {il}\nhierarchy -top {name}\nsynth -flatten -top {name}\n"
-        f"dfflibmap -liberty {liberty}\nabc -liberty {liberty}\nopt_clean\n"
+        f"dfflibmap -liberty {liberty}\nabc {abc_args} -liberty {liberty}\nopt_clean\n"
         f"stat -liberty {liberty}\n"
     )
     log = subprocess.run(

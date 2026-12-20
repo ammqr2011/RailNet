@@ -14,6 +14,7 @@ and later corrections live in [`CHANGELOG.md`](../CHANGELOG.md) and in the claim
 | [`SPEC.md`](SPEC.md) | Technical rules: no hidden dense weights, status labels |
 | [`EXACTNESS.md`](EXACTNESS.md) | What "exact" means at each stage and how it is checked |
 | [`RAILS.md`](RAILS.md) | How many rails, and the measurements behind the default |
+| [`EXACT_CHECKSUMS.md`](EXACT_CHECKSUMS.md) | Exact layer checksums: equality checks of every linear layer, faults injected, area, overclocking modelled |
 | [`SHARED_SUMS.md`](SHARED_SUMS.md) | Shared activation sums: exact regrouping of Stage A's additions, counted and timed |
 | [`ARTIFACT.md`](ARTIFACT.md) | The compiled-model format |
 | [`MEMORY.md`](MEMORY.md) | Route maps and storage |

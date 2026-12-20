@@ -1,0 +1,468 @@
+{
+  "what": "exact layer checksum (two primes, Freivalds) under injected faults",
+  "evidence_tier": "SIMULATED (faults injected into exact software sums of real tensors)",
+  "compiled": "compiled_qwen",
+  "layer": 0,
+  "primes": [
+    2147483647,
+    2147483629
+  ],
+  "tensors": [
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "shape": [
+        896,
+        896
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1534,
+          "detected": 1534,
+          "full_check_confirmed": 31
+        },
+        "burst": {
+          "injected": 1997,
+          "detected": 1997,
+          "full_check_confirmed": 40
+        },
+        "route": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 1509853,
+        "checker_mod_mults": 3584,
+        "checker_reductions_of_S": 1792,
+        "checker_vs_stage_a": 0.00356
+      },
+      "setup_s": 0.02
+    },
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "shape": [
+        128,
+        896
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1506,
+          "detected": 1506,
+          "full_check_confirmed": 33
+        },
+        "burst": {
+          "injected": 1996,
+          "detected": 1996,
+          "full_check_confirmed": 40
+        },
+        "route": {
+          "injected": 1999,
+          "detected": 1999,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 209596,
+        "checker_mod_mults": 2048,
+        "checker_reductions_of_S": 256,
+        "checker_vs_stage_a": 0.01099
+      },
+      "setup_s": 0.01
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "shape": [
+        128,
+        896
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1495,
+          "detected": 1495,
+          "full_check_confirmed": 30
+        },
+        "burst": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "route": {
+          "injected": 1999,
+          "detected": 1999,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 207281,
+        "checker_mod_mults": 2048,
+        "checker_reductions_of_S": 256,
+        "checker_vs_stage_a": 0.01112
+      },
+      "setup_s": 0.01
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "shape": [
+        896,
+        896
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1478,
+          "detected": 1478,
+          "full_check_confirmed": 31
+        },
+        "burst": {
+          "injected": 1995,
+          "detected": 1995,
+          "full_check_confirmed": 39
+        },
+        "route": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 1503705,
+        "checker_mod_mults": 3584,
+        "checker_reductions_of_S": 1792,
+        "checker_vs_stage_a": 0.00358
+      },
+      "setup_s": 0.02
+    },
+    {
+      "tensor": "model.layers.0.mlp.gate_proj.weight",
+      "shape": [
+        4864,
+        896
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1517,
+          "detected": 1517,
+          "full_check_confirmed": 35
+        },
+        "burst": {
+          "injected": 1997,
+          "detected": 1997,
+          "full_check_confirmed": 40
+        },
+        "route": {
+          "injected": 1999,
+          "detected": 1999,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 8240491,
+        "checker_mod_mults": 11520,
+        "checker_reductions_of_S": 9728,
+        "checker_vs_stage_a": 0.00258
+      },
+      "setup_s": 0.09
+    },
+    {
+      "tensor": "model.layers.0.mlp.up_proj.weight",
+      "shape": [
+        4864,
+        896
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1506,
+          "detected": 1506,
+          "full_check_confirmed": 28
+        },
+        "burst": {
+          "injected": 1998,
+          "detected": 1998,
+          "full_check_confirmed": 40
+        },
+        "route": {
+          "injected": 1998,
+          "detected": 1998,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 8248185,
+        "checker_mod_mults": 11520,
+        "checker_reductions_of_S": 9728,
+        "checker_vs_stage_a": 0.00258
+      },
+      "setup_s": 0.06
+    },
+    {
+      "tensor": "model.layers.0.mlp.down_proj.weight",
+      "shape": [
+        896,
+        4864
+      ],
+      "clean_check_passes": true,
+      "faults": {
+        "g_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "s_bit": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        },
+        "late_carry": {
+          "injected": 1461,
+          "detected": 1461,
+          "full_check_confirmed": 27
+        },
+        "burst": {
+          "injected": 1998,
+          "detected": 1998,
+          "full_check_confirmed": 40
+        },
+        "route": {
+          "injected": 1999,
+          "detected": 1999,
+          "full_check_confirmed": 40
+        },
+        "act": {
+          "injected": 2000,
+          "detected": 2000,
+          "full_check_confirmed": 40
+        }
+      },
+      "ops_per_token": {
+        "stage_a_adds": 8195924,
+        "checker_mod_mults": 11520,
+        "checker_reductions_of_S": 1792,
+        "checker_vs_stage_a": 0.00162
+      },
+      "setup_s": 0.09
+    }
+  ],
+  "total": {
+    "g_bit": {
+      "injected": 14000,
+      "detected": 14000
+    },
+    "s_bit": {
+      "injected": 14000,
+      "detected": 14000
+    },
+    "late_carry": {
+      "injected": 10497,
+      "detected": 10497
+    },
+    "burst": {
+      "injected": 13981,
+      "detected": 13981
+    },
+    "route": {
+      "injected": 13994,
+      "detected": 13994
+    },
+    "act": {
+      "injected": 14000,
+      "detected": 14000
+    }
+  },
+  "all_clean_checks_pass": true,
+  "overclock": {
+    "source": "results/sky130_exact_tile_sram.json",
+    "critical_path_ns": {
+      "ss_100C_1v60": 19.968,
+      "tt_025C_1v80": 13.595,
+      "ff_n40C_1v95": 12.452
+    },
+    "signoff_clock_mhz": 50.1,
+    "break_even_failure_rate": {
+      "tt_025C_1v80": 0.319,
+      "ff_n40C_1v95": 0.376
+    },
+    "rows": [
+      {
+        "corner": "tt_025C_1v80",
+        "clock_mhz": 73.6,
+        "clock_vs_signoff": 1.469,
+        "pass_failure_rate": 0.0,
+        "linear_layer_speedup": 1.469
+      },
+      {
+        "corner": "tt_025C_1v80",
+        "clock_mhz": 73.6,
+        "clock_vs_signoff": 1.469,
+        "pass_failure_rate": 1e-06,
+        "linear_layer_speedup": 1.469
+      },
+      {
+        "corner": "tt_025C_1v80",
+        "clock_mhz": 73.6,
+        "clock_vs_signoff": 1.469,
+        "pass_failure_rate": 0.001,
+        "linear_layer_speedup": 1.467
+      },
+      {
+        "corner": "tt_025C_1v80",
+        "clock_mhz": 73.6,
+        "clock_vs_signoff": 1.469,
+        "pass_failure_rate": 0.01,
+        "linear_layer_speedup": 1.448
+      },
+      {
+        "corner": "tt_025C_1v80",
+        "clock_mhz": 73.6,
+        "clock_vs_signoff": 1.469,
+        "pass_failure_rate": 0.1,
+        "linear_layer_speedup": 1.281
+      },
+      {
+        "corner": "tt_025C_1v80",
+        "clock_mhz": 73.6,
+        "clock_vs_signoff": 1.469,
+        "pass_failure_rate": 0.3,
+        "linear_layer_speedup": 1.02
+      },
+      {
+        "corner": "ff_n40C_1v95",
+        "clock_mhz": 80.3,
+        "clock_vs_signoff": 1.604,
+        "pass_failure_rate": 0.0,
+        "linear_layer_speedup": 1.604
+      },
+      {
+        "corner": "ff_n40C_1v95",
+        "clock_mhz": 80.3,
+        "clock_vs_signoff": 1.604,
+        "pass_failure_rate": 1e-06,
+        "linear_layer_speedup": 1.604
+      },
+      {
+        "corner": "ff_n40C_1v95",
+        "clock_mhz": 80.3,
+        "clock_vs_signoff": 1.604,
+        "pass_failure_rate": 0.001,
+        "linear_layer_speedup": 1.601
+      },
+      {
+        "corner": "ff_n40C_1v95",
+        "clock_mhz": 80.3,
+        "clock_vs_signoff": 1.604,
+        "pass_failure_rate": 0.01,
+        "linear_layer_speedup": 1.578
+      },
+      {
+        "corner": "ff_n40C_1v95",
+        "clock_mhz": 80.3,
+        "clock_vs_signoff": 1.604,
+        "pass_failure_rate": 0.1,
+        "linear_layer_speedup": 1.382
+      },
+      {
+        "corner": "ff_n40C_1v95",
+        "clock_mhz": 80.3,
+        "clock_vs_signoff": 1.604,
+        "pass_failure_rate": 0.3,
+        "linear_layer_speedup": 1.083
+      }
+    ],
+    "evidence_tier": "MODELLED (STA slack of a placed-and-routed tile; failure rates assumed)"
+  }
+}

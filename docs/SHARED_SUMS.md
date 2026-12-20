@@ -57,14 +57,20 @@ The time follows the working set, not the add count.
 The program is also larger than what the card stores today. In a packed form (per term an item
 index and a sign, per group its rail and count, per virtual input two indices and a sign), the four
 tensors need 6.0 MB as shared programs and 5.3 MB as plain term lists. The route-id map the card
-streams needs 2.9 MB. On a card whose decode is bound by weight bandwidth, a 2.07× larger weight
-stream costs more than the 37 % of additions it saves.
+uses needs 2.9 MB. Either way the card holds its weights, the larger program costs:
+
+- **Streamed weights:** a 2.07× larger weight stream costs more than the 37 % of additions it saves.
+- **Resident weights (the paper's design point):** each tile's weight SRAM, already 400–510 mm² at
+  5–7 nm for the whole card, would grow by about the same factor, and long contexts are bound by the
+  layer unit's attention cycles there (34 / 52 / 81 % of a token's cycles at 256 / 4,096 / 32,768
+  keys), not by Stage A.
 
 ## Where it stands
 
 - **Shown:** exact regrouping of Stage A with 37 % fewer additions on real tensors, in a tested
   compiler pass and kernel.
-- **Not shown:** a speedup. It is not a CPU win, and not a win for a card that streams its weights.
-  It could pay only where additions, not weight traffic, set the cost (weights resident on chip,
-  batched prefill), with a pair budget that fits the tile's local storage. That case needs a
-  term-stream tile in RTL, and no such tile has been built.
+- **Not shown:** a speedup. It is not a CPU win, and not a win for a card that streams its weights
+  or holds them in SRAM at the program's size. It could pay only with a small pair budget that fits
+  next to the route-id map (a few thousand virtual inputs per tensor remove 4-11 % of the
+  additions), in a tile whose Stage A additions dominate its energy. That case needs a term-stream
+  tile in RTL, and no such tile has been built.
