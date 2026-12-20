@@ -82,7 +82,8 @@ _MAGIC = b"RNRECEIPT1\0"
 
 def primes_below(limit: int, count: int) -> tuple[int, ...]:
     """The ``count`` largest primes below ``limit``, largest first."""
-    out, n = [], limit - 1
+    out: list[int] = []
+    n = limit - 1
     while len(out) < count:
         if is_prime(n):
             out.append(n)

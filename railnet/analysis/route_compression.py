@@ -76,7 +76,7 @@ def _row_rle(ids2d: np.ndarray) -> tuple[int, bool]:
         starts = np.flatnonzero(change)
         runs = len(starts)
         total += runs * (16 + count_bits)
-        lengths = np.diff(np.append(starts, n))
+        lengths = np.diff(np.append(starts, n)).astype(np.int64)
         if not np.array_equal(np.repeat(row[starts], lengths), row):
             ok = False
     return total, ok

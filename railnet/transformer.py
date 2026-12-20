@@ -644,8 +644,8 @@ class QwenContext(TransformerContext):
     """Qwen-2 / Qwen-2.5 transformer architecture specification."""
 
     norm_offset = 0.0
-    layer_norm_keys = ("input_layernorm", "post_attention_layernorm")
-    bias_keys = ("q_proj", "k_proj", "v_proj")
+    layer_norm_keys: tuple[str, ...] = ("input_layernorm", "post_attention_layernorm")
+    bias_keys: tuple[str, ...] = ("q_proj", "k_proj", "v_proj")
     embed_scale = 1.0
 
     def __init__(self, cfg: dict):

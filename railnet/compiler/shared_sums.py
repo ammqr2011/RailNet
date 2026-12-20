@@ -237,7 +237,7 @@ class SharedSumProgram:
     def load(cls, path) -> SharedSumProgram:
         z = np.load(path)
         return cls(
-            shape=tuple(int(v) for v in z["shape"]),
+            shape=(int(z["shape"][0]), int(z["shape"][1])),
             rail_count=int(z["rail_count"]),
             pairs=z["pairs"],
             pair_level=z["pair_level"],

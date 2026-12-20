@@ -77,7 +77,7 @@ class LayerChecksum:
         for p in self.primes:
             rail_mod = _rail_values_mod(rails_bits, fmt, exp_base, p)
             V = _route_values_mod(routes, rail_mod, p)
-            u = rng.integers(1, p, size=self.m, dtype=np.int64)
+            u = np.asarray(rng.integers(1, p, size=self.m, dtype=np.int64))
             w = np.zeros(self.n, np.int64)
             for j0 in range(0, self.m, row_chunk):
                 J = slice(j0, j0 + row_chunk)
