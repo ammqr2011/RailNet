@@ -97,6 +97,8 @@ class RailNetModel:
             norms[key] = _bf16_bits_to_f64(raw)
         return norms
 
+    _ALL_ROLES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
     def _load_layer_linears(self, b: int) -> dict:
         compiled = {}
         for entry in self.manifest["tensors"].values():
@@ -109,6 +111,11 @@ class RailNetModel:
                 tuple(entry["shape"]),
             )
         return compiled
+
+    @property
+    def is_fully_compiled(self) -> bool:
+        """True iff every layer has all 7 linear roles compiled (rail path usable)."""
+        return all(all(role in layer for role in self._ALL_ROLES) for layer in self._linears)
 
     @classmethod
     def load(cls, artifact_path: str, device=None) -> RailNetModel:
@@ -126,12 +133,40 @@ class RailNetModel:
             raise FileNotFoundError(f"no manifest.json at {manifest_path}")
         return cls(json.loads(manifest_path.read_text()), p, device=device)
 
+    @classmethod
+    def from_source(cls, safetensors_path, config_path=None, tokenizer_path=None, device=None):
+        """A dense-only model built straight from the safetensors — no compile.
+
+        Only ``forward(backend="dense")`` / ``forward_dense`` work; the rail path
+        needs a compiled directory (use :meth:`load`). Handy for cross-checking
+        the transformer graph against a reference implementation.
+        """
+        src = Path(safetensors_path).resolve()
+        cfg_path = Path(config_path) if config_path else src.parent / "config.json"
+        tok_path = Path(tokenizer_path) if tokenizer_path else src.parent / "tokenizer.json"
+        manifest = {
+            "config": json.loads(cfg_path.read_text()),
+            "source_model": str(src),
+            "tokenizer": str(tok_path) if tok_path.exists() else None,
+            "tensors": {},
+            "constants": {
+                "final_norm": "model.norm.weight",
+                "embedding": "model.embed_tokens.weight",
+            },
+        }
+        return cls(manifest, src.parent, device=device)
+
     # ---- linear backends -------------------------------------------
 
     def _rail_backend(self, b: int):
         comp = self._linears[b]
 
         def lin(short: str, x: np.ndarray) -> np.ndarray:
+            if short not in comp:
+                raise KeyError(
+                    f"layer {b} {short!r} not compiled — run compile_model / railnet compile "
+                    "(from_source models are dense-only)"
+                )
             c = comp[short]
             out = np.empty((x.shape[0], c.out_features), dtype=np.float64)
             for r in range(x.shape[0]):
@@ -197,17 +232,28 @@ class RailNetModel:
             self.embed(ids), caches, 0, backend=backend, capture_hidden=capture_hidden
         )
         h = out[0]
-        logits = self._emb.logits_chunked(rms_norm(h[-1:], self._final_norm, self.ctx)[0])
+        logits = self.logits(h)
         return (logits, out[2]) if capture_hidden else logits
+
+    def logits(self, h) -> np.ndarray:
+        """Final norm -> tied LM head -> optional Gemma2 logit softcap."""
+        from railnet.transformer import softcap
+
+        raw = self._emb.logits_chunked(rms_norm(h[-1:], self._final_norm, self.ctx)[0])
+        return softcap(raw, self.ctx.final_softcap)
 
     def forward_dense(self, input_ids, **kw):
         """Verification reference: same ops, weights streamed dense from the safetensors."""
         return self.forward(input_ids, backend="dense", **kw)
 
-    def generate(self, prompt, max_new_tokens: int = 64, tokenizer=None, **_kwargs) -> dict:
+    def generate(
+        self, prompt, max_new_tokens: int = 64, tokenizer=None, backend: str = "rail"
+    ) -> dict:
         from railnet.runtime.generation import generate
 
-        return generate(self, prompt, max_new_tokens=max_new_tokens, tokenizer=tokenizer)
+        return generate(
+            self, prompt, max_new_tokens=max_new_tokens, tokenizer=tokenizer, backend=backend
+        )
 
     # ---- tokenizer ----------------------------------------------
 
