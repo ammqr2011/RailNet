@@ -69,18 +69,18 @@ modellenmiş sonuçlar ayrı tutulur.
 * **Sentetik Model Doğrulaması:** Disk üzerinde hafızada sentetik safetensors modelleri oluşturularak derleme ve rail-vs-dense kosinüs benzerliği ($>0.999$) test edildi (`tests/unit/test_transformer_multimodel.py`).
 
 ### Faz 5: Donanım RTL Mimarisi ve Mantık Sentezi (RTL Prototype) ✅
-* **Saf Amaranth 0.5 HDL Kütüphanesi ([`hardware/rtl/fp32.py`](hardware/rtl/fp32.py)):** IEEE-754 uyumlu dönüştürücüler (`Bf16ToFp32`, `Fp32ToBf16`), toplayıcılar (`CombFp32Adder`, `PipelinedFp32Adder`) ve çarpıcı (`Fp32Multiplier`).
-* **3-Şeritli Hızlandırıcı Karosu ([`hardware/rtl/bf16_tile.py`](hardware/rtl/bf16_tile.py)):** `RouteDecoder`, sıfır duraklamalı bypass ağlı `StageABf16Bram` ve FP32 akümülatörlü `StageBBf16`.
+* **Saf Amaranth 0.5 HDL Kütüphanesi ([`hardware/rtl/fp32.py`](../../hardware/rtl/fp32.py)):** IEEE-754 uyumlu dönüştürücüler (`Bf16ToFp32`, `Fp32ToBf16`), toplayıcılar (`CombFp32Adder`, `PipelinedFp32Adder`) ve çarpıcı (`Fp32Multiplier`).
+* **3-Şeritli Hızlandırıcı Karosu ([`hardware/rtl/bf16_tile.py`](../../hardware/rtl/bf16_tile.py)):** `RouteDecoder`, sıfır duraklamalı bypass ağlı `StageABf16Bram` ve FP32 akümülatörlü `StageBBf16`.
 * **Xilinx Sentez Kanıtı (Yosys):** Stage-A gather mantığı **0 DSP** (725 LUT, 105 FF); 3-şeritli tam karo **yalnızca 2 DSP** tüketti (`results/rtl_synth.json`).
 * **ECP5 Fiziksel Yerleşim ve Zamanlama (P&R):**
   - Tamsayı Stage-A: **198.41 MHz** (5.04 ns, routing sonrası; eski 178.95 yerleştirme tahminiydi).
   - BF16 Stage-A: **33.52 MHz** (40nm FPGA, routing sonrası; 16nm/22nm ASIC'te **400–600 MHz** projeksiyonu).
 
 ### Faz 6: ASIC PPA ve Taalas TCO Analizi (ASIC Feasibility) ✅
-* [`hardware/research/ppa_model.py`](hardware/research/ppa_model.py) geliştirildi.
+* [`hardware/research/ppa_model.py`](../../hardware/research/ppa_model.py) geliştirildi.
 * **Zar Alanı:** Gemma3 1B RailNet ReRAM (Path B) ile tek bir **$169.3 \text{ mm}^2$ monolitik zar** içine sığıyor (Taalas $125.4 \text{ mm}^2$). SRAM ise $4,330 \text{ mm}^2$ (13 chiplet) gerektirdiğinden imkansız.
 * **Filo TCO Üstünlüğü:** 10.000 çip ve 5 model senaryosunda Taalas $43.5M maliyet çıkarırken; RailNet yeniden programlanabilir tek bir evrensel maske setiyle **$9.6M ($955/çip)** maliyet sunar (**$33.9M net tasarruf, %78 indirim**).
-* Sonuçlar [`hardware/research/taalas_vs_railnet_ppa.md`](hardware/research/taalas_vs_railnet_ppa.md) raporunda belgelendi.
+* Sonuçlar [`hardware/research/taalas_vs_railnet_ppa.md`](../../hardware/research/taalas_vs_railnet_ppa.md) raporunda belgelendi.
 
 ---
 

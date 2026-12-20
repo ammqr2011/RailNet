@@ -4,7 +4,7 @@
 > **Amaç:** Demo ölçeği (4 tile, K=64) geçip üretim ölçeği (Gemma 1B, 1152x6912, 96 rail, 2 chiplet) çökmesini kart gelmeden yakalamak.
 > **Kapsam:** Bu doküman `Checklist.md:1` içindeki 1.1-3.2 maddeleri değil, onlardan **daha önemli** 4 kritik deliği detaylandırır. 4. madde (route compression) hariç, tamamı `SIMULATED`/`SYNTHESIZED` seviyesinde, fiziksel kart gerektirmez.
 > **Tarih:** 2026-09-10
-> **Kaynaklar:** `MASTER_ACTION_PLAN.md:1`, `docs/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT.md:1`, `results/claim_verification_matrix.json:1`, `hardware/research/ppa_model.py:1`
+> **Kaynaklar:** `docs/project/MASTER_ACTION_PLAN.md:1`, `docs/archive/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT_2026-09.md:1`, `results/claim_verification_matrix.json:1`, `hardware/research/ppa_model.py:1`
 
 ---
 
@@ -164,7 +164,7 @@ def retention_with_wear(loads_per_day=1):
 *   `results/reram_endurance.json` (yeni), `results/claim_verification_matrix.json` `CLM-02` altına `endurance` notu
 
 ### Başarı Kriteri
-*   `python hardware/research/reram_endurance.py` **PASS**, `loads_until_failure` < 100 ise `docs/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT.md:1` `CLM-02` altına `WARNING: endurance 7.7 loads` eklenir, `Gate 8` `OPEN` kalır.
+*   `python hardware/research/reram_endurance.py` **PASS**, `loads_until_failure` < 100 ise `docs/archive/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT_2026-09.md:1` `CLM-02` altına `WARNING: endurance 7.7 loads` eklenir, `Gate 8` `OPEN` kalır.
 *   Eğer `wear-leveling` ile `>1000` olursa `MODELLED_AND_VERIFIED` güçlenir.
 
 ### Evidence Tier

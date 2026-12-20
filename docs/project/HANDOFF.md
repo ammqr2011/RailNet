@@ -6,6 +6,12 @@
 
 ## 0. Önce okuyun
 
+- **2026-12-20:** depo `https://github.com/ammqr2011/RailNet`'e taşındı ve klasörler düzenlendi: bu dosya ve
+  `PROGRESS.md` artık `docs/project/`'te, `ARCHITECTURE.md`/`SPEC.md` `docs/`'ta, eski belgeler `docs/archive/`'da,
+  makalenin önceki sürümleri `paper/earlier/`'da (ayrıntı: `PROGRESS.md` en üst girdi). Aşağıdaki eski yollar
+  (`PROGRESS.md`, `SuperRail/` ...) bu yeni yerlere göre okunmalı. **Kullanıcı bu değişikliklerin push
+  edilmemesini istedi.**
+
 - Kullanıcı Türkçe yazar; **raporları Türkçe verin**. Adımlar arasında onay beklemeyin; işi uçtan uca
   (kod → test → gerçek veriyle doğrulama → dokümanlar → commit → push) bitirin.
 - Temel hedef (değişmez): yapılandırılabilir, modelden bağımsız bir AI çipi. Her iddia **ölçülmüş mü

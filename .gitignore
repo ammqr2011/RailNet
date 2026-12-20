@@ -56,14 +56,14 @@ research/tiny_gemma/model/
 pdk_root/
 
 # SuperRail run outputs (regenerable, same convention as compiled/ and results/ above)
-SuperRail/artifact_single/
-SuperRail/compiled_gemma3/
-SuperRail/full_artifact/
-SuperRail/reports/
-SuperRail/inventory.json
-SuperRail/*_log.txt
-SuperRail/*_err.txt
-SuperRail/*_out.txt
+legacy/SuperRail/artifact_single/
+legacy/SuperRail/compiled_gemma3/
+legacy/SuperRail/full_artifact/
+legacy/SuperRail/reports/
+legacy/SuperRail/inventory.json
+legacy/SuperRail/*_log.txt
+legacy/SuperRail/*_err.txt
+legacy/SuperRail/*_out.txt
 hardware/asic/openlane/*/runs/
 hardware/asic/ol2/*/runs/
 hardware/asic/ol2/*/src/*.il

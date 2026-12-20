@@ -1,7 +1,21 @@
-# RailNet — İlerleme Durumu (2026-12-19)
+# RailNet — İlerleme Durumu (2026-12-20)
 
 Bu dosya, uzun bir oturumda yapılan işlerin ve kalan önceliklerin kaydıdır.
 Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıradaki adımlar"dan devam et.
+
+## YENİ (2026-12-20): depo yeni adrese taşındı, klasörler düzenlendi, yeni README — PUSH EDİLMEDİ
+
+- **Adres:** depo `https://github.com/ammqr2011/RailNet`'e taşındı (makale, yanıt, `pyproject.toml`, `CITATION.cff`
+  güncel; makale hâlâ 6 sayfa). **Kullanıcı isteği: bu değişiklikler push edilmez** (yerel commit'ler; kullanıcı
+  projeyi kendi SSD'sine alıyor). Push/main ileri sarma ancak kullanıcı yeniden isterse.
+- **Yeni düzen:** kök yalnız paket, donanım, araştırma, sonuçlar, testler ve topluluk dosyaları. Proje kayıtları
+  (`HANDOFF`, `PROGRESS`, `ROADMAP`, `MASTER_ACTION_PLAN`, `Checklist`, `HARDENING_DETAILED`) → `docs/project/`;
+  `ARCHITECTURE.md`, `SPEC.md` → `docs/`; Eylül raporları ve eski README → `docs/archive/` (arşiv notlu);
+  `SuperRail/` → `legacy/SuperRail/`; makalenin önceki sürümleri → `paper/earlier/` (`../references.bib`; PDF'ler
+  derlendikleri gibi). Koddaki ve belgelerdeki yollar güncellendi; `docs/README.md` belge dizini.
+- **Yeni `README.md`** (tablolarla): yöntem, kanıt katmanları, katmana göre sonuçlar, 11 model kampanyası, FPGA ve
+  sky130 uygulaması, tam adım RTL koşuları, projeksiyon, iddia edilmeyenler, depo düzeni, başlangıç, yeniden üretim,
+  atıf. Her sayı makaleden veya `results/`'tan (ör. HF en düşük kosinüs Qwen2.5-1.5B 0,9990).
 
 ## YENİ (2026-12-19): SCIBT 2027 kamera-hazır makale + hakemlere yanıt (34 not), yeni ölçümler
 

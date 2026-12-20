@@ -1,6 +1,6 @@
 # Results since the submitted paper (2026-12-05)
 
-The submitted paper (`paper/railnet_ieee_v2.tex`) ends with the whole Gemma 3 1B decode step
+The submitted paper (`paper/earlier/railnet_ieee_v2.tex`) ends with the whole Gemma 3 1B decode step
 on the 12-tile card, the eight-wide layer unit and Qwen2.5-0.5B's linears. Since then the
 following has been built and checked. Every line names its evidence tier and its claim in
 `scripts/verify_all_claims.py`; none of it is in the paper. Nothing here has run on silicon or

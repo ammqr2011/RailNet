@@ -257,7 +257,7 @@ CLAIMS_DATABASE = [
         "evidence_tier": "SYNTHESIZED/P&R (tool output, not hardware-verified; both the original run5 and the new signoff2 run completed the full flow to '[SUCCESS]: Flow complete.' without interruption)",
         "hardware_verified": False,
         "status": "PARTIALLY_VERIFIED (routing-congestion hypothesis confirmed; DRC fixed to 14 violations of one unrelated rule via macro black-boxing; LVS device/net gap cut ~95% via a corrected filler-cell exclusion, but LVS still does NOT match -- the remaining gap is traced (2026-09-25) to 85 cells with unconnected n-wells beside the SRAM macros; the fix, PL_MACRO_HALO 10 10, is being run)",
-        "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- DRC is now very close to clean (14 violations, one simple metal-spacing rule, trivially fixable) but LVS is still an open failure, and the 4-tile grid has still never been attempted. Config diff for the fix: hardware/asic/openlane/railnet_top_1tile_sram_signoff/config.json sets MAGIC_DRC_USE_GDS=0 and NETGEN_SETUP_FILE to the local netgen_setup_railnet.tcl copy; PROGRESS.md documents the reasoning. results/sky130_sram_1tile_pnr.json is kept as the ORIGINAL (unfixed) run for comparison; results/sky130_signoff_1tile.json is the new, fixed run.",
+        "notes": "Do not read this as '1-tile P&R passed' or 'chip is manufacturable' -- DRC is now very close to clean (14 violations, one simple metal-spacing rule, trivially fixable) but LVS is still an open failure, and the 4-tile grid has still never been attempted. Config diff for the fix: hardware/asic/openlane/railnet_top_1tile_sram_signoff/config.json sets MAGIC_DRC_USE_GDS=0 and NETGEN_SETUP_FILE to the local netgen_setup_railnet.tcl copy; docs/project/PROGRESS.md documents the reasoning. results/sky130_sram_1tile_pnr.json is kept as the ORIGINAL (unfixed) run for comparison; results/sky130_signoff_1tile.json is the new, fixed run.",
     },
     {
         "claim_id": "CLM-18",
@@ -1564,7 +1564,8 @@ CLAIMS_DATABASE = [
         "hardware_verified": False,
         "status": "CONFIRMED",
         "notes": "The main design's step 5 (rows longer than a pass split across tiles) was an assumption of research/main_design.py; it is now the RTL's, cheaper than modelled (a registered addition instead of a 256-word merge). The layer sequencer sends a K-split input slot's parts a beat (LayerSeq k_split): a whole token on a K-split layer card (tests/hardware/test_layer_card.py[amaranth-ksplit]) gives the host's bits. PLACED & ROUTED (ECP5, 4 tiles, seeds 1-3): core median 86.07 MHz against 89.50 without K-split from the same RTL, +1.4 % LUT4, timing met at 62.5 MHz.",
-    },    {
+    },
+    {
         "claim_id": "CLM-107",
         "category": "Card memory: the KV cache and the weights on one port",
         "claim": "With the KV cache in card memory behind the weights' one port (CardMemory: round robin, the attention's reads first with kv_first, an owner FIFO routing the in-order answers), Gemma3 1B's attention over 512 keys takes 1.016x its on-chip cycles when a memory word is a beat (4,096 bits) and the attention asks 64 beats ahead, a weight fetch asking every cycle costing it nothing; a 512-bit word (eight a beat) is the port's bandwidth, 6.4x.",
@@ -1765,7 +1766,7 @@ CLAIMS_DATABASE = [
         "claim": "A BF16-weight card can hold two route terms a codebook word and the rare third terms in a side table: the driver writes each layer's three-term routes as a start and an end block, the decoders learn the blocks from the programming writes, and every output is the three-term card's; the coded weight stream costs nothing more.",
         "claimed_value": "Codebook word 20 bits at 256 rails (30 before); a 4,096-entry side table holds every one of 2,533 compiled tensors (most: 2,690 three-term routes), 204,800 codebook bits a tile instead of 245,760 (-17 %). Coded-stream cost of the two blocks 0.000 bits a weight on every tensor (all three-term routes last: 0.002-0.033 at 256 rails, 0.26-0.42 on 128-rail energy-policy compiles). Decoder tests 7 passed; driver + card RTL 6 passed (a real Gemma 3 1B slice included).",
         "source": "hardware/rtl/bf16w_tile.py (_SideBlocks, RouteDecoderN / RouteDecoderPair side); hardware/rtl/grid.py, top.py, resident.py (cb_side); railnet/runtime/pcie.py (_codebook_index, _side_layout); railnet/runtime/card_caps.py (cb_side); research/codebook_two_term.py; results/codebook_two_term.json; tests/hardware/test_codebook_side.py; tests/hardware/test_bf16w_card_cosim.py",
-        "reproduction_command": "python -m pytest -q tests/hardware/test_codebook_side.py tests/hardware/test_bf16w_card_cosim.py -k \"two_term or side\"",
+        "reproduction_command": 'python -m pytest -q tests/hardware/test_codebook_side.py tests/hardware/test_bf16w_card_cosim.py -k "two_term or side"',
         "reproduction_timeout_s": 1800,
         "expected_result": "all pass",
         "actual_result": "CONFIRMED 2026-12-10: 7 + 6 passed",

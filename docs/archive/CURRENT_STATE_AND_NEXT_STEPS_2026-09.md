@@ -1,3 +1,5 @@
+> **Archived (September 2026).** Kept for the record; superseded by the README, `docs/project/PROGRESS.md` and `paper/railnet_ieee_v3.pdf`. Several claims below were later corrected (`scripts/verify_all_claims.py` holds the current status of each).
+
 # RailNet: Mevcut Durum Raporu, Mühendislik Denetimi ve Sonraki Adımlar Yol Haritası
 
 > **Doküman Versiyonu:** 2.0 (Rigorous Reality Audit & Prototyping Roadmap)  

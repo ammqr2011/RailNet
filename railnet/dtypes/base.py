@@ -5,7 +5,7 @@ Every numeric format implements RailDType.
 Compiler / runtime / artifact layer is dtype-agnostic and
 dispatches through this interface.
 
-Status labels per SPEC.md:
+Status labels per docs/SPEC.md:
   PROVEN / EXPERIMENTAL / PLANNED
 """
 

@@ -1,6 +1,33 @@
 cff-version: 1.2.0
-title: RailNet
-message: If you use RailNet, please cite this work.
+title: "RailNet: Bit-Exact LLM Inference in Hardware via Lossless Weight Decomposition"
+message: If you use RailNet, please cite the paper below.
+type: software
 authors:
-  - family-names: RailNet Contributors
+  - family-names: Negm
+    given-names: Ammar
+    affiliation: Arab Open University, Muscat, Oman
+  - family-names: Negm
+    given-names: Mohamed
+    affiliation: Arab Open University, Muscat, Oman
+repository-code: "https://github.com/ammqr2011/RailNet"
 license: Apache-2.0
+keywords:
+  - large language models
+  - bit-exact inference
+  - lossless weight decomposition
+  - hardware accelerator
+  - FPGA
+  - ASIC
+preferred-citation:
+  type: conference-paper
+  title: "RailNet: Bit-Exact LLM Inference in Hardware via Lossless Weight Decomposition"
+  authors:
+    - family-names: Negm
+      given-names: Ammar
+      affiliation: Arab Open University, Muscat, Oman
+    - family-names: Negm
+      given-names: Mohamed
+      affiliation: Arab Open University, Muscat, Oman
+  conference:
+    name: SCIBT 2027
+  year: 2027

@@ -138,9 +138,9 @@ def _documents(tok, lengths):
         "docs/SERVING.md",
         "docs/HARDWARE.md",
         "docs/RAILS.md",
-        "ARCHITECTURE.md",
+        "docs/ARCHITECTURE.md",
         "CHANGELOG.md",
-        "ROADMAP.md",
+        "docs/project/ROADMAP.md",
         "docs/CARD_INTERFACE.md",
     ]:
         p = ROOT / name

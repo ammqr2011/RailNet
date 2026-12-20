@@ -165,7 +165,7 @@ def cmd_generate(args):
 
 
 def cmd_benchmark(args):
-    print("Benchmark: use benchmarks/ scripts + verification overlays. See SPEC.md")
+    print("Benchmark: use benchmarks/ scripts + verification overlays. See docs/SPEC.md")
 
 
 def cmd_cost(args):

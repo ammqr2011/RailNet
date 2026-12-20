@@ -2,7 +2,7 @@
 
 > **Durum:** Kart temin edilmedi - tüm maddeler `SIMULATED` / `SYNTHESIZED` seviyesinde, fiziksel donanım gerektirmez.  
 > **Hedef:** Gate 2 fiziksel bring-up süresi 7 gün -> 1 gün. Gate 3-8 ASIC bloklu, çalışılmıyor.  
-> **Kaynak:** `docs/CURRENT_STATE_AND_NEXT_STEPS.md:1` ve `docs/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT.md:1`  
+> **Kaynak:** `docs/archive/CURRENT_STATE_AND_NEXT_STEPS_2026-09.md:1` ve `docs/archive/EVIDENCE_CLASSIFICATION_AND_REALITY_AUDIT_2026-09.md:1`  
 > **Son Güncelleme:** 2026-09-10 22:00 (1.1 LitePCIe BFM 5 test, 1.2 CDC Stress 3 test, 2.1 Fake-FD 5 test, 3.2 CI + host check script tamamlandı. Toplam 336 test PASS, Gate 2 SIMULATED %100)
 
 ---
@@ -102,10 +102,10 @@
   - [ ] Linux 6.x, `git clone https://github.com/enjoy-digital/litepcie`, `make && sudo make install`, `dmesg | grep litepcie` probe script `scripts/check_pcie_host.sh` oluştur.
   - [ ] `lspci -vv`, `sudo lspci -s 01:00.0 -vvv` ile BAR0 size kontrolü.
 - **BOM:**
-  - [ ] QMTech XC7A35T (~$78) vs XC7A100T (~$115) karşılaştırması, JTAG HS2 ($35), PCIe x1 riser gerekirse ($12). `docs/CURRENT_STATE_AND_NEXT_STEPS.md:158` Seçenek A/B tablosunu fiyat güncelle.
+  - [ ] QMTech XC7A35T (~$78) vs XC7A100T (~$115) karşılaştırması, JTAG HS2 ($35), PCIe x1 riser gerekirse ($12). `docs/archive/CURRENT_STATE_AND_NEXT_STEPS_2026-09.md:158` Seçenek A/B tablosunu fiyat güncelle.
   - [ ] Tedarikçi: QMTech Aliexpress / Digikey, kargo süresi 12-18 gün.
 - **Dokümantasyon:**
-  - [ ] `docs/CURRENT_STATE_AND_NEXT_STEPS.md:158` Adım 1 pin constraint dosyaları (`qmtech_artix7_pcie.xdc:1`) fotolarla doğrula (BOARD pinout PDF).
+  - [ ] `docs/archive/CURRENT_STATE_AND_NEXT_STEPS_2026-09.md:158` Adım 1 pin constraint dosyaları (`qmtech_artix7_pcie.xdc:1`) fotolarla doğrula (BOARD pinout PDF).
 
 ---
 
@@ -117,4 +117,4 @@
 4. **3.2 CI** (0.5 gün) -> Regresyon otomatik.
 5. Diğerleri paralel / ihtiyaç oldukça.
 
-**İlerleme Takibi:** Bu checklist `git log` ile sürümlenir, her madde PR ile `results/` güncellenir. Kart temin edilince `Checklist.md` 5. bölüm tiklenip `docs/CURRENT_STATE_AND_NEXT_STEPS.md` Gate 2 `PASS (SIM ONLY)` -> `FPGA-MEASURED` terfi eder.
+**İlerleme Takibi:** Bu checklist `git log` ile sürümlenir, her madde PR ile `results/` güncellenir. Kart temin edilince `Checklist.md` 5. bölüm tiklenip `docs/archive/CURRENT_STATE_AND_NEXT_STEPS_2026-09.md` Gate 2 `PASS (SIM ONLY)` -> `FPGA-MEASURED` terfi eder.
