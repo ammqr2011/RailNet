@@ -12,6 +12,19 @@
 \usepackage{url}
 \usepackage{microtype}
 
+% IEEE copyright notice for the accepted version posted by the authors (IEEE
+% author posting policy), in the first page's bottom margin; it moves no text.
+% The files uploaded to the conference were built with \postingnoticefalse.
+% On publication, replace the last sentence with the paper's DOI.
+\newif\ifpostingnotice
+\postingnoticetrue
+\ifpostingnotice
+\usepackage{eso-pic}
+\AddToShipoutPictureFG*{\AtPageLowerLeft{\put(\LenToUnit{\dimexpr(\paperwidth-\textwidth)/2\relax},\LenToUnit{0.3in}){\parbox[b]{\textwidth}{\scriptsize\centering
+\copyright\,2027 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or redistribution to servers or lists, or reuse of any copyrighted component of this work in other works.\\
+Accepted version of a paper accepted for publication in the proceedings of SCIBT 2027 (Paper ID 243). The DOI will be added on publication.}}}}
+\fi
+
 \newcommand{\tier}[1]{\textup{\textsc{#1}}}
 \newcommand{\RNE}{\operatorname{RNE}}
 \newtheorem{proposition}{Proposition}

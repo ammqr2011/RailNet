@@ -1,7 +1,7 @@
 %DIF 1c1
 %DIF LATEXDIFF DIFFERENCE FILE
-%DIF DEL /tmp/tmpv442qz1j/railnet_ieee_v2.tex           Sun Dec 20 16:51:38 2026
-%DIF ADD /home/user/RailNet/paper/railnet_ieee_v3.tex   Sun Dec 20 16:28:47 2026
+%DIF DEL /tmp/tmpp04ipt_3/railnet_ieee_v2.tex           Sun Dec 20 17:05:32 2026
+%DIF ADD /home/user/RailNet/paper/railnet_ieee_v3.tex   Sun Dec 20 17:05:17 2026
 %DIF < \documentclass[conference,a4paper]{IEEEtran}
 %DIF -------
 \documentclass[conference,letterpaper]{IEEEtran} %DIF > 
@@ -22,10 +22,25 @@
 %DIF -------
 \usepackage{microtype}
 
+%DIF 16a15-27
+% IEEE copyright notice for the accepted version posted by the authors (IEEE %DIF > 
+% author posting policy), in the first page's bottom margin; it moves no text. %DIF > 
+% The files uploaded to the conference were built with \postingnoticefalse. %DIF > 
+% On publication, replace the last sentence with the paper's DOI. %DIF > 
+\newif\ifpostingnotice %DIF > 
+\postingnoticetrue %DIF > 
+\ifpostingnotice %DIF > 
+\usepackage{eso-pic} %DIF > 
+\AddToShipoutPictureFG*{\AtPageLowerLeft{\put(\LenToUnit{\dimexpr(\paperwidth-\textwidth)/2\relax},\LenToUnit{0.3in}){\parbox[b]{\textwidth}{\scriptsize\centering %DIF > 
+\copyright\,2027 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or redistribution to servers or lists, or reuse of any copyrighted component of this work in other works.\\ %DIF > 
+Accepted version of a paper accepted for publication in the proceedings of SCIBT 2027 (Paper ID 243). The DOI will be added on publication.}}}} %DIF > 
+\fi %DIF > 
+ %DIF > 
+%DIF -------
 \newcommand{\tier}[1]{\textup{\textsc{#1}}}
 \newcommand{\RNE}{\operatorname{RNE}}
 \newtheorem{proposition}{Proposition}
-%DIF 19a18
+%DIF 19a31
 \allowdisplaybreaks %DIF > 
 %DIF -------
 

@@ -20,6 +20,12 @@ The new measurements behind the camera-ready version are produced by
     cd paper && python3 highlight/make_highlighted.py && latexmk -pdf railnet_ieee_v3_highlighted.tex   # needs latexdiff
     cd paper/earlier && latexmk -pdf railnet_ieee_v3_8pages.tex     # earlier versions read ../references.bib
 
+The two camera-ready PDFs here carry IEEE's copyright notice for an accepted version posted by its
+authors, in the first page's bottom margin (`\postingnoticetrue` in `railnet_ieee_v3.tex`); the
+files uploaded to the conference were built without it and are otherwise identical. On publication
+the notice's last sentence is replaced by the paper's DOI, and IEEE's posting policy asks that the
+earlier (submitted) versions be replaced by the accepted version or the citation.
+
 The PDFs in `earlier/` are kept as they were built. Rebuilt today, the first two would differ
 slightly from them: the camera-ready version shortened some author lists in `references.bib`.
 
