@@ -1,4 +1,5 @@
 """BF16 dtype — PROVEN."""
+
 from __future__ import annotations
 
 import struct
@@ -24,6 +25,10 @@ def float32_to_bf16_bits(value: float) -> int:
 
 def fp32_array_to_bf16_bits(values: np.ndarray) -> np.ndarray:
     return (values.astype(np.float32).view(np.uint32) >> np.uint32(16)).astype(np.uint16)
+
+
+def bf16_bitwise_equal(a: int, b: int) -> bool:
+    return int(a) == int(b)
 
 
 @register

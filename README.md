@@ -24,13 +24,21 @@ Same physical fabric can execute different models by reprogramming rail values +
 Gemma3 1B class (`hidden=1152, layers=26, vocab=262144, BF16`):
 
 * **182 / 182 tensors lossless, 0 failures** (Stage 15A)
-* **26 / 26 layers PASS; 1,048,576 / 1,048,576 logits BF16-exact** (Stage 15B)
+* **26 / 26 layers + full-vocab logits BF16-bitwise identical between the RailNet rail
+  path and a dense reference of the same graph** (Stage 15B) — i.e. the rail representation
+  loses no information relative to the dense computation. See "What 'exact' means" in
+  `docs/EXACTNESS.md`.
+* Reproduce (needs the weights via `git lfs pull`): `python research/reproduce_gemma.py`
+* Synthetic-model version runs in CI: `tests/exactness/test_end_to_end_runtime.py`
 * Embedding: exact mmap row lookup (NOT compressed)
 * Runtime dense linear weight arrays: **ABSENT**
 * Shared multiplication reduction: **≥93.31% full model** (≈95.97% on layer-0 global fabric)
 
 ## What is NOT claimed
 
+* "Exact" means rail path ≡ dense path of the *same* transformer graph. Independent
+  token-for-token cross-check against HuggingFace `modeling_gemma3` is a separate, still-open
+  validation item.
 * No dramatic total bit-storage compression yet — route-map cost is ~dense storage (honest ≈1.23× on layer-0). See `docs/MEMORY.md`.
 * No ASIC/FPGA throughput speedup claimed until built and measured.
 * 32B / 64B / 128B multi-chip capacities are **architectural goals**, not proven.
@@ -39,34 +47,46 @@ Gemma3 1B class (`hidden=1152, layers=26, vocab=262144, BF16`):
 ## Installation
 
 ```bash
-git clone <repo> && cd RailNet
-pip install -e .
+git clone https://github.com/Ammar2033/RailNet && cd RailNet
+pip install -e ".[dev]"          # + [gemma] for the tokenizer-backed demo
 ```
 
-Requires `model_data/model.safetensors` + `config.json` for Gemma reproduction (not bundled).
+Reproducing the Gemma path needs `model_data/model.safetensors` + `config.json`
++ `tokenizer.json` (not bundled). The test suite proves the full pipeline on a
+synthetic model and needs none of that.
 
 ## Quick Demo
 
 ```bash
-python examples/gemma3_demo.py
-railnet inspect model_data/model.safetensors --model gemma3
-railnet compile model_data/model.safetensors --dtype bf16 --rails 96 --terms 4
-railnet verify compiled/manifest.json
-railnet generate compiled --prompt "Hello" --max-tokens 32
+railnet inspect  model_data/model.safetensors --model gemma3
+railnet compile  model_data/model.safetensors --dtype bf16 --rails 96 --terms 4 --out compiled
+railnet verify   compiled/manifest.json
+railnet generate compiled --prompt "Hello" --max-tokens 32     # needs [gemma] + tokenizer.json
 ```
+
+`compile` is exhaustive and slow on a 1B model — use `--only` / `--limit` to
+compile a subset while iterating.
 
 Python:
 
 ```python
+from railnet.compiler.model import compile_model
+from railnet.runtime import RailNetModel
+
+compile_model("model_data/model.safetensors", out_dir="compiled", rails=96, max_terms=4)
+
+model = RailNetModel.load("compiled")
+logits = model.forward([2, 133, 40])              # final-token logits, no dense weights
+out = model.generate("Merhaba", max_new_tokens=64)
+```
+
+Single tensor:
+
+```python
 from railnet.compiler import RailNetCompiler
-from railnet.runtime import RailNetDevice
 
 compiler = RailNetCompiler(model="gemma3")
-artifact = compiler.compile_tensor(raw_bits, dtype="bf16", rails=96, max_terms=4)
-
-device = RailNetDevice.cpu()
-model = device.load_model("compiled")
-out = model.generate("Merhaba", max_new_tokens=64)
+tensor = compiler.compile_tensor(raw_bits, dtype="bf16", rails=96, max_terms=4)
 ```
 
 ## Architecture
