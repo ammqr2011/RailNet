@@ -1,7 +1,7 @@
 """The checksum units' RTL (hardware/rtl/exact_checksum.py) against the software checker's
 arithmetic: sum_j u_j v_j mod p for signed v of 113 bits (exact sums) and 32 bits
-(activations), one value a cycle (ExactChecksum) and digit-serial (ExactChecksumSerial), and
-the end-to-end check on a layer's exact sums."""
+(activations), one value a cycle (ExactChecksum) and digit-serial (ExactChecksumSerial), the
+end-to-end check on a layer's exact sums, and the serial unit's check of the float32 rounding."""
 
 import numpy as np
 import pytest
@@ -160,3 +160,72 @@ def test_rtl_checks_a_layer_like_the_software(digit):
     assert out_side == in_side == [int(v) for v in ck.input_side(x)]
     S[5] ^= 1 << 70  # one flipped bit in one exact sum
     assert _run(113, S, us, digit=digit) != in_side
+
+
+def _rounding_cases(seed):
+    """Exact sums at the rounding's edges: ties (kept bit even and odd), carries into the next
+    binade, sticky bits, exact small values, zero, the extremes of 113 bits."""
+    rng = np.random.default_rng(seed)
+    vals = [0, 1, -1, (1 << 24) - 1, 1 << 24, (1 << 112) - 1, -(1 << 112), -((1 << 112) - 1)]
+    for k in (1, 2, 7, 31, 60, 88):
+        for kept in ((1 << 23) | 6, (1 << 23) | 7, (1 << 24) - 1):
+            half = 1 << (k - 1)
+            for extra in (0, 1, half, half + 1, half - 1):
+                v = (kept << k) + extra
+                if v < 1 << 112:
+                    vals += [v, -v]
+    vals += [int(rng.integers(-(2**62), 2**62)) << int(rng.integers(0, 50)) for _ in range(30)]
+    return vals
+
+
+def _run_round(vals, ys, digit=4):
+    dut = ExactChecksumSerial(113, digit=digit, round_check=True)
+    flags = []
+
+    async def bench(ctx):
+        ctx.set(dut.clear, 1)
+        await ctx.tick()
+        ctx.set(dut.clear, 0)
+        for v, y in zip(vals, ys):
+            ctx.set(dut.v, v & ((1 << 113) - 1))
+            ctx.set(dut.y, y)
+            ctx.set(dut.u[0], 1)
+            ctx.set(dut.u[1], 1)
+            ctx.set(dut.valid, 1)
+            await ctx.tick()
+            ctx.set(dut.valid, 0)
+            ctx.set(dut.y, y ^ 1)  # latched: must not matter
+            while not ctx.get(dut.ready):
+                await ctx.tick()
+            flags.append(ctx.get(dut.round_err))
+
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    sim.add_testbench(bench)
+    sim.run()
+    return flags
+
+
+def test_rounding_check_passes_correct_roundings():
+    from railnet.runtime.bf16_tile_model import int_to_f32_bits
+
+    vals = _rounding_cases(5)
+    assert not any(_run_round(vals, [int_to_f32_bits(v) for v in vals]))
+
+
+def test_rounding_check_flags_a_wrong_rounding_and_holds_it():
+    from railnet.runtime.bf16_tile_model import int_to_f32_bits
+
+    rng = np.random.default_rng(6)
+    vals = _rounding_cases(6)
+    for trial in range(12):
+        j = int(rng.integers(len(vals)))
+        ys = [int_to_f32_bits(v) for v in vals]
+        if trial % 3 == 0:  # truncation instead of round to nearest even, where they differ
+            k = int(rng.integers(30, 80))
+            vals[j] = (((1 << 23) | 5) << k) + (1 << (k - 1)) + 1
+            ys[j] = int_to_f32_bits(vals[j]) - 1
+        else:  # one flipped bit of y
+            ys[j] ^= 1 << int(rng.integers(32))
+        flags = _run_round(vals, ys)
+        assert flags == [0] * j + [1] * (len(vals) - j)  # raised at the bad value, then held

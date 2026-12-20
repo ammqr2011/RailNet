@@ -7,7 +7,9 @@ area); the serial units with the full script (each row says which). Variants: th
 unit (113-bit exact sums, one per tile) taking one value a cycle (ExactChecksum) or
 digit-serial (ExactChecksumSerial, 1 or 4 multiplier bits a cycle: a tile yields one exact sum
 per Stage B walk, rails / rate >= 32 cycles), and the input-side unit (32-bit activations,
-one value a cycle, one per card and token of the batch); each with both primes and with one.
+one value a cycle, one per card and token of the batch); each with both primes and with one,
+and the serial unit with the float32 rounding check (``round_check``: an unpipelined copy of
+the tile's converter on the held S).
 SYNTHESIZED: cell area, no placement or routing (a placed block is typically 1.5-2x its cell
 area). The tile's figure is the placed-and-routed instance area of results/
 sky130_exact_tile_sram.json (cells and SRAM macros).
@@ -45,20 +47,22 @@ def main() -> int:
     tile_area = float(tile["metrics"]["design__instance__area"])
     rows = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for name, width, cs, digit in (
-            ("checksum_out_2p", 113, (1, 19), None),
-            ("checksum_out_1p", 113, (1,), None),
-            ("checksum_out_serial_d1_2p", 113, (1, 19), 1),
-            ("checksum_out_serial_d4_2p", 113, (1, 19), 4),
-            ("checksum_out_serial_d4_1p", 113, (1,), 4),
-            ("checksum_in_2p", 32, (1, 19), None),
-            ("checksum_in_1p", 32, (1,), None),
+        for name, width, cs, digit, rnd in (
+            ("checksum_out_2p", 113, (1, 19), None, False),
+            ("checksum_out_1p", 113, (1,), None, False),
+            ("checksum_out_serial_d1_2p", 113, (1, 19), 1, False),
+            ("checksum_out_serial_d4_2p", 113, (1, 19), 4, False),
+            ("checksum_out_serial_d4_1p", 113, (1,), 4, False),
+            ("checksum_out_serial_d4_2p_round", 113, (1, 19), 4, True),
+            ("checksum_out_serial_d4_1p_round", 113, (1,), 4, True),
+            ("checksum_in_2p", 32, (1, 19), None, False),
+            ("checksum_in_1p", 32, (1,), None, False),
         ):
             t = time.time()
             unit = (
                 ExactChecksum(v_width=width, cs=cs)
                 if digit is None
-                else ExactChecksumSerial(width, cs=cs, digit=digit)
+                else ExactChecksumSerial(width, cs=cs, digit=digit, round_check=rnd)
             )
             abc = "-fast" if digit is None else ""
             r = synth(name, unit, a.yosys, a.liberty, Path(tmp), abc_args=abc)
@@ -66,6 +70,7 @@ def main() -> int:
             r["value_bits"] = width
             r["primes"] = [(1 << 31) - c for c in cs]
             r["cycles_per_value"] = 1 if digit is None else unit.cycles_per_value
+            r["checks_rounding"] = rnd
             r["vs_tile_instance_area"] = round(r["area_um2"] / tile_area, 4)
             r["synth_s"] = round(time.time() - t, 1)
             rows[name] = r

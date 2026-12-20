@@ -21,9 +21,10 @@ independent random u in [1, p). Guarantees:
   most 1/p over u per check (Freivalds), about 2^-62 for both.
 
 What it covers: Stage A, Stage B's exact sum, route and rail reads, the activations as the
-tiles received them (when the input side uses the broadcaster's copy). Not covered: the
-final rounding to float32, the host's activation conversion (both sides use its output),
-and everything outside the linear layers.
+tiles received them (when the input side uses the broadcaster's copy). The final rounding to
+float32 is checked apart, by rounding the checked S again (``rounding_mismatches``). Not
+covered: the host's activation conversion (both sides use its output), and everything
+outside the linear layers.
 """
 
 from __future__ import annotations
@@ -147,6 +148,20 @@ def exact_S(G, rails_bits, fmt: str = "bf16", exp_base: int | None = None) -> li
     for row in np.asarray(G):
         out.append(sum(int(row[r]) * parts[r][0] << parts[r][1] for r in np.flatnonzero(row)))
     return out
+
+
+def rounding_mismatches(S, y_bits) -> list[int]:
+    """Outputs whose float32 bits are not S's one rounding (round to nearest even).
+
+    The modular check vouches for the exact sums S; this vouches for what the tile hands on,
+    y = RNE(S), by rounding again from the checked S (the RTL's ExactChecksumSerial with
+    ``round_check``). Each S has one correct y, so any wrong y is found."""
+    from railnet.runtime.bf16_tile_model import int_to_f32_bits
+
+    y = np.asarray(y_bits, dtype=np.uint32).ravel()
+    if len(y) != len(S):
+        raise ValueError("one float32 result per exact sum")
+    return [j for j, (s, b) in enumerate(zip(S, y)) if int_to_f32_bits(int(s)) != int(b)]
 
 
 def is_prime(n: int) -> bool:

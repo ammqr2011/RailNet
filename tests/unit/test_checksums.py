@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 
 from railnet.compiler.shared_sums import compile_shared_sums, load_compiled_tensor
-from railnet.verification.checksums import PRIMES, LayerChecksum, exact_S, is_prime
+from railnet.verification.checksums import (
+    PRIMES,
+    LayerChecksum,
+    exact_S,
+    is_prime,
+    rounding_mismatches,
+)
 
 from tests.unit.test_shared_sums import _synthetic
 
@@ -125,3 +131,28 @@ def test_real_qwen_k_proj():
         H = G.copy()
         H[17, int(np.flatnonzero(G[17])[0])] ^= np.int64(1) << b
         assert not ck.verify_G(x, H)
+
+
+def test_rounding_check_finds_every_wrong_float32(layer):
+    from railnet.compiler.shared_sums import stage_b
+    from railnet.runtime.bf16_tile_model import int_to_f32_bits
+
+    ids, routes, R, rails, plain, ck, x, G = layer
+    S = exact_S(G, rails)
+    y = np.array([int_to_f32_bits(s) for s in S], dtype=np.uint32)
+    assert rounding_mismatches(S, y) == []
+    assert stage_b(G, rails).tolist() == y.tolist()  # what the tile hands on
+    rng = np.random.default_rng(8)
+    for _ in range(200):
+        bad = y.copy()
+        k = int(rng.integers(len(bad)))
+        bad[k] ^= np.uint32(1 << int(rng.integers(32)))
+        assert rounding_mismatches(S, bad) == [k]
+    # truncation instead of round to nearest even is caught where they differ
+    trunc = []
+    for s in S:
+        m = abs(int(s))
+        sh = max(0, m.bit_length() - 24)
+        trunc.append(int_to_f32_bits((m >> sh << sh) * (1 if s >= 0 else -1)))
+    differ = [j for j in range(len(S)) if trunc[j] != y[j]]
+    assert differ and rounding_mismatches(S, trunc) == differ

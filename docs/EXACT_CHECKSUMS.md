@@ -22,10 +22,10 @@ against Stage A's ~1.9 mn additions.
 
 | Piece | File |
 |---|---|
-| Software checker: `LayerChecksum` (`verify_S`, `verify_G`, per token or batch), `exact_S` | `railnet/verification/checksums.py` |
-| Tests: clean pass, every bit of G and S, multi-output errors, the blind spot, wrong route, wrong activation, a real Qwen tensor | `tests/unit/test_checksums.py` (10 tests) |
-| RTL: `ExactChecksum` (one value a cycle), `ExactChecksumSerial` (digit-serial) | `hardware/rtl/exact_checksum.py` |
-| RTL tests: modular arithmetic at 113 and 32 bits, five digit widths, cycles per value, clear mid-stream, a layer checked like the software | `tests/hardware/test_exact_checksum.py` (11 tests) |
+| Software checker: `LayerChecksum` (`verify_S`, `verify_G`, per token or batch), `exact_S`, `rounding_mismatches` | `railnet/verification/checksums.py` |
+| Tests: clean pass, every bit of G and S, multi-output errors, the blind spot, wrong route, wrong activation, a real Qwen tensor, every wrong float32 result | `tests/unit/test_checksums.py` (11 tests) |
+| RTL: `ExactChecksum` (one value a cycle), `ExactChecksumSerial` (digit-serial, optional float32 rounding check) | `hardware/rtl/exact_checksum.py` |
+| RTL tests: modular arithmetic at 113 and 32 bits, five digit widths, cycles per value, clear mid-stream, a layer checked like the software, correct and wrong roundings | `tests/hardware/test_exact_checksum.py` (13 tests) |
 | Fault injection on real tensors | `research/checksum_faults.py` → `results/checksum_faults_qwen2_5_0_5b_layer0.json` |
 | Area in sky130 cells | `research/checksum_area.py` → `results/checksum_area.json` |
 
@@ -44,6 +44,29 @@ against Stage A's ~1.9 mn additions.
 - **The blind spot:** a single-output error that is an exact multiple of p<sub>1</sub>p<sub>2</sub>. A test
   shows that such an error passes, and that a multiple of p<sub>1</sub> alone fails.
 - **No false alarms:** a correct layer always passes, since the arithmetic is exact on both sides.
+
+## The rounding
+
+The modular check vouches for S, but the tile hands on y, the float32 rounding of S. Each S has
+exactly one correct y (round to nearest even), so the serial unit (`round_check=True`) latches the
+tile's y together with S. It rounds its own copy of S and raises a sticky `round_err` if the two
+differ. Together the two checks cover every result the tile produces.
+
+The tile's converter is pipelined in four steps, and in an overclocked tile it runs at the higher
+clock. The checker's copy is not pipelined, but its input (the held S) and y stay put from the
+latch to the comparison, 14 cycles later at 4 bits a cycle. That makes it a multicycle path with
+more than enough slack at any clock the tile can run, so the two copies do not fail together.
+This is a property of the design; no timing analysis has been run on the checker.
+
+The tests check the rounding check at its edges and against wrong answers:
+
+- Correct roundings must pass: ties with the kept bit even and odd, carries into the next binade,
+  sticky bits, exact small values, zero, and ±(2<sup>112</sup> − 1) and −2<sup>112</sup>.
+- Wrong ones must be flagged: one flipped bit of y, or truncation in place of round to nearest
+  even. The flag is raised at the bad value and held until `clear`.
+
+Two mutations of the unit were tried: comparing the live y instead of the latched one, and
+rounding a shifted S. Each made the rounding tests fail.
 
 ## Faults injected into real tensors (SIMULATED)
 
@@ -88,15 +111,18 @@ SRAM macros. A placed block typically takes 1.5–2× its cell area.
 |---|---|---:|---:|---:|
 | output side, one value a cycle (`ExactChecksum`, abc -fast) | 2 | 1 | 0.141 mm² | 10.8 % |
 | output side, one value a cycle (abc -fast) | 1 | 1 | 0.065 mm² | 5.0 % |
-| output side, serial, 1 bit a cycle (`ExactChecksumSerial`) | 2 | 38 | 0.028 mm² | 2.2 % |
-| output side, serial, 4 bits a cycle | 2 | 15 | 0.035 mm² | 2.7 % |
-| output side, serial, 4 bits a cycle | 1 | 15 | 0.019 mm² | 1.4 % |
+| output side, serial, 1 bit a cycle (`ExactChecksumSerial`) | 2 | 38 | 0.028 mm² | 2.1 % |
+| output side, serial, 4 bits a cycle | 2 | 15 | 0.034 mm² | 2.6 % |
+| output side, serial, 4 bits a cycle | 1 | 15 | 0.018 mm² | 1.4 % |
+| output side, serial, 4 bits a cycle, **with the rounding check** | 2 | 15 | 0.046 mm² | 3.5 % |
+| output side, serial, 4 bits a cycle, **with the rounding check** | 1 | 15 | 0.029 mm² | 2.2 % |
 | input side, 32-bit activations, one a cycle (abc -fast) | 2 | 1 | 0.110 mm² | once per card and token |
 
 The one-value-a-cycle units are mapped with `abc -fast`, because the full ABC script's SAT sweeps
-stall on their 31 × 31 multipliers. The serial units are mapped with the full script. With
-`-fast` the serial two-prime units are 0.044 and 0.052 mm², still 2.7–3.2× smaller than the
-parallel unit.
+stall on their 31 × 31 multipliers. The serial units are mapped with the full script. Mapped
+with `-fast` too, the serial two-prime unit at 4 bits a cycle is 0.052 mm² (0.065 mm² with the
+rounding check), 2.7× (2.2×) smaller than the parallel unit. The rounding check costs about
+0.9 % of the tile.
 
 A tile yields one exact sum per Stage B walk: rails / rate cycles per token, at least 128 at rate
 1. So a serial unit keeps up as long as its cycles per value fit in that walk; 4 bits a cycle
@@ -108,7 +134,8 @@ so it needs the parallel unit, but only one per card and token rather than one p
 A chip is signed off at its slow corner, and most dies under nominal conditions are faster.
 Timing speculation (Razor [3]) recovers that margin by detecting the errors it causes, but it
 needs shadow latches in every critical flop. Here one equality per layer detects any error in the
-linear layers' results, so a failed check can simply re-run the pass at the sign-off clock.
+linear layers' exact sums, and the rounding check any error in their float32 results, so a
+failed check can simply re-run the pass at the sign-off clock.
 
 The model takes the sky130 exact tile's static timing at three corners
 (`results/sky130_exact_tile_sram.json`, 20 ns clock):
@@ -142,14 +169,14 @@ returning wrong results.
 
 ## Not covered
 
-- **The final rounding to float32** (`IntToFp32Pipe`, 4 cycles). It runs on the tile's clock after
-  S. An overclocked tile needs this conversion checked or given the slack to run at the higher
-  clock. Neither is built.
 - **The host's activation conversion,** since both sides of the check use its output.
 - **The layer unit** (attention, softmax, norms), which is why it stays at the sign-off clock above.
 - **The checker itself.** A fault in it shows as a mismatch and a safe re-run. It masks a real
   error only with probability about 1/p.
-- **Timing of the checker units.** They are synthesized for area only, not timed.
+- **Timing of the checker units.** They are synthesized for area only, not timed. That includes
+  the rounding check's multicycle path.
+- **The checker attached to the tile.** The units are tested on their own and fed exact sums from
+  the software model. They are not yet wired to the tile's Stage B output (`wide_out`) in RTL.
 
 The check also extends to a K-split row. Its parts' exact sums add up to S, so each part can be
 checked against its slice of w, or the merged sum against the whole w.

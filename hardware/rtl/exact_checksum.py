@@ -17,6 +17,8 @@ from amaranth.hdl import Module, Mux, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
+from hardware.rtl.bf16w_tile import IntToFp32
+
 P_BITS = 31
 
 
@@ -106,9 +108,17 @@ class ExactChecksumSerial(wiring.Component):
     Ports as ``ExactChecksum`` plus ``ready``: a value is taken when ``valid`` and ``ready``,
     with its ``u``; both are latched, so they may change after. ``acc`` holds the sum of
     every value taken once ``ready`` is back. ``clear`` takes priority and drops a value in
-    flight."""
+    flight.
 
-    def __init__(self, v_width: int = 113, cs=(1, 19), digit: int = 1):
+    ``round_check=True`` also checks the tile's one rounding: ``y`` (the float32 bits the
+    tile produced from v) is latched with v, the unit rounds its own copy of v
+    (``IntToFp32``, round to nearest even, unpipelined) and sets ``round_err`` (sticky until
+    ``clear``) when the two differ. The modular sum then vouches for S and this for y = RNE(S),
+    so every result the tile hands on is checked. The converter's input and y stay put from
+    the latch to the compare (``cycles_per_value`` - 1 cycles): a multicycle path, so it keeps
+    its slack at a clock the tile's own pipelined converter would fail (not timed here)."""
+
+    def __init__(self, v_width: int = 113, cs=(1, 19), digit: int = 1, round_check: bool = False):
         if not 1 <= digit <= P_BITS:
             raise ValueError("digit must be 1 to 31 bits")
         self.v_width = v_width
@@ -117,7 +127,11 @@ class ExactChecksumSerial(wiring.Component):
         self.chunks = -(-v_width // P_BITS)
         self.mult_steps = -(-P_BITS // digit)
         self.cycles_per_value = self.cycles(v_width, digit)
+        self.round_check = round_check
         members = {"v": In(v_width), "valid": In(1), "clear": In(1), "ready": Out(1)}
+        if round_check:
+            members["y"] = In(32)
+            members["round_err"] = Out(1)
         for i in range(len(self.cs)):
             members[f"u{i}"] = In(P_BITS)
             members[f"acc{i}"] = Out(P_BITS)
@@ -143,7 +157,12 @@ class ExactChecksumSerial(wiring.Component):
         r = [Signal(P_BITS, name=f"r{i}") for i in range(n)]
         t = [Signal(P_BITS, name=f"t{i}") for i in range(n)]
         ureg = [Signal(ubits, name=f"ureg{i}") for i in range(n)]
-        chunk = vreg[pad - P_BITS : pad]
+        # chunk cnt, MSB first; vreg holds v unshifted for the rounding check
+        chunk = Signal(P_BITS)
+        with m.Switch(cnt):
+            for k in range(self.chunks):
+                with m.Case(k):
+                    m.d.comb += chunk.eq(vreg[pad - P_BITS * (k + 1) : pad - P_BITS * k])
         nxt_r, fix_r, nxt_t, nxt_acc = [], [], [], []
         for i, c in enumerate(self.cs):
             p = (1 << P_BITS) - c
@@ -170,6 +189,16 @@ class ExactChecksumSerial(wiring.Component):
         IDLE, CHUNK, FIX, MULT, ACC = range(5)  # noqa: N806
         state = Signal(range(5))
         m.d.comb += self.ready.eq(state == IDLE)
+        if self.round_check:
+            m.submodules.reround = conv = IntToFp32(W)
+            yreg = Signal(32)
+            m.d.comb += conv.i.eq(vreg[:W])
+            with m.If(~self.clear & (state == IDLE) & self.valid):
+                m.d.sync += yreg.eq(self.y)
+            with m.If(self.clear):
+                m.d.sync += self.round_err.eq(0)
+            with m.Elif((state == ACC) & (conv.f != yreg)):
+                m.d.sync += self.round_err.eq(1)
         with m.If(self.clear):
             m.d.sync += [a.eq(0) for a in self.acc]
             m.d.sync += state.eq(IDLE)
@@ -179,7 +208,7 @@ class ExactChecksumSerial(wiring.Component):
                 for i in range(n):
                     m.d.sync += [r[i].eq(0), ureg[i].eq(self.u[i])]
         with m.Elif(state == CHUNK):
-            m.d.sync += [vreg.eq(vreg << P_BITS), cnt.eq(cnt + 1)]
+            m.d.sync += cnt.eq(cnt + 1)
             m.d.sync += [r[i].eq(nxt_r[i]) for i in range(n)]
             with m.If(cnt == self.chunks - 1):
                 m.d.sync += state.eq(FIX)
