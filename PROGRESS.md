@@ -7,7 +7,7 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
 
 - **Kabul mektubu:** SCIBT 2027, Paper ID 243, koşullu kabul; kamera-hazır + kayıt + ödeme son tarihi **21 Aralık
   2026**; IEEE PDF eXpress (Conference ID 71700X) doğrulaması ve CMT yüklemesi kullanıcının adımları.
-- **`paper/railnet_ieee_v3.tex/.pdf`** (8 sayfa, US Letter — SCIBT'nin kenar boşlukları Letter şablonununki; yer imi/köprü yok; fontlar gömülü) ve **`paper/response_to_reviewers.tex/.pdf`**
+- **`paper/railnet_ieee_v3.tex/.pdf`** (**6 sayfa** — 2026-12-20'de kullanıcı isteğiyle 8'den indirildi, ek sayfa ücreti yok; 8 sayfalık biçim `railnet_ieee_v3_8pages` olarak yalnız başvuru için; US Letter — SCIBT'nin kenar boşlukları Letter şablonununki; yer imi/köprü yok; fontlar gömülü) ve **`paper/response_to_reviewers.tex/.pdf`**
   (34 notun hepsi, hakem metni aynen alıntılanmış, her birine bölüm/tablo). Yeni tablolar: kanıt katmanları,
   her karşılaştırmanın referans aritmetiği (CR/BI/BA), tensör sınıfına göre rota terimleri, RTL tam adım koşuları,
   yeniden oynatılabilir iz, duyarlılık tablosu.
@@ -28,7 +28,11 @@ Yeni bir oturum/loop firing başlıyorsa **önce bu dosyayı oku**, sonra "Sıra
   sınırı (kırpmada 2^e), aşama aşama NaN/Inf/−0/altnormal haritası, |S_j| < 2^112 → float32 taşma/altnormal yok.
 - **Kod düzeltmesi:** `block_fixed` yalnız derin altnormallerden oluşan vektörü (en büyük < 2^-1044, ölçek float64'te
   sıfıra düşüyordu) sessizce yanlış dönüştürüyordu; artık açık hata, yeni test (`test_block_fixed_special_activations`).
-- Makale hâlâ 8 sayfa (SCIBT: >8 reddedilir; 7–8. sayfa için sayfa başına 38,5 OMR).
+- **6 sayfaya indirme (2026-12-20):** iki ortak istek ve 34 notun hepsi korundu (denklemler 6–9, dört adımlı
+  merdiven, bellek/KV/ara bağlantı/güç, yuvarlama ve özel değer haritası, iz, fuzz tablosu). Derleme tablosu ve RTL
+  koşuları metne alındı, ilgili çalışmalar ve açıklamalar sıkıştırıldı, Tablo VIII satırları birleştirildi, 13 eski
+  kaynak çıkarıldı (27 kaynak). Denetim: 6 sayfa, Letter, fontlar gömülü, yer imi/köprü yok, kenar boşlukları
+  sol 0,67 / sağ 0,65 / alt 1,02 in (sayfa 5'te bir denklem alt simgesi 0,99). Hakem yanıtı yeni numaralara göre.
 - Kalan: kullanıcı PDF eXpress + CMT + kayıt/ödeme (21 Ara).
 
 ## YENİ (2026-12-10, /loop): iki terimli codebook RTL'de, sky130 gerçek hücre gücü, 44 bit P&R

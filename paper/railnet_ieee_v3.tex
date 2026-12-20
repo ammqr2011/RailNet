@@ -15,6 +15,7 @@
 \newcommand{\tier}[1]{\textup{\textsc{#1}}}
 \newcommand{\RNE}{\operatorname{RNE}}
 \newtheorem{proposition}{Proposition}
+\allowdisplaybreaks
 
 % results that a script produces (results/*.json); one place to update them
 \newcommand{\FuzzCases}{1{,}000{,}000{,}000}
@@ -37,7 +38,7 @@ negmstar2012@gmail.com}}
 \maketitle
 
 \begin{abstract}
-Accelerators for large language models (LLMs) either change the model's numbers---quantization rewrites the weights---or reduce them in a device-chosen floating-point order, so that outputs depend on the device and on the request batch. RailNet removes both sources of deviation. Every weight of a tensor is written \emph{exactly} as a signed sum of at most three of 256 shared scalars (rails) and stored as an index, so a linear layer becomes integer additions per rail and 256 multiplications per output, and an exact tile returns the correctly rounded float32 value of the exact dot product of the checkpoint's weights with 32-bit block-fixed activations. All 18.0~billion weights of 11 open models from five families decompose with zero bit errors. On the register-transfer-level (RTL) description of a 12-tile card, complete decode steps of three model families run with no host transaction, reproduce the host's hidden state bit for bit and certify the host's greedy token in 14 of 14 decisions; nine float64 operators and the tile's single rounding match the host on \FuzzCases{} operand sets. We report each result at its evidence tier. The card closes timing at 62.9\,MHz on an ECP5 FPGA (placed and routed) and at 50\,MHz across nine sky130 corners; at these clocks the simulated 100.5\,M cycles per Gemma~3~1B token give 0.50--0.63 tokens/s. A cycle model that reproduces this simulation within 0.1\,\% projects 1{,}787 tokens/s for 4{,}096 tiles at an assumed 1\,GHz with the coded weights resident on die, 453 tokens/s with the weights streamed from one HBM3 stack, and a throughput proportional to the delivered bandwidth below that.
+Accelerators for large language models (LLMs) either change the model's numbers (quantization) or reduce them in a device-chosen floating-point order, so that outputs depend on the device and the batch. In RailNet, every weight of a tensor is written \emph{exactly} as a signed sum of at most three of 256 shared scalars (rails) and stored as an index, so a linear layer becomes integer additions per rail and 256 multiplications per output, and an exact tile returns the correctly rounded float32 value of the exact dot product of the checkpoint's weights with 32-bit block-fixed activations. All 18.0~billion weights of 11 open models decompose with zero bit errors. On the register-transfer-level (RTL) description of a 12-tile card, whole decode steps of three model families run with no host transaction, reproduce the host's hidden state bit for bit and certify the host's greedy token in 14 of 14 decisions. The card closes timing at 62.9\,MHz on an ECP5 FPGA and at 50\,MHz in sky130; a cycle model that matches the RTL within 0.1\,\% projects 1{,}787 Gemma~3~1B tokens/s for 4{,}096 tiles at an assumed 1\,GHz, 453 from one HBM3 stack.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -48,11 +49,11 @@ Bit-exact inference, hardware accelerators, large language models, lossless weig
 \section{Introduction}
 % ============================================================
 
-Autoregressive decoding with a transformer~\cite{vaswani2017attention} reads every weight once per token; for Gemma~3~1B~\cite{gemma3} the 182 linear layers alone move 1.40\,GB of BF16 parameters per token, so decoding is bound by memory, not arithmetic~\cite{wulf1995memory}. Dense accelerators supply bandwidth to an unchanged model~\cite{jouppi2017tpu,abts2020tsp}; quantization~\cite{dettmers2022llmint8,frantar2023gptq,lin2024awq,kim2024squeezellm,egiazarian2024aqlm,tseng2024quip} reduces the bits per weight but returns a different model; model-specific silicon~\cite{taalas} must be re-manufactured for every model. None of these computes a result defined by the checkpoint alone: quantization changes the weights, and because floating-point addition is not associative~\cite{ieee754}, dense hardware returns results that depend on the reduction order chosen by the device, the library and the batch~\cite{he2025nondeterminism}.
+Decoding reads every weight once per token; for Gemma~3~1B~\cite{gemma3} the 182 linear layers move 1.40\,GB of BF16 parameters per token. Dense accelerators~\cite{jouppi2017tpu} supply bandwidth to an unchanged model, quantization~\cite{frantar2023gptq,lin2024awq,egiazarian2024aqlm,tseng2024quip} returns a different model, and model-specific silicon~\cite{taalas} must be re-manufactured for every model. None computes a result defined by the checkpoint alone: because floating-point addition is not associative~\cite{ieee754}, dense hardware returns results that depend on the reduction order chosen by the device, the library and the batch~\cite{he2025nondeterminism}.
 
-RailNet starts from a measurable property of trained networks: a BF16 tensor uses only a few thousand of its 65{,}536 bit patterns (the 302\,M-weight LM head of Gemma~3~1B uses 6{,}094). For each tensor, RailNet finds $K=256$ shared scalars, the \emph{rails}, such that every distinct value is \emph{exactly} a signed sum of at most three rails. A weight is stored as the index of its sum (its \emph{route}); a linear layer adds the activations that share a rail and multiplies each rail once. Because the additions are integer and the single rounding is final, the result is the correctly rounded value of an exact dot product, identical for every tile count, pass order and batch.
+RailNet starts from a measurable property of trained networks: a BF16 tensor uses only a few thousand of its 65{,}536 bit patterns (Gemma~3~1B's 302\,M-weight LM head uses 6{,}094). For each tensor RailNet finds $K=256$ shared scalars, the \emph{rails}, such that every distinct value is \emph{exactly} a signed sum of at most three rails. A weight is stored as the index of its sum (its \emph{route}); a linear layer adds the activations that share a rail and multiplies each rail once. The additions are integer and the single rounding is final, so the result is the correctly rounded value of an exact dot product, identical for every tile count, pass order and batch.
 
-Contributions: (i) a lossless representation and compiler, verified on every weight of 11 models (Sections~\ref{sec:rep},~\ref{sec:res-compile}); (ii) an exact arithmetic contract (Proposition~\ref{prop:exact}) with a stated reference arithmetic for every claim (Table~\ref{tab:refs}) and a complete card that implements it (Section~\ref{sec:card}); (iii) end-to-end RTL evidence on three model families and a replayable decode trace (Sections~\ref{sec:verif},~\ref{sec:res-rtl}); (iv) implementation on two FPGA families and in sky130, and a projection whose assumptions are stated and varied (Sections~\ref{sec:res-impl},~\ref{sec:res-model}). Every number carries one of four evidence tiers (Table~\ref{tab:evidence}): \tier{measured} (CPU runs on real checkpoints), \tier{simulated} (RTL in Amaranth~\cite{amaranth} or Verilator~\cite{verilator}), \tier{placed and routed} (reports of open tools), and \tier{modelled} (projections from the former three plus stated assumptions). No physical card has been built. All 123 claims are recorded in a machine-readable database with reproduction commands and guarded by more than 1{,}600 automated tests.
+We contribute a lossless representation and compiler, verified on every weight of 11 models; an exact arithmetic contract (Proposition~\ref{prop:exact}) with a stated reference for every claim (Table~\ref{tab:refs}) and a card that implements it; end-to-end RTL evidence on three model families with a replayable decode trace; and FPGA and sky130 implementations with a projection whose equations and assumptions are stated and varied. Every number carries an evidence tier (Table~\ref{tab:evidence}): \tier{measured} (CPU runs on real checkpoints), \tier{simulated} (RTL in Amaranth~\cite{amaranth} or Verilator~\cite{verilator}), \tier{placed and routed} (open tools) or \tier{modelled}. No physical card has been built. All 123 claims are recorded with reproduction commands and guarded by over 1{,}600 tests.
 
 \begin{table}[t]
 \caption{Evidence by tier (Gemma 3 1B unless named)}
@@ -61,18 +62,18 @@ Contributions: (i) a lossless representation and compiler, verified on every wei
 \setlength{\tabcolsep}{2.5pt}
 \footnotesize
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{6.2cm}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.25cm}>{\raggedright\arraybackslash}p{6.05cm}}
 \toprule
 Tier & Result\\
 \midrule
-\tier{measured} & 18.0\,G weights of 11 models decompose exactly; 768 of 768 greedy tokens of the card's arithmetic equal the exact CPU path; 384 of 384 LM-head decisions certified\\
-\tier{simulated} (RTL) & 12-tile card, whole decode steps: Gemma~3~1B 100.49\,M cycles, 1{,}152/1{,}152 hidden values; Qwen2.5-0.5B 52.09\,M, 896/896; Qwen3-0.6B 61.81\,M, 1{,}024/1{,}024; 14/14 tokens certified; 10$^9$ operator cases, 0 mismatches\\
-\tier{placed and routed}, FPGA & 12 tiles: ECP5-85F 62.89\,MHz at a 50\,MHz constraint (+4.10\,ns slack), 57\,\% LUT, 80\,\% BRAM; XC7A200T 63.08\,MHz (open flow; bitstream at 54.69\,MHz)\\
-\tier{placed and routed}, ASIC & sky130 tile and Stage B: 50\,MHz at 9 corners, DRC/LVS clean; gate-level energy 16.0--19.0\,pJ per weight (pre-layout)\\
-\tier{simulated}\,$\times$\,\tier{p\&r} & 12-tile card: 100.49\,M cycles/token at 62.89 / 50\,MHz $\Rightarrow$ 0.63 / 0.50 tokens/s\\
-\tier{modelled} & 4{,}096 tiles, 1\,GHz assumed: 1{,}787 tokens/s (weights resident on die), 453 (one HBM3 stack); model vs.\ RTL at 12 tiles: $-$0.08\,\%\\
+\tier{measured} & 18.0\,G weights of 11 models exact; 768/768 greedy tokens of the card's arithmetic equal the CPU path's; 384/384 LM-head decisions certified\\
+\tier{simulated} (RTL) & 12-tile card, whole decode steps bit-identical: Gemma~3~1B 100.49\,M cycles, Qwen2.5-0.5B 52.09\,M, Qwen3-0.6B 61.81\,M; 14/14 tokens certified; $10^9$ operator cases, 0 mismatches\\
+\tier{placed and routed}, FPGA & 12 tiles: ECP5-85F 62.89\,MHz (+4.10\,ns at 50\,MHz), 57\,\% LUT, 80\,\% BRAM; XC7A200T 63.08\,MHz, bitstream at 54.69\,MHz\\
+\tier{placed and routed}, ASIC & sky130 tile: 50\,MHz at 9 corners, DRC/LVS clean; 16.0--19.0\,pJ/weight\\
+\tier{simulated}\,$\times$\,\tier{p\&r} & 12 tiles: 100.49\,M cycles/token at 62.89 / 50\,MHz $\Rightarrow$ 0.63 / 0.50 tokens/s\\
+\tier{modelled} & 4{,}096 tiles, 1\,GHz assumed: 1{,}787 tokens/s (weights on die), 453 (one HBM3 stack); model vs.\ RTL $-$0.08\,\%\\
 \bottomrule
-\end{tabular}}
+\end{tabular}}%
 \end{table}
 
 % ============================================================
@@ -80,39 +81,33 @@ Tier & Result\\
 \label{sec:related}
 % ============================================================
 
-\emph{Codebooks and quantization.} Deep Compression~\cite{han2016deep} and HashedNets~\cite{chen2015hashing} share weight values; product and additive quantization~\cite{jegou2011pq,babenko2014aq} underlie AQLM~\cite{egiazarian2024aqlm} and QuIP\#~\cite{tseng2024quip}, which expand vector codewords into dense weights before a conventional product. Scalar methods~\cite{dettmers2022llmint8,frantar2023gptq,lin2024awq,kim2024squeezellm} round weights to 3--8 bits, and LUT-GEMM~\cite{park2024lutgemm} evaluates quantized products by table lookup. All are approximate by design. RailNet is lossless, and its rails are scalars that enter the computation directly, so the multiplications per output depend on $K$, not on the row length.
-
-\emph{Reuse of repeated weights.} UCNN~\cite{hegde2018ucnn} factors dot products over repeated weight values, and EIE~\cite{han2016eie} combines pruning with 4-bit shared indices; both operate on quantized weights. RailNet applies the factorization to unmodified BF16 weights by decomposing each value additively.
-
-\emph{Accelerators and reproducibility.} Systolic arrays~\cite{jouppi2017tpu} and statically scheduled processors~\cite{abts2020tsp} execute dense models; coarse-grained reconfigurable arrays~\cite{liu2019cgra} reconfigure a fixed fabric. Exact wide accumulation~\cite{kulisch2013} and reproducible summation~\cite{demmel2013reproducible} make reductions order-independent. RailNet combines both lines: a fixed fabric whose model is data, and integer accumulation with one final rounding.
+Deep Compression~\cite{han2016deep} shares weight values, AQLM~\cite{egiazarian2024aqlm} and QuIP\#~\cite{tseng2024quip} expand vector codewords into dense weights, scalar quantization~\cite{frantar2023gptq,lin2024awq} rounds weights to 3--8 bits, and LUT-GEMM~\cite{park2024lutgemm} evaluates quantized products by lookup: all are approximate. UCNN~\cite{hegde2018ucnn} factors dot products over repeated weights and EIE~\cite{han2016eie} shares 4-bit indices, both on quantized weights. Exact accumulation~\cite{kulisch2013} and reproducible summation~\cite{demmel2013reproducible} make reductions order-independent. RailNet decomposes unmodified weights losslessly, accumulates in integers with one final rounding, and keeps the model as data on a fixed fabric.
 
 % ============================================================
 \section{Rail-and-Route Representation}
 \label{sec:rep}
 % ============================================================
 
-Let $W\in\mathbb{F}^{m\times n}$ be a tensor in a 16-bit format $\mathbb{F}$ (BF16~\cite{kalamkar2019bf16} or FP16) with distinct values $v_1,\dots,v_V$. RailNet chooses rails $R_1,\dots,R_K\in\mathbb{F}$ and, for each $v_k$, a route of $T_k\le 3$ signed terms $(r_{k,t},s_{k,t})$, $s_{k,t}\in\{\pm1\}$, with
+Let $W\in\mathbb{F}^{m\times n}$ be a tensor in a 16-bit format $\mathbb{F}$ (BF16 or FP16) with distinct values $v_1,\dots,v_V$. RailNet chooses rails $R_1,\dots,R_K\in\mathbb{F}$ and, for each $v_k$, a route of $T_k\le 3$ signed terms $(r_{k,t},s_{k,t})$, $s_{k,t}\in\{\pm1\}$, with
 \begin{equation}
 v_k=\textstyle\sum_{t=1}^{T_k} s_{k,t}\,R_{r_{k,t}}\qquad\text{exactly.}
 \label{eq:route}
 \end{equation}
-Each weight $w_{ij}$ stores the index $k_{ij}$ of its value. With $c_{ijr}$ the signed multiplicity of rail $r$ in the route of $w_{ij}$, an output factors as
+Each weight $w_{ij}$ stores the index $k_{ij}$ of its value. With $c_{ijr}$ the signed multiplicity of rail $r$ in the route of $w_{ij}$,
 \begin{equation}
-y_j=\sum_{i=1}^{n} w_{ij}x_i=\sum_{r=1}^{K} R_r\,G_{jr},\qquad G_{jr}=\sum_{i=1}^{n} c_{ijr}\,x_i .
+y_j=\sum_{i=1}^{n} w_{ij}x_i=\sum_{r=1}^{K} R_r\,G_{jr},\qquad G_{jr}=\sum_{i=1}^{n} c_{ijr}\,x_i ,
 \label{eq:factor}
 \end{equation}
-$G_{jr}$ needs only additions; the outer sum needs $K$ multiplications instead of $n$.
+where $G_{jr}$ needs only additions and the outer sum $K$ multiplications instead of $n$. The compiler initializes the rails by frequency-weighted $k$-means over a tensor's distinct values, refines them by coordinate descent with an exhaustive search for exact routes, emits only routes that satisfy~\eqref{eq:route} exactly, and verifies every artifact by decoding every weight against the checkpoint's bits.
 
-\emph{Work, counted separately.} Per Gemma~3~1B token, the 182 linear layers take 117.6\,M rail multiplications (256 per output row, each an 8-bit rail significand times an integer) instead of 697.8\,M multiply-adds (83.2\,\% fewer), 1.31\,G integer additions (1.881 route terms per weight), 697.8\,M codebook lookups (one per weight) and 117.6\,M shift-and-add steps in Stage~B (analytical counts). The multiplications fall; the additions and lookups do not, and in silicon the accumulators dominate (Section~\ref{sec:res-impl}).
+\emph{Work, counted separately.} Per Gemma~3~1B token the linear layers take 117.6\,M rail multiplications instead of 697.8\,M multiply-adds (83.2\,\% fewer), but also 1.31\,G integer additions (1.881 route terms per weight), 697.8\,M codebook lookups and 117.6\,M Stage~B shift-and-add steps. The additions and lookups do not fall, and in silicon the accumulators dominate (Section~\ref{sec:res-impl}).
 
-\emph{Compiler.} The compiler reads the raw bit patterns of a tensor, initializes the rails by frequency-weighted one-dimensional $k$-means over its distinct values, refines them by coordinate descent, and at checkpoints runs an exhaustive native search for an exact route of every value; among the bases in which every value has an exact route it keeps the one with the fewest frequency-weighted terms. Only routes that satisfy~\eqref{eq:route} exactly are emitted, and every artifact is verified by decoding every weight and comparing its bits with the checkpoint.
+\emph{When a tensor does not fit.} If a value has no route of $\le3$ terms over 256 rails, the compiler escalates to 384 and 512 rails; a tensor that still fails, or holds a value without an exact route (NaN, Inf), is marked \textsc{failed} in the manifest with the reason, the model's verdict is not \textsc{pass}, and nothing is loaded. A $-0.0$ weight is one term on a $-0.0$ rail; a subnormal weight is a rail like any other, and the driver refuses a layer whose rails span more than the 47 binades Stage~B shifts. Six checkpoints hold no zero, subnormal, NaN or Inf weight and span at most 36 binades (\tier{measured}); unit tests cover all four cases. All 2{,}125 campaign tensors compiled at 256 rails.
 
-\emph{When a tensor does not fit.} If some value has no route of $\le3$ terms over 256 rails, the compiler escalates through 384 and 512 rails; a tensor that still fails, or contains a value without an exact route, is written to the manifest as \textsc{failed} with the reason, the model's verdict is not \textsc{pass}, and nothing is loaded. NaN and Inf weights have no exact route by construction (the encoder requires a finite value). A $-0.0$ weight is one $+1$ term on a $-0.0$ rail and decodes to $-0.0$; a subnormal weight is a rail value like any other, and the driver refuses a layer whose rails span more than the 47 binades Stage~B shifts. In the six checkpoints on disk (Gemma~3 270M/1B, Qwen2.5-0.5B, Qwen3-0.6B, SmolLM2-135M/360M) no weight is a zero of either sign, a subnormal, NaN or Inf, and the widest span is 36 binades (\tier{measured}); unit tests exercise all four cases. All 2{,}125 tensors of the 11 campaign models compiled at 256 rails.
-
-\emph{Routes by tensor class.} Table~\ref{tab:class} breaks down the mean of 1.881 terms. Three-term routes are rare everywhere (0.13--1.27\,\% of a linear layer's weights, 2.38\,\% in the LM head), most frequent in the MLP and LM head and rarest in the key/value projections; Qwen2.5-0.5B and SmolLM2-360M show the same pattern (5.81\,\% and 1.86\,\% in their LM heads). The busiest rail of an output row---the most route terms that add into one accumulator $G_{jr}$---sets the accumulator width: $|G_{jr}|\le c\cdot2^{31}$ for $c$ terms of 32-bit activations, so Gemma~3~1B's \texttt{down\_proj} (1{,}446 terms on one rail) needs 43 bits; over all 11 models no tensor needs more than 44, the card's default, and the driver checks every layer against the width the card reports.
+\emph{Routes by tensor class} (Table~\ref{tab:class}). Three-term routes are rare (0.13--1.27\,\% of a linear layer's weights, 2.38\,\% in the LM head; the same pattern in Qwen2.5 and SmolLM2). The busiest rail of an output row---the most terms adding into one $G_{jr}$---sets the accumulator width: $|G_{jr}|\le c\cdot2^{31}$ for $c$ terms of 32-bit activations, so \texttt{down\_proj} (1{,}446 terms) needs 43 bits. No tensor of the 11 models needs more than 44, the card's default, and the driver checks every layer against the card's width.
 
 \begin{table}[t]
-\caption{Routes and weight-side traffic by tensor class, Gemma 3 1B (\tier{measured} over the compiled artifacts)}
+\caption{Routes by tensor class, Gemma 3 1B (\tier{measured}). Busiest: most terms on one rail of a row; Routes: codebook entries}
 \label{tab:class}
 \centering
 \setlength{\tabcolsep}{2.4pt}
@@ -133,12 +128,10 @@ LM head & 302.0\,M & 11.0 / 86.7 / 2.38 & 1.914 & 271 & 6{,}094 & 11.41\\
 \midrule
 All & 999.8\,M & 12.4 / 86.1 / 1.49 & 1.891 & 1{,}446 & --- & 11.42\\
 \bottomrule
-\multicolumn{7}{l}{\footnotesize Busiest: most terms on one rail of one output row. Routes: codebook entries (mean).}\\
-\multicolumn{7}{l}{\footnotesize Bits/wt: coded route stream + codebook (30-bit words) + rails, per weight.}
-\end{tabular}}
+\end{tabular}}%
 \end{table}
 
-\emph{Traffic per token.} Per Gemma~3~1B token (LM head included, batch 1) the card reads 1{,}423.9\,MB of coded route indices (the 1{,}024 most frequent routes of a layer as a flag and 10 bits, the rest as a flag and 13 bits: 11.39 bits per weight; order-0 entropy 10.44), 2.6\,MB of codebooks and 0.09\,MB of rails, against 1{,}999.5\,MB of dense BF16 weights: 0.714$\times$ in total, with codebooks and rails 0.02 bits per weight. Activations in and float32 results out add 4.3\,MB in either design. Qwen2.5-0.5B and SmolLM2-360M give 0.719$\times$ and 0.720$\times$. Batching $B$ tokens per pass divides all weight-side traffic by $B$.
+\emph{Traffic per token.} Per Gemma~3~1B token (LM head included, batch 1) the card reads 1{,}423.9\,MB of coded routes (a layer's 1{,}024 most frequent routes as a flag and 10 bits, the rest as a flag and 13: 11.39 bits per weight; Bits/wt in Table~\ref{tab:class} adds codebook and rails), 2.6\,MB of codebooks and 0.09\,MB of rails, against 1{,}999.5\,MB of dense BF16 weights: 0.714$\times$ (Qwen2.5-0.5B 0.719$\times$, SmolLM2-360M 0.720$\times$). Activations and results add 4.3\,MB in either design; a batch of $B$ tokens per pass divides the weight-side traffic by $B$.
 
 % ============================================================
 \section{The Exact Card}
@@ -146,17 +139,17 @@ All & 999.8\,M & 12.4 / 86.1 / 1.49 & 1.891 & 1{,}446 & --- & 11.42\\
 % ============================================================
 
 \subsection{Exact tile and its reference arithmetic}
-The host (or the card's layer unit) converts an activation vector $x\in\mathbb{R}^n$, held in float64, to block-fixed form, one exponent $e$ per vector and 32-bit integers $q_i$:
+The host (or the card's layer unit) converts a float64 activation vector $x$ to block-fixed form, one exponent $e$ per vector and 32-bit integers $q_i$:
 \begin{equation}
 e=\lfloor\log_2\max_i|x_i|\rfloor-30,\qquad q_i=\operatorname{clip}\!\big(\RNE(x_i2^{-e})\big),
 \label{eq:blockfixed}
 \end{equation}
-where $\RNE$ rounds to nearest with ties to even, so that $|x_i-q_i2^{e}|\le2^{e-1}$ ($2^{e}$ for an entry clipped at $2^{31}-1$), at most $2^{-31}$ ($2^{-30}$) of the vector's largest magnitude. This conversion is the only approximation in a linear layer. \emph{Stage A} (Fig.~\ref{fig:card}) takes one weight per cycle and lane: a per-tile codebook maps its route index to its terms, and each term adds $\pm q_i$ into an integer accumulator $G_r$ (44 bits by default). \emph{Stage B} writes each rail as $R_r=\mu_r2^{\epsilon_r}$ (8-bit signed significand) and, with the layer's smallest rail exponent $E_0$, forms the exact integer
+where $\RNE$ rounds to nearest with ties to even, so $|x_i-q_i2^{e}|\le2^{e-1}$ ($2^{e}$ for an entry clipped at $2^{31}-1$), at most $2^{-31}$ ($2^{-30}$) of the largest magnitude. This conversion is the only approximation in a linear layer. \emph{Stage A} (Fig.~\ref{fig:card}) takes one weight per cycle and lane: a per-tile codebook maps its route index to its terms, and each term adds $\pm q_i$ into an integer accumulator $G_r$ (44 bits by default). \emph{Stage B} writes each rail as $R_r=\mu_r2^{\epsilon_r}$ (8-bit signed significand) and, with the layer's smallest rail exponent $E_0$, forms the exact integer
 \begin{equation}
 S_j=\textstyle\sum_{r=1}^{K}\mu_r\,G_{jr}\,2^{\epsilon_r-E_0},
 \label{eq:stageb}
 \end{equation}
-which a four-stage pipeline rounds once to a 24-bit significand ($\RNE_{32}$: float32 precision, round to nearest, ties to even); the host rescales by the power of two $2^{E_0+e}$ and widens the value to float64, both exactly.
+which a four-stage pipeline rounds once to a 24-bit significand ($\RNE_{32}$: float32 precision, round to nearest, ties to even); the host rescales by $2^{E_0+e}$ and widens to float64, both exactly.
 
 \begin{proposition}\label{prop:exact}
 If every route satisfies~\eqref{eq:route} and no accumulator overflows, the card returns $\RNE_{32}\big(\sum_i w_{ij}\,q_i2^{e}\big)$, the exact dot product of the checkpoint's weights with the block-fixed activations rounded once to float32 precision---its correctly rounded float32 value whenever that lies in float32's normal range.
@@ -165,9 +158,9 @@ If every route satisfies~\eqref{eq:route} and no accumulator overflows, the card
 By~\eqref{eq:route} and~\eqref{eq:factor}, $\sum_r R_rG_{jr}=\sum_i w_{ij}q_i$ exactly, and $2^{E_0}S_j$ equals this sum because every term of~\eqref{eq:stageb} is an exact integer. The only rounding is the final $\RNE_{32}$; scaling by a power of two is exact in range.
 \end{IEEEproof}
 
-The result is independent of the number of tiles, the order of passes and the batch. The proposition's two hypotheses are enforced per layer at load time: routes are checked when compiled (every weight decoded), and the driver refuses a layer whose busiest rail could overflow the card's accumulator width or whose rails exceed Stage~B's 47-binade range. Table~\ref{tab:refs} states, for every result in this paper, the arithmetic it is compared against and whether it is correctly rounded, bit-identical to a reference algorithm, or a bounded approximation.
+The result is independent of tile count, pass order and batch. Both hypotheses are enforced per layer: routes are checked when compiled, and the driver refuses a layer that could overflow the accumulators or exceed Stage~B's range. Table~\ref{tab:refs} gives every result's reference.
 
-\emph{Where rounding and special values occur.} (i)~Compilation: weights are exact, $-0.0$ and subnormals included; NaN and Inf weights are refused (Section~\ref{sec:rep}). (ii)~Conversion, Eq.~\eqref{eq:blockfixed}: the one rounding before the output. The driver refuses NaN and Inf activations (the on-card converter does not check for them); $-0.0$ becomes the integer 0; subnormal entries are exact when the whole vector is that small and otherwise round towards zero within the bound above; an all-zero vector gives zeros. (iii)~Stages A and B: integers, no rounding; overflow is excluded by the width check. (iv)~$\RNE_{32}$: since $|S_j|<2^{112}$ (Stage B's 113-bit width) and the scaling follows the rounding, no output overflows or is subnormal, so float32's exponent range never applies; an exact zero sum gives $+0.0$ (a float sum of $-0.0$ products could give $-0.0$). (v)~Scaling by $2^{E_0+e}$: exact. (vi)~The layer unit: IEEE float64 operations, each rounded to nearest even, with IEEE special values (Section~\ref{sec:verif}). Table~\ref{tab:formats} compares at BF16 granularity: the upper 16 bits of the float32 result.
+\emph{Where rounding and special values occur.} (i)~Compilation: weights are exact, $-0.0$ and subnormals included; NaN and Inf weights are refused. (ii)~Conversion~\eqref{eq:blockfixed}, the one rounding before the output: the driver refuses NaN and Inf activations (the on-card converter does not check for them); $-0.0$ becomes the integer 0; subnormal entries are exact when the whole vector is that small and otherwise round towards zero within the bound; an all-zero vector gives zeros. (iii)~Stages A and B: integers, no rounding; overflow is excluded by the width check. (iv)~$\RNE_{32}$: since $|S_j|<2^{112}$ (Stage~B's 113-bit width) and the scaling follows the rounding, no output overflows or is subnormal; an exact zero sum gives $+0.0$ (a float sum of $-0.0$ products could give $-0.0$). (v)~Scaling by $2^{E_0+e}$: exact. (vi)~Layer unit: IEEE float64 operations rounded to nearest even, with IEEE special values (Section~\ref{sec:verif}).
 
 \begin{table}[t]
 \caption{Reference arithmetic of each comparison. CR: correctly rounded; BI: bit-identical to a fixed reference algorithm; BA: bounded approximation}
@@ -184,91 +177,64 @@ Weight decomposition & checkpoint BF16 value; route value in exact arithmetic & 
 Linear layer on the card & $\RNE_{32}$ of the exact rational $\sum_i w_{ij}q_i2^e$ (Python integers); one rounding per output, at Stage B & CR\\
 Activation conversion & float64 $x$ vs.\ $q\,2^{e}$, Eq.~\eqref{eq:blockfixed}; $|\Delta x|\le2^{e-1}$ & BA\\
 add, mul, div, sqrt, rint & IEEE-754 float64, round to nearest even (numpy) & CR\\
-exp, GELU, SiLU, rotary & host's fixed sequences of float64 operations & BI\\
-Norms, softmax, attention & host's float64 operation order, each operation RNE & BI\\
+exp, GELU, SiLU, rotary, norms, softmax, attention & host's fixed sequences and order of float64 operations, each RNE & BI\\
 Decode step (RTL) & host program with the card's model for the linear layers & BI\\
 Greedy token & host's exact LM head and argmax (first maximum) & exact\\
-Table~\ref{tab:formats} & CPU path: float64 activations, exact weights, float64 sum, float32, BF16 key & BA\\
-Hugging Face & float32 PyTorch forward pass; cosine $\ge0.99999$ & BA\\
+Table~\ref{tab:formats} & CPU path: float64 activations, exact weights, float64 sum, float32, BF16 key (upper 16 bits) & BA\\
 \bottomrule
-\end{tabular}}
+\end{tabular}}%
 \end{table}
 
 \begin{figure}[t]
 \centering
-\resizebox{\columnwidth}{!}{%
+\resizebox{0.92\columnwidth}{!}{%
 \begin{tikzpicture}[font=\scriptsize,
-  blk/.style={draw,thick,rounded corners=2pt,align=center,minimum height=0.75cm,fill=#1},
+  blk/.style={draw,thick,rounded corners=2pt,align=center,minimum height=0.7cm,fill=#1},
   blk/.default=white,
   arr/.style={-{Latex[length=1.5mm]},thick}]
-  % (a) the card
-  \node[blk=gray!10,minimum width=1.0cm] (host) at (0,0) {host\\driver};
-  \node[blk=gray!10,minimum width=0.9cm] (pcie) at (1.4,0) {PCIe\\DMA};
-  \node[blk=cyan!6,minimum width=1.7cm] (mem) at (3.2,1.05) {card memory:\\routes, rails, codebooks};
-  \node[blk=cyan!6,minimum width=1.7cm] (fetch) at (3.2,0) {fetch \& programming\\(two codebook banks)};
-  \node[blk=cyan!6,minimum width=1.7cm] (seq) at (3.2,-1.05) {layer sequencer:\\8-wide float64 unit};
-  \node[blk=violet!8,minimum width=1.6cm,minimum height=2.85cm] (grid) at (5.75,0) {tile array\\[2pt]$N$ exact tiles\\[2pt]shared rails,\\paired codebooks};
-  \node[blk=violet!8,minimum width=0.9cm] (topk) at (7.55,0) {top-$k$\\(8 lanes)};
-  \draw[arr,<->] (host) -- (pcie);
-  \draw[arr] (pcie) |- (mem);
-  \draw[arr] (pcie) -- (fetch);
-  \draw[arr] (mem) -- (fetch);
-  \draw[arr] (fetch) -- (grid.west |- fetch);
-  \draw[arr,<->] (seq.east) -- (grid.west |- seq);
-  \draw[arr] (grid) -- (topk);
-  \draw[arr] (topk.south) |- ++(-1.3,-1.75) -| (pcie.south);
-  \node[font=\scriptsize\itshape,anchor=west] at (-0.5,1.45) {(a) card};
-  % (b) the tile
-  \begin{scope}[yshift=-4.0cm]
-  \node[blk=gray!8,minimum width=1.0cm] (k) at (0,0.5) {route id\\$k_{ij}$};
-  \node[blk=gray!8,minimum width=1.0cm] (x) at (0,-0.55) {activation\\$q_i$ (int32)};
-  \node[blk=cyan!8,minimum width=1.2cm] (cb) at (1.75,0.5) {codebook\\$k\mapsto$ terms};
-  \node[blk=cyan!8,minimum width=1.75cm,minimum height=1.8cm] (sa) at (3.7,0) {Stage A\\[1pt]$G_r \mathrel{+}= \pm q_i$\\[1pt]44-bit integers};
-  \node[blk=violet!8,minimum width=1.9cm,minimum height=1.8cm] (sb) at (5.95,0) {Stage B\\[1pt]$\sum_r \mu_r G_r 2^{\epsilon_r-E_0}$\\[1pt]exact integer};
-  \node[blk=violet!8,minimum width=0.9cm] (rne) at (7.75,0) {$\RNE_{32}$};
-  \node[blk=gray!8,minimum width=1.0cm] (rail) at (5.95,1.45) {rails $\mu_r,\epsilon_r$};
+  \node[blk=gray!8,minimum width=1.0cm] (k) at (0,0.45) {route id $k_{ij}$};
+  \node[blk=gray!8,minimum width=1.0cm] (x) at (0,-0.5) {activation $q_i$};
+  \node[blk=cyan!8,minimum width=1.2cm] (cb) at (1.95,0.45) {codebook\\$k\mapsto$ terms};
+  \node[blk=cyan!8,minimum width=1.75cm,minimum height=1.65cm] (sa) at (3.95,0) {Stage A\\[1pt]$G_r \mathrel{+}= \pm q_i$\\[1pt]44-bit integers};
+  \node[blk=violet!8,minimum width=1.9cm,minimum height=1.65cm] (sb) at (6.2,0) {Stage B\\[1pt]$\sum_r \mu_r G_r 2^{\epsilon_r-E_0}$\\[1pt]exact integer};
+  \node[blk=violet!8,minimum width=0.9cm] (rne) at (8.0,0) {$\RNE_{32}$};
   \draw[arr] (k) -- (cb);
-  \draw[arr] (cb.east) -- ([yshift=0.5cm]sa.west);
-  \draw[arr] (x.east) -- ([yshift=-0.55cm]sa.west);
-  \draw[arr] (sa) -- (sb);
-  \draw[arr] (rail) -- (sb);
+  \draw[arr] (cb.east) -- ([yshift=0.45cm]sa.west);
+  \draw[arr] (x.east) -- ([yshift=-0.5cm]sa.west);
+  \draw[arr] (sa) -- node[above]{$G_r$} (sb);
   \draw[arr] (sb) -- (rne);
-  \draw[arr] (rne.east) -- ++(0.45,0) node[right]{$y_j$};
-  \node[font=\scriptsize\itshape,anchor=west] at (-0.5,1.45) {(b) exact tile};
-  \end{scope}
+  \draw[arr] (rne.east) -- ++(0.4,0) node[right]{$y_j$};
 \end{tikzpicture}}
-\caption{(a) The card: a model is data in card memory. (b) The exact tile: Stage A accumulates integer activations per rail; Stage B combines the rails exactly and rounds once.}
+\caption{The exact tile: Stage A accumulates integer activations per rail; Stage B combines the rails exactly and rounds once.}
 \label{fig:card}
 \end{figure}
 
 \subsection{Tile array and memory system}
-Route indices are resident in card memory; a fetch engine streams them to the tiles and the activation vector is broadcast to all tiles once per layer. A programming engine copies a layer's rails and codebook into all tiles; with two codebook banks it loads the next layer's codebook while the current layer runs (\tier{simulated}: a layer from 1{,}182--1{,}200 to 864 cycles against a 20-cycle card memory, bit-identical). The card processes $B$ tokens per pass of the weights ($B=4$: 2.75$\times$ fewer cycles per token and layer). Stage B can walk $R$ rails per cycle through $R$ interleaved accumulator banks ($R=4$: an output group of 64 inputs from 273 to 84 cycles). A tile processes one weight per cycle and lane whatever rails it touches, so the strongly skewed rail usage (the busiest rail of a tensor carries 19--47$\times$ the mean rail's terms) changes the accumulator width and energy, not the cycle count; output rows are split evenly over tiles.
+Routes, rails and codebooks live in card memory; a fetch engine streams routes to $N$ tiles, the activation vector is broadcast once per layer, and a programming engine loads the next layer's rails and codebook into a second bank during the current layer. Stage B can walk $R$ rails per cycle ($R=4$: a 64-input group from 273 to 84 cycles). A tile takes one weight per cycle and lane whatever rails it touches, and rows are split evenly over tiles, so the skewed rail usage (busiest rail 19--47$\times$ the mean) changes accumulator width and energy, not cycles. A two-lane tile defers a third term through a 16-entry FIFO (driver-inserted bubbles: 0.137\,\% of pass cycles on 12 tiles, 0.094\,\% on 4{,}096); two-term codebook words with a side table for three-term routes need 17\,\% fewer codebook bits (both \tier{simulated}, bit-identical).
 
-\emph{Two-lane tile.} A two-lane tile adds two terms per cycle and defers a third through a 16-entry FIFO into a later cycle with a free lane; the driver inserts bubbles so that the FIFO never overflows, which costs 0.137\,\% of pass cycles on 12 tiles and 0.094\,\% on 4{,}096 (\tier{simulated}), bit for bit equal to the three-lane tile. A codebook word can also hold two terms (20 instead of 30 bits) with the rare third terms in a 4{,}096-entry side table that holds the three-term routes of every compiled tensor (2{,}533 tensors in 13 compiles) (17\,\% fewer codebook bits per tile; \tier{simulated} bit-exact, including whole Qwen2.5-0.5B decode steps).
-
-\emph{LM head.} A top-$k$ unit with eight merged lanes returns the $k$ largest logits and their rows. The host bounds the deviation of a card logit $a_v$ from its exact value $t_v$ by
+\emph{LM head.} A top-$k$ unit returns the $k$ largest logits and their rows. The host bounds the deviation of a card logit $a_v$ from its exact value $t_v$ by
 \begin{equation}
-|a_v-t_v|\le 2^{e}\max_u\lVert E_u\rVert_1+2^{-23}|a_v|+\eta,
+|a_v-t_v|\le 2^{e}\max_u\lVert E_u\rVert_1+2^{-23}|a_v|+\eta
 \label{eq:cert}
 \end{equation}
-($E_u$: LM-head rows, $\eta$: float64 slack). If the $k$-th logit's upper bound lies below the largest logit's lower bound, only the returned rows inside the bound can be the maximum; the host recomputes them exactly (1{,}152 multiply-adds each) and takes the first maximum, the host's own tie rule. Close top-two logits therefore do not break the certificate; they only add candidate rows. It fails only if more than $k$ rows lie within the bound of the largest, and then the host computes the full LM head: the token is always the host's. The bound is about $2\times10^{-6}$ (Qwen2.5-0.5B, Table~\ref{tab:trace}), while the smallest top-two gap in 384 Gemma~3~1B steps was 0.0065; with $k=4$ the certificate held at all 384 steps with one candidate each (\tier{measured}). A fallback costs the host's exact LM head, 15.8\,ms measured on one CPU core (32.6\,ms without its int8 pre-screen), against 0.56\,ms per token at the projected design point: a fallback rate $p$ gives $1/(0.56+15.8p)$\,ms$^{-1}$, e.g.\ 1{,}737 tokens/s at $p=0.1\,\%$ and 1{,}393 at $p=1\,\%$.
+($E_u$: LM-head rows, $\eta$: float64 slack). The host recomputes exactly every returned row whose upper bound reaches the largest lower bound and takes the first maximum, its own tie rule; close top-two logits only add candidates. If more than $k$ rows lie within the bound, the host computes the full LM head: the token is always the host's. The bound is about $2\times10^{-6}$ (Table~\ref{tab:trace}); the smallest top-two gap in 384 Gemma~3~1B steps was 0.0065, and with $k=4$ all 384 were certified with one candidate (\tier{measured}). A fallback costs 15.8\,ms on one CPU core against 0.56\,ms per token at the projected design point: a fallback rate $p$ gives $1/(0.56+15.8p)$\,ms$^{-1}$, 1{,}737 tokens/s at $p=0.1\,\%$, 1{,}393 at $p=1\,\%$.
 
 \subsection{Layer sequencer and layer unit}
-A 20-instruction program per Gemma~3 layer drives float64 units that execute RMSNorm, rotary embeddings, the key-value (KV) cache, attention with sliding windows, softmax, GELU and residual additions \emph{in the host's operation order}, so that they return the host's bits; an on-card dispatcher replays each linear layer's register writes, and a token passes through all layers without the host. The unit moves eight float64 values per cycle and splits each head over $D$ attention lanes without splitting a sum. A Gemma~3~1B layer's arithmetic fell from 42{,}782 to 4{,}863 cycles at the first position and attention from 268 to 9.8 cycles per cached key and layer with eight lanes (7.0 with sixteen), every result bit-identical to the host (\tier{simulated}). The KV cache can live in card memory: the attention unit stops its datapath when a beat is late and resumes as if no cycle had passed (with 1--37 cycles of random latency and refusals every head keeps the host's bits).
+A 20-instruction program per Gemma~3 layer drives float64 units that execute RMSNorm, rotary embeddings, the key-value (KV) cache, sliding-window attention, softmax, GELU and residuals \emph{in the host's operation order}, returning the host's bits; a token passes through all layers without the host. With eight values per cycle and attention lanes that split a head but no sum, a layer's arithmetic takes 4{,}863 cycles and attention 9.8 cycles per cached key and layer (7.0 with sixteen lanes), bit-identical (\tier{simulated}), also with the KV cache in card memory under 1--37 cycles of random latency.
 
 % ============================================================
 \section{Verification Method}
 \label{sec:verif}
 % ============================================================
 
-\emph{Reference chain.} Each layer of evidence is checked bit for bit against the one below it: (i) the CPU reference, whose float64 kernels and transcendental functions are fixed sequences of IEEE operations, independent of the CPU's vector extensions; (ii) a bit-exact software model of the card; (iii) the RTL in the Amaranth simulator; and (iv) the same RTL compiled by Verilator, driven by the unchanged driver through a C++ model of card memory and the AXI handshakes, cycle for cycle equal to (iii).
+Each level is checked bit for bit against the one below: the CPU reference (fixed sequences of IEEE float64 operations), a software model of the card, the RTL in Amaranth, and the same RTL in Verilator, driven by the unchanged driver.
 
-\emph{Proof obligations and empirical coverage.} Proposition~\ref{prop:exact} is proven; its hypotheses are \emph{checked exhaustively} for each deployed tensor (every weight's route decoded and compared; the accumulator bound computed from every row's routes; the rail range), not sampled. What is \emph{tested, not proven}, is that the RTL implements the arithmetic: the integer adders, the Stage~B rounding and the layer unit's float64 operators. These are covered by randomized and adversarial operand streams (Table~\ref{tab:fuzz}) and by end-to-end equality on real models; we have not formally verified the RTL.
+\emph{Proof obligations and empirical coverage.} Proposition~\ref{prop:exact} is proven; its hypotheses are \emph{checked exhaustively} for each deployed tensor (every route decoded; the accumulator bound from every row's routes; the rail range), not sampled. That the RTL implements the arithmetic---integer adders, Stage~B rounding, float64 operators---is \emph{tested, not proven}, by randomized and adversarial operands (Table~\ref{tab:fuzz}) and end-to-end equality on real models; the RTL is not formally verified.
 
-\emph{Operator fuzzing.} Each float64 operator of the layer unit is streamed one operand set per cycle through its Verilator model and compared with the reference of Table~\ref{tab:refs}. The \FuzzCases{} operand sets are split evenly: \FuzzPerUnit{} for each of the nine operators and the Stage~B rounding. Operands combine normals of every binade, subnormals, near-cancellation, rounding ties, exact quotients and perfect squares with their neighbours, overflow and underflow, the working ranges, random bit patterns and the cross product of 17 special values ($\pm0$, $\pm\infty$, NaN, $\pm1$, the smallest subnormals and normals, the largest finite values). Results are compared bit for bit: $+0$ and $-0$ are different results, subnormals are not flushed, infinities carry their sign; only NaN payloads are equated (any NaN result is compared as the canonical quiet NaN, except that exp must return its NaN operand unchanged). Stage~B's 113-bit-to-float32 rounding is fuzzed against exact integer rounding on integers of every bit length, exact ties and carries into the next binade. Outside this campaign: comparisons (softmax maximum), the integer Stage~A adders and fused sequences (norm and softmax sums), which are covered only by the RTL tests against golden models and by the end-to-end runs below.
+\emph{Operator fuzzing.} Each float64 operator streams one operand set per cycle through its Verilator model against Table~\ref{tab:refs}'s reference, \FuzzPerUnit{} sets for each of nine operators and the Stage~B rounding: every binade, subnormals, near-cancellation, ties, exact quotients and squares with neighbours, overflow, underflow, random bits and the cross product of 17 special values ($\pm0$, $\pm\infty$, NaN, $\pm1$, extreme subnormals, normals and finite values). Comparison is bit for bit: $+0$ and $-0$ differ, subnormals are not flushed, infinities carry their sign; only NaN payloads are equated (any NaN compares as the canonical quiet NaN, but exp must return its NaN operand unchanged). Outside the campaign---comparisons (softmax maximum), the Stage~A adders and fused sums---RTL tests against golden models and the end-to-end runs give the coverage.
 
 \begin{table}[t]
-\caption{Layer-unit operators and the tile's rounding against the host, bit for bit, \FuzzPerUnit{} operand sets each (\tier{simulated}, Verilator)}
+\caption{Operators against the host, bit for bit, \FuzzPerUnit{} operand sets each (\tier{simulated}, Verilator). Zero, Subnormal, Inf/NaN: results of that class}
 \label{tab:fuzz}
 \centering
 \setlength{\tabcolsep}{3.2pt}
@@ -292,12 +258,10 @@ SiLU$\times$up & 119 & 341{,}563 & 836{,}743 & 112{,}635 & 0\\
 Stage B rounding & 4 & \multicolumn{3}{r}{17{,}194{,}622 ties, 16{,}287{,}418 carries} & 0\\
 % fuzz-rows-end
 \bottomrule
-\multicolumn{6}{l}{\footnotesize Latency in cycles, one result per cycle; Zero, Subnormal, Inf/NaN: results}\\
-\multicolumn{6}{l}{\footnotesize of that class out of $10^8$; Stage B: exact ties, carries into the next binade.}
-\end{tabular}}
+\end{tabular}}%
 \end{table}
 
-\emph{Full-model RTL simulation at speed.} A clock enable stops the layer unit's registers during the linear layers (99.9\,\% of a token), but a cycle-based simulator still evaluates the unit's logic every cycle. For simulation only, the units run on a clock gated by the same enable, sampled on the falling edge so that every register updates on exactly the same cycles; synthesis keeps the enable. Verilator then evaluates the units only when their clock ticks: 4.3 to 66.1 thousand cycles per second (15.4$\times$, \tier{measured}), and a full Gemma decode step takes 29~minutes. Five runs---the enable, and the gated clock on one (twice), two and four threads---were stopped after 7{,}000{,}000 cycles with identical sequencer counters and SHA-1 digest of the layer unit's vector memory. These checks establish equivalence of the \emph{simulation modes}; they cover layers 0 and 1 and part of layer 2 (program counter 56 of 523), hence two layer transitions, and no memory stalls. Correctness of whole steps rests on the complete runs of Table~\ref{tab:rtl}, which cover all layers and were made with both clocking modes (the first two Gemma runs with the enable, the others with the gated clock), and stall behaviour on separate latency sweeps (Section~\ref{sec:res-model}).
+\emph{Full-model RTL simulation at speed.} For simulation only, the layer unit runs on a clock gated by its enable (synthesis keeps the enable), so Verilator evaluates it only when it ticks: 15.4$\times$ faster, 29 minutes per Gemma step. Five runs (enable; gated clock on one thread twice, two and four) ended after 7\,M cycles with identical counters and SHA-1 of the vector memory, establishing equivalent \emph{simulation modes} over layers 0, 1 and part of 2 (program counter 56 of 523): two layer transitions, no memory stalls. Whole steps rest on the complete runs of Section~\ref{sec:res-rtl}, made in both modes, and stalls on separate latency sweeps (Section~\ref{sec:res-model}).
 
 % ============================================================
 \section{Results}
@@ -306,32 +270,12 @@ Stage B rounding & 4 & \multicolumn{3}{r}{17{,}194{,}622 ties, 16{,}287{,}418 ca
 
 \subsection{Lossless compilation}
 \label{sec:res-compile}
-Every weight decodes to the checkpoint's bits (Table~\ref{tab:compile}, \tier{measured}). The 1.37\,G of the original headline is the linear-layer weights of the three detailed models \emph{without} LM heads (182 Gemma tensors); Gemma's tied LM head is the 183rd tensor, compiled separately for the card. The campaign extends this to 11 models of five families, LM heads included.
-
-\begin{table}[t]
-\caption{Lossless compilation of linear layers and LM heads (\tier{measured}; 256 rails, $\le 3$ terms; campaign: 135M to 7B parameters)}
-\label{tab:compile}
-\centering
-\setlength{\tabcolsep}{2.5pt}
-\footnotesize
-\begin{tabular}{lrrrr}
-\toprule
-Model & Tensors & Weights & Errors & Compile\\
-\midrule
-Gemma 3 1B~\cite{gemma3} & 182 & 697{,}761{,}792 & \textbf{0} & 708\,s\\
-\quad LM head (tied) & 1 & 301{,}989{,}888 & \textbf{0} & 81\,s\\
-Qwen2.5-0.5B~\cite{qwen25} & 168 & 357{,}826{,}560 & \textbf{0} & 802\,s\\
-SmolLM2-360M~\cite{smollm2} & 224 & 314{,}572{,}800 & \textbf{0} & 1{,}431\,s\\
-\midrule
-11 models, 5 families & 2{,}125 & 18.0\,G & \textbf{0} & ---\\
-\bottomrule
-\end{tabular}
-\end{table}
+Every weight decodes to the checkpoint's bits (\tier{measured}; 256 rails, $\le3$ terms): Gemma~3~1B's 182 linear layers (697{,}761{,}792 weights, 708\,s) and its tied LM head, the 183rd tensor, compiled separately for the card (301{,}989{,}888, 81\,s); Qwen2.5-0.5B~\cite{qwen25} (168 tensors, 357{,}826{,}560); SmolLM2-360M~\cite{smollm2} (224, 314{,}572{,}800); and 11 models of five families from 135\,M to 7\,B parameters, LM heads included: 2{,}125 tensors, 18.0\,G weights, 0 bit errors. The original 1.37\,G counted three models' linear layers without LM heads.
 
 \subsection{Weights, layers and tokens}
-We report the three levels separately. \emph{Weight reconstruction} is exact: 0 of 18.0\,G weights differ. \emph{Layer agreement} depends on the reference. Against its own contract (Proposition~\ref{prop:exact}) the card is bit-identical: the RTL's 262{,}144 Gemma~3~1B logits and every whole-step value equal the card's model, which computes the exact integer sums of Proposition~\ref{prop:exact} and is itself tested against exact rational arithmetic on weights spanning 60 binades with zeros of both signs and subnormals. Against the CPU path with float64 activations---a different contract---every hidden value differs in its low bits by design and agrees to about float32 precision (at most $1.2\times10^{-6}$ of the row's largest value in any Qwen2.5-0.5B layer, Table~\ref{tab:trace}); at BF16 granularity 262{,}105 of the 262{,}144 card logits equal the CPU path's. The CPU path in turn equals a dense float64 reference in all 262{,}144 logits at BF16 granularity. \emph{Token agreement}: Gemma~3~1B through the card's arithmetic reproduced all 768 greedy tokens of the exact CPU path (24 prompts $\times$ 32 tokens; mean KL divergence $2.1\times10^{-14}$, perplexity 26.0839258 vs.\ 26.0839259), and the CPU path's own greedy generation is identical to a dense float64 reference for all 11 models.
+\emph{Weight reconstruction} is exact: 0 of 18.0\,G weights differ. \emph{Layer agreement} depends on the reference. Against its own contract (Proposition~\ref{prop:exact}) the card is bit-identical: the RTL's 262{,}144 Gemma~3~1B logits and every whole-step value equal the card's model, itself tested against exact rational arithmetic on weights spanning 60 binades with signed zeros and subnormals. Against the CPU path with float64 activations, a different contract, hidden values differ in their low bits by design (at most $1.2\times10^{-6}$ of the row's largest value, Table~\ref{tab:trace}), and 262{,}105 of 262{,}144 card logits equal the CPU path's at BF16 granularity. \emph{Token agreement}: Gemma~3~1B through the card's arithmetic reproduced all 768 greedy tokens of the exact CPU path (24 prompts $\times$ 32 tokens; perplexity 26.0839258 vs.\ 26.0839259), and the CPU path equals a dense float64 reference in greedy generation for all 11 models.
 
-\emph{Activation representation (Table~\ref{tab:formats}).} Each row is a datapath compared, at BF16 granularity (upper 16 bits of the float32 result), with the CPU path of Table~\ref{tab:refs} over 317{,}952 outputs of 21 Gemma~3~1B layers. The last row is the card's path: Proposition~\ref{prop:exact} holds for it, so its three residual outputs are not rounding errors of the tile but the effect of the activation conversion. Worked out exactly (\tier{measured}): layer~0 \texttt{up\_proj}, row 3{,}522, 1{,}152 inputs, $e=-26$. With float64 activations the exact sum is $0.0361328120$; float32 rounds it to $0.0361328125$, exactly the BF16 value \texttt{0x3D14}. With block-fixed activations the exact sum is $4.36\times10^{-9}$ lower (relative $1.2\times10^{-7}$; the largest single contribution, input 530, is $8.4\times10^{-10}$) and rounds to $0.0361328088$, key \texttt{0x3D13}. The other two (layer 25, rows 3{,}092 and 4{,}867) lie $1.4\times10^{-9}$ and $2.0\times10^{-9}$ from a BF16 boundary in the same way.
+\emph{Activation representation.} Proposition~\ref{prop:exact} holds for the card's path (Table~\ref{tab:formats}, last row), so its three residual outputs are not rounding errors of the tile but the effect of the activation conversion. Worked out exactly (\tier{measured}): layer~0 \texttt{up\_proj}, row 3{,}522, 1{,}152 inputs, $e=-26$. With float64 activations the exact sum is $0.0361328120$; float32 rounds it to $0.0361328125$, exactly the BF16 value \texttt{0x3D14}. With block-fixed activations the exact sum is $4.36\times10^{-9}$ lower (relative $1.2\times10^{-7}$; largest single contribution $8.4\times10^{-10}$) and rounds to $0.0361328088$, key \texttt{0x3D13}. The other two (layer 25) lie $1.4$ and $2.0\times10^{-9}$ from a BF16 boundary in the same way.
 
 \begin{table}[t]
 \caption{Outputs off the CPU path's BF16 bits, 317{,}952 outputs of 21 Gemma 3 1B layers (\tier{measured})}
@@ -343,18 +287,17 @@ We report the three levels separately. \emph{Weight reconstruction} is exact: 0 
 Activations and final stage & Outputs off\\
 \midrule
 BF16 (equally: dense float32 matmul) & 39.1\,\%\\
-16-bit block-fixed, float32 Stage B & 11.6\,\%\\
-24-bit block-fixed, float32 Stage B & 0.11\,\%\\
+16 / 24-bit block-fixed, float32 Stage B & 11.6 / 0.11\,\%\\
 32-bit block-fixed, float32 Stage B & 0.018\,\%\\
 \textbf{32-bit block-fixed, exact Stage B (the card)} & \textbf{0.0009\,\%}\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\emph{A replayable trace.} Table~\ref{tab:trace} summarizes a decode trace of Qwen2.5-0.5B from the prompt on which the RTL was run (token ids 785, 6722) through four greedy tokens. For every position and every one of the 24 layers the repository records the SHA-256 of the hidden row on the card's path and on the host's path; positions 0 and 1 are the ones the RTL reproduced value for value.
+\emph{A replayable trace} (Table~\ref{tab:trace}): Qwen2.5-0.5B from the prompt the RTL ran (token ids 785, 6722) through four greedy tokens, every token certified and equal to the host's. For each position and each of the 24 layers the repository records the SHA-256 of the hidden row on the card's path (the emulator, RTL-identical at positions 0 and 1) and the host's.
 
 \begin{table}[t]
-\caption{Decode trace, Qwen2.5-0.5B (\tier{measured}; card path = emulator, RTL-identical at positions 0--1)}
+\caption{Decode trace, Qwen2.5-0.5B (\tier{measured}). Gap: top-two logits; Bound: Eq.~\eqref{eq:cert}; Rel.\ diff.: card vs.\ host path, max over layers}
 \label{tab:trace}
 \centering
 \setlength{\tabcolsep}{2.6pt}
@@ -362,7 +305,7 @@ BF16 (equally: dense float32 matmul) & 39.1\,\%\\
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{rrrlrrr}
 \toprule
-Pos. & In & Out & Final norm SHA-256 & Gap & Bound & Max rel.\ diff.\\
+Pos. & In & Out & Final norm SHA-256 & Gap & Bound & Rel.\ diff.\\
 \midrule
 0 & 785 & 2{,}701 & \texttt{c66e7448\ldots} & 2.49 & $1.6\cdot10^{-6}$ & $1.2\cdot10^{-6}$\\
 1 & 6{,}722 & 315 & \texttt{9a94dd30\ldots} & 1.62 & $2.7\cdot10^{-6}$ & $1.5\cdot10^{-7}$\\
@@ -371,50 +314,21 @@ Pos. & In & Out & Final norm SHA-256 & Gap & Bound & Max rel.\ diff.\\
 4 & 3{,}146 & 374 & \texttt{f1b82772\ldots} & 1.68 & $2.8\cdot10^{-6}$ & $7.9\cdot10^{-8}$\\
 5 & 374 & 264 & \texttt{29499ea4\ldots} & 0.059 & $2.8\cdot10^{-6}$ & $8.4\cdot10^{-8}$\\
 \bottomrule
-\multicolumn{7}{l}{\footnotesize Gap: top-two card logits. Bound: Eq.~\eqref{eq:cert}. Max rel.\ diff.: card vs.\ host path,}\\
-\multicolumn{7}{l}{\footnotesize largest over the 24 layers. Every token certified and equal to the host's.}
-\end{tabular}}
+\end{tabular}}%
 \end{table}
 
 \subsection{The card's RTL on full models}
 \label{sec:res-rtl}
-\emph{Linear layers.} All 182 linear layers of a Gemma~3~1B forward pass ran on the RTL of a 12-tile card in Verilator, loaded through the unchanged driver: the 262{,}144 logits were bit-identical to the card's model. Through the simulated board gateware---LitePCIe~\cite{litepcie} endpoint, DMA engines and a model of its kernel driver---the same pass loaded 1.66\,GB of card memory in 216{,}529 DMA buffers and returned the same logits (\tier{simulated}).
-
-\emph{Whole decode steps.} Table~\ref{tab:rtl} lists every whole-step run; the host wrote the token's embedding and rotary tables, read back eight top-$k$ words, and made no transaction during a step. Each step reproduced the host's hidden state and final-norm output bit for bit, returned the model's top-8 rows and values exactly, and certified the host's greedy token: 14 certified decisions in RTL, beside the 384 of the emulator. A step takes about 30 minutes of simulation, so whole-step runs cover the first two positions (one and two cached keys); long contexts are covered by the attention unit alone, with 512 to 4{,}096 cached keys with and without the sliding window (every Gemma~3 head at the host's bits), and by the emulator (384 steps: 24 prompts of 6--24 tokens, 16 greedy tokens each).
-
-\begin{table}[t]
-\caption{Whole decode steps on the 12-tile card's RTL (\tier{simulated}, Verilator); every step bit-identical, token certified}
-\label{tab:rtl}
-\centering
-\setlength{\tabcolsep}{2.4pt}
-\footnotesize
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{llrrrr}
-\toprule
-Model & Card variant & Prompt & Pos. & Values & Mcycles\\
-\midrule
-Gemma 3 1B & layer unit 1-wide / faster / 8-wide & 2, 9259 & 0, 1 & 1{,}152 & 103.5 / 102.7 / 100.5\\
-Qwen2.5-0.5B & KV on chip & 785, 6722 & 0, 1 & 896 & 52.08\\
-Qwen2.5-0.5B & KV in card memory & 785, 6722 & 0, 1 & 896 & 52.09\\
-Qwen2.5-0.5B & two-term codebook & 785, 6722 & 0, 1 & 896 & 52.09\\
-Qwen3-0.6B~\cite{qwen3} & KV in card memory & 785, 6722 & 0, 1 & 1{,}024 & 61.81\\
-\bottomrule
-\multicolumn{6}{l}{\footnotesize Values: hidden state and final norm, each equal in all values. 7 runs, 14 steps.}
-\end{tabular}}
-\end{table}
+All 182 linear layers of a Gemma~3~1B pass ran on the 12-tile card's RTL with logits bit-identical to the card's model, also through simulated PCIe gateware (1.66\,GB loaded by DMA). In \emph{whole decode steps} the host wrote the token's embedding and rotary tables, read back eight top-$k$ words, and made no transaction during a step. Seven runs (\tier{simulated}, Verilator) each executed positions 0 and 1 of a two-token prompt: Gemma~3~1B (ids 2, 9259) with a 1-wide, a faster and the 8-wide layer unit, 103.5 / 102.7 / 100.5\,M cycles; Qwen2.5-0.5B (785, 6722) with the KV cache on chip, in card memory and with two-term codebooks, 52.08 / 52.09 / 52.09\,M; Qwen3-0.6B~\cite{qwen3} (785, 6722), KV in card memory, 61.81\,M. Every step reproduced the host's hidden state and final norm in all values (1{,}152, 896, 1{,}024), returned the top-8 rows and values exactly and certified the host's token: 14 decisions in RTL. A step takes 30 minutes to simulate, so long contexts are covered by the attention unit alone (512 to 4{,}096 cached keys, with and without the window, every Gemma~3 head at the host's bits) and by the emulator (24 prompts of 6--24 tokens, 16 tokens each).
 
 \subsection{Implementation}
 \label{sec:res-impl}
-\emph{What is placed.} The FPGA results (Table~\ref{tab:impl}, \tier{placed and routed}) cover the whole card logic: clock-domain crossing, tile array, codebooks, rail memory, route decoders, fetch and programming engines. They exclude the PCIe hard IP and DMA, the DRAM controller, the top-$k$ unit and the layer sequencer with its float64 layer unit, which is synthesized only (7.1\,M ECP5 LUT4 and 7{,}455 multipliers for eight attention lanes, about 85 ECP5-85F devices) and still needs placement and routing. On FPGA boards the layer arithmetic therefore stays on the host. The ECP5-85F holds 12 tiles at 62.89\,MHz (slack +4.10\,ns at 50\,MHz; 57\,\% of LUTs, 21\,\% of flip-flops, 80\,\% of block RAM, which limits it to 14 tiles); the open XC7A200T flow writes timing-clean bitstreams for the 4- and 12-tile cards (64.98 and 54.69\,MHz). One placement seed per configuration was run except for the 4-tile card (three seeds, 81.4--90.5\,MHz).
+\emph{What is placed} (Table~\ref{tab:impl}): the whole card logic---clock-domain crossing, tile array, codebooks, rail memory, route decoders, fetch and programming engines. Excluded are the PCIe hard IP and DMA, the DRAM controller, the top-$k$ unit and the layer sequencer with its float64 unit, which is synthesized only (7.1\,M ECP5 LUT4 and 7{,}455 multipliers for eight attention lanes) and still needs placement and routing. The ECP5-85F uses 21\,\% of its flip-flops, and block RAM limits it to 14 tiles; one placement seed was run per configuration. With OpenLane~2~\cite{shalan2020openlane} and OpenRAM~\cite{guthaus2016openram} macros, Stage B and the sky130 tiles meet 50\,MHz at all nine corners with zero DRC and LVS errors; accumulators are 88\,\% of the three-lane tile's cell area. Tile power is the tool's estimate for one tile with its SRAM macros (84--90\,W for 4{,}096 sky130 tiles); card memories and data movement are added in Section~\ref{sec:res-model}.
 
-\emph{sky130.} With OpenLane~2~\cite{shalan2020openlane}, OpenROAD~\cite{ajayi2019openroad} and OpenRAM~\cite{guthaus2016openram} macros, Stage B and the complete tiles meet 50\,MHz at all nine corners with zero DRC and LVS errors. Accumulator memory is 88\,\% of the three-lane tile's cell area; the two-lane tile needs a 1.50$\times$ smaller die and delivers 1.49$\times$ the throughput per area including its bubbles.
-
-\emph{Energy, against dense under the same constraint.} We mapped the arithmetic to sky130 standard cells and priced switching on real Gemma~3~1B operand streams with OpenSTA~\cite{opensta} (\tier{simulated}, pre-layout). Per weight, RailNet's adders cost 0.33--0.51$\times$ an exact dense multiply-accumulate (a product accumulated exactly, as a bit-exact dense design needs) and 0.59--0.87$\times$ a BF16 one. Counting its accumulator register files, the cost RailNet moves from multipliers into accumulators, it is 16.0--19.0\,pJ per weight with accumulators split into a low 32-bit part and a high part touched only on a carry: 0.65--0.78$\times$ the exact dense design and 1.26--1.46$\times$ the non-exact BF16 one. The 83\,\% fewer multiplications therefore do not become 83\,\% less energy.
-
-\emph{Tile power.} The tile's power in Table~\ref{tab:impl} is the tool's estimate for one tile with its SRAM macros at 50\,MHz (20.5--22.0\,mW; 84--90\,W for 4{,}096 tiles in sky130); the card's memories and data movement are added in Section~\ref{sec:res-model}.
+\emph{Energy, against dense under the same constraint.} Switching on real Gemma~3~1B operand streams, priced in sky130 cells with OpenSTA~\cite{opensta} (\tier{simulated}, pre-layout), makes RailNet's adders 0.33--0.51$\times$ an exact dense multiply-accumulate (MAC; a product accumulated exactly, as bit-exact dense hardware needs); with its accumulator files it is 16.0--19.0\,pJ per weight, 0.65--0.78$\times$ the exact dense MAC and 1.26--1.46$\times$ a non-exact BF16 MAC. 83\,\% fewer multiplications do not mean 83\,\% less energy.
 
 \begin{table}[t]
-\caption{Implementation (\tier{placed and routed}, open-source tools)}
+\caption{Implementation (\tier{placed and routed}, open-source tools). Slack at 50\,MHz; WNS: slow corner; power: typical corner}
 \label{tab:impl}
 \centering
 \setlength{\tabcolsep}{2.2pt}
@@ -422,11 +336,11 @@ Qwen3-0.6B~\cite{qwen3} & KV in card memory & 785, 6722 & 0, 1 & 1{,}024 & 61.81
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{llrrrrr}
 \toprule
-\multicolumn{2}{l}{FPGA~\cite{shah2019yosys,openxc7}, 12 tiles} & $f_{\max}$ (MHz) & Slack & LUT & BRAM & DSP\\
+\multicolumn{2}{l}{FPGA~\cite{shah2019yosys}, 12 tiles} & $f_{\max}$ (MHz) & Slack & LUT & BRAM & DSP\\
 \midrule
 ECP5-85F & nextpnr & 62.89 & $+4.10$\,ns & 47{,}885 (57\,\%) & 167/208 & 37/156\\
 XC7A200T & nextpnr-xilinx & 63.08 & --- & 45{,}686 (17\,\%) & 129 & 37/740\\
-XC7A200T & bitstream, 50\,MHz & 54.69 & $+1.72$\,ns & 43{,}788 (16\,\%) & 129 & 37/740\\
+XC7A200T & bitstream & 54.69 & $+1.72$\,ns & 43{,}788 (16\,\%) & 129 & 37/740\\
 \midrule
 \multicolumn{2}{l}{sky130A~\cite{sky130}, 50\,MHz, 9 corners} & Die (mm$^2$) & WNS & DRC/LVS & \multicolumn{2}{r}{Power}\\
 \midrule
@@ -434,10 +348,7 @@ Stage B & & 0.233 & $+0.150$\,ns & 0/0 & \multicolumn{2}{r}{9.4\,mW}\\
 Tile & 3 lanes & 2.400 & $+0.032$\,ns & 0/0 & \multicolumn{2}{r}{20.5\,mW}\\
 Tile & 2 lanes & 1.605 & $+3.126$\,ns & 0/0 & \multicolumn{2}{r}{22.0\,mW}\\
 \bottomrule
-\multicolumn{7}{l}{\footnotesize Slack at the constraint (ECP5: 50\,MHz). WNS: worst setup slack, slow corner.}\\
-\multicolumn{7}{l}{\footnotesize Power: tool estimate, typical corner, tile with SRAM macros. BRAM: ECP5}\\
-\multicolumn{7}{l}{\footnotesize 18-kbit blocks; XC7: 91 RAMB18 + 38 RAMB36. XC7A200T routed at a 75\,MHz target.}
-\end{tabular}}
+\end{tabular}}%
 \end{table}
 
 \subsection{Projection to large cards (\tier{modelled})}
@@ -446,53 +357,44 @@ Tile & 2 lanes & 1.605 & $+3.126$\,ns & 0/0 & \multicolumn{2}{r}{22.0\,mW}\\
 \begin{align}
 T&=\max\!\Big(\frac{C}{f},\ \frac{W\bar b/8+M_{\mathrm{KV}}(L)}{B_{\mathrm{mem}}}\Big),\label{eq:T}\\
 C&=C_{\mathrm{pass}}+C_{\mathrm{fix}}+C_{\mathrm{LU}}(L),\nonumber\\
-C_{\mathrm{pass}}&=\textstyle\sum_d\big\lceil\frac{r_ds_d}{N}\big\rceil\big(\max(\lceil\frac{n_d}{s_d}\rceil+8+\beta_d,\ \sigma,\ \gamma_d)+1\big),\label{eq:cpass}\\
-C_{\mathrm{LU}}(L)&=\textstyle\sum_l\big(4{,}853+9.82\,k_l\big),\qquad k_l=\min(L,w_l),\label{eq:lu}\\
+C_{\mathrm{pass}}&=\textstyle\sum_d\lceil r_ds_d/N\rceil\,c_d,\label{eq:cpass}\\*
+c_d&=\max\big(\lceil n_d/s_d\rceil+8+\beta_d,\ \sigma,\ \gamma_d\big)+1,\nonumber\\
+C_{\mathrm{LU}}(L)&=\textstyle\sum_l(4{,}853+9.82\,k_l),\quad k_l=\min(L,w_l),\label{eq:lu}\\
 M_{\mathrm{KV}}(L)&=\textstyle\sum_l k_l\,H_{\mathrm{kv}}d_h\,(8+4)\ \text{bytes},\label{eq:kv}
 \end{align}
-where dispatch $d$ has $r_d$ output rows of $n_d$ inputs split over $s_d$ tiles, $\beta_d$ two-lane bubbles, $\sigma$ Stage B cycles (273 at one rail per cycle) and $\gamma_d=\lceil\min(N/s_d,r_d)/R\rceil$ result-gather cycles for $R$ result words per cycle; $w_l$ is layer $l$'s window (512, unbounded in the 1-in-6 global layers), $H_{\mathrm{kv}}d_h=256$, and a key takes 8 bytes and a value 4. $C_{\mathrm{fix}}$, $\sigma$, the per-group constants and the layer unit's terms are fitted to RTL cycles. The bandwidth that keeps the tiles busy is $(W\bar b/8+M_{\mathrm{KV}})f/C$, and the power is $E_{\mathrm{tok}}/T$.
+where dispatch $d$ has $r_d$ output rows of $n_d$ inputs split over $s_d$ tiles and takes $c_d$ cycles per pass, $\beta_d$ two-lane bubbles, $\sigma$ Stage B cycles (273 at one rail per cycle) and $\gamma_d=\lceil\min(N/s_d,r_d)/R\rceil$ result-gather cycles for $R$ result words per cycle; $w_l$ is layer $l$'s window (512, unbounded in the 1-in-6 global layers), $H_{\mathrm{kv}}d_h=256$, a key takes 8 bytes and a value 4. $C_{\mathrm{fix}}$, $\sigma$ and the layer unit's terms are fitted to RTL cycles. The bandwidth that keeps the tiles busy is $(W\bar b/8+M_{\mathrm{KV}})f/C$; the power is $E_{\mathrm{tok}}/T$.
 
-\emph{From 12 tiles at 50\,MHz to 4{,}096 at 1\,GHz} (Table~\ref{tab:model}, top). (a)~The 12-tile card as simulated: $C=100.49$\,M (the model, with $\sigma$ after each group instead of overlapped: 100.41\,M, $-0.08\,\%$), 0.50 tokens/s at 50\,MHz and 0.63 at the ECP5's 62.89\,MHz; its tiles are busy 82.9\,\% of the time. (b)~The same cycles at 1\,GHz, an assumed clock: 9.95 tokens/s. (c)~Stage B overlapped, fused dispatches, rows split at 1{,}152 inputs, LM head and layer arithmetic on the card: $C=84.21$\,M, 11.9 tokens/s. (d)~4{,}096 tiles ($341\times$): $C_{\mathrm{pass}}$ falls $269\times$, from 83.97\,M to 312{,}464 (ideal $W/N=244{,}080$; dispatches with fewer rows than tiles, such as the fused q/k/v projections' 1{,}536, leave tiles idle), while $C_{\mathrm{fix}}=52{,}677$ and $C_{\mathrm{LU}}=191{,}572$ do not shrink with $N$: $C=556{,}713$, 1{,}787 tokens/s, 44\,\% of the weight slots busy.
+\emph{From 12 tiles at 50\,MHz to 4{,}096 at 1\,GHz} (Table~\ref{tab:model}, top). (a)~The 12-tile card as simulated: $C=100.49$\,M (model: 100.41\,M, $-0.08\,\%$), 0.50 tokens/s at 50\,MHz, 0.63 at 62.89\,MHz; its tiles are busy 82.9\,\% of the time. (b)~The same cycles at an assumed 1\,GHz: 9.95 tokens/s. (c)~Stage B overlapped, fused dispatches, rows split at 1{,}152 inputs, LM head and layer arithmetic on the card: $C=84.21$\,M, 11.9 tokens/s. (d)~4{,}096 tiles ($341\times$): $C_{\mathrm{pass}}$ falls $269\times$, from 83.97\,M to 312{,}464 (ideal $W/N=244{,}080$; dispatches with fewer rows than tiles leave tiles idle), while $C_{\mathrm{fix}}=52{,}677$ and $C_{\mathrm{LU}}=191{,}572$ do not shrink with $N$: $C=556{,}713$, 1{,}787 tokens/s, 44\,\% of the weight slots busy.
 
-\emph{Memory bandwidth and the KV cache.} The 1{,}787 tokens/s assume resident weights: 11.39\,Gbit, 2.78\,Mbit per tile beside a 246-kbit codebook, 262\,kbit of activation buffer and 37\,kbit of accumulators (about 400--510\,mm$^2$ of SRAM at 5--7\,nm). Each tile then reads $\bar b=11.39$ bits per busy cycle from its own SRAM---5.8\,TB/s while all tiles are busy, 2.56\,TB/s on average---so no global wire carries weights. Streamed instead, Eq.~\eqref{eq:T} needs 2.59\,TB/s at 256 keys (3.9 HBM3 stacks at 80\,\% of peak) and gives 453 tokens/s on one. By Eq.~\eqref{eq:kv} a token reads 20.5\,MB of KV cache at 256 keys, 84.9\,MB at 4{,}096 and 437\,MB at 32{,}768 (a sequence stores 20 / 120 / 472\,MB), i.e.\ 37 / 111 / 231\,GB/s at the resulting rates, within one HBM3 stack. With resident weights long contexts are therefore bound by the attention cycles of Eq.~\eqref{eq:lu} ($C_{\mathrm{LU}}$ is 34 / 52 / 81\,\% of $C$), not by KV bandwidth; with weights streamed from one stack the KV bytes add to theirs (453 $\to$ 352 tokens/s at 32{,}768 keys). In RTL simulation a prefetch FIFO of at least latency $\times$ words per cycle hides memory latency (200 cycles: 9.2$\times$ slower with 16 entries, 1.12$\times$ with 256), half the bandwidth costs 1.52--1.66$\times$ at any depth, and with the KV cache in card memory global attention took 1.76$\times$ its on-chip cycles, every result exact (\tier{simulated}).
+\emph{Memory bandwidth and the KV cache.} The design point keeps the 11.39\,Gbit of coded weights resident: 2.78\,Mbit per tile beside a 246-kbit codebook, 262\,kbit of activations and 37\,kbit of accumulators (400--510\,mm$^2$ of SRAM at 5--7\,nm). Each tile reads its own SRAM---5.8\,TB/s while all are busy---so no global wire carries weights. Streamed instead, Eq.~\eqref{eq:T} needs 2.59\,TB/s at 256 keys (3.9 HBM3 stacks at 80\,\% of peak) and gives 453 tokens/s on one stack. By Eq.~\eqref{eq:kv} a token reads 20.5 / 84.9 / 437\,MB of KV cache at 256 / 4{,}096 / 32{,}768 keys (a sequence stores 20 / 120 / 472\,MB): 37 / 111 / 231\,GB/s at the resulting rates, within one HBM3 stack. With resident weights long contexts are bound by the attention cycles of Eq.~\eqref{eq:lu} ($C_{\mathrm{LU}}$ is 34 / 52 / 81\,\% of $C$), not by KV bandwidth; streamed from one stack the KV bytes add to the weights' (352 tokens/s at 32{,}768 keys). In RTL simulation (\tier{simulated}, results exact) a prefetch FIFO of latency $\times$ words per cycle hides memory latency (200 cycles: 9.2$\times$ slower with 16 entries, 1.12$\times$ with 256), half the bandwidth costs 1.52--1.66$\times$, and global attention with the KV cache in card memory took 1.76$\times$ its on-chip cycles.
 
-\emph{Interconnect.} Three costs grow with $N$: the activation broadcast, pipelined in $\lceil\log_4N\rceil=6$ register levels (630 cycles of latency per token over 105 dispatches, 0.1\,\%); the codebook broadcast, loaded under the previous dispatch; and the result gather $\gamma_d$, which must stay below a pass, $R\ge N/(\lceil n_d/s_d\rceil+9)\approx3.5$: with $R=1$ 4{,}096 tiles give 938 tokens/s, with $R=8$ 1{,}787.
+\emph{Interconnect.} Three costs grow with $N$: the activation broadcast, pipelined in $\lceil\log_4N\rceil=6$ register levels (630 cycles per token over 105 dispatches, 0.1\,\%); the codebook broadcast, hidden under the previous dispatch; and the result gather $\gamma_d$, which must stay below a pass: $R\ge N/(\lceil n_d/s_d\rceil+9)\approx3.5$. With $R=1$ 4{,}096 tiles give 938 tokens/s, with $R=8$ 1{,}787.
 
-\emph{Power.} With sky130's measured arithmetic energy (an upper bound at a modern node) and literature memory energies~\cite{horowitz2014energy,oconnor2017fgdram}, $E_{\mathrm{tok}}$ is 16--19\,mJ of tile arithmetic, 5.7--18\,mJ of resident weight reads (0.5--1.6\,pJ/bit) and 0.5--1.1\,mJ of KV reads from HBM (3--7\,pJ/bit): at 1{,}787 tokens/s 29--34\,W, 10--33\,W and 0.9--2.0\,W, about 40--69\,W in all. Streamed from one HBM3 stack at 453 tokens/s the weights cost 34--80\,mJ per token, 15--36\,W (\tier{modelled}).
+\emph{Power.} With sky130's measured arithmetic energy (an upper bound at a modern node) and literature memory energies~\cite{horowitz2014energy,oconnor2017fgdram}, $E_{\mathrm{tok}}$ is 16--19\,mJ of arithmetic, 5.7--18\,mJ of resident weight reads (0.5--1.6\,pJ/bit) and 0.5--1.1\,mJ of KV reads from HBM (3--7\,pJ/bit): at 1{,}787 tokens/s 29--34\,W, 10--33\,W and 0.9--2.0\,W, about 40--69\,W in all. Weights streamed from one HBM3 stack at 453 tokens/s cost 34--80\,mJ per token, 15--36\,W.
 
-\emph{Clock and dense comparison.} The 1\,GHz clock is an assumption about a modern node, not an extrapolation of sky130 (whose two-lane tile would reach about 59\,MHz at the slow corner); throughput is proportional to $f$ while compute-bound (448 tokens/s at 250\,MHz, 896 at 500\,MHz), and below 500\,MHz one HBM3 stack suffices. A dense BF16 array with the same 4{,}096 one-weight-per-cycle tiles takes the same cycles when compute-bound but needs $\bar b=16$ (one HBM3 stack: 324 vs.\ 453 tokens/s), and its outputs depend on its reduction order. For a 32B model (Qwen2.5-32B shapes) the measured statistics give 45.5\,GB of coded weights and 14.1 / 56.6 tokens/s from one / four HBM3 stacks. No physical card has been built.
+\emph{Clock and dense comparison.} The 1\,GHz clock is an assumption about a modern node, not an extrapolation of sky130 (whose two-lane tile would reach about 59\,MHz at the slow corner); throughput is proportional to $f$ while compute-bound, and below 500\,MHz one HBM3 stack suffices. A dense BF16 array of 4{,}096 one-weight-per-cycle units takes the same cycles when compute-bound but needs 16 bits per weight (one HBM3 stack: 324 vs.\ 453 tokens/s), and its outputs depend on its reduction order.
 
 \begin{table}[t]
-\caption{Single-sequence Gemma 3 1B throughput, \tier{modelled} unless marked; one change from the design point per row}
+\caption{Single-sequence Gemma 3 1B throughput (tokens/s), \tier{modelled} unless marked; one change from the design point per row}
 \label{tab:model}
 \centering
 \setlength{\tabcolsep}{3pt}
 \footnotesize
 \begin{tabular}{lr}
 \toprule
-Configuration & tokens/s\\
-\midrule
 \multicolumn{2}{l}{\emph{From the 12-tile card to the design point, Eqs.~\eqref{eq:T}--\eqref{eq:kv}}}\\
 \quad (a) 12 tiles as simulated, 62.89 / 50\,MHz$^{\ast}$ & 0.63 / 0.50\\
 \quad (b) the same 100.49\,M cycles at 1\,GHz & 9.95\\
 \quad (c) 12 tiles, design options, 84.21\,M cycles & 11.9\\
-\quad \textbf{(d) 4{,}096 tiles: design point} & \textbf{1{,}787}\\
-\multicolumn{2}{l}{\emph{Design point (4{,}096 tiles, 1\,GHz, resident, 256 keys) with}}\\
-\quad layer arithmetic and LM head on the host & 35.2\\
-\quad one result word/cycle ($R=1$) & 938\\
-\quad Stage B four rails/cycle & 1{,}852\\
-\multicolumn{2}{l}{\emph{Memory: weights streamed}}\\
-\quad 75\,\% / 50\,\% / 25\,\% of the 2.59\,TB/s needed & 1{,}342 / 896 / 448\\
-\quad one HBM3 stack, RailNet / dense BF16 & 453 / 324\\
-\quad one HBM3 stack, 32{,}768 keys & 352\\
-\multicolumn{2}{l}{\emph{Context (cached keys), 8 / 16 attention lanes}}\\
-\quad 1{,}024 & 1{,}550 / 1{,}667\\
-\quad 4{,}096 & 1{,}306 / 1{,}461\\
-\quad 32{,}768 & 528 / 679\\
-\multicolumn{2}{l}{\emph{Clock}}\\
-\quad 50 / 250 / 500\,MHz & 90 / 448 / 896\\
-\multicolumn{2}{l}{\emph{Tiles}}\\
-\quad 1{,}024 / 8{,}192 & 774 / 2{,}315\\
+\quad \textbf{(d) 4{,}096 tiles, 1\,GHz, resident, 256 keys} & \textbf{1{,}787}\\
+\midrule
+Layer unit and LM head on host / $R=1$ / 4 rails & 35.2 / 938 / 1{,}852\\
+Streamed, 75 / 50 / 25\,\% of the 2.59\,TB/s needed & 1{,}342 / 896 / 448\\
+1 HBM3: RailNet / dense BF16 / 32{,}768 keys & 453 / 324 / 352\\
+1{,}024 / 4{,}096 / 32{,}768 keys, 8 lanes & 1{,}550 / 1{,}306 / 528\\
+\quad the same, 16 attention lanes & 1{,}667 / 1{,}461 / 679\\
+Clock 50 / 250 / 500\,MHz & 90 / 448 / 896\\
+Tiles 1{,}024 / 8{,}192 & 774 / 2{,}315\\
 \bottomrule
 \multicolumn{2}{l}{\footnotesize $^{\ast}$\tier{simulated} cycles at \tier{placed and routed} clocks.}
 \end{tabular}
@@ -503,24 +405,15 @@ Configuration & tokens/s\\
 \label{sec:discussion}
 % ============================================================
 
-\emph{What exactness provides.} A compiled model needs no accuracy evaluation, because its weights \emph{are} the original weights; each card output is independent of tile count, pass order and batching. The only approximation in a linear layer is the activation conversion, bounded by $2^{-31}$ of the vector's largest value: three outputs in 317{,}952 at BF16 granularity.
-
-\emph{Design point.} RailNet targets exactness and a model-independent fabric. Its 11.4--12.4 bits per weight are 22--29\,\% below BF16 and complementary to 4-bit quantization where memory size is the only objective. Its multiplications fall by 83\,\%, but its energy per weight is between a non-exact BF16 MAC and an exact dense MAC, because the accumulators take what the multipliers gave up.
-
-\emph{Scope of the evidence.} All hardware results are pre-silicon. RTL whole steps cover three families at the first two positions; long contexts are covered at the unit level and in emulation. Card memory and PCIe are modelled in simulation, and the layer unit is not yet placed and routed. Clock rates and bandwidths of Section~\ref{sec:res-model} are assumptions, varied in Table~\ref{tab:model}.
-
-\emph{Next steps.} Loading the Artix-7 bitstreams on a PCIe card, where the same tests will measure clock, tokens per second and power; placing and routing the layer unit; whole-step RTL runs at longer contexts.
+A compiled model needs no accuracy evaluation, because its weights \emph{are} the original weights, and each output is independent of tile count, pass order and batch; the one approximation, the activation conversion, moved three outputs in 317{,}952 across a BF16 boundary. RailNet's 11.4--12.4 bits per weight are 22--29\,\% below BF16, and its energy per weight lies between a non-exact BF16 MAC and an exact dense MAC, because the accumulators take what the multipliers gave up. All hardware results are pre-silicon: whole RTL steps cover two positions, card memory and PCIe are simulated, the layer unit is not yet placed and routed, and the clock and bandwidths of Section~\ref{sec:res-model} are assumptions, varied in Table~\ref{tab:model}. Next we will measure clock, tokens per second and power with the Artix-7 bitstreams on a PCIe card.
 
 % ============================================================
 \section{Conclusion}
 % ============================================================
-RailNet writes every weight of a trained network exactly as a signed sum of a few shared scalars, turns a linear layer into integer additions and one multiplication per rail and output, and computes the correctly rounded exact dot product of the original weights with block-fixed activations. The representation is lossless on every weight of 11 models; complete decode steps of three families run on the card's RTL alone with the host's bits and certified tokens; every float64 operator and the tile's rounding match the host over \FuzzCases{} operand sets; and the card closes timing on FPGAs and across all sky130 corners. A new model is new data, not a new chip, and it computes exactly what its checkpoint defines.
+RailNet computes the correctly rounded exact dot product of a checkpoint's own weights: lossless on 11 models, bit-identical to the host in whole RTL decode steps of three families, timing-closed on FPGAs and in sky130. A new model is new data, not a new chip.
 
 \section*{Acknowledgment}
-In accordance with IEEE policy on the use of artificial intelligence, the authors disclose that an AI assistant (Claude Code, Anthropic) was used in developing parts of the software, the RTL and the verification scripts, and in drafting and editing this manuscript. All results were produced by the project's scripts and recorded with reproduction commands; the authors take full responsibility for the content.
-
-\section*{Data Availability}
-The compiler, runtime, RTL, verification scripts, the decode trace of Table~\ref{tab:trace} and the claims database with reproduction commands are available at \url{https://github.com/Ammar2033/RailNet}. Model checkpoints are available from their publishers under their licenses.
+In accordance with IEEE policy on the use of artificial intelligence, the authors disclose that an AI assistant (Claude Code, Anthropic) was used in developing parts of the software, RTL and verification scripts and in drafting and editing this manuscript. All results come from the project's scripts with reproduction commands; the authors take full responsibility for the content. Code, RTL, the decode trace of Table~\ref{tab:trace} and the claims database: \url{https://github.com/Ammar2033/RailNet}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

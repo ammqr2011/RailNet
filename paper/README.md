@@ -1,7 +1,9 @@
 # RailNet paper (IEEE conference format)
 
-`railnet_ieee_v3.tex` is the camera-ready paper for SCIBT 2027 (Paper ID 243): eight pages
-(IEEEtran, two columns, US Letter: the margins SCIBT states are the Letter template's; no PDF bookmarks or links) with `references.bib`, built as `railnet_ieee_v3.pdf`. It answers
+`railnet_ieee_v3.tex` is the camera-ready paper for SCIBT 2027 (Paper ID 243): six pages, like the submitted
+version, so no extra-page fee (IEEEtran, two columns, US Letter: the margins SCIBT states are the Letter template's; no PDF bookmarks or links) with `references.bib`, built as `railnet_ieee_v3.pdf`. **This is the file to submit.**
+`railnet_ieee_v3_8pages.tex` / `.pdf` is the longer eight-page form of the same camera-ready text (more
+detail, a compilation table and a table of the RTL runs), kept for reference only; it is not for submission. It answers
 the 34 reviewer comments of the conditional acceptance; `response_to_reviewers.tex` /
 `.pdf` is the point-by-point response, each comment quoted verbatim with the section and
 table where it is addressed. The new measurements behind it are produced by
