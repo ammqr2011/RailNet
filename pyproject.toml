@@ -19,8 +19,8 @@ hf = ["tokenizers", "transformers", "torch"]
 rtl = ["amaranth>=0.5", "yowasp-yosys"]
 
 [project.urls]
-Homepage = "https://github.com/Ammar2033/RailNet"
-Issues = "https://github.com/Ammar2033/RailNet/issues"
+Homepage = "https://github.com/ammqr2011/RailNet"
+Issues = "https://github.com/ammqr2011/RailNet/issues"
 
 [project.scripts]
 railnet = "railnet.cli:main"
