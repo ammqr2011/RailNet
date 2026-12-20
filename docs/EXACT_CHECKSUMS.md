@@ -25,7 +25,7 @@ against Stage A's ~1.9 mn additions.
 | Software checker: `LayerChecksum` (`verify_S`, `verify_G`, per token or batch), `exact_S`, `rounding_mismatches` | `railnet/verification/checksums.py` |
 | Tests: clean pass, every bit of G and S, multi-output errors, the blind spot, wrong route, wrong activation, a real Qwen tensor, every wrong float32 result | `tests/unit/test_checksums.py` (11 tests) |
 | RTL: `ExactChecksum` (one value a cycle), `ExactChecksumSerial` (digit-serial, optional float32 rounding check) | `hardware/rtl/exact_checksum.py` |
-| RTL tests: modular arithmetic at 113 and 32 bits, five digit widths, cycles per value, clear mid-stream, a layer checked like the software, correct and wrong roundings | `tests/hardware/test_exact_checksum.py` (13 tests) |
+| RTL tests: modular arithmetic at 113 and 32 bits, five digit widths, cycles per value, clear mid-stream, a layer checked like the software, correct and wrong roundings, the checker on the real tile's outputs | `tests/hardware/test_exact_checksum.py` (14 tests) |
 | Fault injection on real tensors | `research/checksum_faults.py` → `results/checksum_faults_qwen2_5_0_5b_layer0.json` |
 | Area in sky130 cells | `research/checksum_area.py` → `results/checksum_area.json` |
 
@@ -175,8 +175,12 @@ returning wrong results.
   error only with probability about 1/p.
 - **Timing of the checker units.** They are synthesized for area only, not timed. That includes
   the rounding check's multicycle path.
-- **The checker attached to the tile.** The units are tested on their own and fed exact sums from
-  the software model. They are not yet wired to the tile's Stage B output (`wide_out`) in RTL.
+- **The checker in the card.** In simulation, one serial checker is wired to one exact tile's outputs
+  (exact sum, float32 result, done): the tile computes a whole small layer row by row, and the
+  check matches the input side with every rounding right. A wrong weight word in the tile's
+  codebook makes it fail. The test also confirmed that feeding the checker a sum with one bit
+  flipped fails the test. The card's grid and top do not yet instantiate checkers, and no driver
+  reads them.
 
 The check also extends to a K-split row. Its parts' exact sums add up to S, so each part can be
 checked against its slice of w, or the merged sum against the whole w.

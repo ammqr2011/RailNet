@@ -1,14 +1,19 @@
 """The checksum units' RTL (hardware/rtl/exact_checksum.py) against the software checker's
 arithmetic: sum_j u_j v_j mod p for signed v of 113 bits (exact sums) and 32 bits
 (activations), one value a cycle (ExactChecksum) and digit-serial (ExactChecksumSerial), the
-end-to-end check on a layer's exact sums, and the serial unit's check of the float32 rounding."""
+end-to-end check on a layer's exact sums, the serial unit's check of the float32 rounding, and
+the serial checker wired to the exact tile's own outputs."""
 
 import numpy as np
 import pytest
+from amaranth.hdl import Elaboratable, Module
 from amaranth.sim import Simulator
 
+from hardware.rtl.bf16w_tile import RailNetBf16wTile
 from hardware.rtl.exact_checksum import ExactChecksum, ExactChecksumSerial
 from railnet.verification.checksums import PRIMES
+
+PRIMES_C = tuple((1 << 31) - p for p in PRIMES)
 
 
 def _run(width, values, us, digit=None, gaps=0):
@@ -229,3 +234,118 @@ def test_rounding_check_flags_a_wrong_rounding_and_holds_it():
             ys[j] ^= 1 << int(rng.integers(32))
         flags = _run_round(vals, ys)
         assert flags == [0] * j + [1] * (len(vals) - j)  # raised at the bad value, then held
+
+
+class _CheckedTile(Elaboratable):
+    """The exact tile with a serial checker on its outputs: the exact sum before the rounding
+    (``partial``: y_wide), the float32 result and done, as a card would wire them."""
+
+    def __init__(self, rails, depth, cs=PRIMES_C):
+        self.tile = RailNetBf16wTile(
+            rails=rails, codebook_depth=depth, stage_b="exact", lanes=3, partial=True
+        )
+        self.ck = ExactChecksumSerial(self.tile.wide_w, cs=cs, digit=4, round_check=True)
+
+    def elaborate(self, platform):
+        m = Module()
+        m.submodules.tile, m.submodules.ck = self.tile, self.ck
+        m.d.comb += [
+            self.ck.v.eq(self.tile.y_wide),
+            self.ck.y.eq(self.tile.y),
+            self.ck.valid.eq(self.tile.done),
+        ]
+        return m
+
+
+def _run_checked_tile(ids, words, rails, x, ck_u, bad_word=None):
+    """Every row of a layer through the tile, u_j set for row j before its result; returns
+    (float32 results, checker accumulators, round_err, the checker ready at every done)."""
+    from railnet.runtime.bf16_tile_model import rail_exp_base
+
+    top = _CheckedTile(len(rails), len(words))
+    tile, ck = top.tile, top.ck
+    out = {"y": [], "ready": []}
+    cb = (
+        list(words)
+        if bad_word is None
+        else [*words[: bad_word[0]], bad_word[1], *words[bad_word[0] + 1 :]]
+    )
+
+    async def tb(ctx):
+        ctx.set(ck.clear, 1)
+        ctx.set(tile.rail_exp_base, rail_exp_base(rails))
+        for r, bits in enumerate(rails):
+            ctx.set(tile.prog_rail_en, 1)
+            ctx.set(tile.prog_rail_addr, r)
+            ctx.set(tile.prog_rail_data, int(bits))
+            await ctx.tick()
+        ctx.set(tile.prog_rail_en, 0)
+        ctx.set(ck.clear, 0)
+        for addr, word in enumerate(cb):
+            ctx.set(tile.prog_cb_en, 1)
+            ctx.set(tile.prog_cb_addr, addr)
+            ctx.set(tile.prog_cb_data, int(word))
+            await ctx.tick()
+        ctx.set(tile.prog_cb_en, 0)
+        for j, route_ids in enumerate(ids):
+            for i in range(len(PRIMES)):
+                ctx.set(ck.u[i], int(ck_u[i][j]))
+            ctx.set(tile.flush, 1)
+            await ctx.tick()
+            ctx.set(tile.flush, 0)
+            for _ in range(len(rails) + 2):
+                await ctx.tick()
+            for xv, rid in zip(x, route_ids):
+                ctx.set(tile.x, int(xv))
+                ctx.set(tile.route_id, int(rid))
+                ctx.set(tile.valid_in, 1)
+                await ctx.tick()
+            ctx.set(tile.valid_in, 0)
+            for _ in range(3):
+                await ctx.tick()
+            ctx.set(tile.start_reduction, 1)
+            await ctx.tick()
+            ctx.set(tile.start_reduction, 0)
+            while not ctx.get(tile.done):
+                await ctx.tick()
+            out["y"].append(ctx.get(tile.y))
+            out["ready"].append(ctx.get(ck.ready))
+            while ctx.get(tile.busy) or not ctx.get(ck.ready):
+                await ctx.tick()
+        for _ in range(ExactChecksumSerial.cycles(ck.v_width, 4) + 2):
+            await ctx.tick()
+        out["acc"] = [ctx.get(a) for a in ck.acc]
+        out["round_err"] = ctx.get(ck.round_err)
+
+    sim = Simulator(top)
+    sim.add_clock(1e-6)
+    sim.add_testbench(tb)
+    sim.run()
+    return out
+
+
+def test_checker_on_the_tile_checks_a_whole_layer():
+    """The real tile computes a layer row by row; the checker on its outputs matches the
+    input side and sees every rounding right. A wrong weight word in the tile's codebook
+    (the codebook read the check knows nothing of) is caught."""
+    from railnet.runtime.bf16_tile_model import encode_terms, exact_tile_row, term_width
+    from railnet.verification.checksums import LayerChecksum
+    from tests.unit.test_shared_sums import _synthetic
+
+    ids, routes, R, rails = _synthetic(41, m=10, n=24)
+    words = [encode_terms(routes[str(k)], term_width(R)) for k in range(len(routes))]
+    ck = LayerChecksum(ids, routes, rails, seed=42)
+    rng = np.random.default_rng(43)
+    x = rng.integers(-(2**31) + 1, 2**31, size=ids.shape[1], dtype=np.int64)
+    want = [int(v) for v in ck.input_side(x)]
+
+    clean = _run_checked_tile(ids, words, rails, x, ck.u)
+    assert clean["y"] == [int(exact_tile_row(x, row, words, rails)) for row in ids]
+    assert all(clean["ready"])
+    assert clean["acc"] == want and clean["round_err"] == 0
+
+    used = int(ids[0, 0])  # a route id the layer reads
+    other = encode_terms([(0, 1)], term_width(R))
+    assert other != words[used]
+    bad = _run_checked_tile(ids, words, rails, x, ck.u, bad_word=(used, other))
+    assert bad["acc"] != want and bad["round_err"] == 0  # the sums are wrong, each rounded right
