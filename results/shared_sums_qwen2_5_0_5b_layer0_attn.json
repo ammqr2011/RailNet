@@ -1,0 +1,239 @@
+{
+  "what": "Stage A additions with shared activation sums (virtual inputs), counted",
+  "evidence_tier": "MEASURED (operation counts on the compiled tensors; no timing)",
+  "compiled": "compiled_qwen",
+  "layer": 0,
+  "levels": 6,
+  "cost_model": "one addition per accumulator term plus one per virtual input, per token",
+  "tensors": [
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "shape": [
+        896,
+        896
+      ],
+      "rows_used": 896,
+      "rail_count": 256,
+      "terms_before": 1509853,
+      "adds_per_weight_before": 1.8807,
+      "virtual_inputs": 124347,
+      "levels": 6,
+      "accumulator_terms": 802299,
+      "adds": 926646,
+      "adds_per_weight": 1.1542,
+      "reduction": 0.3863,
+      "virtual_inputs_per_level": [
+        66042,
+        39237,
+        15982,
+        2814,
+        254,
+        18
+      ],
+      "virtual_inputs_per_input": 138.78,
+      "budget_curve": [
+        {
+          "budget_fraction": 0.1,
+          "virtual_inputs": 12435,
+          "adds_per_weight": 1.5036,
+          "reduction": 0.2005
+        },
+        {
+          "budget_fraction": 0.2,
+          "virtual_inputs": 24869,
+          "adds_per_weight": 1.3786,
+          "reduction": 0.267
+        },
+        {
+          "budget_fraction": 0.4,
+          "virtual_inputs": 49739,
+          "adds_per_weight": 1.2741,
+          "reduction": 0.3225
+        }
+      ],
+      "storage_bytes": {
+        "route_id_map": 1320359,
+        "plain_term_list": 2325523,
+        "shared_program": 2598666
+      },
+      "exact_G_and_outputs": true,
+      "checks": 3,
+      "compile_s": 55.1,
+      "max_rss_gb": 3.85
+    },
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "shape": [
+        128,
+        896
+      ],
+      "rows_used": 128,
+      "rail_count": 256,
+      "terms_before": 209596,
+      "adds_per_weight_before": 1.8275,
+      "virtual_inputs": 25383,
+      "levels": 6,
+      "accumulator_terms": 122831,
+      "adds": 148214,
+      "adds_per_weight": 1.2923,
+      "reduction": 0.2929,
+      "virtual_inputs_per_level": [
+        11909,
+        8188,
+        4151,
+        962,
+        154,
+        19
+      ],
+      "virtual_inputs_per_input": 28.33,
+      "budget_curve": [
+        {
+          "budget_fraction": 0.1,
+          "virtual_inputs": 2538,
+          "adds_per_weight": 1.62,
+          "reduction": 0.1136
+        },
+        {
+          "budget_fraction": 0.2,
+          "virtual_inputs": 5077,
+          "adds_per_weight": 1.5324,
+          "reduction": 0.1615
+        },
+        {
+          "budget_fraction": 0.4,
+          "virtual_inputs": 10153,
+          "adds_per_weight": 1.4528,
+          "reduction": 0.205
+        }
+      ],
+      "storage_bytes": {
+        "route_id_map": 184242,
+        "plain_term_list": 329730,
+        "shared_program": 385557
+      },
+      "exact_G_and_outputs": true,
+      "checks": 3,
+      "compile_s": 5.7,
+      "max_rss_gb": 3.85
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "shape": [
+        128,
+        896
+      ],
+      "rows_used": 128,
+      "rail_count": 256,
+      "terms_before": 207281,
+      "adds_per_weight_before": 1.8073,
+      "virtual_inputs": 24435,
+      "levels": 6,
+      "accumulator_terms": 125261,
+      "adds": 149696,
+      "adds_per_weight": 1.3052,
+      "reduction": 0.2778,
+      "virtual_inputs_per_level": [
+        12013,
+        7858,
+        3695,
+        780,
+        85,
+        4
+      ],
+      "virtual_inputs_per_input": 27.27,
+      "budget_curve": [
+        {
+          "budget_fraction": 0.1,
+          "virtual_inputs": 2444,
+          "adds_per_weight": 1.6228,
+          "reduction": 0.1021
+        },
+        {
+          "budget_fraction": 0.2,
+          "virtual_inputs": 4887,
+          "adds_per_weight": 1.5377,
+          "reduction": 0.1492
+        },
+        {
+          "budget_fraction": 0.4,
+          "virtual_inputs": 9774,
+          "adds_per_weight": 1.4568,
+          "reduction": 0.1939
+        }
+      ],
+      "storage_bytes": {
+        "route_id_map": 182918,
+        "plain_term_list": 330707,
+        "shared_program": 390903
+      },
+      "exact_G_and_outputs": true,
+      "checks": 3,
+      "compile_s": 4.4,
+      "max_rss_gb": 3.85
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "shape": [
+        896,
+        896
+      ],
+      "rows_used": 896,
+      "rail_count": 256,
+      "terms_before": 1503705,
+      "adds_per_weight_before": 1.873,
+      "virtual_inputs": 127730,
+      "levels": 6,
+      "accumulator_terms": 802570,
+      "adds": 930300,
+      "adds_per_weight": 1.1588,
+      "reduction": 0.3813,
+      "virtual_inputs_per_level": [
+        67621,
+        40211,
+        16334,
+        3170,
+        368,
+        26
+      ],
+      "virtual_inputs_per_input": 142.56,
+      "budget_curve": [
+        {
+          "budget_fraction": 0.1,
+          "virtual_inputs": 12773,
+          "adds_per_weight": 1.5053,
+          "reduction": 0.1964
+        },
+        {
+          "budget_fraction": 0.2,
+          "virtual_inputs": 25546,
+          "adds_per_weight": 1.385,
+          "reduction": 0.2606
+        },
+        {
+          "budget_fraction": 0.4,
+          "virtual_inputs": 51092,
+          "adds_per_weight": 1.2822,
+          "reduction": 0.3154
+        }
+      ],
+      "storage_bytes": {
+        "route_id_map": 1218972,
+        "plain_term_list": 2333284,
+        "shared_program": 2630291
+      },
+      "exact_G_and_outputs": true,
+      "checks": 3,
+      "compile_s": 61.0,
+      "max_rss_gb": 4.06
+    }
+  ],
+  "total": {
+    "weights": 1835008,
+    "adds_before": 3430435,
+    "adds_after": 2154856,
+    "adds_per_weight_before": 1.8694,
+    "adds_per_weight_after": 1.1743,
+    "reduction": 0.3718,
+    "all_exact": true
+  }
+}

@@ -1,0 +1,1314 @@
+{
+  "what": "exact Stage A, shared-sum program vs plain route terms, same C kernel, one core",
+  "evidence_tier": "MEASURED (wall time on this CPU; bit-identical G checked per batch)",
+  "compiled": "compiled_qwen",
+  "layer": 0,
+  "levels": 6,
+  "cpu": {
+    "logical_cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "L1d": "48K",
+    "L2": "2048K",
+    "L3": "516096K"
+  },
+  "tensors": [
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "max_pairs": 1000,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1509853,
+        "adds_per_weight_before": 1.8807,
+        "virtual_inputs": 1000,
+        "levels": 1,
+        "accumulator_terms": 1455124,
+        "adds": 1456124,
+        "adds_per_weight": 1.8138,
+        "reduction": 0.0356
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2174.1,
+          "shared_stage_a_us": 2096.8,
+          "speedup": 1.037,
+          "plain_spread": [
+            2077.8,
+            2296.9
+          ],
+          "shared_spread": [
+            2073.8,
+            2210.7
+          ],
+          "stage_b_us": 1213.3,
+          "plain_adds_per_ns": 0.694,
+          "shared_adds_per_ns": 0.694,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 9683.5,
+          "shared_stage_a_us": 9412.7,
+          "speedup": 1.029,
+          "plain_spread": [
+            9590.1,
+            9795.9
+          ],
+          "shared_spread": [
+            9255.4,
+            9493.8
+          ],
+          "stage_b_us": 4025.2,
+          "plain_adds_per_ns": 1.247,
+          "shared_adds_per_ns": 1.238,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 16334.9,
+          "shared_stage_a_us": 15543.5,
+          "speedup": 1.051,
+          "plain_spread": [
+            16210.8,
+            16582.1
+          ],
+          "shared_spread": [
+            15396.5,
+            16105.0
+          ],
+          "stage_b_us": 17107.2,
+          "plain_adds_per_ns": 2.958,
+          "shared_adds_per_ns": 2.998,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "max_pairs": 1000,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 209596,
+        "adds_per_weight_before": 1.8275,
+        "virtual_inputs": 1000,
+        "levels": 1,
+        "accumulator_terms": 195772,
+        "adds": 196772,
+        "adds_per_weight": 1.7157,
+        "reduction": 0.0612
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 323.1,
+          "shared_stage_a_us": 319.0,
+          "speedup": 1.013,
+          "plain_spread": [
+            319.1,
+            350.3
+          ],
+          "shared_spread": [
+            316.9,
+            341.0
+          ],
+          "stage_b_us": 621.4,
+          "plain_adds_per_ns": 0.649,
+          "shared_adds_per_ns": 0.617,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1414.3,
+          "shared_stage_a_us": 1383.1,
+          "speedup": 1.023,
+          "plain_spread": [
+            1404.0,
+            1447.3
+          ],
+          "shared_spread": [
+            1374.2,
+            1431.9
+          ],
+          "stage_b_us": 1066.4,
+          "plain_adds_per_ns": 1.186,
+          "shared_adds_per_ns": 1.138,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2067.8,
+          "shared_stage_a_us": 1993.9,
+          "speedup": 1.037,
+          "plain_spread": [
+            2066.8,
+            2092.3
+          ],
+          "shared_spread": [
+            1985.6,
+            2002.3
+          ],
+          "stage_b_us": 2409.9,
+          "plain_adds_per_ns": 3.244,
+          "shared_adds_per_ns": 3.158,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "max_pairs": 1000,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 207281,
+        "adds_per_weight_before": 1.8073,
+        "virtual_inputs": 1000,
+        "levels": 1,
+        "accumulator_terms": 194950,
+        "adds": 195950,
+        "adds_per_weight": 1.7085,
+        "reduction": 0.0547
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 339.8,
+          "shared_stage_a_us": 340.0,
+          "speedup": 1.0,
+          "plain_spread": [
+            338.7,
+            342.9
+          ],
+          "shared_spread": [
+            339.2,
+            347.7
+          ],
+          "stage_b_us": 625.0,
+          "plain_adds_per_ns": 0.61,
+          "shared_adds_per_ns": 0.576,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1443.4,
+          "shared_stage_a_us": 1397.3,
+          "speedup": 1.033,
+          "plain_spread": [
+            1419.6,
+            1604.5
+          ],
+          "shared_spread": [
+            1369.6,
+            1527.3
+          ],
+          "stage_b_us": 1082.2,
+          "plain_adds_per_ns": 1.149,
+          "shared_adds_per_ns": 1.122,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2005.7,
+          "shared_stage_a_us": 2007.2,
+          "speedup": 0.999,
+          "plain_spread": [
+            1994.1,
+            2038.6
+          ],
+          "shared_spread": [
+            2002.3,
+            2039.0
+          ],
+          "stage_b_us": 2402.8,
+          "plain_adds_per_ns": 3.307,
+          "shared_adds_per_ns": 3.124,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "max_pairs": 1000,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1503705,
+        "adds_per_weight_before": 1.873,
+        "virtual_inputs": 1000,
+        "levels": 1,
+        "accumulator_terms": 1448675,
+        "adds": 1449675,
+        "adds_per_weight": 1.8057,
+        "reduction": 0.0359
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2137.2,
+          "shared_stage_a_us": 2149.5,
+          "speedup": 0.994,
+          "plain_spread": [
+            2118.6,
+            2334.1
+          ],
+          "shared_spread": [
+            2090.3,
+            2692.5
+          ],
+          "stage_b_us": 1178.7,
+          "plain_adds_per_ns": 0.704,
+          "shared_adds_per_ns": 0.674,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 10037.9,
+          "shared_stage_a_us": 9525.5,
+          "speedup": 1.054,
+          "plain_spread": [
+            9953.6,
+            11421.0
+          ],
+          "shared_spread": [
+            9463.7,
+            9728.1
+          ],
+          "stage_b_us": 3959.8,
+          "plain_adds_per_ns": 1.198,
+          "shared_adds_per_ns": 1.218,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 15903.8,
+          "shared_stage_a_us": 14801.4,
+          "speedup": 1.074,
+          "plain_spread": [
+            15801.1,
+            16203.6
+          ],
+          "shared_spread": [
+            14387.4,
+            14927.0
+          ],
+          "stage_b_us": 16522.0,
+          "plain_adds_per_ns": 3.026,
+          "shared_adds_per_ns": 3.134,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "max_pairs": 4000,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1509853,
+        "adds_per_weight_before": 1.8807,
+        "virtual_inputs": 4000,
+        "levels": 1,
+        "accumulator_terms": 1348475,
+        "adds": 1352475,
+        "adds_per_weight": 1.6847,
+        "reduction": 0.1042
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2165.1,
+          "shared_stage_a_us": 2135.7,
+          "speedup": 1.014,
+          "plain_spread": [
+            2123.4,
+            2189.2
+          ],
+          "shared_spread": [
+            2071.3,
+            2265.1
+          ],
+          "stage_b_us": 1188.5,
+          "plain_adds_per_ns": 0.697,
+          "shared_adds_per_ns": 0.633,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 10238.0,
+          "shared_stage_a_us": 9265.3,
+          "speedup": 1.105,
+          "plain_spread": [
+            9769.4,
+            10618.9
+          ],
+          "shared_spread": [
+            8996.5,
+            9781.5
+          ],
+          "stage_b_us": 4648.0,
+          "plain_adds_per_ns": 1.18,
+          "shared_adds_per_ns": 1.168,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 16092.5,
+          "shared_stage_a_us": 16705.0,
+          "speedup": 0.963,
+          "plain_spread": [
+            15769.8,
+            16967.4
+          ],
+          "shared_spread": [
+            16312.8,
+            17775.1
+          ],
+          "stage_b_us": 17389.9,
+          "plain_adds_per_ns": 3.002,
+          "shared_adds_per_ns": 2.591,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "max_pairs": 4000,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 209596,
+        "adds_per_weight_before": 1.8275,
+        "virtual_inputs": 4000,
+        "levels": 1,
+        "accumulator_terms": 175260,
+        "adds": 179260,
+        "adds_per_weight": 1.563,
+        "reduction": 0.1447
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 332.2,
+          "shared_stage_a_us": 329.8,
+          "speedup": 1.007,
+          "plain_spread": [
+            330.7,
+            333.9
+          ],
+          "shared_spread": [
+            328.0,
+            333.6
+          ],
+          "stage_b_us": 620.3,
+          "plain_adds_per_ns": 0.631,
+          "shared_adds_per_ns": 0.543,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1429.5,
+          "shared_stage_a_us": 1377.9,
+          "speedup": 1.037,
+          "plain_spread": [
+            1420.9,
+            1491.2
+          ],
+          "shared_spread": [
+            1369.3,
+            1546.9
+          ],
+          "stage_b_us": 1082.9,
+          "plain_adds_per_ns": 1.173,
+          "shared_adds_per_ns": 1.041,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 1981.4,
+          "shared_stage_a_us": 1827.8,
+          "speedup": 1.084,
+          "plain_spread": [
+            1974.4,
+            2029.4
+          ],
+          "shared_spread": [
+            1807.9,
+            1863.4
+          ],
+          "stage_b_us": 2473.1,
+          "plain_adds_per_ns": 3.385,
+          "shared_adds_per_ns": 3.138,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "max_pairs": 4000,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 207281,
+        "adds_per_weight_before": 1.8073,
+        "virtual_inputs": 4000,
+        "levels": 1,
+        "accumulator_terms": 175223,
+        "adds": 179223,
+        "adds_per_weight": 1.5627,
+        "reduction": 0.1354
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 375.6,
+          "shared_stage_a_us": 370.5,
+          "speedup": 1.014,
+          "plain_spread": [
+            358.2,
+            430.3
+          ],
+          "shared_spread": [
+            352.4,
+            471.8
+          ],
+          "stage_b_us": 653.3,
+          "plain_adds_per_ns": 0.552,
+          "shared_adds_per_ns": 0.484,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1457.3,
+          "shared_stage_a_us": 1309.7,
+          "speedup": 1.113,
+          "plain_spread": [
+            1422.3,
+            1582.0
+          ],
+          "shared_spread": [
+            1281.2,
+            1361.6
+          ],
+          "stage_b_us": 1072.3,
+          "plain_adds_per_ns": 1.138,
+          "shared_adds_per_ns": 1.095,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2018.0,
+          "shared_stage_a_us": 1989.4,
+          "speedup": 1.014,
+          "plain_spread": [
+            2010.4,
+            2049.1
+          ],
+          "shared_spread": [
+            1974.1,
+            2055.3
+          ],
+          "stage_b_us": 2409.9,
+          "plain_adds_per_ns": 3.287,
+          "shared_adds_per_ns": 2.883,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "max_pairs": 4000,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1503705,
+        "adds_per_weight_before": 1.873,
+        "virtual_inputs": 4000,
+        "levels": 1,
+        "accumulator_terms": 1345644,
+        "adds": 1349644,
+        "adds_per_weight": 1.6811,
+        "reduction": 0.1025
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2271.2,
+          "shared_stage_a_us": 2207.1,
+          "speedup": 1.029,
+          "plain_spread": [
+            2229.9,
+            2393.1
+          ],
+          "shared_spread": [
+            2161.6,
+            2437.1
+          ],
+          "stage_b_us": 1316.9,
+          "plain_adds_per_ns": 0.662,
+          "shared_adds_per_ns": 0.612,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 10624.4,
+          "shared_stage_a_us": 9268.3,
+          "speedup": 1.146,
+          "plain_spread": [
+            10054.3,
+            13399.6
+          ],
+          "shared_spread": [
+            8991.0,
+            11267.6
+          ],
+          "stage_b_us": 4433.4,
+          "plain_adds_per_ns": 1.132,
+          "shared_adds_per_ns": 1.165,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 16854.3,
+          "shared_stage_a_us": 15188.9,
+          "speedup": 1.11,
+          "plain_spread": [
+            16793.3,
+            17010.9
+          ],
+          "shared_spread": [
+            15128.1,
+            15234.1
+          ],
+          "stage_b_us": 17944.0,
+          "plain_adds_per_ns": 2.855,
+          "shared_adds_per_ns": 2.843,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "max_pairs": 16000,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1509853,
+        "adds_per_weight_before": 1.8807,
+        "virtual_inputs": 16000,
+        "levels": 1,
+        "accumulator_terms": 1154577,
+        "adds": 1170577,
+        "adds_per_weight": 1.4581,
+        "reduction": 0.2247
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2212.2,
+          "shared_stage_a_us": 2043.3,
+          "speedup": 1.083,
+          "plain_spread": [
+            2040.6,
+            2868.0
+          ],
+          "shared_spread": [
+            1937.7,
+            2705.5
+          ],
+          "stage_b_us": 1302.6,
+          "plain_adds_per_ns": 0.683,
+          "shared_adds_per_ns": 0.573,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 9750.5,
+          "shared_stage_a_us": 8411.3,
+          "speedup": 1.159,
+          "plain_spread": [
+            9660.1,
+            10249.4
+          ],
+          "shared_spread": [
+            8011.0,
+            9198.3
+          ],
+          "stage_b_us": 4021.3,
+          "plain_adds_per_ns": 1.239,
+          "shared_adds_per_ns": 1.113,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 17391.4,
+          "shared_stage_a_us": 19393.9,
+          "speedup": 0.897,
+          "plain_spread": [
+            16655.8,
+            17985.4
+          ],
+          "shared_spread": [
+            14997.2,
+            20184.1
+          ],
+          "stage_b_us": 16600.3,
+          "plain_adds_per_ns": 2.778,
+          "shared_adds_per_ns": 1.931,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "max_pairs": 16000,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 209596,
+        "adds_per_weight_before": 1.8275,
+        "virtual_inputs": 16000,
+        "levels": 2,
+        "accumulator_terms": 141622,
+        "adds": 157622,
+        "adds_per_weight": 1.3744,
+        "reduction": 0.248
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 344.4,
+          "shared_stage_a_us": 384.0,
+          "speedup": 0.897,
+          "plain_spread": [
+            321.3,
+            382.4
+          ],
+          "shared_spread": [
+            368.8,
+            419.4
+          ],
+          "stage_b_us": 858.9,
+          "plain_adds_per_ns": 0.609,
+          "shared_adds_per_ns": 0.411,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1420.2,
+          "shared_stage_a_us": 1177.0,
+          "speedup": 1.207,
+          "plain_spread": [
+            1406.3,
+            1455.8
+          ],
+          "shared_spread": [
+            1166.7,
+            1238.2
+          ],
+          "stage_b_us": 1048.9,
+          "plain_adds_per_ns": 1.181,
+          "shared_adds_per_ns": 1.071,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2009.7,
+          "shared_stage_a_us": 1916.1,
+          "speedup": 1.049,
+          "plain_spread": [
+            2000.9,
+            2035.3
+          ],
+          "shared_spread": [
+            1877.3,
+            2182.2
+          ],
+          "stage_b_us": 2409.0,
+          "plain_adds_per_ns": 3.337,
+          "shared_adds_per_ns": 2.632,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "max_pairs": 16000,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 207281,
+        "adds_per_weight_before": 1.8073,
+        "virtual_inputs": 16000,
+        "levels": 2,
+        "accumulator_terms": 142140,
+        "adds": 158140,
+        "adds_per_weight": 1.3789,
+        "reduction": 0.2371
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 346.4,
+          "shared_stage_a_us": 387.1,
+          "speedup": 0.895,
+          "plain_spread": [
+            344.4,
+            348.5
+          ],
+          "shared_spread": [
+            386.0,
+            390.3
+          ],
+          "stage_b_us": 632.5,
+          "plain_adds_per_ns": 0.598,
+          "shared_adds_per_ns": 0.409,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1434.7,
+          "shared_stage_a_us": 1293.7,
+          "speedup": 1.109,
+          "plain_spread": [
+            1423.0,
+            1745.6
+          ],
+          "shared_spread": [
+            1186.0,
+            1766.8
+          ],
+          "stage_b_us": 1052.7,
+          "plain_adds_per_ns": 1.156,
+          "shared_adds_per_ns": 0.978,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2007.7,
+          "shared_stage_a_us": 1833.0,
+          "speedup": 1.095,
+          "plain_spread": [
+            2001.0,
+            2091.4
+          ],
+          "shared_spread": [
+            1807.8,
+            1842.9
+          ],
+          "stage_b_us": 2373.9,
+          "plain_adds_per_ns": 3.304,
+          "shared_adds_per_ns": 2.761,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "max_pairs": 16000,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1503705,
+        "adds_per_weight_before": 1.873,
+        "virtual_inputs": 16000,
+        "levels": 1,
+        "accumulator_terms": 1161264,
+        "adds": 1177264,
+        "adds_per_weight": 1.4664,
+        "reduction": 0.2171
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2164.6,
+          "shared_stage_a_us": 2102.9,
+          "speedup": 1.029,
+          "plain_spread": [
+            2123.8,
+            2391.3
+          ],
+          "shared_spread": [
+            2020.7,
+            2224.7
+          ],
+          "stage_b_us": 1269.7,
+          "plain_adds_per_ns": 0.695,
+          "shared_adds_per_ns": 0.56,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 10243.4,
+          "shared_stage_a_us": 8740.7,
+          "speedup": 1.172,
+          "plain_spread": [
+            10156.8,
+            10964.7
+          ],
+          "shared_spread": [
+            8344.0,
+            9161.1
+          ],
+          "stage_b_us": 5153.5,
+          "plain_adds_per_ns": 1.174,
+          "shared_adds_per_ns": 1.078,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 18371.8,
+          "shared_stage_a_us": 20834.2,
+          "speedup": 0.882,
+          "plain_spread": [
+            16923.1,
+            19412.3
+          ],
+          "shared_spread": [
+            19112.1,
+            22068.4
+          ],
+          "stage_b_us": 19252.6,
+          "plain_adds_per_ns": 2.619,
+          "shared_adds_per_ns": 1.808,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.q_proj.weight",
+      "max_pairs": null,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1509853,
+        "adds_per_weight_before": 1.8807,
+        "virtual_inputs": 124347,
+        "levels": 6,
+        "accumulator_terms": 802299,
+        "adds": 926646,
+        "adds_per_weight": 1.1542,
+        "reduction": 0.3863
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2150.1,
+          "shared_stage_a_us": 2560.6,
+          "speedup": 0.84,
+          "plain_spread": [
+            2034.0,
+            2323.0
+          ],
+          "shared_spread": [
+            2318.9,
+            3031.4
+          ],
+          "stage_b_us": 1173.9,
+          "plain_adds_per_ns": 0.702,
+          "shared_adds_per_ns": 0.362,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 9920.8,
+          "shared_stage_a_us": 12252.3,
+          "speedup": 0.81,
+          "plain_spread": [
+            9671.5,
+            12622.1
+          ],
+          "shared_spread": [
+            9514.9,
+            17723.8
+          ],
+          "stage_b_us": 4396.8,
+          "plain_adds_per_ns": 1.218,
+          "shared_adds_per_ns": 0.605,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 16435.6,
+          "shared_stage_a_us": 29730.7,
+          "speedup": 0.553,
+          "plain_spread": [
+            15918.0,
+            18161.9
+          ],
+          "shared_spread": [
+            24140.2,
+            32790.8
+          ],
+          "stage_b_us": 16753.6,
+          "plain_adds_per_ns": 2.94,
+          "shared_adds_per_ns": 0.997,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "max_pairs": null,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 209596,
+        "adds_per_weight_before": 1.8275,
+        "virtual_inputs": 25383,
+        "levels": 6,
+        "accumulator_terms": 122831,
+        "adds": 148214,
+        "adds_per_weight": 1.2923,
+        "reduction": 0.2929
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 347.5,
+          "shared_stage_a_us": 433.6,
+          "speedup": 0.801,
+          "plain_spread": [
+            326.8,
+            528.9
+          ],
+          "shared_spread": [
+            422.7,
+            614.2
+          ],
+          "stage_b_us": 635.3,
+          "plain_adds_per_ns": 0.603,
+          "shared_adds_per_ns": 0.342,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1462.6,
+          "shared_stage_a_us": 1233.6,
+          "speedup": 1.186,
+          "plain_spread": [
+            1437.6,
+            1495.8
+          ],
+          "shared_spread": [
+            1189.4,
+            1303.8
+          ],
+          "stage_b_us": 1147.7,
+          "plain_adds_per_ns": 1.146,
+          "shared_adds_per_ns": 0.961,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2177.3,
+          "shared_stage_a_us": 3177.2,
+          "speedup": 0.685,
+          "plain_spread": [
+            2125.7,
+            2521.5
+          ],
+          "shared_spread": [
+            2860.8,
+            3250.8
+          ],
+          "stage_b_us": 2831.2,
+          "plain_adds_per_ns": 3.08,
+          "shared_adds_per_ns": 1.493,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.v_proj.weight",
+      "max_pairs": null,
+      "program": {
+        "shape": [
+          128,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 207281,
+        "adds_per_weight_before": 1.8073,
+        "virtual_inputs": 24435,
+        "levels": 6,
+        "accumulator_terms": 125261,
+        "adds": 149696,
+        "adds_per_weight": 1.3052,
+        "reduction": 0.2778
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 370.2,
+          "shared_stage_a_us": 451.7,
+          "speedup": 0.82,
+          "plain_spread": [
+            350.9,
+            375.3
+          ],
+          "shared_spread": [
+            433.0,
+            454.1
+          ],
+          "stage_b_us": 637.5,
+          "plain_adds_per_ns": 0.56,
+          "shared_adds_per_ns": 0.331,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 1482.6,
+          "shared_stage_a_us": 1334.2,
+          "speedup": 1.111,
+          "plain_spread": [
+            1465.8,
+            1495.1
+          ],
+          "shared_spread": [
+            1205.8,
+            1362.3
+          ],
+          "stage_b_us": 1086.9,
+          "plain_adds_per_ns": 1.118,
+          "shared_adds_per_ns": 0.898,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 2171.4,
+          "shared_stage_a_us": 3166.4,
+          "speedup": 0.686,
+          "plain_spread": [
+            2086.9,
+            2260.7
+          ],
+          "shared_spread": [
+            2177.1,
+            3482.0
+          ],
+          "stage_b_us": 2591.0,
+          "plain_adds_per_ns": 3.055,
+          "shared_adds_per_ns": 1.513,
+          "same_G": true
+        }
+      ]
+    },
+    {
+      "tensor": "model.layers.0.self_attn.o_proj.weight",
+      "max_pairs": null,
+      "program": {
+        "shape": [
+          896,
+          896
+        ],
+        "rail_count": 256,
+        "terms_before": 1503705,
+        "adds_per_weight_before": 1.873,
+        "virtual_inputs": 127730,
+        "levels": 6,
+        "accumulator_terms": 802570,
+        "adds": 930300,
+        "adds_per_weight": 1.1588,
+        "reduction": 0.3813
+      },
+      "timings": [
+        {
+          "batch": 1,
+          "plain_stage_a_us": 2243.4,
+          "shared_stage_a_us": 2806.3,
+          "speedup": 0.799,
+          "plain_spread": [
+            2168.3,
+            2543.9
+          ],
+          "shared_spread": [
+            2479.8,
+            2982.8
+          ],
+          "stage_b_us": 1217.4,
+          "plain_adds_per_ns": 0.67,
+          "shared_adds_per_ns": 0.332,
+          "same_G": true
+        },
+        {
+          "batch": 8,
+          "plain_stage_a_us": 10372.6,
+          "shared_stage_a_us": 8439.9,
+          "speedup": 1.229,
+          "plain_spread": [
+            9950.3,
+            11464.0
+          ],
+          "shared_spread": [
+            7743.4,
+            10526.1
+          ],
+          "stage_b_us": 3965.1,
+          "plain_adds_per_ns": 1.16,
+          "shared_adds_per_ns": 0.882,
+          "same_G": true
+        },
+        {
+          "batch": 32,
+          "plain_stage_a_us": 17311.5,
+          "shared_stage_a_us": 27751.3,
+          "speedup": 0.624,
+          "plain_spread": [
+            16535.9,
+            21812.1
+          ],
+          "shared_spread": [
+            21003.6,
+            44134.8
+          ],
+          "stage_b_us": 19448.6,
+          "plain_adds_per_ns": 2.78,
+          "shared_adds_per_ns": 1.073,
+          "same_G": true
+        }
+      ]
+    }
+  ],
+  "total": [
+    {
+      "max_pairs": 1000,
+      "batch": 1,
+      "add_reduction": 0.0385,
+      "plain_us": 4974.2,
+      "shared_us": 4905.3,
+      "speedup": 1.014
+    },
+    {
+      "max_pairs": 1000,
+      "batch": 8,
+      "add_reduction": 0.0385,
+      "plain_us": 22579.1,
+      "shared_us": 21718.6,
+      "speedup": 1.04
+    },
+    {
+      "max_pairs": 1000,
+      "batch": 32,
+      "add_reduction": 0.0385,
+      "plain_us": 36312.2,
+      "shared_us": 34346.0,
+      "speedup": 1.057
+    },
+    {
+      "max_pairs": 4000,
+      "batch": 1,
+      "add_reduction": 0.1078,
+      "plain_us": 5144.1,
+      "shared_us": 5043.1,
+      "speedup": 1.02
+    },
+    {
+      "max_pairs": 4000,
+      "batch": 8,
+      "add_reduction": 0.1078,
+      "plain_us": 23749.2,
+      "shared_us": 21221.2,
+      "speedup": 1.119
+    },
+    {
+      "max_pairs": 4000,
+      "batch": 32,
+      "add_reduction": 0.1078,
+      "plain_us": 36946.2,
+      "shared_us": 35711.1,
+      "speedup": 1.035
+    },
+    {
+      "max_pairs": 16000,
+      "batch": 1,
+      "add_reduction": 0.2235,
+      "plain_us": 5067.6,
+      "shared_us": 4917.3,
+      "speedup": 1.031
+    },
+    {
+      "max_pairs": 16000,
+      "batch": 8,
+      "add_reduction": 0.2235,
+      "plain_us": 22848.8,
+      "shared_us": 19622.7,
+      "speedup": 1.164
+    },
+    {
+      "max_pairs": 16000,
+      "batch": 32,
+      "add_reduction": 0.2235,
+      "plain_us": 39780.6,
+      "shared_us": 43977.2,
+      "speedup": 0.905
+    },
+    {
+      "max_pairs": null,
+      "batch": 1,
+      "add_reduction": 0.3718,
+      "plain_us": 5111.2,
+      "shared_us": 6252.2,
+      "speedup": 0.818
+    },
+    {
+      "max_pairs": null,
+      "batch": 8,
+      "add_reduction": 0.3718,
+      "plain_us": 23238.6,
+      "shared_us": 23260.0,
+      "speedup": 0.999
+    },
+    {
+      "max_pairs": null,
+      "batch": 32,
+      "add_reduction": 0.3718,
+      "plain_us": 38095.8,
+      "shared_us": 63825.6,
+      "speedup": 0.597
+    }
+  ]
+}
