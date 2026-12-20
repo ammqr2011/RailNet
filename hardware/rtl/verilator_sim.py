@@ -26,6 +26,7 @@ import ctypes
 import hashlib
 import os
 import re
+import traceback
 import shutil
 import subprocess
 from pathlib import Path
@@ -481,10 +482,124 @@ def dedupe_rtlil(il: str) -> str:
 # Yosys's passes between the RTLIL and write_verilog
 _EXPORT_PASSES = "proc\nopt\n"
 
+_RTLIL_PORT = re.compile(
+    r"^\s*wire .*?\b(input|output|inout) \d+(?:\s+(?:signed|upto))*\s+\\(\S+)\s*$", re.M
+)
+
+
+def _layer_arrays(dut) -> list:
+    """The LayerSeqArrays reachable from ``dut`` through its elaboratables' attributes."""
+    from amaranth.hdl import Elaboratable
+
+    from hardware.rtl.layer_seq_array import LayerSeqArray
+
+    seen, stack, found = set(), [dut], []
+    while stack:
+        obj = stack.pop()
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, LayerSeqArray):
+            found.append(obj)
+        elif isinstance(obj, (list, tuple)):
+            stack.extend(obj)
+        elif isinstance(obj, Elaboratable):
+            stack.extend(
+                v for v in vars(obj).values() if isinstance(v, (Elaboratable, list, tuple))
+            )
+    return found
+
+
+def _in_child(make, path: Path) -> str:
+    """``make()`` (a string) in a forked child, written to ``path`` and read back: its peak
+    memory leaves with the child. Without fork, in this process."""
+    if not hasattr(os, "fork"):
+        return make()
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            path.write_text(make(), encoding="utf-8", newline="\n")
+            code = 0
+        except BaseException:
+            traceback.print_exc()  # os._exit below would swallow it
+        finally:
+            os._exit(code)
+    _, status = os.waitpid(pid, 0)
+    if status != 0 or not path.exists():
+        raise RuntimeError(f"an export child failed (status {status})")
+    text = path.read_text(encoding="utf-8")
+    path.unlink()
+    return text
+
+
+def _unit_instance(module: str, ports: list[tuple[str, str]], unit):
+    """An elaborate() for ``unit`` that is an instance of ``module`` (the unit converted on
+    its own): every port of the module bound to the unit's own signal of that name, its
+    clock and reset ports to the domains'."""
+    from amaranth.hdl import ClockSignal, Instance, Module, ResetSignal
+
+    flat = {
+        "__".join(str(p) for p in path): value
+        for path, _member, value in unit.signature.flatten(unit)
+    }
+    missing = sorted(set(flat) - {name for _d, name in ports})
+    if missing:  # every port of the unit must reach the instance, or it hangs unconnected
+        raise ValueError(f"{module}: the unit's ports {missing[:5]} are not the module's")
+
+    def elaborate(platform):
+        kw = {}
+        for direction, name in ports:
+            if name in flat:
+                sig = flat[name]
+            elif name in ("clk", "rst"):
+                sig = (ClockSignal if name == "clk" else ResetSignal)("sync")
+            elif name.endswith(("_clk", "_rst")):
+                sig = (ClockSignal if name.endswith("_clk") else ResetSignal)(name[:-4])
+            else:
+                raise ValueError(f"{module}: no signal for its port {name}")
+            kw[("i_" if direction == "input" else "o_") + name] = sig
+        m = Module()
+        m.submodules.unit = Instance(module, **kw)
+        return m
+
+    return elaborate
+
+
+def _rtlil(dut, top: str, ports) -> str:
+    """The design's RTLIL, identical modules merged. A LayerSeqArray's layer units are all
+    the same: one is converted on its own (in a child) and every unit becomes an instance of
+    it, so the export holds one unit's netlist in memory, not ``units`` of them (two
+    Qwen2.5-0.5B units passed the session's 14 GB). The logic is the same."""
+    from amaranth.back import rtlil
+
+    arrays = _layer_arrays(dut) if os.environ.get("RAILNET_SHARED_UNITS", "1") != "0" else []
+    if not arrays:
+        return dedupe_rtlil(rtlil.convert(dut, name=top, ports=ports))
+    shared, patched = [], []
+    try:
+        for k, arr in enumerate(arrays):
+            name = f"{top}_layer_unit{k}"
+            il_unit = _in_child(
+                lambda arr=arr, name=name: dedupe_rtlil(rtlil.convert(arr.seqs[0], name=name)),
+                BUILD / "export" / f"unit_{os.getpid()}_{k}.il",
+            )
+            head = re.search(rf"(?ms)^module \\{re.escape(name)}\n.*?^end\n", il_unit)
+            if head is None:
+                raise RuntimeError(f"no module {name} in the unit's RTLIL")
+            ports_u = [(d, n) for d, n in _RTLIL_PORT.findall(head.group(0))]
+            shared.append(il_unit.replace("attribute \\top 1\n", ""))
+            for sq in arr.seqs:
+                sq.elaborate = _unit_instance(name, ports_u, sq)
+                patched.append(sq)
+        return "".join(shared) + dedupe_rtlil(rtlil.convert(dut, name=top, ports=ports))
+    finally:
+        for sq in patched:
+            del sq.elaborate
+
 
 def _verilog(dut, top: str = TOP) -> str:
     """The component as Verilog: RTLIL from Amaranth, ``write_verilog`` from yowasp-yosys."""
-    from amaranth.back import rtlil
     from yowasp_yosys import run_yosys
 
     tmp = BUILD / "export"
@@ -497,7 +612,7 @@ def _verilog(dut, top: str = TOP) -> str:
             ResetSignal(d) for d in ("host", "core")
         ]
         ports += [value for _path, _member, value in dut.signature.flatten(dut)]
-    il = dedupe_rtlil(rtlil.convert(dut, name=top, ports=ports))
+    il = _rtlil(dut, top, ports)
     script = (
         f"read_rtlil top.il\nhierarchy -top {top}\n{_EXPORT_PASSES}write_verilog -noattr top.v\n"
     )
@@ -532,6 +647,8 @@ def _verilog_isolated(dut, top: str = TOP) -> str:
         try:
             out.write_text(_verilog(dut, top), encoding="utf-8", newline="\n")
             code = 0
+        except BaseException:
+            traceback.print_exc()  # os._exit below would swallow it
         finally:
             os._exit(code)
     _, status = os.waitpid(pid, 0)
