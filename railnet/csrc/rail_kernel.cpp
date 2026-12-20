@@ -2928,9 +2928,20 @@ inline uint32_t rn_ex_to_f32_bits(const uint64_t* l) {
     return sign | ((uint32_t)(e + 127) << 23) | (uint32_t)(kept & 0x7FFFFF);
 }
 
-}  // namespace
+// l (RN_EX_LIMBS limbs, two's complement) as a 128-bit integer (lo, hi); false if it
+// does not fit
+inline bool rn_ex_to_s128(const uint64_t* l, uint64_t* lo, int64_t* hi) {
+    const uint64_t ext = (l[1] >> 63) ? ~0ULL : 0ULL;
+    for (int k = 2; k < RN_EX_LIMBS; ++k) {
+        if (l[k] != ext) return false;
+    }
+    *lo = l[0];
+    *hi = (int64_t)l[1];
+    return true;
+}
 
-RAILNET_API int railnet_exact_linear_f32(
+// out (and, if s_lo, the exact sums as 128-bit integers s_lo + s_hi * 2^64)
+int rn_exact_linear(
     const uint16_t* w,
     int64_t out_f,
     int64_t in_f,
@@ -2941,6 +2952,8 @@ RAILNET_API int railnet_exact_linear_f32(
     int32_t e0,
     int32_t span,
     uint32_t* out,
+    uint64_t* s_lo,
+    int64_t* s_hi,
     int32_t num_threads
 ) {
     if (out_f < 0 || in_f < 0 || in_f > 8192 || tokens < 0 || span < 1 || span > 254) {
@@ -2949,7 +2962,7 @@ RAILNET_API int railnet_exact_linear_f32(
     if (out_f == 0 || tokens == 0) {
         return 0;
     }
-    if (!w || !q || !sig || !eeff || !out) {
+    if (!w || !q || !sig || !eeff || !out || (s_lo && !s_hi) || (s_hi && !s_lo)) {
         return -1;
     }
 #if defined(_OPENMP)
@@ -2960,7 +2973,7 @@ RAILNET_API int railnet_exact_linear_f32(
 #else
     (void)num_threads;
 #endif
-    int bad = 0;
+    int bad = 0, wide = 0;
     #pragma omp parallel
     {
         std::vector<int64_t> acc((size_t)(tokens * span));
@@ -2990,6 +3003,9 @@ RAILNET_API int railnet_exact_linear_f32(
                     if (used[k] && v) rn_ex_add_shifted(l, v, k);
                 }
                 out[t * out_f + o] = rn_ex_to_f32_bits(l);
+                if (s_lo && !rn_ex_to_s128(l, s_lo + t * out_f + o, s_hi + t * out_f + o)) {
+                    wide = 1;
+                }
             }
         }
     }
@@ -2998,7 +3014,141 @@ RAILNET_API int railnet_exact_linear_f32(
         omp_set_num_threads(orig_threads);
     }
 #endif
-    return bad ? -2 : 0;
+    return bad ? -2 : (wide ? -3 : 0);
+}
+
+}  // namespace
+
+RAILNET_API int railnet_exact_linear_f32(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* q,
+    int64_t tokens,
+    const int32_t* sig,
+    const int32_t* eeff,
+    int32_t e0,
+    int32_t span,
+    uint32_t* out,
+    int32_t num_threads
+) {
+    return rn_exact_linear(
+        w, out_f, in_f, q, tokens, sig, eeff, e0, span, out, nullptr, nullptr, num_threads
+    );
+}
+
+RAILNET_API int railnet_exact_linear_s128(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* q,
+    int64_t tokens,
+    const int32_t* sig,
+    const int32_t* eeff,
+    int32_t e0,
+    int32_t span,
+    uint32_t* out,
+    uint64_t* s_lo,
+    int64_t* s_hi,
+    int32_t num_threads
+) {
+    if (!s_lo || !s_hi) return -1;
+    return rn_exact_linear(
+        w, out_f, in_f, q, tokens, sig, eeff, e0, span, out, s_lo, s_hi, num_threads
+    );
+}
+
+// A receipt verifier's key for one weight tensor (railnet/verification/receipts.py): per
+// prime p, w[p, i] = sum_j u[p, j] * table[p, W[j, i]] mod p (table: each 16-bit pattern's
+// weight value mod p), and the largest row sum of |W| (absval: each pattern's |value|) as a
+// 128-bit integer. Exact: 128-bit accumulators. Returns -3 if out_f > 2^26.
+RAILNET_API int railnet_freivalds_key(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* table,
+    const int64_t* u,
+    const int64_t* primes,
+    int32_t num_primes,
+    const uint64_t* absval,
+    int64_t* out_w,
+    uint64_t* l1_max,
+    int32_t num_threads
+) {
+    if (out_f < 0 || in_f < 0 || num_primes < 1 || num_primes > 16) return -2;
+    if (out_f > (int64_t(1) << 26)) return -3;
+    if (!w || !table || !u || !primes || !absval || !out_w || !l1_max) return -1;
+    typedef unsigned __int128 u128;
+    const int P = num_primes;
+    const int64_t BLOCK = 256;
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) omp_set_num_threads(num_threads);
+#else
+    (void)num_threads;
+#endif
+    #pragma omp parallel
+    {
+        std::vector<u128> acc((size_t)(P * BLOCK));
+        #pragma omp for schedule(dynamic)
+        for (int64_t i0 = 0; i0 < in_f; i0 += BLOCK) {
+            const int64_t n = std::min(BLOCK, in_f - i0);
+            std::fill(acc.begin(), acc.end(), (u128)0);
+            for (int64_t j = 0; j < out_f; ++j) {
+                const uint16_t* row = w + j * in_f + i0;
+                for (int p = 0; p < P; ++p) {
+                    const uint64_t up = (uint64_t)u[(int64_t)p * out_f + j];
+                    const int64_t* tp = table + (int64_t)p * 65536;
+                    u128* ap = acc.data() + (int64_t)p * BLOCK;
+                    for (int64_t i = 0; i < n; ++i) ap[i] += (u128)(up * (uint64_t)tp[row[i]]);
+                }
+            }
+            for (int p = 0; p < P; ++p) {
+                const u128 m = (u128)(uint64_t)primes[p];
+                for (int64_t i = 0; i < n; ++i) {
+                    out_w[(int64_t)p * in_f + i0 + i] = (int64_t)(acc[(int64_t)p * BLOCK + i] % m);
+                }
+            }
+        }
+    }
+    u128 best = 0;
+    #pragma omp parallel
+    {
+        u128 mine = 0;
+        #pragma omp for schedule(static)
+        for (int64_t j = 0; j < out_f; ++j) {
+            const uint16_t* row = w + j * in_f;
+            u128 sum = 0;
+            for (int64_t i = 0; i < in_f; ++i) sum += absval[row[i]];
+            if (sum > mine) mine = sum;
+        }
+        #pragma omp critical
+        {
+            if (mine > best) best = mine;
+        }
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) omp_set_num_threads(orig_threads);
+#endif
+    l1_max[0] = (uint64_t)best;
+    l1_max[1] = (uint64_t)(best >> 64);
+    return 0;
+}
+
+RAILNET_API int railnet_s128_to_f32_bits(
+    const uint64_t* s_lo, const int64_t* s_hi, int64_t n, uint32_t* out
+) {
+    if (n < 0) return -2;
+    if (n && (!s_lo || !s_hi || !out)) return -1;
+    for (int64_t j = 0; j < n; ++j) {
+        uint64_t l[RN_EX_LIMBS];
+        l[0] = s_lo[j];
+        l[1] = (uint64_t)s_hi[j];
+        const uint64_t ext = s_hi[j] < 0 ? ~0ULL : 0ULL;
+        for (int k = 2; k < RN_EX_LIMBS; ++k) l[k] = ext;
+        out[j] = rn_ex_to_f32_bits(l);
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------------------

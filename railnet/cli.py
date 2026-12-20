@@ -630,6 +630,33 @@ def build_parser():
         help="remove everything (default) or one part; it is rebuilt as needed",
     )
     s.set_defaults(func=cmd_cache)
+    s = sub.add_parser(
+        "prove",
+        help="greedy generation on the exact card emulator, with a receipt of every exact "
+        "sum (docs/VERIFIABLE_INFERENCE.md)",
+    )
+    s.add_argument("model", help="the model's safetensors (BF16 or FP16 weights)")
+    s.add_argument("prompt", help="text, or token ids with --ids")
+    s.add_argument("--ids", action="store_true", help="the prompt is comma-separated token ids")
+    s.add_argument("--max-new-tokens", type=int, default=16)
+    s.add_argument("-o", "--out", required=True, help="where to write the receipt")
+    s.set_defaults(func=cmd_prove)
+    s = sub.add_parser(
+        "receipt-key",
+        help="a designated verifier's secret key for a model (one pass over its weights)",
+    )
+    s.add_argument("model")
+    s.add_argument("-o", "--out", required=True, help="where to write the key (keep it secret)")
+    s.set_defaults(func=cmd_receipt_key)
+    s = sub.add_parser(
+        "check-receipt",
+        help="verify a receipt: with --key, no weight is read; without, public "
+        "(Fiat-Shamir) mode, one pass over the weights",
+    )
+    s.add_argument("model")
+    s.add_argument("receipt")
+    s.add_argument("--key", default=None)
+    s.set_defaults(func=cmd_check_receipt)
     return p
 
 
@@ -726,6 +753,69 @@ def cmd_cache(args):
     if args.clear:
         report["cleared"] = removed
     print(json.dumps(report, indent=2))
+    return 0
+
+
+def cmd_prove(args):
+    """Prove a greedy generation: print its tokens, write its receipt."""
+    from railnet.runtime.transformer import RailNetModel
+    from railnet.verification import receipts
+
+    model = RailNetModel.from_source(args.model)
+    if args.ids:
+        ids = [int(t) for t in args.prompt.split(",") if t.strip()]
+    else:
+        ids = model.get_tokenizer().encode(args.prompt).ids
+    rc = receipts.prove(model, args.model, ids, args.max_new_tokens)
+    blob = rc.to_bytes()
+    Path(args.out).write_bytes(blob)
+    report = {
+        "tokens": rc.header["tokens"],
+        "receipt": args.out,
+        "bytes": len(blob),
+        "sums": int(sum(a.size for a in rc.s_lo)),
+        "commitment": rc.commitment().hex(),
+    }
+    try:
+        report["text"] = model.get_tokenizer().decode(rc.header["tokens"])
+    except Exception:
+        pass
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def cmd_receipt_key(args):
+    from railnet.verification import receipts
+
+    key = receipts.make_key(args.model)
+    key.save(args.out)
+    print(
+        json.dumps(
+            {
+                "key": args.out,
+                "tensors": len(key.linears),
+                "bytes": key.nbytes(),
+                "seconds": round(key.setup_seconds, 2),
+            }
+        )
+    )
+    return 0
+
+
+def cmd_check_receipt(args):
+    """Exit 0 if the receipt verifies, 1 (with the reason) if not."""
+    from railnet.runtime.transformer import RailNetModel
+    from railnet.verification import receipts
+
+    key = receipts.VerifierKey.load(args.key) if args.key else None
+    model = RailNetModel.from_source(args.model)
+    try:
+        rc = receipts.Receipt.load(args.receipt)
+        v = receipts.verify(model, rc, key, None if key else args.model)
+    except (receipts.VerificationError, ValueError) as e:
+        print(json.dumps({"verified": False, "reason": str(e)}))
+        return 1
+    print(json.dumps({"verified": True, **v}, indent=2))
     return 0
 
 

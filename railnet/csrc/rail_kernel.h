@@ -395,6 +395,51 @@ RAILNET_API int railnet_exact_linear_f32(
     int32_t num_threads
 );
 
+/**
+ * railnet_exact_linear_f32 that also returns each exact sum as a 128-bit two's-complement
+ * integer, s_lo[t, o] + s_hi[t, o] * 2^64 (what a receipt records:
+ * railnet/verification/receipts.py). Returns -3 if a sum does not fit in 128 bits.
+ */
+RAILNET_API int railnet_exact_linear_s128(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* q,
+    int64_t tokens,
+    const int32_t* sig,
+    const int32_t* eeff,
+    int32_t e0,
+    int32_t span,
+    uint32_t* out,
+    uint64_t* s_lo,
+    int64_t* s_hi,
+    int32_t num_threads
+);
+
+/**
+ * A receipt verifier's key for one weight tensor: per prime p,
+ * out_w[p, i] = sum_j u[p, j] * table[p, W[j, i]] mod primes[p], and the largest row sum
+ * of absval[W[j, i]] as a 128-bit integer l1_max[0] + l1_max[1] * 2^64.
+ */
+RAILNET_API int railnet_freivalds_key(
+    const uint16_t* w,
+    int64_t out_f,
+    int64_t in_f,
+    const int64_t* table,
+    const int64_t* u,
+    const int64_t* primes,
+    int32_t num_primes,
+    const uint64_t* absval,
+    int64_t* out_w,
+    uint64_t* l1_max,
+    int32_t num_threads
+);
+
+/** n 128-bit integers s_lo[j] + s_hi[j] * 2^64 rounded once to float32 bits (nearest even). */
+RAILNET_API int railnet_s128_to_f32_bits(
+    const uint64_t* s_lo, const int64_t* s_hi, int64_t n, uint32_t* out
+);
+
 /* The host's float64 math in a defined order (railnet/hostmath.py, version 1): the same
  * elementwise IEEE operations in the same order as its numpy reference, so the same bits
  * on every machine. exp and tanh elementwise over n values; the attention's products for

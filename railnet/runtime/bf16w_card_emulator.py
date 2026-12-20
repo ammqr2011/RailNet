@@ -129,8 +129,6 @@ def exact_linear_f32(
     per exponent, one rounding), when the library has it (None: if available); False:
     the numpy reference below. The two give the same bits (tests). ``e_range``: the
     weights' ``exponent_range`` when the caller already has it."""
-    sig_t, eeff_t, live_t, _emin, _emax, _nonfinite = _TABLES[fmt]
-    band = BANDS[fmt]
     w = np.asarray(w_bits, dtype=np.uint16)
     if w.shape[1] > 8192:
         raise ValueError("exactness bound assumes at most 8192 inputs")
@@ -164,6 +162,17 @@ def exact_linear_f32(
         if status != 0:
             raise RuntimeError(f"railnet_exact_linear_f32 returned error code {status}")
         return out.view(np.float32), e0
+    total = _exact_total(w, q, fmt, e0, e1)
+    bits = np.asarray(_to_f32_bits(total), dtype=np.uint32)
+    return bits.view(np.float32), e0
+
+
+def _exact_total(w: np.ndarray, q: np.ndarray, fmt: str, e0: int, e1: int) -> np.ndarray:
+    """The exact sums sum_i sig_i 2^(eeff_i - e0) q_i as Python integers, (T, out): the
+    activations in two 16-bit halves, the weights in bands of BANDS[fmt] binades, every band
+    x half product an exact float64 sum below 2^53."""
+    sig_t, eeff_t, live_t, _emin, _emax, _nonfinite = _TABLES[fmt]
+    band = BANDS[fmt]
     halves = [((q & 0xFFFF).astype(np.float64), 0), ((q >> 16).astype(np.float64), 16)]
     total = np.zeros((q.shape[0], w.shape[0]), dtype=object)
     for lo in range(e0, e1 + 1, band):
@@ -173,8 +182,137 @@ def exact_linear_f32(
         for xh, sh in halves:
             part = xh @ wb.T  # exact: every term and the sum stay below 2^53
             total = total + (part.astype(np.int64).astype(object) * (1 << (lo - e0 + sh)))
-    bits = np.asarray(_to_f32_bits(total), dtype=np.uint32)
-    return bits.view(np.float32), e0
+    return total
+
+
+def _native_symbol(name: str, argtypes: list):
+    """A function of the native library with its argument types, or None."""
+    try:
+        import ctypes
+
+        from railnet.runtime.linear import _load_cpp_module
+
+        dll = _load_cpp_module()
+        fn = getattr(dll, name, None) if dll is not None else None
+        if fn is not None:
+            fn.restype = ctypes.c_int
+            fn.argtypes = argtypes
+        return fn
+    except Exception:
+        return None
+
+
+def _native_s128():
+    import ctypes
+
+    p, i64, i32 = ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32
+    return _native_symbol(
+        "railnet_exact_linear_s128", [p, i64, i64, p, i64, p, p, i32, i32, p, p, p, i32]
+    )
+
+
+_S128_MASK = (1 << 64) - 1
+
+
+def split_s128(total) -> tuple[np.ndarray, np.ndarray]:
+    """Python integers (any shape) -> (lo uint64, hi int64): n = lo + hi * 2^64. Raises if
+    one does not fit in 128 bits (two's complement)."""
+    t = np.asarray(total, dtype=object)
+    lo = np.frompyfunc(lambda n: int(n) & _S128_MASK, 1, 1)(t)
+    hi = np.frompyfunc(lambda n: int(n) >> 64, 1, 1)(t)
+    if t.size and (max(hi.flat) >= 1 << 63 or min(hi.flat) < -(1 << 63)):
+        raise OverflowError("an exact sum does not fit in 128 bits")
+    return np.asarray(lo, dtype=np.uint64).reshape(t.shape), np.asarray(hi, dtype=np.int64).reshape(
+        t.shape
+    )
+
+
+def join_s128(lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """(lo uint64, hi int64) -> Python integers lo + hi * 2^64 (object array)."""
+    lo_o = np.asarray(lo, dtype=np.uint64).astype(object)
+    hi_o = np.asarray(hi, dtype=np.int64).astype(object)
+    return lo_o + hi_o * (1 << 64)
+
+
+def s128_to_f32_bits(lo: np.ndarray, hi: np.ndarray, native: bool | None = None) -> np.ndarray:
+    """128-bit integers lo + hi * 2^64 rounded once to float32 bits (nearest even), as
+    ``int_to_f32_bits`` rounds them."""
+    lo = np.ascontiguousarray(lo, dtype=np.uint64)
+    hi = np.ascontiguousarray(hi, dtype=np.int64)
+    if lo.shape != hi.shape:
+        raise ValueError("lo and hi must have one shape")
+    fn = None
+    if native is not False:
+        import ctypes
+
+        fn = _native_symbol(
+            "railnet_s128_to_f32_bits", [ctypes.c_void_p] * 2 + [ctypes.c_int64, ctypes.c_void_p]
+        )
+    if native and fn is None:
+        raise RuntimeError("the native library has no railnet_s128_to_f32_bits")
+    if fn is None:
+        return np.asarray(_to_f32_bits(join_s128(lo, hi)), dtype=np.uint32).reshape(lo.shape)
+    out = np.empty(lo.shape, dtype=np.uint32)
+    status = fn(lo.ctypes.data, hi.ctypes.data, lo.size, out.ctypes.data)
+    if status != 0:
+        raise RuntimeError(f"railnet_s128_to_f32_bits returned error code {status}")
+    return out
+
+
+def exact_linear_s128(
+    w_bits: np.ndarray,
+    q: np.ndarray,
+    fmt: str = "bf16",
+    native: bool | None = None,
+    e_range: tuple[int, int] | None = None,
+) -> tuple[np.ndarray, int, np.ndarray, np.ndarray]:
+    """``exact_linear_f32`` and the exact sums it rounded: ``(values scaled by 2^-e0, e0,
+    s_lo, s_hi)``, the sum S[t, o] = s_lo + s_hi * 2^64 (uint64 and int64, (T, out) each;
+    a receipt records them: railnet/verification/receipts.py). The values are
+    ``s128_to_f32_bits(s_lo, s_hi)``."""
+    w = np.asarray(w_bits, dtype=np.uint16)
+    if w.shape[1] > 8192:
+        raise ValueError("exactness bound assumes at most 8192 inputs")
+    e0, e1 = e_range if e_range is not None else exponent_range(w, fmt)
+    T, n_out = q.shape[0], w.shape[0]
+    if e1 == 0:
+        z = np.zeros((T, n_out), dtype=np.uint64)
+        return np.zeros((T, n_out), dtype=np.float32), 0, z, z.astype(np.int64)
+    q = np.asarray(q, dtype=np.int64)
+    if np.abs(q).max(initial=0) >= 1 << 31:
+        raise ValueError("activations must be below 2^31 in magnitude")
+    fn = _native_s128() if native is not False else None
+    if native and fn is None:
+        raise RuntimeError("the native library has no railnet_exact_linear_s128")
+    if fn is None:
+        lo, hi = split_s128(_exact_total(w, q, fmt, e0, e1))
+        return s128_to_f32_bits(lo, hi, native=False).view(np.float32), e0, lo, hi
+    sig_n, eeff_n = _NATIVE_TABLES[fmt]
+    wc = np.ascontiguousarray(w)
+    qt = np.ascontiguousarray(q.T)
+    out = np.empty((T, n_out), dtype=np.uint32)
+    lo = np.empty((T, n_out), dtype=np.uint64)
+    hi = np.empty((T, n_out), dtype=np.int64)
+    status = fn(
+        wc.ctypes.data,
+        n_out,
+        w.shape[1],
+        qt.ctypes.data,
+        T,
+        sig_n.ctypes.data,
+        eeff_n.ctypes.data,
+        e0,
+        e1 - e0 + 1,
+        out.ctypes.data,
+        lo.ctypes.data,
+        hi.ctypes.data,
+        0,
+    )
+    if status == -3:
+        raise OverflowError("an exact sum does not fit in 128 bits")
+    if status != 0:
+        raise RuntimeError(f"railnet_exact_linear_s128 returned error code {status}")
+    return out.view(np.float32), e0, lo, hi
 
 
 class Bf16wCardEmulator:
@@ -231,4 +369,12 @@ class Bf16wCardEmulator:
         return np.stack([a for a, _ in pairs]), np.stack([b for _, b in pairs])
 
 
-__all__ = ["Bf16wCardEmulator", "exact_linear_f32", "exponent_range"]
+__all__ = [
+    "Bf16wCardEmulator",
+    "exact_linear_f32",
+    "exact_linear_s128",
+    "exponent_range",
+    "join_s128",
+    "s128_to_f32_bits",
+    "split_s128",
+]

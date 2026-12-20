@@ -1,0 +1,126 @@
+{
+  "model": "model_data_qwen/model.safetensors",
+  "prompt": "The capital of France is",
+  "new_tokens": 8,
+  "threads": 4,
+  "digest_seconds": 1.190813848000289,
+  "model_sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "prompt_ids": [
+    785,
+    6722,
+    315,
+    9625,
+    374
+  ],
+  "generate_seconds": 2.820691128999897,
+  "tokens": [
+    12095,
+    13,
+    1084,
+    374,
+    279,
+    7772,
+    3283,
+    304
+  ],
+  "text": " Paris. It is the largest city in",
+  "prove_seconds": 3.6908290709998255,
+  "encode_seconds": 4.546908639999856,
+  "receipt": {
+    "calls": 1352,
+    "sums": 4865024,
+    "raw_bytes": 77840384,
+    "compressed_bytes": 38308508,
+    "bytes_per_sum": 7.874269068354031,
+    "commitment": "05da953caa29864a997572190aac3c2277ef4c28f2de49f06cdd9e6b120a5e90",
+    "max_sum_bits_seen": 73
+  },
+  "designated_key": {
+    "primes": 4,
+    "setup_seconds": 10.606200745999558,
+    "key_bytes": 7892992,
+    "tensors": 169,
+    "s_bits_min": 65,
+    "s_bits_max": 81,
+    "soundness_bits": 61.999999905946986
+  },
+  "designated_verify": {
+    "tokens": [
+      12095,
+      13,
+      1084,
+      374,
+      279,
+      7772,
+      3283,
+      304
+    ],
+    "checked_sums": 4865024,
+    "setup_seconds": 1.8099945009453222e-07,
+    "replay_seconds": 0.8103027389997806,
+    "check_seconds": 0.7313197290104654,
+    "primes": 4,
+    "max_s_bits": 81,
+    "soundness_bits": 61.999999905946986,
+    "seconds": 0.8104588440000953
+  },
+  "public_verify": {
+    "tokens": [
+      12095,
+      13,
+      1084,
+      374,
+      279,
+      7772,
+      3283,
+      304
+    ],
+    "checked_sums": 4865024,
+    "setup_seconds": 10.938901258000442,
+    "replay_seconds": 1.1136757910007873,
+    "check_seconds": 1.0243484680004258,
+    "primes": 6,
+    "max_s_bits": 81,
+    "soundness_bits": 123.9999997312771,
+    "seconds": 12.052652920999208
+  },
+  "reexecute_seconds": 1.2817063410002447,
+  "wrong_weight_tokens": [
+    12095,
+    13,
+    1084,
+    374,
+    279,
+    7772,
+    3283,
+    304
+  ],
+  "forgeries": [
+    {
+      "forgery": "one bit of one sum",
+      "rejected": true,
+      "reason": "call 90 (model.layers.12.mlp.down_proj.weight): token 0 fails the check modulo 2147483647",
+      "seconds": 0.11635660699994332
+    },
+    {
+      "forgery": "a sum off by a multiple of one prime",
+      "rejected": true,
+      "reason": "call 90 (model.layers.12.mlp.down_proj.weight): token 0 fails the check modulo 2147483629",
+      "seconds": 0.11181981600020663
+    },
+    {
+      "forgery": "a weight one ulp off, the model claimed",
+      "rejected": true,
+      "reason": "call 35 (model.layers.5.self_attn.q_proj.weight): token 0 fails the check modulo 2147483647",
+      "seconds": 8.573336124999514
+    },
+    {
+      "forgery": "a changed token",
+      "rejected": true,
+      "reason": "the model's tokens are [12095, 13, 1084, 374, 279, 7772, 3283, 304], the receipt's [12095, 13, 1084, 374, 279, 7772, 3283, 305]",
+      "seconds": 0.8883096250001472
+    }
+  ],
+  "steps": 8,
+  "peak_rss_gb": 2.6643829345703125
+}

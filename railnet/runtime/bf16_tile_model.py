@@ -25,6 +25,8 @@ integer Stage A on block-fixed-point activations.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 LANES = 3
@@ -262,7 +264,10 @@ def block_fixed(x, act_w: int = 32) -> tuple[np.ndarray, float]:
     m = float(np.max(np.abs(xf), initial=0.0))
     if m == 0.0:
         return np.zeros(xf.shape, dtype=np.int64), 1.0
-    scale = 2.0 ** (np.floor(np.log2(m)) + 1 - (act_w - 1))
+    # floor(log2(m)) read from m's bits (frexp: m = f * 2^e, f in [0.5, 1)), not from a
+    # float log2: the same scale on every machine, and m just below a power of two does not
+    # round up to it
+    scale = 2.0 ** (math.frexp(m)[1] - 1 + 1 - (act_w - 1))
     if scale == 0.0:
         # a vector of deep subnormals only (largest magnitude below 2^(act_w - 1076)): its
         # power of two is below float64's range, so x / scale would not be the exact quotient
