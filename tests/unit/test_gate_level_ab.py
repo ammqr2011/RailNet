@@ -43,8 +43,11 @@ def test_stage_a_netlist_adds_and_subtracts():
 def test_constant_inputs_switch_nothing():
     syn = gl.synthesize("rail_a", Path(tempfile.mkdtemp()))
     sim = gl.GateSim(syn["netlist"])
-    stream = {"x": gl.to_bits([12345] * 50, 32), "neg": gl.to_bits([1] * 50, 1),
-              "acc": gl.to_bits([-7] * 50, 48)}
+    stream = {
+        "x": gl.to_bits([12345] * 50, 32),
+        "neg": gl.to_bits([1] * 50, 1),
+        "acc": gl.to_bits([-7] * 50, 48),
+    }
     energy, _, _ = gl.simulate(sim, stream, None, chunk=16)
     assert energy == 0
 
@@ -58,8 +61,12 @@ def test_dense_exact_netlist_multiplies_and_shifts():
     ws = [rnd.randrange(0, 1 << 16) for _ in range(n)]
     base = 100
     accs = [rnd.randrange(-(2**90), 2**90) for _ in range(n)]
-    stream = {"x": gl.to_bits(xs, 32), "w": gl.to_bits(ws, 16), "base": gl.to_bits([base] * n, 8),
-              "acc": gl.to_bits(accs, gl.DENSE_W)}
+    stream = {
+        "x": gl.to_bits(xs, 32),
+        "w": gl.to_bits(ws, 16),
+        "base": gl.to_bits([base] * n, 8),
+        "acc": gl.to_bits(accs, gl.DENSE_W),
+    }
     outs, _, _ = sim.run(stream, None)
     got = gl.from_bits(outs["out"], True)
     want = []

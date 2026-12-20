@@ -122,9 +122,13 @@ def main() -> int:
             "tensors": len(rows),
             "used_routes_max": max(r["used_routes"] for r in rows.values()),
             "three_term_routes_max": max(three),
-            "three_term_routes_max_linears": max((r["three_term_routes"] for r in lin.values()), default=0),
+            "three_term_routes_max_linears": max(
+                (r["three_term_routes"] for r in lin.values()), default=0
+            ),
             "three_term_routes_p99": int(np.percentile(three, 99)),
-            "three_term_weight_share_mean": round(float(np.mean([r["three_term_weight_share"] for r in rows.values()])), 5),
+            "three_term_weight_share_mean": round(
+                float(np.mean([r["three_term_weight_share"] for r in rows.values()])), 5
+            ),
             "most_three_term": {"name": worst[0], **worst[1]},
             "stream_bits_per_weight_freq_order_mean": round(float(sf.mean()), 4),
             "stream_bits_per_weight_two_term_order_mean": round(float(st.mean()), 4),
@@ -145,7 +149,13 @@ def main() -> int:
         "routes used, how many have three terms (the side-table entries the layer needs) and the coded weight "
         "stream's short-code share with the three-term routes moved last.",
         "evidence_tier": "MEASURED (compiled routes)",
-        "card": {"depth": a.depth, "rails": a.rails, "term_bits": tw, "route_w": a.route_w, "short": a.short},
+        "card": {
+            "depth": a.depth,
+            "rails": a.rails,
+            "term_bits": tw,
+            "route_w": a.route_w,
+            "short": a.short,
+        },
         "tensors": len(all_three),
         "three_term_routes_max": side_need,
         "side_entries_needed_pow2": side,
@@ -159,8 +169,22 @@ def main() -> int:
         "seconds": round(time.perf_counter() - t0, 1),
     }
     Path(a.out).write_text(json.dumps(out, indent=1))
-    print(json.dumps({k: out[k] for k in ("tensors", "three_term_routes_max", "side_entries_needed_pow2",
-                                          "tensors_fitting_side_entries", "codebook_bits_per_tile")}), "->", a.out)
+    print(
+        json.dumps(
+            {
+                k: out[k]
+                for k in (
+                    "tensors",
+                    "three_term_routes_max",
+                    "side_entries_needed_pow2",
+                    "tensors_fitting_side_entries",
+                    "codebook_bits_per_tile",
+                )
+            }
+        ),
+        "->",
+        a.out,
+    )
     return 0
 
 

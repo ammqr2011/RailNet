@@ -23,7 +23,6 @@ library's flip-flop and clock-gate energies.
         --out results/sky130_split_accumulator.json
 """
 
-
 import argparse
 import json
 import os
@@ -94,20 +93,37 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--liberty", required=True)
     ap.add_argument("--model-dir", default="model_data_gemma3_1b")
-    ap.add_argument("--plan", default="model.layers.0.self_attn.q_proj.weight=128,model.layers.0.mlp.down_proj.weight=256",
-                    help="tensor=rails, the energy policy's choice for each")
+    ap.add_argument(
+        "--plan",
+        default="model.layers.0.self_attn.q_proj.weight=128,model.layers.0.mlp.down_proj.weight=256",
+        help="tensor=rails, the energy policy's choice for each",
+    )
     ap.add_argument("--rows", type=int, default=8)
     ap.add_argument("--tokens", type=int, default=2)
     ap.add_argument("--hot", type=int, default=32)
-    ap.add_argument("--low", type=int, default=32, help="the low part's bits (an activation's width)")
-    ap.add_argument("--energy", default="results/sky130_energy_ab_acc44.json", help="Stage B's energy an op")
-    ap.add_argument("--dense", default="results/sky130_memory_hot32_acc44.json",
-                    help="the dense MACs' totals with their registers (the same rows)")
-    ap.add_argument("--storage", choices=("flop", "latch"), default="flop",
-                    help="the register files' cells (both designs): dfxtp_1 flip-flops or dlxtp_1 latches")
+    ap.add_argument(
+        "--low", type=int, default=32, help="the low part's bits (an activation's width)"
+    )
+    ap.add_argument(
+        "--energy", default="results/sky130_energy_ab_acc44.json", help="Stage B's energy an op"
+    )
+    ap.add_argument(
+        "--dense",
+        default="results/sky130_memory_hot32_acc44.json",
+        help="the dense MACs' totals with their registers (the same rows)",
+    )
+    ap.add_argument(
+        "--storage",
+        choices=("flop", "latch"),
+        default="flop",
+        help="the register files' cells (both designs): dfxtp_1 flip-flops or dlxtp_1 latches",
+    )
     ap.add_argument("--period-ns", type=float, default=10.0)
     ap.add_argument("--wire-load", default="Small")
-    ap.add_argument("--prompt", default="The quick brown fox jumps over the lazy dog, and then it runs back home")
+    ap.add_argument(
+        "--prompt",
+        default="The quick brown fox jumps over the lazy dog, and then it runs back home",
+    )
     ap.add_argument("--out", default="results/sky130_split_accumulator.json")
     a = ap.parse_args()
     lib = Path(a.liberty)
@@ -149,8 +165,11 @@ def main() -> int:
             if not ln.addr:
                 continue
             rn, dn = f"read{ln.words}_{ln.width}", f"dec{ln.words}"
-            gm.simulate_lane(ln, sim_for(rn, gm.RailRead(ln.words, ln.width)),
-                             sim_for(dn, gm.RailWriteDecode(ln.words)))
+            gm.simulate_lane(
+                ln,
+                sim_for(rn, gm.RailRead(ln.words, ln.width)),
+                sim_for(dn, gm.RailWriteDecode(ln.words)),
+            )
             out["read"] += priced(rn)
             out["decode"] += priced(dn)
             out["flips"] += ln.flip
@@ -175,7 +194,8 @@ def main() -> int:
         xi_all = [gl.block_fixed(X[t].astype(np.float32)) for t in range(X.shape[0])]
         weights = len(rows) * X.shape[0] * k
         ct = RailNetCompiler(model="generic", default_dtype=fmt).compile_tensor(
-            raw, dtype=fmt, rails=R, max_terms=3, name=tname, shape=(out_f, k))
+            raw, dtype=fmt, rails=R, max_terms=3, name=tname, shape=(out_f, k)
+        )
         routes = ct.routes
         rail_vals = gl.bf16_value(np.asarray(ct.rails_bits, dtype=np.uint16)).astype(np.float64)
         sign = gm.route_sign_convention(routes, rail_vals)
@@ -185,10 +205,15 @@ def main() -> int:
         for u, c in zip(ids, counts):
             for t_i, (r, _s) in enumerate(routes[int(u)]):
                 use[t_i, r] += c
-        hot_map = [{int(r): h for h, r in enumerate(np.argsort(-use[t_i])[:N])} for t_i in range(LANES)]
+        hot_map = [
+            {int(r): h for h, r in enumerate(np.argsort(-use[t_i])[:N])} for t_i in range(LANES)
+        ]
 
         def files(width):
-            return ([gm.Lane(R, width) for _ in range(LANES)], [gm.Lane(N, width) for _ in range(LANES)])
+            return (
+                [gm.Lane(R, width) for _ in range(LANES)],
+                [gm.Lane(N, width) for _ in range(LANES)],
+            )
 
         full_a, full_ha = files(ACC_W)
         full_b, full_hb = files(ACC_W)
@@ -219,7 +244,9 @@ def main() -> int:
                         neg = sign(s) < 0
                         h = hot_map[t_i].get(r)
                         sums, addr = (Gh[t_i], h) if h is not None else (G[t_i], r)
-                        fl, ll, hl = ((full_ha, lo_ha, hi_ha) if h is not None else (full_a, lo_a, hi_a))
+                        fl, ll, hl = (
+                            (full_ha, lo_ha, hi_ha) if h is not None else (full_a, lo_a, hi_a)
+                        )
                         old = int(sums[addr])
                         new = old - x if neg else old + x
                         sums[addr] = new
@@ -247,14 +274,20 @@ def main() -> int:
                             high_g.append(gl.wrap(hi_new, HIGH))
                 # Stage B: every rail read once and cleared, from every file
                 for t_i in range(LANES):
-                    for src, dst, words, sums in ((full_a, full_b, R, G), (full_ha, full_hb, N, Gh),
-                                                  (lo_a, lo_b, R, G), (lo_ha, lo_hb, N, Gh),
-                                                  (hi_a, hi_b, R, G), (hi_ha, hi_hb, N, Gh)):
+                    for src, dst, words, sums in (
+                        (full_a, full_b, R, G),
+                        (full_ha, full_hb, N, Gh),
+                        (lo_a, lo_b, R, G),
+                        (lo_ha, lo_hb, N, Gh),
+                        (hi_a, hi_b, R, G),
+                        (hi_ha, hi_hb, N, Gh),
+                    ):
                         dst[t_i].state[:] = src[t_i].state
                         hot_rows = words == N
                         for r in range(words):
                             if hot_rows or r not in hot_map[t_i]:
                                 dst[t_i].access(r, 0)
+
         # arithmetic
         def run(name, comp, stream, widths, check):
             sim = sim_for(name, comp)
@@ -264,67 +297,151 @@ def main() -> int:
 
         def chk_add(s0, outs):
             got = gl.from_bits(outs["out"], True)
-            ref = [gl.wrap(add_s["acc"][s0 + q] + (-add_s["x"][s0 + q] if add_s["neg"][s0 + q] else add_s["x"][s0 + q]),
-                           ACC_W) for q in range(len(got))]
+            ref = [
+                gl.wrap(
+                    add_s["acc"][s0 + q]
+                    + (-add_s["x"][s0 + q] if add_s["neg"][s0 + q] else add_s["x"][s0 + q]),
+                    ACC_W,
+                )
+                for q in range(len(got))
+            ]
             return sum(g != r for g, r in zip(got, ref))
 
         def chk_low(s0, outs):
             got = gl.from_bits(outs["out"], False)
             ups, downs = outs["up"][:, 0], outs["down"][:, 0]
-            return sum((g, int(u), int(d)) != low_g[s0 + q]
-                       for q, (g, u, d) in enumerate(zip(got, ups, downs)))
+            return sum(
+                (g, int(u), int(d)) != low_g[s0 + q]
+                for q, (g, u, d) in enumerate(zip(got, ups, downs))
+            )
 
         def chk_high(s0, outs):
             got = gl.from_bits(outs["out"], True)
             return sum(g != high_g[s0 + q] for q, g in enumerate(got))
 
-        e_add, n_add, bad_add = run("rail_a", gl.RailStageA(), add_s, {"x": ACT_W, "neg": 1, "acc": ACC_W}, chk_add)
-        e_low, n_low, bad_low = run(f"low_add{LOW}", low_add(LOW), low_s, {"x": ACT_W, "neg": 1, "l": LOW}, chk_low)
-        e_high, n_high, bad_high = (run(f"high_step{HIGH}", high_step(HIGH), high_s, {"h": HIGH, "up": 1, "down": 1},
-                                        chk_high) if high_g else (0.0, 0, 0))
+        e_add, n_add, bad_add = run(
+            "rail_a", gl.RailStageA(), add_s, {"x": ACT_W, "neg": 1, "acc": ACC_W}, chk_add
+        )
+        e_low, n_low, bad_low = run(
+            f"low_add{LOW}", low_add(LOW), low_s, {"x": ACT_W, "neg": 1, "l": LOW}, chk_low
+        )
+        e_high, n_high, bad_high = (
+            run(
+                f"high_step{HIGH}",
+                high_step(HIGH),
+                high_s,
+                {"h": HIGH, "up": 1, "down": 1},
+                chk_high,
+            )
+            if high_g
+            else (0.0, 0, 0)
+        )
         stage_b = (R / k) * e_b[tname]
-        mem_full = {st: mem_energy(fa + fh) for st, fa, fh in (("a", full_a, full_ha), ("b", full_b, full_hb))}
-        mem_split = {st: {"low": mem_energy(la + lh), "high": mem_energy(ha + hh)}
-                     for st, la, lh, ha, hh in (("a", lo_a, lo_ha, hi_a, hi_ha), ("b", lo_b, lo_hb, hi_b, hi_hb))}
+        mem_full = {
+            st: mem_energy(fa + fh)
+            for st, fa, fh in (("a", full_a, full_ha), ("b", full_b, full_hb))
+        }
+        mem_split = {
+            st: {"low": mem_energy(la + lh), "high": mem_energy(ha + hh)}
+            for st, la, lh, ha, hh in (
+                ("a", lo_a, lo_ha, hi_a, hi_ha),
+                ("b", lo_b, lo_hb, hi_b, hi_hb),
+            )
+        }
         full_w = (e_add + sum(m["total"] for m in mem_full.values())) / weights + stage_b
-        split_w = (e_low + e_high + sum(m[p]["total"] for m in mem_split.values() for p in ("low", "high"))) \
-            / weights + stage_b
-        d_ = dense.get(tname, {}).get("by_rails", {}).get(str(R), {}).get("per_weight", {}).get("nominal", {})
+        split_w = (
+            e_low + e_high + sum(m[p]["total"] for m in mem_split.values() for p in ("low", "high"))
+        ) / weights + stage_b
+        d_ = (
+            dense.get(tname, {})
+            .get("by_rails", {})
+            .get(str(R), {})
+            .get("per_weight", {})
+            .get("nominal", {})
+        )
         row = {
-            "tensor": tname, "rails": R, "K": k, "rows": rows, "weights": weights,
+            "tensor": tname,
+            "rails": R,
+            "K": k,
+            "rows": rows,
+            "weights": weights,
             "terms_per_weight": round(terms / weights, 4),
             "carry_events_per_term": round(events / terms, 4),
             "netlist_mismatches": {"rail_a": bad_add, "low_add": bad_low, "high_step": bad_high},
-            "pj_per_op": {"full_add": round(e_add / n_add, 4), "low_add": round(e_low / n_low, 4),
-                          "high_step": round(e_high / n_high, 4) if n_high else None, "stage_b_rail": e_b[tname]},
-            "stage_a_per_term": {
-                "full": {k_: round(v / terms, 4) for k_, v in mem_full["a"].items() if isinstance(v, float)},
-                "split_low": {k_: round(v / terms, 4) for k_, v in mem_split["a"]["low"].items()
-                              if isinstance(v, float)},
-                "split_high": {k_: round(v / terms, 4) for k_, v in mem_split["a"]["high"].items()
-                               if isinstance(v, float)},
+            "pj_per_op": {
+                "full_add": round(e_add / n_add, 4),
+                "low_add": round(e_low / n_low, 4),
+                "high_step": round(e_high / n_high, 4) if n_high else None,
+                "stage_b_rail": e_b[tname],
             },
-            "per_weight_pj": {"full": round(full_w, 4), "split": round(split_w, 4),
-                              "split_vs_full": round(split_w / full_w, 4)},
+            "stage_a_per_term": {
+                "full": {
+                    k_: round(v / terms, 4)
+                    for k_, v in mem_full["a"].items()
+                    if isinstance(v, float)
+                },
+                "split_low": {
+                    k_: round(v / terms, 4)
+                    for k_, v in mem_split["a"]["low"].items()
+                    if isinstance(v, float)
+                },
+                "split_high": {
+                    k_: round(v / terms, 4)
+                    for k_, v in mem_split["a"]["high"].items()
+                    if isinstance(v, float)
+                },
+            },
+            "per_weight_pj": {
+                "full": round(full_w, 4),
+                "split": round(split_w, 4),
+                "split_vs_full": round(split_w / full_w, 4),
+            },
         }
         if d_:
-            row["dense_pj_per_weight"] = {"exact": d_["dense_exact_total"], "bf16": d_["dense_bf16_total"]}
-            row["full_check_vs_memory_ab"] = d_["railnet_total"]  # the memory A/B's number for the same design
-            row["vs_dense"] = {"full_exact": round(full_w / d_["dense_exact_total"], 3),
-                               "full_bf16": round(full_w / d_["dense_bf16_total"], 3),
-                               "split_exact": round(split_w / d_["dense_exact_total"], 3),
-                               "split_bf16": round(split_w / d_["dense_bf16_total"], 3)}
+            row["dense_pj_per_weight"] = {
+                "exact": d_["dense_exact_total"],
+                "bf16": d_["dense_bf16_total"],
+            }
+            row["full_check_vs_memory_ab"] = d_[
+                "railnet_total"
+            ]  # the memory A/B's number for the same design
+            row["vs_dense"] = {
+                "full_exact": round(full_w / d_["dense_exact_total"], 3),
+                "full_bf16": round(full_w / d_["dense_bf16_total"], 3),
+                "split_exact": round(split_w / d_["dense_exact_total"], 3),
+                "split_bf16": round(split_w / d_["dense_bf16_total"], 3),
+            }
         rows_out.append(row)
-        print(json.dumps({k_: row[k_] for k_ in ("tensor", "rails", "carry_events_per_term", "netlist_mismatches",
-                                                  "per_weight_pj", "vs_dense") if k_ in row}), flush=True)
+        print(
+            json.dumps(
+                {
+                    k_: row[k_]
+                    for k_ in (
+                        "tensor",
+                        "rails",
+                        "carry_events_per_term",
+                        "netlist_mismatches",
+                        "per_weight_pj",
+                        "vs_dense",
+                    )
+                    if k_ in row
+                }
+            ),
+            flush=True,
+        )
     out = {
         "description": "Split Stage A accumulators (low bits every term, high bits only on a carry or borrow) "
-                       "against one wide accumulator, on the same real Gemma 3 1B streams, in sky130 cells.",
+        "against one wide accumulator, on the same real Gemma 3 1B streams, in sky130 cells.",
         "evidence_tier": "SIMULATED (zero-delay switching on real operands, liberty cell functions) and priced by "
-                         "OpenSTA with sky130_fd_sc_hd tt; flip-flop and clock-gate energies from the library; "
-                         "pre-layout, no glitches, no clock tree",
-        "acc_bits": ACC_W, "low_bits": LOW, "high_bits": HIGH, "hot_rails": a.hot, "storage": a.storage,
-        "flip_flop": ff, "cells": {k_: {"cells": v["cells"], "area_um2": v["area_um2"]} for k_, v in syn.items()},
+        "OpenSTA with sky130_fd_sc_hd tt; flip-flop and clock-gate energies from the library; "
+        "pre-layout, no glitches, no clock tree",
+        "acc_bits": ACC_W,
+        "low_bits": LOW,
+        "high_bits": HIGH,
+        "hot_rails": a.hot,
+        "storage": a.storage,
+        "flip_flop": ff,
+        "cells": {k_: {"cells": v["cells"], "area_um2": v["area_um2"]} for k_, v in syn.items()},
         "rows": rows_out,
         "seconds": round(time.perf_counter() - t0, 1),
     }

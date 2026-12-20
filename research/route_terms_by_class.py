@@ -130,9 +130,13 @@ def class_summary(rows: list) -> dict:
         "routes_max": int(max(r["routes"] for r in rows)),
         "three_term_row_max": int(max(r["three_term_row_max"] for r in rows)),
         "busiest_rail_max": int(busiest),
-        "busiest_rail_median_row_median": float(np.median([r["busiest_rail_median_row"] for r in rows])),
+        "busiest_rail_median_row_median": float(
+            np.median([r["busiest_rail_median_row"] for r in rows])
+        ),
         "accumulator_bits_needed": 32 + math.ceil(math.log2(max(busiest, 1))),
-        "rail_load_max_over_mean_max": round(float(max(r["rail_load_max_over_mean"] for r in rows)), 3),
+        "rail_load_max_over_mean_max": round(
+            float(max(r["rail_load_max_over_mean"] for r in rows)), 3
+        ),
         "traffic_bits_per_token": {
             "route_stream_coded": int(coded),
             "codebook": int(cb),
@@ -157,7 +161,10 @@ def model_stats(compiled_dir: Path) -> dict:
             continue
         entry = dict(entry, name=name)
         per_class[entry["role"]].append(tensor_stats(compiled_dir, entry))
-    out = {"model": manifest.get("model"), "source": Path(str(manifest.get("source_model"))).parent.name}
+    out = {
+        "model": manifest.get("model"),
+        "source": Path(str(manifest.get("source_model"))).parent.name,
+    }
     out["classes"] = {c: class_summary(rows) for c, rows in per_class.items() if rows}
     linears = [r for c, rows in per_class.items() if c != "lm_head" for r in rows]
     everything = [r for rows in per_class.values() for r in rows]
@@ -169,7 +176,9 @@ def model_stats(compiled_dir: Path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--models", nargs="+", default=["compiled", "compiled_qwen", "compiled_smollm2_360m"])
+    ap.add_argument(
+        "--models", nargs="+", default=["compiled", "compiled_qwen", "compiled_smollm2_360m"]
+    )
     ap.add_argument("--out", default="results/route_terms_by_class.json")
     args = ap.parse_args()
     result = {
@@ -191,7 +200,9 @@ def main() -> int:
                 f" wbits={s['weight_side_bits_per_weight']} vs16 ratio={s['railnet_over_dense_bf16']}",
                 flush=True,
             )
-        print(f"  all: {m['all_with_lm_head']['mean_terms']} {m['all_with_lm_head']['railnet_over_dense_bf16']} ({m['seconds']} s)")
+        print(
+            f"  all: {m['all_with_lm_head']['mean_terms']} {m['all_with_lm_head']['railnet_over_dense_bf16']} ({m['seconds']} s)"
+        )
     Path(ROOT / args.out).write_text(json.dumps(result, indent=1))
     print("->", args.out)
     return 0

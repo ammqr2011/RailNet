@@ -13,8 +13,16 @@ import numpy as np
 ACT_BITS = 32
 
 
-def acc_bits_from_terms(route_ids, term_rail, term_active, shape, act_bits: int = ACT_BITS,
-                        rails: int | None = None, merge_lanes: bool = False, rows_a_chunk: int = 512) -> dict:
+def acc_bits_from_terms(
+    route_ids,
+    term_rail,
+    term_active,
+    shape,
+    act_bits: int = ACT_BITS,
+    rails: int | None = None,
+    merge_lanes: bool = False,
+    rows_a_chunk: int = 512,
+) -> dict:
     """The same from a route table as arrays: ``term_rail`` / ``term_active`` (routes x terms),
     as a CompiledTensor holds them. ``merge_lanes``: count a rail's terms over every lane, the
     bound for tiles whose fewer accumulator lanes take a route's deferred third term."""
@@ -45,8 +53,14 @@ def acc_bits_from_terms(route_ids, term_rail, term_active, shape, act_bits: int 
     return {"max_terms": worst, "acc_bits": act_bits + max(1, int(np.ceil(np.log2(max(worst, 2)))))}
 
 
-def stage_a_acc_bits(route_ids, routes: dict, shape, act_bits: int = ACT_BITS, rails: int | None = None,
-                     rows_a_chunk: int = 512) -> dict:
+def stage_a_acc_bits(
+    route_ids,
+    routes: dict,
+    shape,
+    act_bits: int = ACT_BITS,
+    rails: int | None = None,
+    rows_a_chunk: int = 512,
+) -> dict:
     """``{"max_terms": n, "acc_bits": act_bits + ceil(log2 n)}`` for a compiled tensor.
 
     ``route_ids``: the tensor's route index a weight (compact, 0..len(routes)-1);
@@ -59,5 +73,12 @@ def stage_a_acc_bits(route_ids, routes: dict, shape, act_bits: int = ACT_BITS, r
     for k, v in routes.items():
         for t, term in enumerate(v):
             term_rail[int(k), t] = int(term[0])
-    return acc_bits_from_terms(route_ids, term_rail, term_rail >= 0, shape, act_bits=act_bits, rails=rails,
-                               rows_a_chunk=rows_a_chunk)
+    return acc_bits_from_terms(
+        route_ids,
+        term_rail,
+        term_rail >= 0,
+        shape,
+        act_bits=act_bits,
+        rails=rails,
+        rows_a_chunk=rows_a_chunk,
+    )

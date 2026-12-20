@@ -100,32 +100,48 @@ def main() -> int:
             t32, c32 = rne32(true), rne32(card)
             # the BF16 boundary between them: the smallest float32 with the larger key
             hi = max(t32, c32)
-            boundary = float(np.array([int(np.array([hi], np.float32).view(np.uint32)[0]) >> 16 << 16],
-                                      np.uint32).view(np.float32)[0])
-            found.append({
-                "layer": b, "tensor": "up_proj", "token_position": t, "output_row": j,
-                "inputs": len(wf),
-                "activation_scale_log2": int(round(math.log2(scale))),
-                "max_abs_activation": float(np.max(np.abs(x[t]))),
-                "exact_dot_float64_activations": float(true),
-                "exact_dot_block_fixed_activations": float(card),
-                "difference_from_conversion": float(card - true),
-                "relative_difference": float((card - true) / true) if true else None,
-                "float32_rne": {"cpu_reference": t32, "card": c32},
-                "bf16_keys": {"cpu_reference": bf16_key(t32), "card": bf16_key(c32)},
-                "bf16_boundary_between_them": boundary,
-                "largest_conversion_contributions": [
-                    {"input": i, "x": float(x[t][i]), "q": int(q[i]),
-                     "x_after_conversion": float(Fraction(int(q[i])) * Fraction(scale)),
-                     "weight": float(w[j][i]), "contribution": float(d[i])} for i in order
-                ],
-            })
+            boundary = float(
+                np.array(
+                    [int(np.array([hi], np.float32).view(np.uint32)[0]) >> 16 << 16], np.uint32
+                ).view(np.float32)[0]
+            )
+            found.append(
+                {
+                    "layer": b,
+                    "tensor": "up_proj",
+                    "token_position": t,
+                    "output_row": j,
+                    "inputs": len(wf),
+                    "activation_scale_log2": int(round(math.log2(scale))),
+                    "max_abs_activation": float(np.max(np.abs(x[t]))),
+                    "exact_dot_float64_activations": float(true),
+                    "exact_dot_block_fixed_activations": float(card),
+                    "difference_from_conversion": float(card - true),
+                    "relative_difference": float((card - true) / true) if true else None,
+                    "float32_rne": {"cpu_reference": t32, "card": c32},
+                    "bf16_keys": {"cpu_reference": bf16_key(t32), "card": bf16_key(c32)},
+                    "bf16_boundary_between_them": boundary,
+                    "largest_conversion_contributions": [
+                        {
+                            "input": i,
+                            "x": float(x[t][i]),
+                            "q": int(q[i]),
+                            "x_after_conversion": float(Fraction(int(q[i])) * Fraction(scale)),
+                            "weight": float(w[j][i]),
+                            "contribution": float(d[i]),
+                        }
+                        for i in order
+                    ],
+                }
+            )
             print(json.dumps(found[-1])[:600], flush=True)
     out = {
         "description": "Table V's residual outputs at BF16 granularity, evaluated exactly: the CPU path's dot "
-                       "product with float64 activations against the exact tile's with 32-bit block-fixed "
-                       "activations (both in exact rational arithmetic, each rounded once to float32).",
-        "prompt": a.prompt, "layers": layers, "outputs": found,
+        "product with float64 activations against the exact tile's with 32-bit block-fixed "
+        "activations (both in exact rational arithmetic, each rounded once to float32).",
+        "prompt": a.prompt,
+        "layers": layers,
+        "outputs": found,
     }
     Path(a.out).write_text(json.dumps(out, indent=1))
     print("->", a.out, len(found), "outputs")

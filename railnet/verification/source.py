@@ -77,7 +77,9 @@ def _route_table(data: dict) -> tuple[np.ndarray, np.ndarray]:
     term initializes, so -0.0 survives (see "Signed zero" in docs/EXACTNESS.md), later
     terms are added in order; a route with no term is 0.0.
     """
-    rails_f64 = codec_for(data.get("dtype", "bf16")).to_f64(np.array(data["rails"], dtype=np.uint16))
+    rails_f64 = codec_for(data.get("dtype", "bf16")).to_f64(
+        np.array(data["rails"], dtype=np.uint16)
+    )
     keys = sorted(int(k) for k in data["routes"])
     vals = np.zeros(len(keys), dtype=np.float64)
     for row, key in enumerate(keys):

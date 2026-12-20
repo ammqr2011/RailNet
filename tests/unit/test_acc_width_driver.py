@@ -34,7 +34,10 @@ def _layer(per_rail: int):
 
 def test_term_arrays_and_route_dicts_agree():
     rng = np.random.default_rng(5)
-    routes = {k: [(int(r), 1) for r in rng.choice(16, size=rng.integers(1, 4), replace=False)] for k in range(40)}
+    routes = {
+        k: [(int(r), 1) for r in rng.choice(16, size=rng.integers(1, 4), replace=False)]
+        for k in range(40)
+    }
     ids = rng.integers(0, 40, size=(8, 300))
     term_rail = np.full((40, 3), -1)
     for k, v in routes.items():
@@ -48,8 +51,15 @@ def test_term_arrays_and_route_dicts_agree():
 def test_merged_lanes_count_a_rails_terms_over_every_lane():
     term_rail = np.array([[3, 3, -1]])  # one route, both terms on rail 3
     ids = np.zeros((1, 10), dtype=np.int64)
-    assert acc_bits_from_terms(ids, term_rail, term_rail >= 0, ids.shape, rails=4)["max_terms"] == 10
-    assert acc_bits_from_terms(ids, term_rail, term_rail >= 0, ids.shape, rails=4, merge_lanes=True)["max_terms"] == 20
+    assert (
+        acc_bits_from_terms(ids, term_rail, term_rail >= 0, ids.shape, rails=4)["max_terms"] == 10
+    )
+    assert (
+        acc_bits_from_terms(ids, term_rail, term_rail >= 0, ids.shape, rails=4, merge_lanes=True)[
+            "max_terms"
+        ]
+        == 20
+    )
 
 
 def test_a_layer_that_fits_loads_and_one_that_does_not_is_refused():

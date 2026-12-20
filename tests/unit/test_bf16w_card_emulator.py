@@ -118,8 +118,11 @@ def test_emulator_on_real_gemma_weights_equals_the_golden_model():
     # the checkpoint compiled/ was built from, else model_data's (a Git LFS pointer is none)
     src = json.loads(manifest.read_text(encoding="utf-8")).get("source_model")
     model = next(
-        (p for p in (Path(src) if src else None, ROOT / "model_data" / "model.safetensors")
-         if p is not None and p.exists() and p.stat().st_size > 1 << 20),
+        (
+            p
+            for p in (Path(src) if src else None, ROOT / "model_data" / "model.safetensors")
+            if p is not None and p.exists() and p.stat().st_size > 1 << 20
+        ),
         None,
     )
     if model is None:

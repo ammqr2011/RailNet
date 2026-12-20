@@ -66,18 +66,26 @@ def main() -> int:
     ap.add_argument("--stream-rows", type=int, default=64, help="rows for the route-stream entropy")
     ap.add_argument("--chunk", type=int, default=512)
     ap.add_argument("--bank-words", type=int, default=1152, help="activation buffer bank size")
-    ap.add_argument("--prompt", default="The quick brown fox jumps over the lazy dog, and then it runs back home")
+    ap.add_argument(
+        "--prompt",
+        default="The quick brown fox jumps over the lazy dog, and then it runs back home",
+    )
     ap.add_argument("--out", default="results/gate_level_gather_ab.json")
     a = ap.parse_args()
-    tensors = a.tensor or ["model.layers.0.self_attn.q_proj.weight", "model.layers.0.mlp.down_proj.weight"]
+    tensors = a.tensor or [
+        "model.layers.0.self_attn.q_proj.weight",
+        "model.layers.0.mlp.down_proj.weight",
+    ]
     rail_counts = [int(x) for x in a.rails.split(",")]
 
     from railnet.compiler.compiler import RailNetCompiler
     from railnet.safetensors_reader import read_tensor_bits
 
     t0 = time.perf_counter()
-    arith = {r["tensor"]: r.get("switched_cap_per_op") or r["pj_per_op"]
-             for r in json.load(open(a.energy))["rows"]}
+    arith = {
+        r["tensor"]: r.get("switched_cap_per_op") or r["pj_per_op"]
+        for r in json.load(open(a.energy))["rows"]
+    }
     stream_ref = {r["tensor"]: r for r in json.load(open(a.memory))["rows"]}
     acts = gl.capture_activations(a.model_dir, a.prompt, a.tokens)
     model_file = os.path.join(a.model_dir, "model.safetensors")
@@ -102,13 +110,18 @@ def main() -> int:
         syn = gl.synthesize(f"act{bank}", work, gm.RailRead(bank, ACT_W))
         sim = gl.GateSim(syn["netlist"])
         aw = (bank - 1).bit_length()
-        print(f"activation read port, {bank} words a bank, {n_banks} banks: "
-              f"{syn['transistors']} transistors a bank", flush=True)
+        print(
+            f"activation read port, {bank} words a bank, {n_banks} banks: "
+            f"{syn['transistors']} transistors a bank",
+            flush=True,
+        )
 
         per_rails = {}
         for R in rail_counts:
             comp = RailNetCompiler(model="generic", default_dtype=fmt)
-            ct = comp.compile_tensor(raw, dtype=fmt, rails=R, max_terms=3, name=tname, shape=(out_f, k))
+            ct = comp.compile_tensor(
+                raw, dtype=fmt, rails=R, max_terms=3, name=tname, shape=(out_f, k)
+            )
             routes = ct.routes
             rail_vals = gl.bf16_value(np.asarray(ct.rails_bits, dtype=np.uint16)).astype(np.float64)
             sign = gm.route_sign_convention(routes, rail_vals)
@@ -138,11 +151,16 @@ def main() -> int:
             n_rows = min(a.stream_rows, out_f)
             h_gap = entropy_bits(np.array(gaps))
             count_bits = biggest.bit_length()  # a group's term count
-            bits_per_weight = (terms_n * (h_gap + 1) + groups * ((R - 1).bit_length() + count_bits)) / (n_rows * k)
-            stream = {"gap_entropy_bits": round(h_gap, 3), "groups_per_row": round(groups / n_rows, 1),
-                      "terms_per_row": round(terms_n / n_rows, 1),
-                      "bits_per_weight": round(bits_per_weight, 2),
-                      "note": "order-0 entropy of the gaps + a sign a term + rail id and count a group"}
+            bits_per_weight = (
+                terms_n * (h_gap + 1) + groups * ((R - 1).bit_length() + count_bits)
+            ) / (n_rows * k)
+            stream = {
+                "gap_entropy_bits": round(h_gap, 3),
+                "groups_per_row": round(groups / n_rows, 1),
+                "terms_per_row": round(terms_n / n_rows, 1),
+                "bits_per_weight": round(bits_per_weight, 2),
+                "note": "order-0 entropy of the gaps + a sign a term + rail id and count a group",
+            }
 
             # gate-level: the activation reads in rail order, the register's changing bits
             flips, n_terms, n_groups = 0, 0, 0
@@ -179,39 +197,66 @@ def main() -> int:
 
             act_read = e_read / n_terms
             reg = (flips * D + n_terms * ACC_W * CLK) / n_terms
-            gather_pw = (n_terms * (e_ar["rail_a"] + act_read + reg) + n_groups * e_ar["rail_b"]) / weights
+            gather_pw = (
+                n_terms * (e_ar["rail_a"] + act_read + reg) + n_groups * e_ar["rail_b"]
+            ) / weights
             ref = stream_ref[tname]["by_rails"].get(str(R))
             row = {
                 "terms_per_weight": round(n_terms / weights, 4),
                 "groups_per_row": round(n_groups / (len(rows) * X.shape[0]), 1),
-                "per_term": {"adder": round(e_ar["rail_a"], 1), "activation_read": round(act_read, 1),
-                             "register": round(reg, 1)},
+                "per_term": {
+                    "adder": round(e_ar["rail_a"], 1),
+                    "activation_read": round(act_read, 1),
+                    "register": round(reg, 1),
+                },
                 "stage_b_per_weight": round(n_groups * e_ar["rail_b"] / weights, 1),
                 "gathered_per_weight": round(gather_pw, 1),
                 "route_stream": stream,
             }
             if ref:
                 n = ref["per_weight"]["nominal"]
-                row.update({
-                    "streaming_per_weight": n["railnet_total"],
-                    "gathered_vs_streaming": round(gather_pw / n["railnet_total"], 3),
-                    "gathered_vs_dense_exact": round(gather_pw / n["dense_exact_total"], 3),
-                    "gathered_vs_dense_bf16": round(gather_pw / n["dense_bf16_total"], 3),
-                })
+                row.update(
+                    {
+                        "streaming_per_weight": n["railnet_total"],
+                        "gathered_vs_streaming": round(gather_pw / n["railnet_total"], 3),
+                        "gathered_vs_dense_exact": round(gather_pw / n["dense_exact_total"], 3),
+                        "gathered_vs_dense_bf16": round(gather_pw / n["dense_bf16_total"], 3),
+                    }
+                )
             per_rails[str(R)] = row
-            print(json.dumps({"tensor": tname, "rails": R, **{k_: row[k_] for k_ in row if k_ != "route_stream"},
-                              "stream_bits_per_weight": stream["bits_per_weight"]}), flush=True)
-        results.append({"tensor": tname, "K": k, "rows": rows, "tokens": int(X.shape[0]), "weights": weights,
-                        "activation_buffer": {"bank_words": bank, "banks": n_banks,
-                                              "read_port_transistors_a_bank": syn["transistors"]},
-                        "by_rails": per_rails})
+            print(
+                json.dumps(
+                    {
+                        "tensor": tname,
+                        "rails": R,
+                        **{k_: row[k_] for k_ in row if k_ != "route_stream"},
+                        "stream_bits_per_weight": stream["bits_per_weight"],
+                    }
+                ),
+                flush=True,
+            )
+        results.append(
+            {
+                "tensor": tname,
+                "K": k,
+                "rows": rows,
+                "tokens": int(X.shape[0]),
+                "weights": weights,
+                "activation_buffer": {
+                    "bank_words": bank,
+                    "banks": n_banks,
+                    "read_port_transistors_a_bank": syn["transistors"],
+                },
+                "by_rails": per_rails,
+            }
+        )
 
     out = {
         "description": "Rail-grouped Stage A (terms in rail order, each rail summed in one register and sent to "
-                       "Stage B; no rail accumulators) against the streaming Stage A of CLM-114, gate level on Gemma "
-                       "3 1B layer-0 real data; with the route stream such an order needs.",
+        "Stage B; no rail accumulators) against the streaming Stage A of CLM-114, gate level on Gemma "
+        "3 1B layer-0 real data; with the route stream such an order needs.",
         "evidence_tier": "gate counts MEASURED; activation-read switching SIMULATED (zero-delay, real streams); "
-                         "flip-flop constants and energy per weight MODELLED; route-stream bits MEASURED as entropy",
+        "flip-flop constants and energy per weight MODELLED; route-stream bits MEASURED as entropy",
         "flip_flop_constants": {"clock_per_clocked_cycle": CLK, "data_per_toggle": D},
         "current_coded_stream_bits_per_weight": 11.39,
         "rows": results,

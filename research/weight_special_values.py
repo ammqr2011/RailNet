@@ -80,7 +80,9 @@ def main() -> int:
         acc: dict = {}
         for f in files:
             for k, v in scan(f).items():
-                acc[k] = max(acc.get(k, 0), v) if k == "weight_binades_span_max" else acc.get(k, 0) + v
+                acc[k] = (
+                    max(acc.get(k, 0), v) if k == "weight_binades_span_max" else acc.get(k, 0) + v
+                )
         out["models"][name] = acc
         print(name, acc, flush=True)
     (ROOT / "results" / "weight_special_values.json").write_text(json.dumps(out, indent=1))

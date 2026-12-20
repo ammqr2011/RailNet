@@ -219,7 +219,11 @@ class LibSim:
         self.cells = []
         for cname, c in cells.items():
             outs = info[c["type"]]["outputs"]
-            ins = {p: c["connections"][p][0] for p in info[c["type"]]["inputs"] if p in c["connections"]}
+            ins = {
+                p: c["connections"][p][0]
+                for p in info[c["type"]]["inputs"]
+                if p in c["connections"]
+            }
             o = {p: c["connections"][p][0] for p in outs if p in c["connections"]}
             self.cells.append((cname, c["type"], ins, o))
             for p, b in o.items():
@@ -318,8 +322,14 @@ def find_sta() -> str | None:
     return None
 
 
-def sta_power(sim: LibSim, verilog: Path, lib: Path, period_ns: float = 10.0,
-              wire_load: str | None = None, sta: str | None = None) -> dict:
+def sta_power(
+    sim: LibSim,
+    verilog: Path,
+    lib: Path,
+    period_ns: float = 10.0,
+    wire_load: str | None = None,
+    sta: str | None = None,
+) -> dict:
     """OpenSTA's report_power for the activities ``sim`` counted (one operation a period)."""
     sta = sta or find_sta()
     if sta is None:
@@ -332,11 +342,14 @@ def sta_power(sim: LibSim, verilog: Path, lib: Path, period_ns: float = 10.0,
     for b, tg in sim.toggles.items():
         act, duty = tg / n / (period_ns * 1e-9), sim.ones.get(b, 0) / n
         if b in sim.pin_of:
-            lines.append(f"set_power_activity -pins {{{sim.pin_of[b]}}} "
-                         f"-activity {act:.6g} -duty {duty:.6g}")
+            lines.append(
+                f"set_power_activity -pins {{{sim.pin_of[b]}}} -activity {act:.6g} -duty {duty:.6g}"
+            )
         elif b in sim.port_bit:
-            lines.append(f"set_power_activity -input_ports {{{sim.port_bit[b]}}} "
-                         f"-activity {act:.6g} -duty {duty:.6g}")
+            lines.append(
+                f"set_power_activity -input_ports {{{sim.port_bit[b]}}} "
+                f"-activity {act:.6g} -duty {duty:.6g}"
+            )
     (work / "act.tcl").write_text("\n".join(lines) + "\n")
     tcl = [
         f"read_liberty {Path(lib).resolve()}",
@@ -348,17 +361,27 @@ def sta_power(sim: LibSim, verilog: Path, lib: Path, period_ns: float = 10.0,
         tcl.append(f"set_wire_load_model -name {wire_load}")
     tcl += [f"source {work / 'act.tcl'}", "report_power -digits 8", "exit"]
     (work / "run.tcl").write_text("\n".join(tcl) + "\n")
-    r = subprocess.run([sta, "-no_init", "-no_splash", "-exit", str(work / "run.tcl")],
-                       capture_output=True, text=True, timeout=3600)
+    r = subprocess.run(
+        [sta, "-no_init", "-no_splash", "-exit", str(work / "run.tcl")],
+        capture_output=True,
+        text=True,
+        timeout=3600,
+    )
     out = r.stdout + r.stderr
-    m = re.search(r"^Total\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)", out, re.M)
+    m = re.search(
+        r"^Total\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)\s+([-0-9.eE+]+)", out, re.M
+    )
     if not m:
         raise RuntimeError(f"no power report from OpenSTA:\n{out[-3000:]}")
     internal, switching, leakage, total = (float(x) for x in m.groups())
     # the input ports' nets, which OpenSTA leaves out (no driver in the design): 1/2 C V^2 a
     # toggle with the library's input pin capacitances, as OpenSTA's switching power
-    port_j = sum(sim.toggles.get(b, 0) * 0.5 * c * 1e-12 * sim.volts**2
-                 for b, c in sim.port_load.items()) / n
+    port_j = (
+        sum(
+            sim.toggles.get(b, 0) * 0.5 * c * 1e-12 * sim.volts**2 for b, c in sim.port_load.items()
+        )
+        / n
+    )
     warnings = [ln for ln in out.splitlines() if "Warning" in ln or "Error" in ln][:10]
     shutil.rmtree(work, ignore_errors=True)
     to_pj = period_ns * 1e3  # W x ns = nJ; x 1e3 = pJ
@@ -393,11 +416,14 @@ endmodule
 """
 
 
-_LATCH_NETLIST = _FF_NETLIST.replace("sky130_fd_sc_hd__dfxtp_1 r (.CLK(gclk)", "sky130_fd_sc_hd__dlxtp_1 r (.GATE(gclk)")
+_LATCH_NETLIST = _FF_NETLIST.replace(
+    "sky130_fd_sc_hd__dfxtp_1 r (.CLK(gclk)", "sky130_fd_sc_hd__dlxtp_1 r (.GATE(gclk)"
+)
 
 
-def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None,
-                storage: str = "flop") -> dict:
+def ff_energies(
+    lib: Path, period_ns: float = 10.0, sta: str | None = None, storage: str = "flop"
+) -> dict:
     """A flip-flop's energies from the library, by OpenSTA (pJ): ``clock`` -- a clocked
     cycle of a dfxtp_1 (its clock pin's internal energy, both edges, and its clock pin's
     capacitance charged and discharged); ``data`` -- a data toggle (the flop's internal
@@ -427,8 +453,12 @@ def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None,
             "exit",
         ]
         (work / "p.tcl").write_text("\n".join(tcl) + "\n")
-        out = subprocess.run([sta, "-no_init", "-no_splash", "-exit", str(work / "p.tcl")],
-                             capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(
+            [sta, "-no_init", "-no_splash", "-exit", str(work / "p.tcl")],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        ).stdout
         rows = {}
         for ln in out.splitlines():
             f = ln.split()
@@ -449,6 +479,10 @@ def ff_energies(lib: Path, period_ns: float = 10.0, sta: str | None = None,
     shutil.rmtree(work, ignore_errors=True)
     if not (1e-4 < data < 1.0 and 1e-4 < clock < 1.0):
         raise RuntimeError(f"implausible flip-flop energies: clock {clock} pJ, data {data} pJ")
-    return {"clock_pj": round(clock, 6), "data_pj": round(data, 6), "gate_pj": round(gate, 6),
-            "gate_off_pj": round(gate_off, 6),
-            "cells": {"storage": cell, "gate": "sky130_fd_sc_hd__dlclkp_1"}}
+    return {
+        "clock_pj": round(clock, 6),
+        "data_pj": round(data, 6),
+        "gate_pj": round(gate, 6),
+        "gate_off_pj": round(gate_off, 6),
+        "cells": {"storage": cell, "gate": "sky130_fd_sc_hd__dlclkp_1"},
+    }

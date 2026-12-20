@@ -26,10 +26,21 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 ACT_W = 32
-DEFAULT_DIRS = ["compiled_smollm2_135m", "compiled_smollm2_360m", "compiled_gemma3_270m", "compiled",
-                "compiled_gemma3_4b", "compiled_qwen", "compiled_qwen2_5_1_5b", "compiled_qwen3_0_6b",
-                "compiled_qwen3_1_7b", "compiled_tinyllama_1_1b", "compiled_mistral_7b",
-                "compiled_smollm2_135m_energy", "compiled_qwen3_0_6b_energy"]
+DEFAULT_DIRS = [
+    "compiled_smollm2_135m",
+    "compiled_smollm2_360m",
+    "compiled_gemma3_270m",
+    "compiled",
+    "compiled_gemma3_4b",
+    "compiled_qwen",
+    "compiled_qwen2_5_1_5b",
+    "compiled_qwen3_0_6b",
+    "compiled_qwen3_1_7b",
+    "compiled_tinyllama_1_1b",
+    "compiled_mistral_7b",
+    "compiled_smollm2_135m_energy",
+    "compiled_qwen3_0_6b_energy",
+]
 
 
 def tensor_counts(comp: Path, entry: dict, rows_a_chunk: int = 512) -> dict:
@@ -59,8 +70,15 @@ def tensor_counts(comp: Path, entry: dict, rows_a_chunk: int = 512) -> dict:
             if flat.size:
                 worst[t] = max(worst[t], int(np.bincount(flat, minlength=nb * R).max()))
     n = max(worst)
-    return {"rails": R, "K": int(in_f), "rows": int(out_f), "lanes": lanes, "max_terms_a_lane_rail": worst,
-            "max_terms": n, "acc_bits": ACT_W + max(1, int(np.ceil(np.log2(max(n, 2)))))}
+    return {
+        "rails": R,
+        "K": int(in_f),
+        "rows": int(out_f),
+        "lanes": lanes,
+        "max_terms_a_lane_rail": worst,
+        "max_terms": n,
+        "acc_bits": ACT_W + max(1, int(np.ceil(np.log2(max(n, 2))))),
+    }
 
 
 def main() -> int:
@@ -86,23 +104,50 @@ def main() -> int:
         widths = [r["acc_bits"] for r in rows.values()]
         worst = max(rows.items(), key=lambda kv: kv[1]["max_terms"])
         models[d] = {
-            "model": man.get("model"), "tensors": len(rows), "acc_bits_max": max(widths),
+            "model": man.get("model"),
+            "tensors": len(rows),
+            "acc_bits_max": max(widths),
             "acc_bits_histogram": {str(w): widths.count(w) for w in sorted(set(widths))},
-            "widest_tensor": {"name": worst[0], **{k: worst[1][k] for k in ("K", "rails", "max_terms", "acc_bits")}},
-            "lm_head": next(({"name": n, **{k: r[k] for k in ("K", "rails", "max_terms", "acc_bits")}}
-                             for n, r in rows.items() if man["tensors"][n].get("role") == "lm_head"), None),
-            "linears_acc_bits_max": max(r["acc_bits"] for n, r in rows.items()
-                                        if man["tensors"][n].get("role") != "lm_head"),
+            "widest_tensor": {
+                "name": worst[0],
+                **{k: worst[1][k] for k in ("K", "rails", "max_terms", "acc_bits")},
+            },
+            "lm_head": next(
+                (
+                    {"name": n, **{k: r[k] for k in ("K", "rails", "max_terms", "acc_bits")}}
+                    for n, r in rows.items()
+                    if man["tensors"][n].get("role") == "lm_head"
+                ),
+                None,
+            ),
+            "linears_acc_bits_max": max(
+                r["acc_bits"] for n, r in rows.items() if man["tensors"][n].get("role") != "lm_head"
+            ),
             "s": round(time.perf_counter() - s, 1),
             "per_tensor": rows,
         }
-        print(json.dumps({k: models[d][k] for k in ("model", "tensors", "acc_bits_max", "linears_acc_bits_max",
-                                                     "acc_bits_histogram", "widest_tensor", "s")}), flush=True)
+        print(
+            json.dumps(
+                {
+                    k: models[d][k]
+                    for k in (
+                        "model",
+                        "tensors",
+                        "acc_bits_max",
+                        "linears_acc_bits_max",
+                        "acc_bits_histogram",
+                        "widest_tensor",
+                        "s",
+                    )
+                }
+            ),
+            flush=True,
+        )
     overall = max(m["acc_bits_max"] for m in models.values())
     overall_lin = max(m["linears_acc_bits_max"] for m in models.values())
     out = {
         "description": "Stage A rail-accumulator width each compiled tensor needs: 32-bit signed activations, n terms "
-                       "a (row, lane, rail) at most, so 32 + ceil(log2 n) bits; counted on every row of every tensor.",
+        "a (row, lane, rail) at most, so 32 + ceil(log2 n) bits; counted on every row of every tensor.",
         "evidence_tier": "MEASURED (compiled routes; the bound holds for any activations)",
         "act_bits": ACT_W,
         "rtl_acc_bits": 48,

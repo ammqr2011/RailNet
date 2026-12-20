@@ -144,7 +144,9 @@ def main() -> int:
         "kv_GBps_at_design_rate_by_context": {
             c: round(b * head["single_stream_tok_s"] / 1e9, 2) for c, b in kv.items()
         },
-        "hbm3_stacks_at_80pct_to_stream_weights": round(weight_bytes / pass_s / 1e9 / (HBM3 * USABLE), 2),
+        "hbm3_stacks_at_80pct_to_stream_weights": round(
+            weight_bytes / pass_s / 1e9 / (HBM3 * USABLE), 2
+        ),
         "resident_weight_Gbit": round(weights * bits / 1e9, 2),
         "resident_weight_kbit_per_tile": round(weights * bits / TILES / 1e3, 1),
         "tile_codebook_kbit": round(tile_bits["codebook_bits"] / 1e3, 1),

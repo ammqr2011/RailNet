@@ -35,7 +35,9 @@ def _rails(out, manifest, name):
 
 def test_energy_policy_starts_short_rows_at_128_rails(source, tmp_path):
     out = tmp_path / "energy"
-    m = compile_model(str(source), out_dir=str(out), rails=256, verbose=False, rails_policy="energy")
+    m = compile_model(
+        str(source), out_dir=str(out), rails=256, verbose=False, rails_policy="energy"
+    )
     assert m["compiler"]["rails_policy"] == "energy"
     assert _rails(out, m, "model.layers.0.self_attn.q_proj.weight") == SHORT_ROW_RAILS
     assert _rails(out, m, "model.layers.0.mlp.down_proj.weight") == 256

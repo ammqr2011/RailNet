@@ -69,16 +69,30 @@ def per_weight_units(hot32: dict, base: dict) -> dict:
     return {
         "railnet_short": rows[q]["by_rails"]["128"]["per_weight"]["nominal"]["railnet_total"],
         "railnet_long": rows[d]["by_rails"]["256"]["per_weight"]["nominal"]["railnet_total"],
-        "dense_exact": (brows[q]["by_rails"]["256"]["per_weight"]["nominal"]["dense_exact_total"]
-                        + brows[d]["by_rails"]["256"]["per_weight"]["nominal"]["dense_exact_total"]) / 2,
-        "dense_bf16": (brows[q]["by_rails"]["256"]["per_weight"]["nominal"]["dense_bf16_total"]
-                       + brows[d]["by_rails"]["256"]["per_weight"]["nominal"]["dense_bf16_total"]) / 2,
+        "dense_exact": (
+            brows[q]["by_rails"]["256"]["per_weight"]["nominal"]["dense_exact_total"]
+            + brows[d]["by_rails"]["256"]["per_weight"]["nominal"]["dense_exact_total"]
+        )
+        / 2,
+        "dense_bf16": (
+            brows[q]["by_rails"]["256"]["per_weight"]["nominal"]["dense_bf16_total"]
+            + brows[d]["by_rails"]["256"]["per_weight"]["nominal"]["dense_bf16_total"]
+        )
+        / 2,
     }
 
 
 def model_split(h, inter, heads, kv, hd, layers):
     """Linear weights in rows shorter / not shorter than SHORT_K inputs."""
-    rows = [(heads * hd, h), (kv * hd, h), (kv * hd, h), (h, heads * hd), (inter, h), (inter, h), (h, inter)]
+    rows = [
+        (heads * hd, h),
+        (kv * hd, h),
+        (kv * hd, h),
+        (h, heads * hd),
+        (inter, h),
+        (inter, h),
+        (h, inter),
+    ]
     short = sum(o * k for o, k in rows if k < SHORT_K) * layers
     long_ = sum(o * k for o, k in rows if k >= SHORT_K) * layers
     return short, long_
@@ -91,8 +105,12 @@ def main() -> int:
     ap.add_argument("--railnet-bits", type=float, default=11.39)
     ap.add_argument("--batches", default="1,8,64")
     ap.add_argument("--models", default="Gemma 3 1B,Mistral 7B,Llama 3.1 70B")
-    ap.add_argument("--layout", choices=("three", "two"), default="three",
-                    help="codebook entries: three terms (30 bits), or two with a side table for third terms")
+    ap.add_argument(
+        "--layout",
+        choices=("three", "two"),
+        default="three",
+        help="codebook entries: three terms (30 bits), or two with a side table for third terms",
+    )
     ap.add_argument("--out", default="results/energy_per_token.json")
     a = ap.parse_args()
     units = per_weight_units(json.load(open(a.hot)), json.load(open(a.base)))
@@ -103,47 +121,75 @@ def main() -> int:
         short, long_ = model_split(*mr.SHAPES[name])
         w = short + long_
         rn_compute = (short * pj["railnet_short"] + long_ * pj["railnet_long"]) / w
-        cb_bits = CODEBOOK_BITS if a.layout == "three" else 20 + 10 * THREE_TERM_SHARE.get(name, 0.034)
+        cb_bits = (
+            CODEBOOK_BITS if a.layout == "three" else 20 + 10 * THREE_TERM_SHARE.get(name, 0.034)
+        )
         rn_bits = a.railnet_bits + (TWO_TERM_STREAM_BITS if a.layout == "two" else 0.0)
         rows = {}
         for mem, (lo, hi) in MEMORY.items():
             for B in batches:
                 res = {}
-                for bound, e_bit, e_cb in (("low", lo, CODEBOOK_PJ_BIT[0]), ("high", hi, CODEBOOK_PJ_BIT[1])):
+                for bound, e_bit, e_cb in (
+                    ("low", lo, CODEBOOK_PJ_BIT[0]),
+                    ("high", hi, CODEBOOK_PJ_BIT[1]),
+                ):
                     dense_bf16 = 16 * e_bit / B + pj["dense_bf16"]
                     dense_exact = 16 * e_bit / B + pj["dense_exact"]
                     railnet = (rn_bits * e_bit + cb_bits * e_cb) / B + rn_compute
                     res[bound] = {
-                        "pj_per_weight": {"dense_bf16": round(dense_bf16, 2), "dense_exact": round(dense_exact, 2),
-                                          "railnet": round(railnet, 2)},
-                        "mj_per_token": {"dense_bf16": round(dense_bf16 * w / 1e9, 3),
-                                         "railnet": round(railnet * w / 1e9, 3)},
+                        "pj_per_weight": {
+                            "dense_bf16": round(dense_bf16, 2),
+                            "dense_exact": round(dense_exact, 2),
+                            "railnet": round(railnet, 2),
+                        },
+                        "mj_per_token": {
+                            "dense_bf16": round(dense_bf16 * w / 1e9, 3),
+                            "railnet": round(railnet * w / 1e9, 3),
+                        },
                         "railnet_vs_dense_bf16": round(railnet / dense_bf16, 3),
                         "railnet_vs_dense_exact": round(railnet / dense_exact, 3),
                     }
                 rows[f"{mem}_B{B}"] = res
-        out_models[name] = {"linear_weights": w, "short_row_share": round(short / w, 3),
-                            "codebook_bits_per_weight": round(cb_bits, 2),
-                            "railnet_compute_pj_per_weight": round(rn_compute, 3), "scenarios": rows}
-        print(name, {k: (v["low"]["railnet_vs_dense_bf16"], v["high"]["railnet_vs_dense_bf16"])
-                     for k, v in rows.items()}, flush=True)
+        out_models[name] = {
+            "linear_weights": w,
+            "short_row_share": round(short / w, 3),
+            "codebook_bits_per_weight": round(cb_bits, 2),
+            "railnet_compute_pj_per_weight": round(rn_compute, 3),
+            "scenarios": rows,
+        }
+        print(
+            name,
+            {
+                k: (v["low"]["railnet_vs_dense_bf16"], v["high"]["railnet_vs_dense_bf16"])
+                for k, v in rows.items()
+            },
+            flush=True,
+        )
     out = {
         "description": "Energy a decoded token with the weight memory and RailNet's codebook lookups: dense BF16, "
-                       "dense exact and RailNet, per linear weight and per token, by where the weights live and the "
-                       "batch sharing a pass.",
+        "dense exact and RailNet, per linear weight and per token, by where the weights live and the "
+        "batch sharing a pass.",
         "evidence_tier": "MODELLED: gate-level per-weight energies SIMULATED (CLM-114, CLM-116) and turned into pJ "
-                         "with one literature anchor; memory and codebook costs literature ranges",
-        "anchor": {"bf16_mac_units": ANCHOR_UNITS, "pj": ANCHOR_PJ,
-                   "source": "Horowitz, Computing's energy problem, ISSCC 2014 (45 nm: FP16 mul 1.1 pJ + FP32 add "
-                             "0.9 pJ)"},
+        "with one literature anchor; memory and codebook costs literature ranges",
+        "anchor": {
+            "bf16_mac_units": ANCHOR_UNITS,
+            "pj": ANCHOR_PJ,
+            "source": "Horowitz, Computing's energy problem, ISSCC 2014 (45 nm: FP16 mul 1.1 pJ + FP32 add "
+            "0.9 pJ)",
+        },
         "compute_pj_per_weight": {k: round(v, 3) for k, v in pj.items()},
         "memory_pj_per_bit": MEMORY,
-        "memory_sources": {"on_chip_sram": "Horowitz 2014 (1 MB SRAM, 100 pJ / 64-bit read)",
-                           "hbm": "O'Connor et al., Fine-grained DRAM, MICRO 2017 (HBM2 ~3.9 pJ/bit)",
-                           "ddr": "Horowitz 2014 (DRAM 1.3-2.6 nJ / 64-bit access)"},
-        "codebook": {"layout": a.layout, "bits_per_weight_three_term_layout": CODEBOOK_BITS,
-                     "pj_per_bit": CODEBOOK_PJ_BIT,
-                     "source": "Horowitz 2014 (8 KB SRAM 10 pJ, 32 KB 20 pJ / 64-bit read)"},
+        "memory_sources": {
+            "on_chip_sram": "Horowitz 2014 (1 MB SRAM, 100 pJ / 64-bit read)",
+            "hbm": "O'Connor et al., Fine-grained DRAM, MICRO 2017 (HBM2 ~3.9 pJ/bit)",
+            "ddr": "Horowitz 2014 (DRAM 1.3-2.6 nJ / 64-bit access)",
+        },
+        "codebook": {
+            "layout": a.layout,
+            "bits_per_weight_three_term_layout": CODEBOOK_BITS,
+            "pj_per_bit": CODEBOOK_PJ_BIT,
+            "source": "Horowitz 2014 (8 KB SRAM 10 pJ, 32 KB 20 pJ / 64-bit read)",
+        },
         "railnet_weight_bits": a.railnet_bits,
         "compute_source": {"hot": a.hot, "base": a.base},
         "models": out_models,

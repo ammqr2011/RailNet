@@ -95,7 +95,11 @@ def _card_cfg(name: str, cfg: dict) -> dict:
         "norms": 4 if fam == "gemma3" else 2,
         "qk_norm": fam in ("gemma3", "qwen3"),
         "window": cfg.get("sliding_window") if fam == "gemma3" else None,
-        "global_every": int(cfg.get("sliding_window_pattern") or cfg.get("_sliding_window_pattern") or 1) if fam == "gemma3" else 1,
+        "global_every": int(
+            cfg.get("sliding_window_pattern") or cfg.get("_sliding_window_pattern") or 1
+        )
+        if fam == "gemma3"
+        else 1,
     }
 
 
@@ -135,12 +139,23 @@ def model_row(name: str, repo: str, data: Path, comp: Path, card: bool) -> dict 
     if (data / "model.safetensors").exists():
         head = md.lm_head_values(data / "model.safetensors")
     else:  # the checkpoint was deleted after its checks: the compiled LM head has one route a value
-        e = next((v for v in mf["tensors"].values() if v.get("role") == "lm_head" and v.get("status") == "PASS"), None)
+        e = next(
+            (
+                v
+                for v in mf["tensors"].values()
+                if v.get("role") == "lm_head" and v.get("status") == "PASS"
+            ),
+            None,
+        )
         head = None
         if e is not None:
             art = _load(comp / e["artifact"])
-            head = {"tensor": "lm_head (compiled)", "out": e["shape"][0], "in": e["shape"][1],
-                    "distinct_values": len(art["routes"]) if art else None}
+            head = {
+                "tensor": "lm_head (compiled)",
+                "out": e["shape"][0],
+                "in": e["shape"][1],
+                "distinct_values": len(art["routes"]) if art else None,
+            }
     ent = _entropy_bits(comp, mf["tensors"])
     ctime = _load(CAMPAIGN / f"compile_time_{name}.json") if CAMPAIGN else None
     row = {

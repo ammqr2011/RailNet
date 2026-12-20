@@ -53,23 +53,35 @@ def main() -> int:
             row = {"tensor": name, "shape": [out_f, in_f], "distinct_values": distinct, "rails": R}
             try:
                 comp = RailNetCompiler(model="generic", default_dtype=fmt)
-                t = comp.compile_tensor(raw, dtype=fmt, rails=R, max_terms=a.terms, name=name,
-                                        shape=(out_f, in_f), max_iters=a.max_iters)
+                t = comp.compile_tensor(
+                    raw,
+                    dtype=fmt,
+                    rails=R,
+                    max_terms=a.terms,
+                    name=name,
+                    shape=(out_f, in_f),
+                    max_iters=a.max_iters,
+                )
                 ids = np.asarray(t.route_ids).reshape(-1)
                 terms = {int(k): len(v) for k, v in t.routes.items()}
                 uniq, counts = np.unique(ids, return_counts=True)
                 tw = np.array([terms[int(u)] for u in uniq])
                 mean_t = float((tw * counts).sum() / counts.sum())
-                hist = {str(k): round(float(counts[tw == k].sum() / counts.sum()), 4) for k in sorted(set(tw.tolist()))}
-                row.update({
-                    "exact": True,
-                    "mean_terms": round(mean_t, 4),
-                    "terms_histogram": hist,
-                    "per_row_dense": {"mul": in_f, "add": in_f},
-                    "per_row_rail": {"mul": R, "add": round(in_f * mean_t + R, 1)},
-                    "mul_saving": round(1 - R / in_f, 4),
-                    "add_ratio": round((in_f * mean_t + R) / in_f, 3),
-                })
+                hist = {
+                    str(k): round(float(counts[tw == k].sum() / counts.sum()), 4)
+                    for k in sorted(set(tw.tolist()))
+                }
+                row.update(
+                    {
+                        "exact": True,
+                        "mean_terms": round(mean_t, 4),
+                        "terms_histogram": hist,
+                        "per_row_dense": {"mul": in_f, "add": in_f},
+                        "per_row_rail": {"mul": R, "add": round(in_f * mean_t + R, 1)},
+                        "mul_saving": round(1 - R / in_f, 4),
+                        "add_ratio": round((in_f * mean_t + R) / in_f, 3),
+                    }
+                )
             except Exception as exc:  # the compiler refuses: not exact in `terms` terms at R rails
                 row.update({"exact": False, "error": str(exc)[:200]})
             row["s"] = round(time.perf_counter() - t0, 1)
@@ -78,9 +90,11 @@ def main() -> int:
 
     out = {
         "description": "Rail count against route terms on real tensors: exactness, terms a weight, and the "
-                       "per-row multiplies and adds that follow (Stage B one multiply per rail; Stage A t adds a weight).",
+        "per-row multiplies and adds that follow (Stage B one multiply per rail; Stage A t adds a weight).",
         "evidence_tier": "MEASURED (compiler on real BF16 tensors); per-row counts derived",
-        "model": a.model, "max_terms": a.terms, "rows": rows,
+        "model": a.model,
+        "max_terms": a.terms,
+        "rows": rows,
     }
     with open(a.out, "w") as f:
         json.dump(out, f, indent=1)

@@ -177,8 +177,12 @@ def main() -> int:
         help="the layer units stopped by a gated clock (Verilator then skips their logic) or"
         " by their enable (what is synthesized); the same cycles either way",
     )
-    ap.add_argument("--cb-side", type=int, default=0,
-                    help="two-term codebook words, a side table of this many third terms a codebook")
+    ap.add_argument(
+        "--cb-side",
+        type=int,
+        default=0,
+        help="two-term codebook words, a side table of this many third terms a codebook",
+    )
     ap.add_argument("--resident-log2", type=int, default=27,
                     help="card memory of 2^N words (Gemma3 1B needs 73.1 M: 27; Qwen2.5-0.5B 26)")  # fmt: skip
     ap.add_argument("--bench-cycles", type=int, default=0,

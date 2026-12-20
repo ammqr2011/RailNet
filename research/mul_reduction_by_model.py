@@ -39,7 +39,15 @@ COMPILED = {"SmolLM2-135M": "compiled_smollm2_135m", "Qwen2.5-0.5B": "compiled_q
 
 
 def shape_reduction(h, inter, heads, kv, hd, layers, rails=256):
-    rows = [(heads * hd, h), (kv * hd, h), (kv * hd, h), (h, heads * hd), (inter, h), (inter, h), (h, inter)]
+    rows = [
+        (heads * hd, h),
+        (kv * hd, h),
+        (kv * hd, h),
+        (h, heads * hd),
+        (inter, h),
+        (inter, h),
+        (h, inter),
+    ]
     dense = sum(o * k for o, k in rows)
     rail = sum(o * rails for o, _ in rows)
     return 1 - rail / dense, layers * dense
@@ -54,23 +62,40 @@ def main():
     rows = []
     for name, s in SHAPES.items():
         r, w = shape_reduction(*s)
-        row = {"model": name, "hidden": s[0], "intermediate": s[1], "linear_weights": w,
-               "mul_reduction_from_shapes": round(r, 4)}
+        row = {
+            "model": name,
+            "hidden": s[0],
+            "intermediate": s[1],
+            "linear_weights": w,
+            "mul_reduction_from_shapes": round(r, 4),
+        }
         d = COMPILED.get(name)
         if d and not a.no_measure and os.path.exists(os.path.join(d, "manifest.json")):
             from railnet.analysis.compute import compute_cost
+
             c = compute_cost(d)["totals"]
-            row["measured"] = {"compiled_dir": d, "mul_reduction": round(c["mul_reduction"], 4),
-                               "add_ratio": round(c["add_ratio"], 3), "total_op_ratio": round(c["total_op_ratio"], 3)}
+            row["measured"] = {
+                "compiled_dir": d,
+                "mul_reduction": round(c["mul_reduction"], 4),
+                "add_ratio": round(c["add_ratio"], 3),
+                "total_op_ratio": round(c["total_op_ratio"], 3),
+            }
         rows.append(row)
-        print(f"{name:15s} {100 * r:5.1f} %" + (f"   measured {100 * row['measured']['mul_reduction']:.1f} %" if "measured" in row else ""))
+        print(
+            f"{name:15s} {100 * r:5.1f} %"
+            + (
+                f"   measured {100 * row['measured']['mul_reduction']:.1f} %"
+                if "measured" in row
+                else ""
+            )
+        )
     out = {
         "description": "Multiplies RailNet removes per model: 1 - rails/K per linear row (256 rails a tensor), "
-                       "from each model's published shapes; measured with railnet.analysis.compute_cost where compiled.",
+        "from each model's published shapes; measured with railnet.analysis.compute_cost where compiled.",
         "evidence_tier": "ANALYTICAL (shapes) / MEASURED (compute_cost on a real compile)",
         "rails": 256,
         "note": "Not a constant: small models save ~60-80 %, 7B-70B models 95-97.5 %. Multiplies become adds "
-                "(adds rise ~2.1-2.3x). The older '93.6 %' figure does not match the current 256-rail Gemma 3 1B (83.2 % from its shapes).",
+        "(adds rise ~2.1-2.3x). The older '93.6 %' figure does not match the current 256-rail Gemma 3 1B (83.2 % from its shapes).",
         "models": rows,
         "wall_s": round(time.time() - t0, 1),
     }

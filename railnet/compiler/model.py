@@ -421,8 +421,12 @@ def compile_model(
                 }
                 if data.get("dtype", dtype) in FLOAT_RAIL_DTYPES:  # as _write_tensor records it
                     entry = manifest["tensors"][name]
-                    acc = stage_a_acc_bits(load_route_ids(out, entry), data["routes"], tuple(data["shape"]),
-                                           rails=int(data.get("rail_count", rails)))
+                    acc = stage_a_acc_bits(
+                        load_route_ids(out, entry),
+                        data["routes"],
+                        tuple(data["shape"]),
+                        rails=int(data.get("rail_count", rails)),
+                    )
                     entry.update({"acc_bits": acc["acc_bits"], "acc_max_terms": acc["max_terms"]})
                 if verbose:
                     print(f"[{i + 1}/{len(targets)}] {name}  (resumed)", flush=True)
@@ -545,7 +549,9 @@ def compile_model(
     manifest["fail_count"] = len(failed)
     manifest["verdict"] = "PASS" if not failed and targets else "INCOMPLETE"
     widths = [e["acc_bits"] for e in manifest["tensors"].values() if "acc_bits" in e]
-    if widths:  # the widest Stage A accumulator any tensor needs (a card narrower than this is refused)
+    if (
+        widths
+    ):  # the widest Stage A accumulator any tensor needs (a card narrower than this is refused)
         manifest["acc_bits_max"] = max(widths)
     man_path = _flush_manifest(out, manifest, final=True)
 

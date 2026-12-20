@@ -107,7 +107,9 @@ def main() -> int:
             }
         )
         print("forward:", json.dumps(forwards[-1]), flush=True)
-    gen = verify_generation(model, "The capital of France is", max_new_tokens=gen_tokens, tokenizer=tok)
+    gen = verify_generation(
+        model, "The capital of France is", max_new_tokens=gen_tokens, tokenizer=tok
+    )
     generation = {k: gen[k] for k in ("rail_tokens", "dense_tokens", "token_sequence_exact")}
     generation["rail_text"] = gen.get("rail_text")
     print("generation:", json.dumps(generation), flush=True)

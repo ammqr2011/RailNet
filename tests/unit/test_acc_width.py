@@ -20,7 +20,10 @@ def test_counts_the_busiest_lane_rail_of_a_row():
 
 def test_a_brute_force_sum_fits_the_width():
     rng = np.random.default_rng(3)
-    routes = {k: [(int(r), 1) for r in rng.choice(8, size=rng.integers(1, 4), replace=False)] for k in range(20)}
+    routes = {
+        k: [(int(r), 1) for r in rng.choice(8, size=rng.integers(1, 4), replace=False)]
+        for k in range(20)
+    }
     ids = rng.integers(0, 20, size=(6, 200))
     width = stage_a_acc_bits(ids, routes, ids.shape, rails=8)["acc_bits"]
     x = rng.integers(-(2**31), 2**31, size=200)

@@ -47,9 +47,17 @@ def layer_tensors(model_file: str, layers_wanted: str) -> list[str]:
 
     header, _ = read_header(model_file)
     n = 1 + max(int(k.split(".")[2]) for k in header if k.startswith("model.layers."))
-    picks = sorted({0, n // 2, n - 1}) if layers_wanted == "ends" else [int(x) for x in layers_wanted.split(",")]
-    return [f"model.layers.{i}.{'self_attn' if p in PROJ[:4] else 'mlp'}.{p}.weight"
-            for i in picks for p in PROJ if f"model.layers.{i}.{'self_attn' if p in PROJ[:4] else 'mlp'}.{p}.weight" in header]
+    picks = (
+        sorted({0, n // 2, n - 1})
+        if layers_wanted == "ends"
+        else [int(x) for x in layers_wanted.split(",")]
+    )
+    return [
+        f"model.layers.{i}.{'self_attn' if p in PROJ[:4] else 'mlp'}.{p}.weight"
+        for i in picks
+        for p in PROJ
+        if f"model.layers.{i}.{'self_attn' if p in PROJ[:4] else 'mlp'}.{p}.weight" in header
+    ]
 
 
 def compile_terms(raw, fmt, shape, rails: int, name: str):
@@ -77,16 +85,22 @@ def compare_compiled(dirs: list[str], energy_path: str) -> dict:
     for d in dirs:
         lins = md.model_linears(__import__("pathlib").Path(d))
         w = np.array([lin["out"] * lin["in"] for lin in lins], dtype=np.float64)
-        terms = np.array([np.dot(lin["weights_by_terms"], [1, 2, 3]) for lin in lins], dtype=np.float64)
+        terms = np.array(
+            [np.dot(lin["weights_by_terms"], [1, 2, 3]) for lin in lins], dtype=np.float64
+        )
         stage_b = np.array([lin["out"] * lin["rails"] for lin in lins], dtype=np.float64)
         t = float(terms.sum() / w.sum())
         b = float(stage_b.sum() / w.sum())
         e = t * per["rail_a"] + b * per["rail_b"]
         rails = sorted({lin["rails"] for lin in lins})
         out[d] = {
-            "linears": len(lins), "rails": rails, "terms_per_weight": round(t, 4),
-            "stage_b_ops_per_weight": round(b, 4), "energy_per_weight": round(e, 1),
-            "vs_dense_exact": round(e / per["dense_exact"], 3), "vs_dense_bf16": round(e / per["dense_bf16"], 3),
+            "linears": len(lins),
+            "rails": rails,
+            "terms_per_weight": round(t, 4),
+            "stage_b_ops_per_weight": round(b, 4),
+            "energy_per_weight": round(e, 1),
+            "vs_dense_exact": round(e / per["dense_exact"], 3),
+            "vs_dense_bf16": round(e / per["dense_bf16"], 3),
             "rail_accumulator_bits_per_lane_group": max(rails) * 48 * 3,
         }
     return out
@@ -94,17 +108,25 @@ def compare_compiled(dirs: list[str], energy_path: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", action="append", default=[], help="name=path (default: three small models)")
+    ap.add_argument(
+        "--model", action="append", default=[], help="name=path (default: three small models)"
+    )
     ap.add_argument("--layers", default="ends", help="'ends' (first, middle, last) or a comma list")
     ap.add_argument("--energy", default="results/gate_level_energy_ab.json")
     ap.add_argument("--out", default="results/rail_choice_energy.json")
-    ap.add_argument("--compare", nargs="+", default=None,
-                    help="compiled model dirs to compare whole (writes only that comparison to --out)")
+    ap.add_argument(
+        "--compare",
+        nargs="+",
+        default=None,
+        help="compiled model dirs to compare whole (writes only that comparison to --out)",
+    )
     a = ap.parse_args()
     if a.compare:
-        res = {"description": "Whole models compiled under different rail policies: every linear's rails and terms "
-                              "a weight (MEASURED), energy a weight at CLM-112's per-op energies (MODELLED).",
-               "compiled": compare_compiled(a.compare, a.energy)}
+        res = {
+            "description": "Whole models compiled under different rail policies: every linear's rails and terms "
+            "a weight (MEASURED), energy a weight at CLM-112's per-op energies (MODELLED).",
+            "compiled": compare_compiled(a.compare, a.energy),
+        }
         with open(a.out, "w") as f:
             json.dump(res, f, indent=1)
         print(json.dumps(res["compiled"], indent=1))
@@ -128,15 +150,29 @@ def main() -> int:
             t = {r: compile_terms(raw, fmt, (out_f, k), r, name) for r in (128, 256)}
             e = {r: (t[r] * ea + r / k * eb) if t[r] is not None else None for r in (128, 256)}
             best = min((r for r in e if e[r] is not None), key=lambda r: e[r])
-            row = {"model": model, "tensor": name, "K": k, "rows": out_f, "weights": out_f * k,
-                   "distinct_values": int(np.unique(np.asarray(raw, np.uint16)).size),
-                   "terms": {str(r): (round(v, 4) if v is not None else None) for r, v in t.items()},
-                   "energy_per_weight": {str(r): (round(v, 1) if v is not None else None) for r, v in e.items()},
-                   "best_rails": best, "s": round(time.perf_counter() - s, 1)}
+            row = {
+                "model": model,
+                "tensor": name,
+                "K": k,
+                "rows": out_f,
+                "weights": out_f * k,
+                "distinct_values": int(np.unique(np.asarray(raw, np.uint16)).size),
+                "terms": {str(r): (round(v, 4) if v is not None else None) for r, v in t.items()},
+                "energy_per_weight": {
+                    str(r): (round(v, 1) if v is not None else None) for r, v in e.items()
+                },
+                "best_rails": best,
+                "s": round(time.perf_counter() - s, 1),
+            }
             if t[128] is not None and t[256] is not None and t[128] > t[256]:
                 row["k_star"] = round(128 * eb / ((t[128] - t[256]) * ea))
             rows.append(row)
-            print(json.dumps({k_: row[k_] for k_ in ("model", "tensor", "K", "terms", "best_rails", "s")}), flush=True)
+            print(
+                json.dumps(
+                    {k_: row[k_] for k_ in ("model", "tensor", "K", "terms", "best_rails", "s")}
+                ),
+                flush=True,
+            )
 
     # K* from the tensors themselves: the row length where the two costs meet (median)
     ks = [r["k_star"] for r in rows if "k_star" in r]
@@ -177,7 +213,7 @@ def main() -> int:
     agree = sum(1 for r in rows if rule(r) == r["best_rails"])
     out = {
         "description": "Rails a tensor by energy: real tensors compiled at 128 and 256 rails (exactness and route "
-                       "terms MEASURED), energy per weight from CLM-112's gate-level per-op energies (MODELLED).",
+        "terms MEASURED), energy per weight from CLM-112's gate-level per-op energies (MODELLED).",
         "evidence_tier": "MEASURED (compiler: exactness, terms a weight) / MODELLED (energy, memory not counted)",
         "per_op_energy": per,
         "k_star": round(k_star),
@@ -189,7 +225,9 @@ def main() -> int:
     }
     with open(a.out, "w") as f:
         json.dump(out, f, indent=1)
-    print(json.dumps({k: out[k] for k in ("k_star", "k_star_range", "rule_matches_best")}), flush=True)
+    print(
+        json.dumps({k: out[k] for k in ("k_star", "k_star_range", "rule_matches_best")}), flush=True
+    )
     print(json.dumps(policies, indent=1))
     print("->", a.out)
     return 0
