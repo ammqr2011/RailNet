@@ -418,20 +418,35 @@ RAILNET_API int railnet_exact_linear_s128(
 
 /**
  * A receipt verifier's key for one weight tensor: per prime p,
- * out_w[p, i] = sum_j u[p, j] * table[p, W[j, i]] mod primes[p], and the largest row sum
- * of absval[W[j, i]] as a 128-bit integer l1_max[0] + l1_max[1] * 2^64.
+ * out_w[p, i] = sum_j u[p, j] * W[j, i] mod primes[p], W the 16-bit patterns decoded as
+ * integers +/- sig << (eeff - e0) (mant / expb: the format's mantissa and exponent bits), and
+ * the largest row sum of |W| as a 128-bit integer l1_max[0] + l1_max[1] * 2^64.
  */
 RAILNET_API int railnet_freivalds_key(
     const uint16_t* w,
     int64_t out_f,
     int64_t in_f,
-    const int64_t* table,
+    int32_t mant,
+    int32_t expb,
+    int32_t e0,
     const int64_t* u,
     const int64_t* primes,
     int32_t num_primes,
-    const uint64_t* absval,
     int64_t* out_w,
     uint64_t* l1_max,
+    int32_t num_threads
+);
+
+/** out[p, t] = sum_j u[p, j] * (s_lo[t, j] + s_hi[t, j] * 2^64) mod primes[p], exactly. */
+RAILNET_API int railnet_receipt_sum_residues(
+    const uint64_t* s_lo,
+    const int64_t* s_hi,
+    int64_t tokens,
+    int64_t m,
+    const int64_t* u,
+    const int64_t* primes,
+    int32_t num_primes,
+    int64_t* out,
     int32_t num_threads
 );
 

@@ -3058,29 +3058,45 @@ RAILNET_API int railnet_exact_linear_s128(
     );
 }
 
+// A 16-bit float pattern's value as an integer at the tensor's scale: +/- sig << (eeff - e0)
+// (0 for zero; callers exclude Inf / NaN and keep eeff - e0 in [0, 62 - mant]: below 2^63).
+static inline int64_t rn_pattern_int(uint32_t b, int mant, int expb, int e0) {
+    const uint32_t e = (b >> mant) & ((1u << expb) - 1u);
+    const uint32_t m = b & ((1u << mant) - 1u);
+    const int64_t sig = (int64_t)(e ? (m | (1u << mant)) : m);
+    const int k = (e ? (int)e : 1) - e0;
+    const int64_t v = sig ? (sig << (k < 0 ? 0 : k)) : 0;
+    return (b >> 15) ? -v : v;
+}
+
 // A receipt verifier's key for one weight tensor (railnet/verification/receipts.py): per
-// prime p, w[p, i] = sum_j u[p, j] * table[p, W[j, i]] mod p (table: each 16-bit pattern's
-// weight value mod p), and the largest row sum of |W| (absval: each pattern's |value|) as a
-// 128-bit integer. Exact: 128-bit accumulators. Returns -3 if out_f > 2^26.
+// prime p, w[p, i] = sum_j u[p, j] * W[j, i] mod p, W the weights decoded as integers
+// (rn_pattern_int; mant / expb: the format's mantissa and exponent bits), and the largest
+// row sum of |W| as a 128-bit integer. Exact: 128-bit accumulators, no table. Returns -3 if
+// out_f > 2^26, -4 if a live weight's exponent is outside [e0, e0 + 62 - mant].
 RAILNET_API int railnet_freivalds_key(
     const uint16_t* w,
     int64_t out_f,
     int64_t in_f,
-    const int64_t* table,
+    int32_t mant,
+    int32_t expb,
+    int32_t e0,
     const int64_t* u,
     const int64_t* primes,
     int32_t num_primes,
-    const uint64_t* absval,
     int64_t* out_w,
     uint64_t* l1_max,
     int32_t num_threads
 ) {
     if (out_f < 0 || in_f < 0 || num_primes < 1 || num_primes > 16) return -2;
+    if (mant < 1 || expb < 1 || mant + expb != 15) return -2;
     if (out_f > (int64_t(1) << 26)) return -3;
-    if (!w || !table || !u || !primes || !absval || !out_w || !l1_max) return -1;
+    if (!w || !u || !primes || !out_w || !l1_max) return -1;
+    typedef __int128 i128;
     typedef unsigned __int128 u128;
     const int P = num_primes;
-    const int64_t BLOCK = 256;
+    const int64_t BLOCK = 128;
+    int bad = 0;
 #if defined(_OPENMP)
     int orig_threads = omp_get_max_threads();
     if (num_threads > 0) omp_set_num_threads(num_threads);
@@ -3089,24 +3105,33 @@ RAILNET_API int railnet_freivalds_key(
 #endif
     #pragma omp parallel
     {
-        std::vector<u128> acc((size_t)(P * BLOCK));
+        std::vector<i128> acc((size_t)(P * BLOCK));
+        int64_t vals[BLOCK];
         #pragma omp for schedule(dynamic)
         for (int64_t i0 = 0; i0 < in_f; i0 += BLOCK) {
             const int64_t n = std::min(BLOCK, in_f - i0);
-            std::fill(acc.begin(), acc.end(), (u128)0);
+            std::fill(acc.begin(), acc.end(), (i128)0);
             for (int64_t j = 0; j < out_f; ++j) {
                 const uint16_t* row = w + j * in_f + i0;
+                for (int64_t i = 0; i < n; ++i) {
+                    const uint32_t b = row[i];
+                    const uint32_t e = (b >> mant) & ((1u << expb) - 1u);
+                    const int k = (e ? (int)e : 1) - e0;
+                    if ((k < 0 || k > 62 - mant) && (b & 0x7FFFu)) bad = 1;
+                    vals[i] = rn_pattern_int(b, mant, expb, e0);
+                }
                 for (int p = 0; p < P; ++p) {
-                    const uint64_t up = (uint64_t)u[(int64_t)p * out_f + j];
-                    const int64_t* tp = table + (int64_t)p * 65536;
-                    u128* ap = acc.data() + (int64_t)p * BLOCK;
-                    for (int64_t i = 0; i < n; ++i) ap[i] += (u128)(up * (uint64_t)tp[row[i]]);
+                    const int64_t up = u[(int64_t)p * out_f + j];
+                    i128* ap = acc.data() + (int64_t)p * BLOCK;
+                    for (int64_t i = 0; i < n; ++i) ap[i] += (i128)up * vals[i];
                 }
             }
             for (int p = 0; p < P; ++p) {
-                const u128 m = (u128)(uint64_t)primes[p];
+                const i128 m = (i128)primes[p];
                 for (int64_t i = 0; i < n; ++i) {
-                    out_w[(int64_t)p * in_f + i0 + i] = (int64_t)(acc[(int64_t)p * BLOCK + i] % m);
+                    i128 r = acc[(int64_t)p * BLOCK + i] % m;
+                    if (r < 0) r += m;
+                    out_w[(int64_t)p * in_f + i0 + i] = (int64_t)r;
                 }
             }
         }
@@ -3119,7 +3144,10 @@ RAILNET_API int railnet_freivalds_key(
         for (int64_t j = 0; j < out_f; ++j) {
             const uint16_t* row = w + j * in_f;
             u128 sum = 0;
-            for (int64_t i = 0; i < in_f; ++i) sum += absval[row[i]];
+            for (int64_t i = 0; i < in_f; ++i) {
+                const int64_t v = rn_pattern_int(row[i], mant, expb, e0);
+                sum += (u128)(uint64_t)(v < 0 ? -v : v);
+            }
             if (sum > mine) mine = sum;
         }
         #pragma omp critical
@@ -3132,6 +3160,55 @@ RAILNET_API int railnet_freivalds_key(
 #endif
     l1_max[0] = (uint64_t)best;
     l1_max[1] = (uint64_t)(best >> 64);
+    return bad ? -4 : 0;
+}
+
+// One side of a receipt's check: out[p, t] = sum_j u[p, j] * S[t, j] mod primes[p], the sums
+// S = s_lo + s_hi * 2^64 (128-bit two's complement), exact: sum u * s_lo below 2^127 and
+// sum u * s_hi in 128 bits for m < 2^31 and u below 2^32.
+RAILNET_API int railnet_receipt_sum_residues(
+    const uint64_t* s_lo,
+    const int64_t* s_hi,
+    int64_t tokens,
+    int64_t m,
+    const int64_t* u,
+    const int64_t* primes,
+    int32_t num_primes,
+    int64_t* out,
+    int32_t num_threads
+) {
+    if (tokens < 0 || m < 0 || m >= (int64_t(1) << 31) || num_primes < 1) return -2;
+    if ((tokens && m) && (!s_lo || !s_hi || !u || !primes || !out)) return -1;
+    typedef __int128 i128;
+    typedef unsigned __int128 u128;
+    const int64_t P = num_primes;
+#if defined(_OPENMP)
+    int orig_threads = omp_get_max_threads();
+    if (num_threads > 0) omp_set_num_threads(num_threads);
+#else
+    (void)num_threads;
+#endif
+    #pragma omp parallel for schedule(dynamic)
+    for (int64_t pt = 0; pt < P * tokens; ++pt) {
+        const int64_t p = pt / tokens, t = pt % tokens;
+        const int64_t* up = u + p * m;
+        const uint64_t* lo = s_lo + t * m;
+        const int64_t* hi = s_hi + t * m;
+        u128 a = 0;
+        i128 b = 0;
+        for (int64_t j = 0; j < m; ++j) {
+            a += (u128)(uint64_t)up[j] * lo[j];
+            b += (i128)up[j] * hi[j];
+        }
+        const uint64_t q = (uint64_t)primes[p];
+        const uint64_t c64 = (uint64_t)(((u128)1 << 64) % q);
+        i128 br = b % (i128)q;
+        if (br < 0) br += (i128)q;
+        out[p * tokens + t] = (int64_t)(((u128)(a % q) + (u128)(uint64_t)br * c64) % q);
+    }
+#if defined(_OPENMP)
+    if (num_threads > 0) omp_set_num_threads(orig_threads);
+#endif
     return 0;
 }
 

@@ -583,6 +583,35 @@ def get_native_kernel(force_rebuild: bool = False):
                 ctypes.c_int32,  # num_threads
             ]
             dll.railnet_exact_linear_s128.restype = ctypes.c_int
+        if hasattr(dll, "railnet_freivalds_key"):
+            dll.railnet_freivalds_key.argtypes = [
+                ctypes.c_void_p,  # const uint16_t* w [out, in]
+                ctypes.c_int64,  # out_f
+                ctypes.c_int64,  # in_f
+                ctypes.c_int32,  # mant
+                ctypes.c_int32,  # expb
+                ctypes.c_int32,  # e0
+                ctypes.c_void_p,  # const int64_t* u [P, out]
+                ctypes.c_void_p,  # const int64_t* primes [P]
+                ctypes.c_int32,  # num_primes
+                ctypes.c_void_p,  # int64_t* out_w [P, in]
+                ctypes.c_void_p,  # uint64_t* l1_max [2]
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_freivalds_key.restype = ctypes.c_int
+        if hasattr(dll, "railnet_receipt_sum_residues"):
+            dll.railnet_receipt_sum_residues.argtypes = [
+                ctypes.c_void_p,  # const uint64_t* s_lo [T, m]
+                ctypes.c_void_p,  # const int64_t* s_hi [T, m]
+                ctypes.c_int64,  # tokens
+                ctypes.c_int64,  # m
+                ctypes.c_void_p,  # const int64_t* u [P, m]
+                ctypes.c_void_p,  # const int64_t* primes [P]
+                ctypes.c_int32,  # num_primes
+                ctypes.c_void_p,  # int64_t* out [P, T]
+                ctypes.c_int32,  # num_threads
+            ]
+            dll.railnet_receipt_sum_residues.restype = ctypes.c_int
         if hasattr(dll, "railnet_s128_to_f32_bits"):
             dll.railnet_s128_to_f32_bits.argtypes = [
                 ctypes.c_void_p,  # const uint64_t* s_lo

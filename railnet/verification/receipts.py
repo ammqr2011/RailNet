@@ -157,7 +157,18 @@ def _native_key_fn():
     from railnet.runtime.bf16w_card_emulator import _native_symbol
 
     v, i64, i32 = ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32
-    return _native_symbol("railnet_freivalds_key", [v, i64, i64, v, v, v, i32, v, v, v, i32])
+    return _native_symbol(
+        "railnet_freivalds_key", [v, i64, i64, i32, i32, i32, v, v, i32, v, v, i32]
+    )
+
+
+def _native_residues_fn():
+    import ctypes
+
+    from railnet.runtime.bf16w_card_emulator import _native_symbol
+
+    v, i64, i32 = ctypes.c_void_p, ctypes.c_int64, ctypes.c_int32
+    return _native_symbol("railnet_receipt_sum_residues", [v, v, i64, i64, v, v, i32, v, i32])
 
 
 def linear_key(
@@ -185,31 +196,20 @@ def linear_key(
     if e1 == 0:  # all zero: every S is 0
         return LinearKey(name, fmt, 0, out_f, in_f, 1, np.zeros((P, in_f), np.int64))
     U = np.stack([challenge(seed, name, p, out_f) for p in primes])  # (P, out)
-    fn = _native_key_fn() if native is not False and e1 - e0 <= 55 else None
+    from railnet.runtime.bf16_tile_model import RAIL_FORMATS
+
+    mant, expb, _ = RAIL_FORMATS[fmt]
+    fn = _native_key_fn() if native is not False and e1 - e0 <= 62 - mant else None
     if native and fn is None:
         raise RuntimeError("the native key builder is not available for this tensor")
     if fn is not None:
-        k = np.where(live_t, eeff_t - e0, 0)
-        if (live_t & (k < 0)).any() and (live_t & (k < 0)).take(bits).any():
-            raise ValueError("a live weight below the exponent base")
-        k = np.clip(k, 0, None)
-        table = np.zeros((P, 1 << 16), dtype=np.int64)
-        for r, p in enumerate(primes):
-            pow2 = np.array([pow(2, j, int(p)) for j in range(e1 - e0 + 1)], dtype=np.int64)
-            ok = live_t & (eeff_t >= e0) & (eeff_t <= e1)
-            table[r] = np.where(ok, (sig_t % p) * pow2[np.where(ok, k, 0)] % p, 0)
-        absval = np.where(
-            live_t & (eeff_t >= e0) & (eeff_t <= e1),
-            np.abs(sig_t).astype(np.uint64) << np.clip(k, 0, 63).astype(np.uint64),
-            0,
-        ).astype(np.uint64)
         w = np.empty((P, in_f), dtype=np.int64)
         l1 = np.zeros(2, dtype=np.uint64)
         pr = np.ascontiguousarray(primes, dtype=np.int64)
         Uc = np.ascontiguousarray(U)
         status = fn(
-            bits.ctypes.data, out_f, in_f, table.ctypes.data, Uc.ctypes.data, pr.ctypes.data,
-            P, absval.ctypes.data, w.ctypes.data, l1.ctypes.data, 0,
+            bits.ctypes.data, out_f, in_f, mant, expb, e0, Uc.ctypes.data, pr.ctypes.data, P,
+            w.ctypes.data, l1.ctypes.data, 0,
         )  # fmt: skip
         if status != 0:
             raise RuntimeError(f"railnet_freivalds_key returned error code {status}")
@@ -532,12 +532,30 @@ def _halves(a: np.ndarray) -> np.ndarray:
     return np.stack([a & 0xFFFF, a >> 16])
 
 
-def sum_residues(U: np.ndarray, lo: np.ndarray, hi: np.ndarray, b: int, primes) -> np.ndarray:
+def sum_residues(
+    U: np.ndarray, lo: np.ndarray, hi: np.ndarray, b: int, primes, native: bool | None = None
+) -> np.ndarray:
     """sum_j U[p, j] S[t, j] mod primes[p], (P, T), for sums S = lo + hi * 2^64 already
     checked to lie in [-2^(b-1), 2^(b-1)): S in n = ceil(b/16) 16-bit limbs (the top one signed) and U in
     16-bit halves, so every product is below 2^32 and one float64 matrix product sums them
     exactly (fewer than 2^20 outputs); only (P, T, n) numbers are then reduced modulo p."""
     T, m = lo.shape
+    fn = _native_residues_fn() if native is not False else None
+    if native and fn is None:
+        raise RuntimeError("the native library has no railnet_receipt_sum_residues")
+    if fn is not None:  # 128-bit accumulators: sum u * lo and sum u * hi, then mod p
+        out = np.empty((len(primes), T), dtype=np.int64)
+        lo_c = np.ascontiguousarray(lo, dtype=np.uint64)
+        hi_c = np.ascontiguousarray(hi, dtype=np.int64)
+        Uc = np.ascontiguousarray(U, dtype=np.int64)
+        pr = np.ascontiguousarray(primes, dtype=np.int64)
+        status = fn(
+            lo_c.ctypes.data, hi_c.ctypes.data, T, m, Uc.ctypes.data, pr.ctypes.data,
+            len(primes), out.ctypes.data, 0,
+        )  # fmt: skip
+        if status != 0:
+            raise RuntimeError(f"railnet_receipt_sum_residues returned error code {status}")
+        return out
     if m >= 1 << 20:
         raise ValueError("at most 2^20 outputs")
     n = max(1, -(-b // 16))

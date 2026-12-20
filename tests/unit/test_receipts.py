@@ -247,7 +247,8 @@ def test_the_checks_residues_are_python_integers(b):
     w = np.stack([rng.integers(0, p, n) for p in ps])
     q = rng.integers(-(2**31) + 1, 2**31, (T, n))
     lhs, rhs = R.residues_reference(U, lo, hi, w, q, ps)
-    assert np.array_equal(R.sum_residues(U, lo, hi, b, ps), lhs)
+    for native in (None, False):  # 128-bit native loops, exact float64 products of limbs
+        assert np.array_equal(R.sum_residues(U, lo, hi, b, ps, native=native), lhs)
     assert np.array_equal(R.input_residues(w, q, ps), rhs)
 
 
@@ -266,3 +267,21 @@ def test_the_native_key_is_the_reference_key():
         a = R.linear_key("t", bits, "bf16", b"s", R.PUBLIC_PRIMES, native=True)
         b = R.linear_key("t", bits, "bf16", b"s", R.PUBLIC_PRIMES, native=False)
         assert np.array_equal(a.w, b.w) and a.s_bits == b.s_bits and a.e0 == b.e0
+    tiny = (rng.standard_normal((40, 64)) * 2.0**-122).astype(np.float32)
+    bits = (tiny.view(np.uint32) >> 16).astype(np.uint16)
+    bits[1, :2] = [0x0001, 0x8003]  # subnormal BF16 weights beside normal ones
+    a = R.linear_key("s", bits, "bf16", b"s", R.PUBLIC_PRIMES, native=True)
+    b = R.linear_key("s", bits, "bf16", b"s", R.PUBLIC_PRIMES, native=False)
+    assert a.e0 == 1 and np.array_equal(a.w, b.w) and a.s_bits == b.s_bits
+    wide = bits.copy()
+    wide[0, 0] = 0x3F80  # 1.0: 127 binades above the subnormals, beyond the native range
+    with pytest.raises(RuntimeError):
+        R.linear_key("s", wide, "bf16", b"s", R.PUBLIC_PRIMES, native=True)
+    k = R.linear_key("s", wide, "bf16", b"s", R.PUBLIC_PRIMES)  # falls back to the reference
+    assert np.array_equal(
+        k.w, R.linear_key("s", wide, "bf16", b"s", R.PUBLIC_PRIMES, native=False).w
+    )
+    h = (rng.standard_normal((50, 300)) * 0.05).astype(np.float16).view(np.uint16)
+    a = R.linear_key("h", h, "fp16", b"s", R.DESIGNATED_PRIMES, native=True)
+    b = R.linear_key("h", h, "fp16", b"s", R.DESIGNATED_PRIMES, native=False)
+    assert np.array_equal(a.w, b.w) and a.s_bits == b.s_bits
