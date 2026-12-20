@@ -70,5 +70,5 @@
   }
  ],
  "all_exact": true,
- "rtl": "commit 2b8d071: scales read from wmem, a word a cycle, the magnitude kept for a repeated input, RmsNorm's streamed sum of squares (ea83e83's fused magnitude came after)"
+ "rtl": "commit 09b1a7f: scales read from wmem, a word a cycle, the magnitude kept for a repeated input, RmsNorm's streamed sum of squares (8396212's fused magnitude came after)"
 }

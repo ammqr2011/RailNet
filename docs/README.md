@@ -19,20 +19,19 @@ and later corrections live in [`CHANGELOG.md`](../CHANGELOG.md) and in the claim
 | [`MAIN_DESIGN.md`](MAIN_DESIGN.md) | The large card: a few thousand exact tiles |
 | [`CARD_INTERFACE.md`](CARD_INTERFACE.md) | The card's host interface and board integration |
 | [`HARDWARE.md`](HARDWARE.md) | Hardware research directions |
-| [`HARDWARE_ACORN_SETUP.md`](HARDWARE_ACORN_SETUP.md) | Setting up the Acorn CLE-215+ (Artix-7) board and its bitstream (Turkish) |
 | [`SERVING.md`](SERVING.md) | `railnet serve`: several users at once, each with the tokens it gets alone |
 | [`LONG_CONTEXT.md`](LONG_CONTEXT.md) | Long contexts and the KV cache |
 | [`REPRODUCTION.md`](REPRODUCTION.md) | Compiling a tensor and checking it (see the README for whole models) |
 | [`adr/`](adr) | Architecture decision records |
 
-## Project records (`project/`)
+## Project records
+
+The running work record, hand-off notes and plans are working notes in Turkish, kept outside the
+public repository (`docs/project/`, git-ignored). [`CHANGELOG.md`](../CHANGELOG.md) records every
+published change with its evidence.
 
 | Document | What it covers |
 |---|---|
-| [`project/PROGRESS.md`](project/PROGRESS.md) | The running record of the work and the remaining priorities (Turkish) |
-| [`project/HANDOFF.md`](project/HANDOFF.md) | Hand-off notes for whoever continues the work (Turkish) |
-| [`project/ROADMAP.md`](project/ROADMAP.md), [`project/MASTER_ACTION_PLAN.md`](project/MASTER_ACTION_PLAN.md) | Plans of September 2026 (the action plan opens with a table of corrections) |
-| [`project/Checklist.md`](project/Checklist.md), [`project/HARDENING_DETAILED.md`](project/HARDENING_DETAILED.md) | Board-free checklists of September 2026 (Turkish) |
 | [`LOOP_LOG.md`](LOOP_LOG.md), [`PROJECT_REALITY_AUDIT.md`](PROJECT_REALITY_AUDIT.md) | The autonomous loop's log and its claim audit |
 
 ## Research notes (`research/`), story and slides
@@ -44,7 +43,7 @@ and later corrections live in [`CHANGELOG.md`](../CHANGELOG.md) and in the claim
 | [`research/COMPILER_EXACT_STOP_2026-09-22.md`](research/COMPILER_EXACT_STOP_2026-09-22.md) | Why the compiler's exact stop never fired, and the fix |
 | [`STORY.md`](STORY.md) | The research journey, step by step |
 | [`INVESTOR_BRIEF.md`](INVESTOR_BRIEF.md) | Technical brief of September 2026 |
-| [`presentation/`](presentation) | Slides: `railnet_story_en.html` (English), `railnet_hikaye.html` (Turkish) |
+| [`presentation/railnet_story_en.html`](presentation/railnet_story_en.html) | Slides: the research story |
 
 ## Archive (`archive/`)
 

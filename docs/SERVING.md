@@ -4,7 +4,7 @@
 requests it receives together (continuous batching). On the exact CPU path the kernel takes
 several sequences' rows for about the price of one; on a batched card (`ResidentWeightTop(
 batch=B)`) one read of a weight word serves B of them -- the card's way past its
-weight-bandwidth limit (docs/project/ROADMAP.md, "Kızılelma", K1-K3).
+weight-bandwidth limit.
 
 ```
 railnet serve compiled --port 8000 --max-batch 8 --max-step-tokens 32   # the exact CPU path

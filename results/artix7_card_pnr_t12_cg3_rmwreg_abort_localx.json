@@ -297,5 +297,5 @@
   "pnr_s": 833.7,
   "pnr_log_tail": null,
   "evidence_tier": "PLACED & ROUTED (nextpnr-xilinx timing on the Project X-Ray database: an open-source estimate, not Vivado sign-off; no PCIe core, DRAM controller or board)",
-  "rtl": "9276e00: every tile's activation registers kept apart through synthesis (hardware/rtl/synth_attrs.py LOCAL_COPY); the card before it: 54.17 MHz, its critical path one merged activation register feeding all 36 lanes (artix7_card_pnr_t12_cg3_rmwreg_abort.json). This one's: the flush pulse, gated by the abort, fanning out to every lane's flush counter (17.3 ns routing)"
+  "rtl": "0ce28c8: every tile's activation registers kept apart through synthesis (hardware/rtl/synth_attrs.py LOCAL_COPY); the card before it: 54.17 MHz, its critical path one merged activation register feeding all 36 lanes (artix7_card_pnr_t12_cg3_rmwreg_abort.json). This one's: the flush pulse, gated by the abort, fanning out to every lane's flush counter (17.3 ns routing)"
 }

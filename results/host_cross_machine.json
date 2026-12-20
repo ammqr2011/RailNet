@@ -1,7 +1,7 @@
 {
   "description": "The host's bits on CPUs of other kinds: numpy's own math against railnet/hostmath.py.",
   "measured": "2026-10-06",
-  "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the exact CPU path, one BLAS thread, and 24 tokens sampled with seed 1234; *_before: the same probe at fb03ddc",
+  "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the exact CPU path, one BLAS thread, and 24 tokens sampled with seed 1234; *_before: the same probe at 9a4a537",
   "profiles": {
     "this machine (AVX-512, OpenBLAS SkylakeX)": {
       "env": {},

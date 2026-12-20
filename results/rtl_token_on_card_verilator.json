@@ -70,5 +70,5 @@
   }
  ],
  "all_exact": true,
- "rtl": "commit 97c468a (the AttnHead fix), before the sequencer speedups of 624ec50 and 2b8d071"
+ "rtl": "commit 26d331f (the AttnHead fix), before the sequencer speedups of 81e4a6a and 09b1a7f"
 }

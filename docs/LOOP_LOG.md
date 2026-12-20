@@ -9,7 +9,7 @@ evidence behind it.
 
 ## 2026-09-14/15 — Local overnight turn: SRAM macro wired (routing fixed, sign-off not clean), 6 RTL bugs, 8 branches consolidated, CLI unbroken
 
-**Base:** `71b0b02` → **head:** `9ef3463` (+ uncommitted doc/README/claims work
+**Base:** `9058fdc` → **head:** `cc24e7f` (+ uncommitted doc/README/claims work
 from this turn, to be committed after this entry). Executed the previous
 entry's own "next most valuable job" (wire the SRAM macro), plus a general
 correctness sweep the user asked for across the whole tree.
@@ -22,7 +22,7 @@ correctness sweep the user asked for across the whole tree.
 | `hardware/rtl/cdc.py` (`AxiLiteCDCBridge`) | host FSM no longer drops write data when W arrives before AW; core FSM's combined AW+W state (which livelocked when W completed alone) replaced with independent per-channel done-latches |
 | `hardware/rtl/bf16_tile.py` (`StageBBf16`) | `busy` now stays asserted through pipeline drain, not just while issuing |
 | `railnet/compiler/compiler.py`, `railnet/compiler/int8.py`, `railnet/compiler/gemma_streamer.py` | fixed a `NameError` in the unsupported-dtype error path; `compile_int8_tensor(..., exact=True)` now actually verifies every route reconstructs its target value instead of silently returning a nearest-2-term approximation |
-| `railnet/transformer.py` | merged the pre-existing but never-integrated KV-cache fix (`34e068d`) — keys are rotated at their own position before caching; every generated token could previously only attend to itself |
+| `railnet/transformer.py` | merged the pre-existing but never-integrated KV-cache fix (`5a75fd6`) — keys are rotated at their own position before caching; every generated token could previously only attend to itself |
 | `hardware/asic/openlane/railnet_top_1tile_sram/` | real OpenLane run artifacts from wiring `sky130_sram_1kbyte_1rw1r_8x1024_8` into the route table (see Measured) |
 | 8 branches (`hardware/sram-macro-route-table`, `fix/fp32-arithmetic-correctness`, `fix/cdc-axi-lite-bridge`, `fix/fp32-multiplier-inf-nan`, `fix/bf16-stageb-busy-timing`, `fix/kv-cache-rope-tiny-gemma`, `fix/compiler-error-message-nameerror`, `chore/superrail-scaffolding-and-project-config`) | consolidated into `main` with verified ancestry; one real conflict (`.gitignore`), resolved |
 | `pip install -e .` | re-run — the editable install pointed at `F:\Projects\...` (the project's old drive before a move to `D:`), so `railnet` the CLI was `ModuleNotFoundError` for anyone who didn't happen to still have the F: mount. This was silently breaking the documented Quick Demo. |
@@ -138,7 +138,7 @@ then test the two fixes above directly rather than guessing further from logs.
 
 ## 2026-09-12 — Local turn: Gate 3 closed, Gate 4 quantified
 
-**Base:** `97633db` → **head:** `71b0b02`. Run locally (the scheduled cloud
+**Base:** `1965b04` → **head:** `9058fdc`. Run locally (the scheduled cloud
 routine is paused: the Claude GitHub App has read-only access to the repo, so
 three overnight turns did real work and could not push any of it).
 

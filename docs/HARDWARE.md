@@ -560,7 +560,7 @@ had not routed in three tries; it now does, timing-clean: **63.01 MHz core, 117.
 (50 / 100 met; the card without the engine missed the host's 100 at 98.79), 61,874 LUT4,
 194 / 208 EBR, 43 DSP, router2 in 37 iterations, seed 1 -- modelled **1.047 tok/s** (1.019
 with the host's work), the ECP5-85F's best row. The RTL had three changes since: the
-maintainer's (919d4fe) abort end condition taken from registers and the card top's write
+maintainer's (bdf73eb) abort end condition taken from registers and the card top's write
 hold as one register, and every tile keeping its own copy of the activation through
 synthesis (below). Which made the difference is not isolated: one seed each.
 

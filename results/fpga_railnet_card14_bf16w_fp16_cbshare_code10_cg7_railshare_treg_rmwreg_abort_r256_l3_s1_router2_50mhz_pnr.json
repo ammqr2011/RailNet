@@ -91,5 +91,5 @@
   },
   "measured": "2026-10-06",
   "wall_s": 2352.3,
-  "rtl": "9276e00: the abort engine with its end condition taken from registers and the card top's single-register write hold (the maintainer's 919d4fe), the resp_r guard, and every tile's activation registers kept apart (synth_attrs.LOCAL_COPY). With the abort engine the 14-tile card had not routed in three tries before (2026-10-01, router2 stalling at ~200-1,160 overused wires); which of these changes made the difference is not isolated"
+  "rtl": "0ce28c8: the abort engine with its end condition taken from registers and the card top's single-register write hold (the maintainer's bdf73eb), the resp_r guard, and every tile's activation registers kept apart (synth_attrs.LOCAL_COPY). With the abort engine the 14-tile card had not routed in three tries before (2026-10-01, router2 stalling at ~200-1,160 overused wires); which of these changes made the difference is not isolated"
 }

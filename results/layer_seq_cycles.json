@@ -167,7 +167,7 @@
   }
  ],
  "sim_wall_s": 3685.2,
- "rtl": "4abfd6c: LayerSeq eight wide (RmsNorm8, eight adders / GELU / rotary units, banked memories), AttnHead's four heads together on eight lanes",
+ "rtl": "77cd909: LayerSeq eight wide (RmsNorm8, eight adders / GELU / rotary units, banked memories), AttnHead's four heads together on eight lanes",
  "one_element_a_cycle": {
   "description": "Where a Gemma3 1B layer's cycles go on the layer unit's sequencer, instruction by instruction.",
   "measured": "2026-10-17",
@@ -337,7 +337,7 @@
   ],
   "sim_wall_s": 568.4,
   "before": {
-   "rtl": "commit a3a5ad6 (each NORM copied its scale into RmsNorm; LIN_SEND a word every other cycle; every LIN scanned its input for the largest magnitude)",
+   "rtl": "commit bc1b09b (each NORM copied its scale into RmsNorm; LIN_SEND a word every other cycle; every LIN scanned its input for the largest magnitude)",
    "cycles_a_layer": 101571,
    "layer_math_cycles_a_layer": 42782,
    "by_op": {
@@ -493,7 +493,7 @@
    ]
   },
   "step_1": {
-   "rtl": "commit 624ec50: scales read from wmem, a word a cycle, the input's largest magnitude kept for a linear on the same input",
+   "rtl": "commit 81e4a6a: scales read from wmem, a word a cycle, the input's largest magnitude kept for a linear on the same input",
    "cycles_a_layer": 79288,
    "layer_math_cycles_a_layer": 37652,
    "by_op": {
@@ -508,7 +508,7 @@
    }
   },
   "step_2": {
-   "rtl": "commit 2b8d071: RmsNorm's sum of squares as the row arrives",
+   "rtl": "commit 09b1a7f: RmsNorm's sum of squares as the row arrives",
    "cycles_a_layer": 70791,
    "layer_math_cycles_a_layer": 29155,
    "by_op": {
@@ -522,6 +522,6 @@
     "fetch": 2
    }
   },
-  "after_rtl": "commit ea83e83: a LIN on the vector the previous instruction wrote takes its largest magnitude from the writes (no LIN_MAX), on top of step_2"
+  "after_rtl": "commit 8396212: a LIN on the vector the previous instruction wrote takes its largest magnitude from the writes (no LIN_MAX), on top of step_2"
  }
 }

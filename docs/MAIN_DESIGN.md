@@ -255,7 +255,7 @@ once): 42,782 cycles a layer, 62 % in RMSNorm (each copied its scale into the un
 summed the squares only after the row was in); now 29,155 -- the scale read from wmem as needed,
 the squares summed as the row arrives (a 1,152-wide row in under 2 n + 300 cycles), the bits
 unchanged. That was one element a cycle: NORM 13,031, GELU 7,054, ATTN 3,463, ROPE 2,582, ADD
-2,317 a layer. **Now eight** (commit 4abfd6c): vmem and wmem are eight banks (word a in bank
+2,317 a layer. **Now eight** (commit 77cd909): vmem and wmem are eight banks (word a in bank
 a % 8), so a row of eight float64 values moves a cycle; `RmsNorm8` (the host's pairwise sum of
 squares eight lanes a cycle) for the hidden and head widths, eight adders, GELU and rotary units:
 NORM 2,623, GELU 1,006, ROPE 342, ADD 301, KVW 68 -- **4,859 cycles of layer math a layer, from

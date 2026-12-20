@@ -1,4 +1,4 @@
-> **Archived (September 2026).** Kept for the record; superseded by the README, `docs/project/PROGRESS.md` and `paper/railnet_ieee_v3.pdf`. Several claims below were later corrected (`scripts/verify_all_claims.py` holds the current status of each).
+> **Archived (September 2026).** Kept for the record; superseded by the README, `CHANGELOG.md` and `paper/railnet_ieee_v3.pdf`. Several claims below were later corrected (`scripts/verify_all_claims.py` holds the current status of each).
 
 # RailNet: Rigorous Engineering Reality Audit & Evidence Classification
 

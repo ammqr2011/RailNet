@@ -69,3 +69,16 @@ hardware/asic/ol2/*/runs/
 hardware/asic/ol2/*/src/*.il
 hardware/asic/ol2/*/macros/
 *.srchash
+
+# Turkish working notes: kept on the maintainers' disks, not published (2026-12-20)
+.claude/loop.md
+docs/project/PROGRESS.md
+docs/project/HANDOFF.md
+docs/project/ROADMAP.md
+docs/project/MASTER_ACTION_PLAN.md
+docs/project/Checklist.md
+docs/project/HARDENING_DETAILED.md
+docs/HARDWARE_ACORN_SETUP.md
+docs/presentation/DEMO_DECK_PLAN.md
+docs/presentation/railnet_hikaye.html
+docs/archive/CURRENT_STATE_AND_NEXT_STEPS_2026-09.md

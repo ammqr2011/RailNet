@@ -13,7 +13,7 @@
     "logits_differing": 238967,
     "same_argmax": true
   },
-  "method": "one warm-up then 11 timed calls each (every call checked equal to the first), the defined-order kernel first; dgemv path = native table decode into a reused float64 chunk buffer + np.dot per 32768-row chunk (the runtime's LM head of commit 1d17f1f)",
+  "method": "one warm-up then 11 timed calls each (every call checked equal to the first), the defined-order kernel first; dgemv path = native table decode into a reused float64 chunk buffer + np.dot per 32768-row chunk (the runtime's LM head of commit ce7a578)",
   "lm_head_ms": {
     "dgemv_median": 302.8,
     "defined_order_kernel_median": 33.2,

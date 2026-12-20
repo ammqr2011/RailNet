@@ -194,9 +194,9 @@ literature memory energies).
 | [`tests/`](tests) | `unit/`, `exactness/` (bit-exactness end to end), `hardware/` (RTL and driver) |
 | [`benchmarks/`](benchmarks) | CPU kernel, first-token, LM-head, loading and FPGA-prototype benchmarks |
 | [`paper/`](paper) | SCIBT 2027 camera-ready paper and response to the reviewers (LaTeX + PDF); earlier versions in `paper/earlier/` |
-| [`docs/`](docs) | Reference documents; project records in `docs/project/`, research notes in `docs/research/`, slides in `docs/presentation/`, superseded documents in `docs/archive/` ([index](docs/README.md)) |
+| [`docs/`](docs) | Reference documents; research notes in `docs/research/`, slides in `docs/presentation/`, superseded documents in `docs/archive/` ([index](docs/README.md)) |
 | [`examples/`](examples), [`demo/`](demo) | Small usage examples and a demo script |
-| [`model_data/`](model_data) | A 4 KB synthetic checkpoint used by the tests. Real checkpoints go into `model_data_<name>/` and compiled models into `compiled_<name>/`; both are git-ignored and regenerated with the commands below |
+| [`model_data/`](model_data) | The Gemma 3 1B checkpoint (`model.safetensors`, 1.9 GB) with its config and tokenizer, stored in Git LFS: a plain clone holds only small pointer files, `git lfs install && git lfs pull` fetches the weights, and tests that need them skip without them. Other checkpoints go into `model_data_<name>/` and compiled models into `compiled_<name>/`; both are git-ignored and regenerated with the commands below |
 | [`legacy/SuperRail/`](legacy/SuperRail) | An earlier experimental branch of the compiler and runtime, kept for reference |
 
 ## Getting started
@@ -208,7 +208,12 @@ git clone https://github.com/ammqr2011/RailNet && cd RailNet
 pip install -e ".[dev]"            # + [gemma] for the tokenizer, [hf] for the Hugging Face cross-check,
                                    #   [rtl] for Amaranth and Yosys
 pytest -q tests                    # unit and exactness tests on the synthetic model, no download needed
+git lfs install && git lfs pull    # optional: the Gemma 3 1B checkpoint in model_data/ (1.9 GB)
 ```
+
+Without Git LFS, `model_data/` holds small pointer files and the tests that need the real Gemma
+weights or a compiled Gemma model skip. Compiled models (`compiled*/`, `*.rnmodel`) are never in git:
+`railnet compile` regenerates them.
 
 Download, compile and check a real model (Qwen2.5-0.5B shown; any model of the campaign works):
 
@@ -269,7 +274,6 @@ up to about 14 GB of RAM; run them one at a time.
 | [`docs/ARTIFACT.md`](docs/ARTIFACT.md) | The compiled-model format |
 | [`docs/MAIN_DESIGN.md`](docs/MAIN_DESIGN.md), [`docs/CARD_INTERFACE.md`](docs/CARD_INTERFACE.md) | The large card's design; the host interface and board integration |
 | [`docs/SERVING.md`](docs/SERVING.md), [`docs/LONG_CONTEXT.md`](docs/LONG_CONTEXT.md) | Serving several users; long contexts and the KV cache |
-| [`docs/project/PROGRESS.md`](docs/project/PROGRESS.md), [`docs/project/HANDOFF.md`](docs/project/HANDOFF.md) | The running project record and hand-off notes (Turkish) |
 | [`CHANGELOG.md`](CHANGELOG.md) | Every change, with its evidence |
 | [`docs/README.md`](docs/README.md) | Index of all documents |
 

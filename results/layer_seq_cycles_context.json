@@ -2,7 +2,7 @@
  "description": "A Gemma3 1B layer's cycles on the layer sequencer as the KV cache grows, per attention lanes.",
  "measured": "2026-10-23",
  "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator; linears answered at once)",
- "rtl": "e2d3488 (AttnHead mix rounds of four; lanes 1 / 4 / 8)",
+ "rtl": "06cabd4 (AttnHead mix rounds of four; lanes 1 / 4 / 8)",
  "lanes": {
   "1": {
    "attention_fit": {
@@ -132,7 +132,7 @@
   }
  },
  "previous": {
-  "rtl": "4abfd6c (LayerSeq eight wide, AttnHead grouped, lanes 1 / 4 / 8)",
+  "rtl": "77cd909 (LayerSeq eight wide, AttnHead grouped, lanes 1 / 4 / 8)",
   "lanes": {
    "1": {
     "attention_fit": {
@@ -161,7 +161,7 @@
   }
  },
  "before": {
-  "description": "A Gemma3 1B layer's cycles on the layer sequencer as the KV cache grows: research/layer_seq_cycles.py --pos 0 / 63 / 255 (the RTL of ea83e83, linears answered at once)",
+  "description": "A Gemma3 1B layer's cycles on the layer sequencer as the KV cache grows: research/layer_seq_cycles.py --pos 0 / 63 / 255 (the RTL of 8396212, linears answered at once)",
   "measured": "2026-10-17",
   "evidence_tier": "SIMULATED (LayerSeq RTL, Amaranth simulator)",
   "points": [

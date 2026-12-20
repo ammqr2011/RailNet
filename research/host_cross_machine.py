@@ -108,7 +108,7 @@ sampled = model.generate(
 print(json.dumps({"sha256": digest.hexdigest()[:16], "sampled": sampled}))
 """
 
-# The same probe at fb03ddc (2026-10-06), before the host used railnet/hostmath.py: numpy's
+# The same probe at 9a4a537 (2026-10-06), before the host used railnet/hostmath.py: numpy's
 # own exp, tanh, power, sin, cos and OpenBLAS's products (RAILNET_BLAS_THREADS=1).
 BEFORE = {
     "this machine (AVX-512, OpenBLAS SkylakeX)": "dd773204c8f2856f",
@@ -182,7 +182,7 @@ def main() -> int:
         "method": "other CPUs emulated with NPY_DISABLE_CPU_FEATURES and OPENBLAS_CORETYPE; "
         "Gemma3 1B: the hidden states of a 300-token prefill and two decode steps on the "
         "exact CPU path, one BLAS thread, and 24 tokens sampled with seed 1234; *_before: "
-        "the same probe at fb03ddc",
+        "the same probe at 9a4a537",
         "profiles": rows,
         "gemma3_same_bits_on_every_profile": len(shas) == 1,
         "gemma3_same_bits_on_every_profile_before": len(set(BEFORE.values())) == 1,

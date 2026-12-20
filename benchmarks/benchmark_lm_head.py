@@ -98,7 +98,7 @@ def main() -> int:
         "method": (
             f"one warm-up then {args.repeat} timed calls each (every call checked equal to "
             "the first), the defined-order kernel first; dgemv path = native table decode into a reused float64 chunk buffer "
-            f"+ np.dot per {chunk}-row chunk (the runtime's LM head of commit 1d17f1f)"
+            f"+ np.dot per {chunk}-row chunk (the runtime's LM head of commit ce7a578)"
         ),
         "lm_head_ms": {
             "dgemv_median": round(statistics.median(t_old), 1),

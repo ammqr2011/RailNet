@@ -297,5 +297,5 @@
   "pnr_s": 3421.3,
   "pnr_log_tail": null,
   "evidence_tier": "PLACED & ROUTED (nextpnr-xilinx timing on the Project X-Ray database: an open-source estimate, not Vivado sign-off; no PCIe core, DRAM controller or board)",
-  "rtl": "dce54c1: the tiles drain during an abort; the broadcaster and the result gather still reset (8f04178 drains them too)"
+  "rtl": "04c1978: the tiles drain during an abort; the broadcaster and the result gather still reset (8b83154 drains them too)"
 }

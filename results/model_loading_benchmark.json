@@ -154,7 +154,7 @@
     }
   ],
   "before_this_change": {
-    "what": "the same benchmark, same host conditions, run just before on the previous code (railnet/ from git HEAD a2eecfc through PYTHONPATH): embedding copied into memory at load, the referenced embedding hashed even with verify=False, route ids unpacked bit by bit",
+    "what": "the same benchmark, same host conditions, run just before on the previous code (railnet/ from git HEAD e2ae746 through PYTHONPATH): embedding copied into memory at load, the referenced embedding hashed even with verify=False, route ids unpacked bit by bit",
     "timestamp": "2026-09-25 20:26:18",
     "note": "wall-clock seconds on a shared desktop (other applications running); medians of --repeat isolated subprocesses, every run kept",
     "benchmarks": [

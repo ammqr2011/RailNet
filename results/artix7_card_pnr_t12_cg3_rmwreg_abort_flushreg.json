@@ -297,5 +297,5 @@
   "pnr_s": 1000.0,
   "pnr_log_tail": null,
   "evidence_tier": "PLACED & ROUTED (nextpnr-xilinx timing on the Project X-Ray database: an open-source estimate, not Vivado sign-off; no PCIe core, DRAM controller or board)",
-  "rtl": "4884575: the per-tile activation copies and the flush registered at the hub and in each tile. Seed 1: 50.36 MHz, against 55.93 without the registered flush (artix7_card_pnr_t12_cg3_rmwreg_abort_localx.json); the critical path moved to the abort flag through the core's load into the activation crossing FIFO's read pointer (18.0 of 19.9 ns routing). Seed 2 of both is the comparison"
+  "rtl": "3f88f82: the per-tile activation copies and the flush registered at the hub and in each tile. Seed 1: 50.36 MHz, against 55.93 without the registered flush (artix7_card_pnr_t12_cg3_rmwreg_abort_localx.json); the critical path moved to the abort flag through the core's load into the activation crossing FIFO's read pointer (18.0 of 19.9 ns routing). Seed 2 of both is the comparison"
 }

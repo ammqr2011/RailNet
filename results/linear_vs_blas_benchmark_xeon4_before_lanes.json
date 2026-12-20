@@ -8,7 +8,7 @@
     "processor": "x86_64",
     "cpu_count": 4,
     "numpy": "2.4.6",
-    "note": "cloud VM, 4 vCPU Intel Xeon @ 2.80GHz (library built with -mavx2), idle; layer 0 of this host's full compile of the LFS checkpoint (sha256 3d4ef8d7...); baseline: the v3 plan before lane scheduling (fixed groups of 8 + a row-long companion), commit 1d17f1f in a worktree, run back to back with the next"
+    "note": "cloud VM, 4 vCPU Intel Xeon @ 2.80GHz (library built with -mavx2), idle; layer 0 of this host's full compile of the LFS checkpoint (sha256 3d4ef8d7...); baseline: the v3 plan before lane scheduling (fixed groups of 8 + a row-long companion), commit ce7a578 in a worktree, run back to back with the next"
   },
   "method": "median of 7 timed calls after 2 warm-up calls per kernel; dense weights pre-decoded to fp32/fp64 and resident in RAM; rail kernel is the C++ library (exact fp64 order version 1), v3 kernels, route ids uint16; every timed fp64 kernel is checked bit-identical to v1 first, one token and batched; the v3 plan is built once per tensor before timing (v3_plan_build_ms); prefill = 16 tokens through the batched exact kernel at fp64 (as the runtime does) and one call per token at fp32",
   "fp64_kernel": "v3",

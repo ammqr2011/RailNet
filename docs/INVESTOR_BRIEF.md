@@ -108,5 +108,5 @@ python demo/run_demo.py                  # a few minutes: the headline results, 
 python scripts/verify_all_claims.py      # every claim, its evidence tier and status
 ```
 
-`README.md` gives the overview; `CHANGELOG.md` and `docs/project/PROGRESS.md` record how each
+`README.md` gives the overview; `CHANGELOG.md` records how each
 result was reached, including the ones that were corrected.
